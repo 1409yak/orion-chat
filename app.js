@@ -1078,7 +1078,7 @@ async function setupGameLobby(gameType = 'flags', existingGameId = null) {
                 gameId: gameId,
                 gameType: displayGameType,
                 type: effectiveType,
-                timestamp: Date.now(),
+                timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now(),
                 createdAt: serverTimestamp(),
                 sender_badge: (isCurrentUserPremium && currentMyBadge) ? currentMyBadge : null
             });
@@ -3880,31 +3880,51 @@ function linkifyAndEmbed(rawText) {
     return { html: html.trim(), youtubeId, tiktokId, tiktokShort, instagramId, imageUrls, joinChatIds };
 }
 
-// New helper function to insert messages into the DOM in chronological order
-function insertMessageIntoDOM(messageElement, messageTimestamp) {
-    const cont = document.getElementById('messages-container');
-    if (!cont) return;
-    let inserted = false;
-    const targetTs = Number(messageTimestamp) || 0;
-    const existingMessages = cont.children;
+window.compareMessages = function(a, b) {
+    const tA = Number(a?.data?.timestamp || 0);
+    const tB = Number(b?.data?.timestamp || 0);
+    if (tA !== tB) return tA - tB;
+    return String(a?.id || '').localeCompare(String(b?.id || ''));
+};
 
-    for (let i = 0; i < existingMessages.length; i++) {
-        const existingMessageElement = existingMessages[i];
-        // Only compare against actual message wrappers that have a timestamp
-        if (!existingMessageElement.id.startsWith('msg-') || !existingMessageElement.dataset.timestamp) continue;
+window.insertMessageInOrder = function(container, newEl) {
+    if (!container || !newEl) return;
+    const newTs = Number(newEl.dataset.timestamp || 0);
+    const newId = newEl.dataset.msgId || '';
+    const existing = container.querySelectorAll('[data-msg-id]');
 
-        const existingMessageTimestamp = Number(existingMessageElement.dataset.timestamp) || 0;
+    // Fast path: newer than or equal to the last message -> append to bottom
+    if (existing.length === 0) {
+        container.appendChild(newEl);
+        return;
+    }
+    const lastEl = existing[existing.length - 1];
+    const lastTs = Number(lastEl.dataset.timestamp || 0);
+    if (newTs > lastTs || (newTs === lastTs && newId >= (lastEl.dataset.msgId || ''))) {
+        container.appendChild(newEl);
+        return;
+    }
 
-        if (targetTs < existingMessageTimestamp) {
-            cont.insertBefore(messageElement, existingMessageElement);
-            inserted = true;
-            break;
+    // Otherwise find the first message strictly newer than newEl and insert before it
+    for (const el of existing) {
+        const elTs = Number(el.dataset.timestamp || 0);
+        const elId = el.dataset.msgId || '';
+        if (elTs > newTs || (elTs === newTs && elId > newId)) {
+            container.insertBefore(newEl, el);
+            return;
         }
     }
+    container.appendChild(newEl);
+};
 
-    if (!inserted) {
-        cont.appendChild(messageElement);
+// Helper to insert messages into the DOM in chronological order
+function insertMessageIntoDOM(messageElement, messageTimestamp) {
+    const cont = document.getElementById('messages-container');
+    if (!cont || !messageElement) return;
+    if (messageTimestamp !== undefined && messageTimestamp !== null && !messageElement.dataset.timestamp) {
+        messageElement.dataset.timestamp = String(Number(messageTimestamp) || 0);
     }
+    window.insertMessageInOrder(cont, messageElement);
 }
 
 window.updateMessageGrouping = function(el) {
@@ -4294,7 +4314,7 @@ async function ensureOrionUpdatesChannel(myUid) {
                 sender_id: "system",
                 sender_name: "Orion System",
                 text: "🚀 Welcome to Orion Updates! All official announcements, feature updates, and patch notes will be posted here.",
-                timestamp: serverTimestamp(),
+                timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now(),
                 createdAt: Date.now()
             }).catch(() => {});
         }
@@ -4651,7 +4671,7 @@ async function applyMute(chatId, targetUid, durationMinutes, reason, currentMemb
         sender_name: "System",
         text: sysText,
         createdAt: serverTimestamp(),
-        timestamp: serverTimestamp()
+        timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now()
     };
     updates[`/chats/${chatId}/last_message`] = sysText;
     updates[`/chats/${chatId}/timestamp`] = serverTimestamp();
@@ -5274,12 +5294,12 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '1.2.51';
+const CURRENT_APP_VERSION = '1.2.52';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 
 async function updateSettingsVersionDisplay() {
     const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.51';
+    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.52';
 
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
@@ -5441,7 +5461,7 @@ async function checkForUpdates(isManual = false) {
 
         activeOtaManifest = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.51';
+        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.52';
         try {
             if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
                 const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
@@ -7462,22 +7482,26 @@ async function openChat(chatId, title) {
     loadOlderBtn.style.display = (isCacheHit && cacheEntry.hasMore) ? 'inline-flex' : 'none';
 
     let currentOldestMessageKey = null;
+    let currentOldestMessageTs = null;
     let isLoadingOlderMessages = false;
     let hasMoreOlderMessages = isCacheHit ? Boolean(cacheEntry.hasMore) : false;
     let lastSenderId = null;
 
     if (cont) {
         if (isCacheHit) {
-            const cachedList = Array.from(cacheEntry.messages.entries()).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+            const cachedList = Array.from(cacheEntry.messages.entries())
+                .map(([id, data]) => ({ id, data }))
+                .sort(window.compareMessages);
             const frag = document.createDocumentFragment();
             frag.appendChild(loadOlderBtn);
             if (cachedList.length === 0) {
                 cont.replaceChildren(frag);
                 showChatEmptyState(cont);
             } else {
-                currentOldestMessageKey = cachedList[0][0];
+                currentOldestMessageKey = cachedList[0].id;
+                currentOldestMessageTs = Number(cachedList[0].data?.timestamp || 0);
                 let prevSender = null;
-                for (const [mId, mData] of cachedList) {
+                for (const { id: mId, data: mData } of cachedList) {
                     if (!mData) continue;
                     const sUid = mData.sender_id || mData.sender;
                     const el = buildMessageElement(mId, mData, Boolean(prevSender && prevSender === sUid));
@@ -7876,14 +7900,15 @@ async function openChat(chatId, title) {
         loadOlderBtn.textContent = 'Loading older messages...';
 
         const prevOldestKey = currentOldestMessageKey;
+        const prevOldestTs = Number(currentOldestMessageTs || 0);
         const oldScrollHeight = cont.scrollHeight;
         const oldScrollTop = cont.scrollTop;
 
         try {
             const olderQuery = query(
                 ref(db, `messages/${chatId}`),
-                orderByKey(),
-                endBefore(prevOldestKey),
+                orderByChild('timestamp'),
+                endBefore(prevOldestTs, prevOldestKey),
                 limitToLast(60)
             );
             const olderSnap = await get(olderQuery);
@@ -7898,8 +7923,9 @@ async function openChat(chatId, title) {
 
             const olderMessages = [];
             olderSnap.forEach(child => {
-                olderMessages.push({ key: child.key, val: child.val() });
+                olderMessages.push({ id: child.key, data: child.val() });
             });
+            olderMessages.sort(window.compareMessages);
 
             if (olderMessages.length < 60) {
                 hasMoreOlderMessages = false;
@@ -7907,32 +7933,28 @@ async function openChat(chatId, title) {
                 loadOlderBtn.style.display = 'none';
             }
 
-            currentOldestMessageKey = olderMessages[0].key;
+            currentOldestMessageKey = olderMessages[0].id;
+            currentOldestMessageTs = Number(olderMessages[0].data?.timestamp || 0);
 
             let prevSender = null;
             const insertedElements = [];
             for (const item of olderMessages) {
-                const msg = item.val;
-                cacheEntry.messages.set(item.key, msg);
-                if (cont.querySelector(`[data-msg-id="${item.key}"]`)) {
+                const msg = item.data;
+                cacheEntry.messages.set(item.id, msg);
+                if (cont.querySelector(`[data-msg-id="${item.id}"]`)) {
                     prevSender = msg.sender_id || msg.sender;
                     continue;
                 }
                 const senderUid = msg.sender_id || msg.sender;
                 const isConsecutive = Boolean(prevSender && prevSender === senderUid);
                 prevSender = senderUid;
-                const el = buildMessageElement(item.key, msg, isConsecutive);
-                insertMessageIntoDOM(el, msg.timestamp);
+                const el = buildMessageElement(item.id, msg, isConsecutive);
+                window.insertMessageInOrder(cont, el);
                 insertedElements.push(el);
             }
 
             if (insertedElements.length > 0) {
-                insertedElements.forEach(el => window.updateMessageGrouping(el));
-                let afterPrepended = insertedElements[insertedElements.length - 1].nextElementSibling;
-                while (afterPrepended && (!afterPrepended.dataset || !afterPrepended.dataset.msgId)) {
-                    afterPrepended = afterPrepended.nextElementSibling;
-                }
-                if (afterPrepended) window.updateMessageGrouping(afterPrepended);
+                cont.querySelectorAll('.msg-wrapper[data-msg-id]').forEach(el => window.updateMessageGrouping(el));
                 window.syncDateDividers(cont);
             }
 
@@ -7961,7 +7983,7 @@ async function openChat(chatId, title) {
     cont.addEventListener('scroll', onChatScroll, { passive: true });
     window.registerChatCleanup(() => cont.removeEventListener('scroll', onChatScroll));
 
-    const msgQuery = query(ref(db, `messages/${chatId}`), orderByKey(), limitToLast(60));
+    const msgQuery = query(ref(db, `messages/${chatId}`), orderByChild('timestamp'), limitToLast(60));
 
     const markMessageViewedIfNeeded = (msgId, senderUid) => {
         if (chatId !== 'channel_orion_updates' && senderUid !== auth.currentUser?.uid && !viewedMessagesInSession.has(msgId)) {
@@ -7987,8 +8009,16 @@ async function openChat(chatId, title) {
             const prevCached = cacheEntry.messages.get(msgId);
             cacheEntry.messages.set(msgId, msgData);
 
-            if (!currentOldestMessageKey || msgId < currentOldestMessageKey) {
+            const msgTs = Number(msgData.timestamp || 0);
+            if (
+                currentOldestMessageKey === null ||
+                window.compareMessages(
+                    { id: msgId, data: msgData },
+                    { id: currentOldestMessageKey, data: { timestamp: currentOldestMessageTs } }
+                ) < 0
+            ) {
                 currentOldestMessageKey = msgId;
+                currentOldestMessageTs = msgTs;
             }
 
             const senderUid = msgData.sender_id || msgData.sender;
@@ -7998,8 +8028,8 @@ async function openChat(chatId, title) {
                 const wasPending = existingEl.classList.contains('msg-pending') || existingEl.classList.contains('msg-failed');
                 existingEl.classList.remove('msg-pending', 'msg-failed');
                 existingEl.querySelectorAll('.msg-failed-indicator').forEach(ind => ind.remove());
-                if (msgData.timestamp) {
-                    existingEl.dataset.timestamp = msgData.timestamp;
+                if (msgData.timestamp !== undefined && msgData.timestamp !== null && !msgData.poll) {
+                    existingEl.dataset.timestamp = String(msgData.timestamp);
                 }
                 existingEl.dataset.senderId = senderUid;
                 existingEl.dataset.hasReply = (msgData.reply_to || msgData.replyTo) ? '1' : '0';
@@ -8030,21 +8060,16 @@ async function openChat(chatId, title) {
 
             const isConsecutive = Boolean(lastSenderId && senderUid === lastSenderId);
             const msgEl = buildMessageElement(msgId, msgData, isConsecutive);
-            insertMessageIntoDOM(msgEl, msgData.timestamp);
+            window.insertMessageInOrder(cont, msgEl);
             window.updateMessageGrouping(msgEl);
-            if (msgEl.nextElementSibling && msgEl.nextElementSibling.dataset?.msgId) {
-                window.updateMessageGrouping(msgEl.nextElementSibling);
+            let nextMsgEl = msgEl.nextElementSibling;
+            while (nextMsgEl && (!nextMsgEl.dataset || !nextMsgEl.dataset.msgId)) {
+                nextMsgEl = nextMsgEl.nextElementSibling;
             }
-
-            let prevMsgEl = msgEl.previousElementSibling;
-            while (prevMsgEl && (!prevMsgEl.dataset || !prevMsgEl.dataset.msgId)) {
-                prevMsgEl = prevMsgEl.previousElementSibling;
+            if (nextMsgEl) {
+                window.updateMessageGrouping(nextMsgEl);
             }
-            const prevDayKey = prevMsgEl ? window.getDateKey(prevMsgEl.dataset.timestamp) : null;
-            const currDayKey = window.getDateKey(msgData.timestamp);
-            if (prevDayKey !== currDayKey || !cont.querySelector('.chat-date-divider')) {
-                window.syncDateDividers(cont);
-            }
+            window.syncDateDividers(cont);
 
             lastSenderId = senderUid;
 
@@ -8115,22 +8140,25 @@ async function openChat(chatId, title) {
             const initialSnap = await get(msgQuery);
             if (currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
             const serverKeys = new Set();
-            let oldestServerKey = null;
+            const serverItems = [];
             initialSnap.forEach(child => {
                 serverKeys.add(child.key);
-                if (!oldestServerKey || child.key < oldestServerKey) {
-                    oldestServerKey = child.key;
-                }
+                serverItems.push({ id: child.key, data: child.val() });
             });
+            serverItems.sort(window.compareMessages);
+            const oldestServerItem = serverItems[0] || null;
             hasMoreOlderMessages = initialSnap.size >= 60;
             cacheEntry.hasMore = hasMoreOlderMessages;
             loadOlderBtn.style.display = hasMoreOlderMessages ? 'inline-flex' : 'none';
 
             // Reconcile any messages deleted from the recent window while viewing another tab
             let prunedAny = false;
-            if (oldestServerKey) {
-                Array.from(cacheEntry.messages.keys()).forEach(cachedKey => {
-                    if (cachedKey >= oldestServerKey && !serverKeys.has(cachedKey)) {
+            if (oldestServerItem) {
+                Array.from(cacheEntry.messages.entries()).forEach(([cachedKey, cachedData]) => {
+                    if (
+                        !serverKeys.has(cachedKey) &&
+                        window.compareMessages({ id: cachedKey, data: cachedData }, oldestServerItem) >= 0
+                    ) {
                         cacheEntry.messages.delete(cachedKey);
                         const staleEl = cont.querySelector(`[data-msg-id="${cachedKey}"]`);
                         if (staleEl && !staleEl.classList.contains('msg-pending')) {
@@ -8161,8 +8189,9 @@ async function openChat(chatId, title) {
 
         const batch = [];
         initialSnap.forEach(child => {
-            batch.push({ key: child.key, val: child.val() });
+            batch.push({ id: child.key, data: child.val() });
         });
+        batch.sort(window.compareMessages);
 
         clearChatSkeleton(cont);
 
@@ -8174,18 +8203,19 @@ async function openChat(chatId, title) {
             cont.replaceChildren(loadOlderBtn);
             showChatEmptyState(cont);
         } else {
-            currentOldestMessageKey = batch[0].key;
+            currentOldestMessageKey = batch[0].id;
+            currentOldestMessageTs = Number(batch[0].data?.timestamp || 0);
             const frag = document.createDocumentFragment();
             frag.appendChild(loadOlderBtn);
             let prevSender = null;
 
             for (const item of batch) {
-                const msgData = item.val;
-                if (!item.key || !msgData) continue;
-                cacheEntry.messages.set(item.key, msgData);
+                const msgData = item.data;
+                if (!item.id || !msgData) continue;
+                cacheEntry.messages.set(item.id, msgData);
                 const senderUid = msgData.sender_id || msgData.sender;
-                markMessageViewedIfNeeded(item.key, senderUid);
-                const el = buildMessageElement(item.key, msgData, Boolean(prevSender && prevSender === senderUid));
+                markMessageViewedIfNeeded(item.id, senderUid);
+                const el = buildMessageElement(item.id, msgData, Boolean(prevSender && prevSender === senderUid));
                 prevSender = senderUid;
                 lastSenderId = senderUid;
                 frag.appendChild(el);
@@ -9001,7 +9031,7 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
         existingQuickBar.replaceWith(buildQuickActionsBar(messageId, msg, patchBubble, wrap, isMePatch));
     }
 
-    // Update Poll in place without rebuilding wrapper
+    // Update Poll in place without rebuilding or moving wrapper
     if (msg.poll && wrap.classList.contains('poll-msg')) {
         const bubble = wrap.querySelector('.poll-bubble');
         if (bubble) {
@@ -9010,36 +9040,11 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
                 text: msg.poll?.question ? `[Poll: ${msg.poll.question}]` : '[Poll]',
                 senderName: msg.sender_name || bubble.dataset.senderName || 'User'
             };
-            const questionEl = bubble.querySelector('.poll-question');
-            if (questionEl) questionEl.innerText = msg.poll.question;
-
-            const totalVotes = Object.values(msg.poll.options || {}).reduce((sum, opt) => {
-                return sum + (opt.votes ? Object.keys(opt.votes).length : 0);
-            }, 0);
-
-            const optionDivs = bubble.querySelectorAll('.poll-option');
-            (msg.poll.options || []).forEach((opt, idx) => {
-                const optionDiv = optionDivs[idx];
-                if (!optionDiv) return;
-                const voteCount = opt.votes ? Object.keys(opt.votes).length : 0;
-                const percent = totalVotes > 0 ? Math.round((voteCount / totalVotes) * 100) : 0;
-                const hasVoted = Boolean(opt.votes && opt.votes[auth.currentUser?.uid]);
-
-                const prog = optionDiv.querySelector('.poll-option-progress');
-                if (prog) prog.style.width = `${percent}%`;
-                const textRow = optionDiv.querySelector('.poll-option-text');
-                if (textRow) {
-                    textRow.innerHTML = `<span>${hasVoted ? '\u{2713} ' : ''}${escapeHTML(opt.text)}</span><strong>${percent}%</strong>`;
-                    if (window.twemoji) twemoji.parse(textRow);
-                }
-            });
-
-            const viewResultsBtn = bubble.querySelector('.poll-results-btn');
-            if (viewResultsBtn) {
-                viewResultsBtn.onclick = (e) => {
-                    e.stopPropagation();
-                    openPollResultsModal(messageId, msg.poll);
-                };
+            const card = bubble.querySelector('.orion-poll-card');
+            if (card) {
+                patchPollCardInPlace(card, messageId, msg.poll);
+            } else {
+                bubble.replaceChildren(createPollCardElement(messageId, msg.poll));
             }
         }
         return;
@@ -9119,8 +9124,147 @@ function renderMessage(msg, isConsecutive = false, messageId) {
         return existing;
     }
     const el = buildMessageElement(messageId, msg, isConsecutive);
-    insertMessageIntoDOM(el, msg.timestamp);
+    const cont = document.getElementById('messages-container');
+    if (cont) {
+        window.insertMessageInOrder(cont, el);
+        window.updateMessageGrouping(el);
+        if (el.nextElementSibling && el.nextElementSibling.dataset?.msgId) {
+            window.updateMessageGrouping(el.nextElementSibling);
+        }
+        window.syncDateDividers(cont);
+    }
     return el;
+}
+
+function getPollTotalVotes(pollData) {
+    return Object.values(pollData?.options || {}).reduce((sum, opt) => {
+        return sum + (opt?.votes ? Object.keys(opt.votes).length : 0);
+    }, 0);
+}
+
+function buildPollOptionInnerHtml(opt, percent, hasVoted) {
+    return `
+        <div class="orion-poll-bar" style="width: ${percent}%;"></div>
+        <div class="orion-poll-option-content">
+            <span class="orion-poll-label">
+                ${hasVoted ? '<span class="orion-poll-check" aria-hidden="true">✓</span>' : ''}
+                <span>${escapeHTML(opt?.text || '')}</span>
+            </span>
+            <span class="orion-poll-pct">${percent}%</span>
+        </div>
+    `;
+}
+
+function createPollCardElement(messageId, pollData) {
+    const totalVotes = getPollTotalVotes(pollData);
+    const card = document.createElement('div');
+    card.className = 'orion-poll-card';
+
+    const header = document.createElement('div');
+    header.className = 'orion-poll-header';
+    header.innerHTML = `
+        <span class="orion-poll-badge">POLL</span>
+        <span class="orion-poll-total">${totalVotes} ${totalVotes === 1 ? 'vote' : 'votes'}</span>
+    `;
+    card.appendChild(header);
+
+    const question = document.createElement('div');
+    question.className = 'orion-poll-question';
+    question.textContent = pollData?.question || '';
+    card.appendChild(question);
+
+    const optionsWrap = document.createElement('div');
+    optionsWrap.className = 'orion-poll-options';
+
+    (pollData?.options || []).forEach((opt, idx) => {
+        const voteCount = opt?.votes ? Object.keys(opt.votes).length : 0;
+        const percent = totalVotes > 0 ? Math.round((voteCount / totalVotes) * 100) : 0;
+        const hasVoted = Boolean(opt?.votes && opt.votes[auth.currentUser?.uid]);
+
+        const optBtn = document.createElement('button');
+        optBtn.type = 'button';
+        optBtn.className = hasVoted ? 'orion-poll-option voted' : 'orion-poll-option';
+        optBtn.innerHTML = buildPollOptionInnerHtml(opt, percent, hasVoted);
+        optBtn.onclick = (e) => {
+            e.stopPropagation();
+            togglePollVote(messageId, idx);
+        };
+        optionsWrap.appendChild(optBtn);
+    });
+    card.appendChild(optionsWrap);
+
+    const footer = document.createElement('div');
+    footer.className = 'orion-poll-footer';
+    const viewResultsBtn = document.createElement('button');
+    viewResultsBtn.type = 'button';
+    viewResultsBtn.className = 'orion-poll-results-btn';
+    viewResultsBtn.textContent = 'View Results';
+    viewResultsBtn.onclick = (e) => {
+        e.stopPropagation();
+        openPollResultsModal(messageId, pollData);
+    };
+    footer.appendChild(viewResultsBtn);
+    card.appendChild(footer);
+
+    return card;
+}
+
+function patchPollCardInPlace(card, messageId, pollData) {
+    if (!card || !pollData) return;
+    const totalVotes = getPollTotalVotes(pollData);
+
+    const totalEl = card.querySelector('.orion-poll-total');
+    if (totalEl) {
+        totalEl.textContent = `${totalVotes} ${totalVotes === 1 ? 'vote' : 'votes'}`;
+    }
+
+    const questionEl = card.querySelector('.orion-poll-question');
+    if (questionEl) {
+        questionEl.textContent = pollData.question || '';
+        if (window.twemoji) twemoji.parse(questionEl);
+    }
+
+    const optionBtns = card.querySelectorAll('.orion-poll-option');
+    const optionsList = pollData.options || [];
+
+    if (optionBtns.length !== optionsList.length) {
+        card.replaceWith(createPollCardElement(messageId, pollData));
+        return;
+    }
+
+    optionsList.forEach((opt, idx) => {
+        const optBtn = optionBtns[idx];
+        const voteCount = opt?.votes ? Object.keys(opt.votes).length : 0;
+        const percent = totalVotes > 0 ? Math.round((voteCount / totalVotes) * 100) : 0;
+        const hasVoted = Boolean(opt?.votes && opt.votes[auth.currentUser?.uid]);
+
+        optBtn.classList.toggle('voted', hasVoted);
+
+        const barEl = optBtn.querySelector('.orion-poll-bar');
+        if (barEl) barEl.style.width = `${percent}%`;
+
+        const labelEl = optBtn.querySelector('.orion-poll-label');
+        if (labelEl) {
+            labelEl.innerHTML = `${hasVoted ? '<span class="orion-poll-check" aria-hidden="true">✓</span>' : ''}<span>${escapeHTML(opt?.text || '')}</span>`;
+            if (window.twemoji) twemoji.parse(labelEl);
+        }
+
+        const pctEl = optBtn.querySelector('.orion-poll-pct');
+        if (pctEl) pctEl.textContent = `${percent}%`;
+
+        optBtn.onclick = (e) => {
+            e.stopPropagation();
+            togglePollVote(messageId, idx);
+        };
+    });
+
+    const viewResultsBtn = card.querySelector('.orion-poll-results-btn');
+    if (viewResultsBtn) {
+        viewResultsBtn.onclick = (e) => {
+            e.stopPropagation();
+            openPollResultsModal(messageId, pollData);
+        };
+    }
 }
 
 function populatePollMessageElement(wrap, msg, isConsecutive, messageId, isMe, isUserMentioned) {
@@ -9138,46 +9282,7 @@ function populatePollMessageElement(wrap, msg, isConsecutive, messageId, isMe, i
         senderName: msg.sender_name || (isMe ? (auth.currentUser?.displayName || 'You') : 'User')
     };
 
-    const question = document.createElement('span');
-    question.className = 'poll-question';
-    question.innerText = msg.poll.question;
-    bubble.appendChild(question);
-
-    const totalVotes = Object.values(msg.poll.options || {}).reduce((sum, opt) => {
-        return sum + (opt.votes ? Object.keys(opt.votes).length : 0);
-    }, 0);
-
-    (msg.poll.options || []).forEach((opt, idx) => {
-        const optionDiv = document.createElement('div');
-        optionDiv.className = 'poll-option';
-
-        const voteCount = opt.votes ? Object.keys(opt.votes).length : 0;
-        const percent = totalVotes > 0 ? Math.round((voteCount / totalVotes) * 100) : 0;
-        const hasVoted = opt.votes && opt.votes[auth.currentUser?.uid];
-
-        optionDiv.innerHTML = `
-            <div class="poll-option-progress" style="width: ${percent}%"></div>
-            <div class="poll-option-text">
-                <span>${hasVoted ? '\u{2713} ' : ''}${escapeHTML(opt.text)}</span>
-                <strong>${percent}%</strong>
-            </div>
-        `;
-
-        optionDiv.onclick = (e) => {
-            e.stopPropagation();
-            togglePollVote(messageId, idx);
-        };
-        bubble.appendChild(optionDiv);
-    });
-
-    const viewResultsBtn = document.createElement('button');
-    viewResultsBtn.className = 'poll-results-btn';
-    viewResultsBtn.innerText = 'View Results';
-    viewResultsBtn.onclick = (e) => {
-        e.stopPropagation();
-        openPollResultsModal(messageId, msg.poll);
-    };
-    bubble.appendChild(viewResultsBtn);
+    bubble.appendChild(createPollCardElement(messageId, msg.poll));
     attachTouchQuickActionsToggle(bubble, wrap);
 
     const senderUid = msg.sender_id || msg.sender || msg.senderId || '';
@@ -9198,6 +9303,7 @@ function populatePollMessageElement(wrap, msg, isConsecutive, messageId, isMe, i
 async function openPollResultsModal(messageId, pollData) {
     const modal = document.getElementById('poll-results-modal');
     const questionElem = document.getElementById('poll-results-question');
+    const totalBadge = document.getElementById('poll-results-total-badge');
     const optionsContainer = document.getElementById('poll-results-options-container');
 
     if (!modal || !questionElem || !optionsContainer) {
@@ -9205,52 +9311,117 @@ async function openPollResultsModal(messageId, pollData) {
         return;
     }
 
-    questionElem.innerText = pollData.question;
-    optionsContainer.innerHTML = ''; // Clear previous results
+    const totalVotes = getPollTotalVotes(pollData);
+    questionElem.textContent = pollData?.question || '';
+    if (totalBadge) {
+        totalBadge.textContent = `${totalVotes} total ${totalVotes === 1 ? 'vote' : 'votes'}`;
+    }
+    optionsContainer.innerHTML = '';
 
     const allVoterUids = new Set();
-    pollData.options.forEach(opt => {
-        if (opt.votes) {
+    (pollData?.options || []).forEach(opt => {
+        if (opt?.votes) {
             Object.keys(opt.votes).forEach(uid => allVoterUids.add(uid));
         }
     });
 
-    // Fetch all voter names in parallel
-    const voterNamesMap = new Map();
+    // Resolve all voter names and avatars in parallel
+    const voterProfilesMap = new Map();
     await Promise.all(Array.from(allVoterUids).map(async (uid) => {
-        if (currentChatMemberNames.has(uid)) {
-            voterNamesMap.set(uid, currentChatMemberNames.get(uid));
-        } else {
+        const cachedName = currentChatMemberNames.get(uid);
+        const cachedPic = currentChatMemberPics.get(uid);
+        if (cachedName && cachedPic !== undefined) {
+            voterProfilesMap.set(uid, { name: cachedName, pic: cachedPic });
+            return;
+        }
+        try {
             const uSnap = await get(ref(db, `users/${uid}`));
-            const uData = uSnap.val();
-            const name = getDisplayName(uData);
-            voterNamesMap.set(uid, name);
-            currentChatMemberNames.set(uid, name); // Cache for future use
+            const uData = uSnap.val() || {};
+            const name = cachedName || getDisplayName(uData) || 'Unknown User';
+            const pic = cachedPic || uData.profilePic || '';
+            currentChatMemberNames.set(uid, name);
+            if (pic) currentChatMemberPics.set(uid, pic);
+            voterProfilesMap.set(uid, { name, pic });
+        } catch (_) {
+            voterProfilesMap.set(uid, { name: cachedName || 'Unknown User', pic: cachedPic || '' });
         }
     }));
 
-    pollData.options.forEach((opt, idx) => {
-        const optionDiv = document.createElement('div');
-        optionDiv.className = 'poll-result-option';
-        optionDiv.innerHTML = `<strong>${escapeHTML(opt.text)}</strong>`;
+    (pollData?.options || []).forEach((opt) => {
+        const voterUids = opt?.votes ? Object.keys(opt.votes) : [];
+        const voteCount = voterUids.length;
+        const percent = totalVotes > 0 ? Math.round((voteCount / totalVotes) * 100) : 0;
 
-        const votersList = document.createElement('ul');
-        if (opt.votes) {
-            Object.keys(opt.votes).forEach(uid => {
-                const li = document.createElement('li');
-                li.innerText = voterNamesMap.get(uid) || "Unknown User";
-                votersList.appendChild(li);
+        const group = document.createElement('div');
+        group.className = 'poll-result-group';
+
+        const topRow = document.createElement('div');
+        topRow.className = 'poll-result-top';
+        topRow.innerHTML = `
+            <span class="poll-result-option-label">${escapeHTML(opt?.text || '')}</span>
+            <span class="poll-result-stat">${voteCount} ${voteCount === 1 ? 'vote' : 'votes'} · ${percent}%</span>
+        `;
+        group.appendChild(topRow);
+
+        const track = document.createElement('div');
+        track.className = 'poll-result-track';
+        track.innerHTML = `<div class="poll-result-fill" style="width: ${percent}%;"></div>`;
+        group.appendChild(track);
+
+        const chipsWrap = document.createElement('div');
+        chipsWrap.className = 'poll-voter-chips';
+
+        if (voterUids.length > 0) {
+            voterUids.forEach((uid) => {
+                const profile = voterProfilesMap.get(uid) || { name: 'Unknown User', pic: '' };
+                const truncatedName = String(profile.name || 'Unknown User').substring(0, 15);
+                const initial = truncatedName.trim().charAt(0).toUpperCase() || '?';
+
+                const chip = document.createElement('span');
+                chip.className = 'poll-voter-chip';
+
+                if (profile.pic) {
+                    const img = document.createElement('img');
+                    img.src = profile.pic;
+                    img.alt = truncatedName;
+                    img.className = 'poll-voter-avatar';
+                    img.loading = 'lazy';
+                    chip.appendChild(img);
+                } else {
+                    const fallback = document.createElement('span');
+                    fallback.className = 'poll-voter-avatar-fallback';
+                    fallback.textContent = initial;
+                    chip.appendChild(fallback);
+                }
+
+                const nameSpan = document.createElement('span');
+                nameSpan.className = 'poll-voter-name';
+                nameSpan.textContent = truncatedName;
+                chip.appendChild(nameSpan);
+
+                chipsWrap.appendChild(chip);
             });
         } else {
-            const li = document.createElement('li');
-            li.innerText = "No votes yet.";
-            votersList.appendChild(li);
+            const noVotes = document.createElement('span');
+            noVotes.className = 'poll-no-votes';
+            noVotes.textContent = 'No votes yet';
+            chipsWrap.appendChild(noVotes);
         }
-        optionDiv.appendChild(votersList);
-        optionsContainer.appendChild(optionDiv);
+
+        group.appendChild(chipsWrap);
+        optionsContainer.appendChild(group);
     });
 
-    modal.style.display = 'flex';
+    if (window.twemoji) {
+        twemoji.parse(questionElem);
+        twemoji.parse(optionsContainer);
+    }
+
+    if (typeof openAnimatedModal === 'function') {
+        openAnimatedModal(modal);
+    } else {
+        modal.style.display = 'flex';
+    }
 }
 
 document.getElementById('close-poll-results-modal').onclick = () => {
@@ -10159,12 +10330,13 @@ async function sendMessage() {
         ? currentChatData.title
         : (document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User');
 
+    const localTimestamp = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
     const payload = {
         sender_id: myUid,
         sender_name: identityName,
         text: txt,
         createdAt: serverTimestamp(),
-        timestamp: serverTimestamp()
+        timestamp: localTimestamp
     };
 
     const isDM = !destChatId || !(currentChatData?.isGroup || currentChatData?.isChannel);
@@ -10186,7 +10358,6 @@ async function sendMessage() {
     }
 
     // 1. Optimistically build & append bubble in 0ms
-    const localTimestamp = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
     const optimisticPayload = { ...payload, timestamp: localTimestamp };
     const feed = document.getElementById('messages-container');
     let optimisticEl = null;
@@ -10198,7 +10369,7 @@ async function sendMessage() {
         const isConsecutive = Boolean(lastMsgEl && lastMsgEl.dataset.senderId === myUid);
         optimisticEl = buildMessageElement(msgId, optimisticPayload, isConsecutive);
         optimisticEl.classList.add('msg-pending');
-        insertMessageIntoDOM(optimisticEl, localTimestamp);
+        window.insertMessageInOrder(feed, optimisticEl);
         window.updateMessageGrouping(optimisticEl);
         if (prevDayKey !== window.getDateKey(localTimestamp) || !feed.querySelector('.chat-date-divider')) {
             window.syncDateDividers(feed);
@@ -10436,7 +10607,8 @@ function setupInputAreaListeners() {
                 sender_id: auth.currentUser.uid,
                 sender_name: senderName,
                 text: `[Poll] ${question}`,
-                timestamp: serverTimestamp(),
+                timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now(),
+                createdAt: serverTimestamp(),
                 poll: { question: question, options: options.map(t => ({ text: t })) }
             };
             updates[`/chats/${currentChatId}/last_message`] = `\u{1F4CA} Poll: ${question}`;
@@ -10599,7 +10771,7 @@ window.pasteLastCopiedItem = async function() {
                         text: "",
                         imageUrl: driveUrl,
                         videoUrl: null,
-                        timestamp: Date.now(),
+                        timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now(),
                         createdAt: serverTimestamp()
                     });
                     showNotification("Sent!", "success");
@@ -10860,7 +11032,7 @@ async function handleMediaUpload(file, sourceLabel = 'File') {
             text: "", // Force empty to prevent the nested "Shared image" text bubble
             imageUrl: isImage ? driveUrl : null,
             videoUrl: isVideo ? driveUrl : null,
-            timestamp: Date.now(),
+            timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now(),
             createdAt: serverTimestamp()
         });
 

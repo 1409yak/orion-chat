@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Chronological Message Sorting & Poll Redesign (v1.2.52):* Fixed out-of-order messages and polls by querying `orderByChild('timestamp')`, sorting cached/initial batches with a deterministic timestamp+key comparator, and inserting incoming nodes via `insertMessageInOrder()` while keeping `onChildChanged` patches strictly in place. Redesigned in-chat Poll cards with full-width animated progress bars and replaced bullet-point Poll Results with modern progress-bar cards and avatar voter chips.
+
 - *Grouped Outgoing Message Header Fix (v1.2.51):* Resolved a CSS specificity conflict in `beta-redesign.css` and `style.css` where outgoing (`.own`) message header rules overrode `.msg-grouped`, causing consecutive own messages to repeat the sender name and role badge.
 
 - *Beta Message Grid, GIF Alignment & Input Focus Fix (v1.2.50):* Enforced a strict 2-column CSS Grid across all Orion 2.0 Beta message types so headers, replies, grouped follow-ups, and outgoing messages never collide or stair-step. Stripped centered letterbox wrappers from GIFs/media so all media sits flush-left beneath its sender header. Removed all browser default and hardcoded blue/teal focus contours (`outline` + `box-shadow`) across input fields globally.

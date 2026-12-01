@@ -697,7 +697,7 @@
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">1.2.51</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">1.2.52</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <button type="button" id="account-check-update-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 16px;">Check for Updates</button>
@@ -982,13 +982,18 @@
 
     <!-- Poll Results Modal -->
     <div id="poll-results-modal" class="modal">
-        <div class="glass-card modal-content">
-            <h3>Poll Results</h3>
-            <h4 id="poll-results-question" style="margin-top: 15px; margin-bottom: 20px; text-align: center;"></h4>
-            <div id="poll-results-options-container" class="selection-scroll" style="max-height: 300px;">
+        <div class="glass-card modal-content poll-results-modal-card">
+            <div class="poll-results-header">
+                <div class="poll-results-title-row">
+                    <h3>Poll Results</h3>
+                    <span id="poll-results-total-badge" class="poll-results-total-badge">0 total votes</span>
+                </div>
+                <div id="poll-results-question" class="poll-results-question"></div>
+            </div>
+            <div id="poll-results-options-container" class="poll-results-body selection-scroll">
                 <!-- Poll options and voters will be injected here -->
             </div>
-            <div class="modal-actions-vertical">
+            <div class="modal-actions-vertical poll-results-footer">
                 <button id="close-poll-results-modal" class="glass-btn-secondary">Close</button>
             </div>
         </div>
