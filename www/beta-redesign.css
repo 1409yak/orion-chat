@@ -2040,3 +2040,40 @@ body.orion-beta .nameplate-filter-pill.active {
     background: color-mix(in srgb, var(--o2-accent) 32%, rgba(255, 255, 255, 0.12));
     border-color: var(--o2-accent);
 }
+
+body.orion-beta .sticker-collections-shell,
+body.orion-beta .sticker-pack-preview-shell {
+    background: var(--o2-bg-sidebar);
+    border: 1px solid var(--o2-border-strong);
+    border-radius: 16px;
+    color: var(--o2-text);
+}
+
+body.orion-beta .sticker-collections-header,
+body.orion-beta .sticker-collections-tabs,
+body.orion-beta .sticker-pack-preview-footer,
+body.orion-beta .sticker-editor-header {
+    border-color: var(--o2-border);
+}
+
+body.orion-beta .sticker-modal-close-btn {
+    background: var(--o2-bg-hover);
+    border-color: var(--o2-border-strong);
+    color: var(--o2-text);
+}
+
+body.orion-beta .sticker-pack-card {
+    background: var(--o2-bg-elevated);
+    border-color: var(--o2-border);
+}
+
+body.orion-beta .sticker-explore-search {
+    background: var(--o2-bg-stage);
+    border-color: var(--o2-border-strong);
+    color: var(--o2-text);
+}
+
+body.orion-beta .sticker-accent-btn {
+    background: var(--o2-accent) !important;
+    color: var(--accent-contrast, #ffffff) !important;
+}

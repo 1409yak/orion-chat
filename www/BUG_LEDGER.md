@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Telegram-Style Sticker Collections, Restyled Sticker Menu & Zero-Flicker Tab Switching (v1.2.57):* Restyled the Sticker Settings modal (removed raw white Close Menu bar and pink upload button). Implemented Telegram-style sticker collections (`sticker_packs` + `user_sticker_packs`) supporting up to 30 stickers per pack, clicking any sticker in chat to preview and add its full collection, and an Explore tab to browse/add all community packs. Eliminated tab-switching flicker and split-second loading flashes via synchronous atomic cache swaps, same-chat guards, 120ms debounced cache-miss skeletons, and preserving chat DOM across sidebar/view/browser tab switches.
+
 - *Full-Row Nameplates & Weather/Flags/Aesthetic Collection (v1.2.56):* Replaced cramped username-pill nameplates with full-width member row background banners featuring a left-to-right readability scrim. Introduced a categorized nameplate catalog (6 animated Weather themes, 16 crisp SVG/CSS Country Flags, and 6 Aesthetic banners) with legacy ID mapping and an upgraded categorized live-preview picker.
 
 - *Profile Display Name, SVG Icon Pass & Wide Edit Group Modal (v1.2.55):* Moved Display Name editing from Settings into the user's own Profile modal. Replaced all emoji UI chrome icons (including Settings/Group gear icons) with consistent stroke SVG icons across Standard and Beta views. Stripped underline/color/hover effects from the clickable group header title (retaining `cursor: pointer` only). Redesigned Edit Group into a wider 2-column layout (`max-width: 680px`) with a split footer to minimize scrolling.

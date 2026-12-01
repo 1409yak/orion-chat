@@ -695,7 +695,7 @@
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">1.2.56</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">1.2.57</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <button type="button" id="account-check-update-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 16px;">Check for Updates</button>
@@ -774,12 +774,15 @@
                             <!-- Nameplates injected by JS -->
                         </div>
                     </div>
-                    <!-- Stickers Tab Content -->
-                    <div id="premium-tab-stickers" class="premium-tab-content" style="display: none;">
-                        <h4 style="margin-top: 0;">Your Sticker Collection</h4>
-                        <div class="theme-grid sticker-grid" id="my-stickers-grid">
-                            <!-- Stickers injected by JS -->
+                    <!-- Stickers Tab Content (Restyled Sticker Collections) -->
+                    <div id="premium-tab-stickers" class="premium-tab-content sticker-collections-embedded" style="display: none;">
+                        <div class="sticker-collections-header">
+                            <h3>Sticker Collections</h3>
+                            <button type="button" class="sticker-modal-close-btn" id="close-stickers-tab-modal" aria-label="Close Settings">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                            </button>
                         </div>
+                        <div id="settings-sticker-collections-root" class="sticker-collections-root"></div>
                     </div>
                     <!-- Liquid Glass (Premium) -->
                     <div id="premium-tab-liquidglass" class="premium-tab-content" style="display: none;">
@@ -925,35 +928,58 @@
             </div>
         </div>
     </div>
-    <!-- Sticker Preview Modal -->
-    <div id="sticker-pack-preview-modal" class="modal">
-        <div class="glass-card modal-content" style="width: 460px; max-width: 92vw;">
-            <h3 id="pack-preview-title" style="margin-bottom: 4px; font-size: 18px; text-align: center;">Sticker</h3>
-            <p id="pack-preview-author" style="margin-top: 0; margin-bottom: 10px; font-size: 13px; opacity: 0.7; text-align: center;">Author</p>
-            <div id="sticker-preview-stats" class="sticker-stats-row" style="display: flex; justify-content: center; gap: 10px; margin-bottom: 14px;"></div>
-            
-            <div class="field-group">
-                <div id="pack-preview-stickers-grid" class="theme-grid sticker-grid" style="max-height: 280px; overflow-y: auto; padding: 4px;"></div>
+    <!-- Dedicated Sticker Collections Modal (My Library / My Packs / Explore) -->
+    <div id="sticker-collections-modal" class="modal">
+        <div class="glass-card modal-content sticker-collections-shell">
+            <div class="sticker-collections-header">
+                <h3>Sticker Collections</h3>
+                <button type="button" id="close-sticker-collections-modal" class="sticker-modal-close-btn" aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
             </div>
-            <div class="modal-actions-vertical" style="margin-top: 15px;">
-                <button id="toggle-pack-collection-btn" class="glass-btn-primary">+ Save to My Stickers</button>
-                <button id="delete-sticker-preview-btn" class="glass-btn-secondary with-svg-icon" style="display: none; color: #ff6b6b;"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></span><span>Delete Sticker</span></button>
-                <button id="close-pack-preview-modal" class="glass-btn-secondary">Close</button>
+            <div id="modal-sticker-collections-root" class="sticker-collections-root"></div>
+        </div>
+    </div>
+
+    <!-- Sticker Pack Preview Modal (Telegram-style full collection view) -->
+    <div id="sticker-pack-preview-modal" class="modal">
+        <div class="glass-card modal-content sticker-pack-preview-shell">
+            <div class="sticker-collections-header">
+                <div style="min-width: 0;">
+                    <h3 id="pack-preview-title" style="margin: 0; font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Sticker Collection</h3>
+                    <p id="pack-preview-author" style="margin: 3px 0 0; font-size: 12.5px; opacity: 0.68;"></p>
+                </div>
+                <button type="button" id="close-pack-preview-modal" class="sticker-modal-close-btn" aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+            <div id="sticker-preview-stats" class="sticker-stats-row" style="padding: 12px 22px 0; justify-content: flex-start;"></div>
+            <div class="sticker-pack-preview-body">
+                <div id="pack-preview-stickers-grid" class="sticker-preview-grid"></div>
+            </div>
+            <div class="sticker-pack-preview-footer">
+                <button type="button" id="toggle-pack-collection-btn" class="glass-btn-primary sticker-accent-btn">+ Add Collection to Library</button>
+                <button type="button" id="manage-pack-preview-btn" class="glass-btn-secondary with-svg-icon" style="display: none;">Manage Pack</button>
+                <button type="button" id="delete-sticker-preview-btn" class="glass-btn-secondary with-svg-icon" style="display: none; color: #ff6b6b;"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></span><span>Delete Sticker</span></button>
             </div>
         </div>
     </div>
 
-    <!-- Create Sticker Pack Modal -->
+    <!-- Create Sticker Collection Modal -->
     <div id="create-pack-modal" class="modal">
-        <div class="glass-card modal-content">
-            <h3>Create Sticker Pack</h3>
+        <div class="glass-card modal-content" style="width: 400px; max-width: 92vw;">
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom: 14px;">
+                <h3 style="margin: 0;">New Sticker Collection</h3>
+                <button type="button" id="close-create-pack-modal" class="sticker-modal-close-btn" aria-label="Cancel">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
             <div class="field-group">
-                <label>Pack Name</label>
-                <input type="text" id="new-pack-name-input" placeholder="e.g. Space Memes" autocomplete="off">
+                <label for="new-pack-name-input">Collection Name (max 28 chars)</label>
+                <input type="text" id="new-pack-name-input" maxlength="28" placeholder="e.g. Space Memes" autocomplete="off">
             </div>
             <div class="modal-actions-vertical">
-                <button id="confirm-create-pack-btn" class="glass-btn-primary">Create Pack</button>
-                <button id="close-create-pack-modal" class="glass-btn-secondary">Cancel</button>
+                <button type="button" id="confirm-create-pack-btn" class="glass-btn-primary sticker-accent-btn">Create Collection</button>
             </div>
         </div>
     </div>
