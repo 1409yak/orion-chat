@@ -1,6 +1,6 @@
 {
-  "notes": "Edit your display name right in your Profile, cleaner SVG icons across the app, and a wider, less cramped Edit Group window!",
-  "version": "1.2.55",
-  "checksum": "7db723ae86a79be392f84079fb2d9881d9f7cdca127a44760641bd56397b7287",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.55/bundle.zip"
+  "version": "1.2.56",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.56/bundle.zip",
+  "checksum": "acc83aaf3d826af7ed132cf0d377bc320d7a8cd08d8a72fd9729c7f7abff89c5",
+  "notes": "Redesigned nameplates to span the full member row, plus brand-new Weather, Country Flag, and Aesthetic nameplate collections!"
 }
