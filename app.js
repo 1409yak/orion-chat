@@ -5771,12 +5771,12 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '1.2.60';
+const CURRENT_APP_VERSION = '1.2.61';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 
 async function updateSettingsVersionDisplay() {
     const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.60';
+    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.61';
 
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
@@ -5821,17 +5821,147 @@ async function initCapacitorUpdater() {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
             await window.Capacitor.Plugins.CapacitorUpdater.notifyAppReady();
             console.log('[OTA] notifyAppReady() called successfully.');
+            if (typeof window.pruneInactiveOtaBundles === 'function' && !window._didAutoPruneOtaOnBoot) {
+                window._didAutoPruneOtaOnBoot = true;
+                window.pruneInactiveOtaBundles().catch(() => {});
+            }
             return;
         }
         const updater = await getCapacitorUpdater();
         if (updater && typeof updater.notifyAppReady === 'function') {
             await updater.notifyAppReady();
             console.log('[OTA] notifyAppReady() called successfully.');
+            if (typeof window.pruneInactiveOtaBundles === 'function' && !window._didAutoPruneOtaOnBoot) {
+                window._didAutoPruneOtaOnBoot = true;
+                window.pruneInactiveOtaBundles().catch(() => {});
+            }
         }
     } catch (err) {
         console.warn('[OTA] notifyAppReady() error:', err);
     }
 }
+
+function formatStorageBytes(bytes) {
+    const num = Math.max(0, Number(bytes) || 0);
+    if (num === 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB'];
+    const idx = Math.min(units.length - 1, Math.floor(Math.log(num) / Math.log(1024)));
+    const val = num / Math.pow(1024, idx);
+    return `${idx === 0 ? Math.round(val) : val.toFixed(val >= 100 ? 0 : 1)} ${units[idx]}`;
+}
+
+async function getInactiveOtaBundlesInfo() {
+    try {
+        const updater = await getCapacitorUpdater();
+        if (!updater || typeof updater.list !== 'function') {
+            return { updater: null, inactiveBundles: [], activeId: 'builtin' };
+        }
+        let activeId = 'builtin';
+        let nextId = null;
+        if (typeof updater.current === 'function') {
+            const currentRes = await updater.current();
+            if (currentRes?.bundle?.id) activeId = String(currentRes.bundle.id);
+        }
+        if (typeof updater.getNextBundle === 'function') {
+            try {
+                const nextRes = await updater.getNextBundle();
+                if (nextRes?.id) nextId = String(nextRes.id);
+            } catch (_) {}
+        }
+        const listRes = await updater.list();
+        const bundles = Array.isArray(listRes?.bundles) ? listRes.bundles : [];
+        const inactiveBundles = bundles.filter(b =>
+            b && b.id && b.id !== 'builtin' && b.id !== activeId && b.id !== nextId
+        );
+        return { updater, inactiveBundles, activeId };
+    } catch (err) {
+        console.warn('[Storage] Failed to inspect OTA bundles:', err);
+        return { updater: null, inactiveBundles: [], activeId: 'builtin' };
+    }
+}
+
+window.pruneInactiveOtaBundles = async function() {
+    const { updater, inactiveBundles } = await getInactiveOtaBundlesInfo();
+    if (!updater || typeof updater.delete !== 'function' || inactiveBundles.length === 0) {
+        return 0;
+    }
+    let deletedCount = 0;
+    for (const bundle of inactiveBundles) {
+        try {
+            await updater.delete({ id: bundle.id });
+            deletedCount++;
+        } catch (err) {
+            console.warn('[Storage] Could not prune old bundle:', bundle.id, err);
+        }
+    }
+    if (deletedCount > 0) {
+        console.log(`[Storage] Pruned ${deletedCount} inactive OTA bundle(s).`);
+    }
+    return deletedCount;
+};
+
+window.updateStorageUsageUI = async function() {
+    const sizeEl = document.getElementById('settings-cache-size');
+    if (!sizeEl) return;
+
+    let cachedBytes = 0;
+    try {
+        if (navigator.storage && typeof navigator.storage.estimate === 'function') {
+            const est = await navigator.storage.estimate();
+            const cacheOnly = est?.usageDetails?.caches;
+            cachedBytes = typeof cacheOnly === 'number' ? cacheOnly : Number(est?.usage || 0);
+        }
+    } catch (_) {}
+
+    const { inactiveBundles } = await getInactiveOtaBundlesInfo();
+    const formatted = formatStorageBytes(cachedBytes);
+    if (inactiveBundles.length > 0) {
+        sizeEl.textContent = `${formatted} · ${inactiveBundles.length} old ${inactiveBundles.length === 1 ? 'update' : 'updates'}`;
+    } else {
+        sizeEl.textContent = `${formatted} cached`;
+    }
+};
+
+window.clearOrionCache = async function() {
+    const btn = document.getElementById('btn-clear-cache');
+    const labelSpan = btn?.querySelector('.clear-cache-btn-label');
+    const origText = labelSpan ? labelSpan.textContent : 'Clear Cache';
+    if (btn) btn.disabled = true;
+    if (labelSpan) labelSpan.textContent = 'Clearing...';
+
+    try {
+        // 1. Delete ONLY inactive/old OTA bundles (never current.id or 'builtin')
+        await window.pruneInactiveOtaBundles();
+
+        // 2. Clear Browser Cache Storage entries without unregistering firebase-messaging-sw.js
+        if (window.caches && typeof window.caches.keys === 'function') {
+            const cacheKeys = await window.caches.keys();
+            await Promise.all(cacheKeys.map(key => window.caches.delete(key).catch(() => false)));
+        }
+
+        // 3. Clear inactive in-memory chat caches while preserving currentChatId to prevent flicker
+        if (window.chatMessageCache instanceof Map) {
+            Array.from(window.chatMessageCache.keys()).forEach((cid) => {
+                if (cid !== currentChatId) {
+                    window.chatMessageCache.delete(cid);
+                }
+            });
+        }
+
+        await window.updateStorageUsageUI();
+        if (typeof showNotification === 'function') {
+            showNotification('Cache cleared! Your app, login, and settings were not affected.', 'success');
+        }
+    } catch (err) {
+        console.error('[Storage] Clear cache error:', err);
+        if (typeof showNotification === 'function') {
+            showNotification('Could not finish clearing cache.', 'error');
+        }
+    } finally {
+        if (labelSpan) labelSpan.textContent = origText;
+        if (btn) btn.disabled = false;
+    }
+};
 
 function isNewerVersion(remote, current) {
     if (!remote || !current) return false;
@@ -5938,7 +6068,7 @@ async function checkForUpdates(isManual = false) {
 
         activeOtaManifest = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.60';
+        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.61';
         try {
             if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
                 const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
@@ -13114,6 +13244,8 @@ document.addEventListener('click', (e) => {
             renderStickerOptions();
         } else if (tabId === 'optimisation') {
             syncUiPrefToggles();
+        } else if (tabId === 'storage') {
+            if (typeof window.updateStorageUsageUI === 'function') window.updateStorageUsageUI();
         } else if (tabId === 'account') {
             renderAccountTab();
         } else if (tabId === 'appinfo') {
@@ -13154,6 +13286,14 @@ document.addEventListener('click', (e) => {
     const btnApplyUpdate = document.getElementById('btn-apply-update');
     if (btnApplyUpdate) {
         btnApplyUpdate.onclick = () => applyUpdateAndReload();
+    }
+    const btnClearCache = document.getElementById('btn-clear-cache');
+    if (btnClearCache) {
+        btnClearCache.onclick = () => {
+            if (typeof window.clearOrionCache === 'function') {
+                window.clearOrionCache();
+            }
+        };
     }
     const btnDismissUpdate = document.getElementById('btn-dismiss-update');
     if (btnDismissUpdate) {
@@ -13200,6 +13340,9 @@ document.addEventListener('click', (e) => {
         }
 
         setActivePremiumTab(initialTab);
+        if (typeof window.updateStorageUsageUI === 'function') {
+            window.updateStorageUsageUI();
+        }
     }
 
     // Event listeners for premium nav items

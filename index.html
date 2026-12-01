@@ -736,6 +736,7 @@
                     <div class="premium-nav-item active" data-tab="account">Account &amp; Identity</div>
                     <div class="premium-nav-item" data-tab="notifications">Notifications</div>
                     <div class="premium-nav-item" data-tab="optimisation">Optimisation</div>
+                    <div class="premium-nav-item" data-tab="storage">Storage</div>
                     <div class="premium-nav-item" data-tab="stickers">Stickers</div>
                     <div class="premium-nav-item" data-tab="appinfo">App Info</div>
                 </div>
@@ -754,7 +755,7 @@
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">1.2.60</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">1.2.61</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
@@ -852,13 +853,34 @@
                         <small style="opacity:.55;">These settings are saved on this device.</small>
                     </div>
 
+                    <!-- Storage Category (Safe Cache Cleanup) -->
+                    <div id="premium-tab-storage" class="premium-tab-content" style="display: none;">
+                        <h4 class="storage-section-header" style="margin-top: 0;">
+                            <span class="orion-ui-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="12" x2="2" y2="12"></line><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path><line x1="6" y1="16" x2="6.01" y2="16"></line><line x1="10" y1="16" x2="10.01" y2="16"></line></svg></span>
+                            <span>Storage</span>
+                        </h4>
+                        <div class="setting-card storage-card">
+                            <div class="storage-summary-row">
+                                <div class="storage-summary-label">
+                                    <strong>Cached Data &amp; Old Updates</strong>
+                                    <span id="settings-cache-size" class="storage-cache-size">Calculating...</span>
+                                </div>
+                                <button type="button" id="btn-clear-cache" class="clear-cache-btn">
+                                    <span class="orion-ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg></span>
+                                    <span class="clear-cache-btn-label">Clear Cache</span>
+                                </button>
+                            </div>
+                            <p class="storage-safe-note">Clearing cache removes old update files and temporary data to free up space. This won't affect the app itself—your login, messages, and settings stay completely safe.</p>
+                        </div>
+                    </div>
+
                     <!-- App Info Tab (OTA Updates) -->
                     <div id="premium-tab-appinfo" class="premium-tab-content" style="display: none;">
                         <h4 style="margin-top: 0;">App Info</h4>
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                                 <h5 style="margin: 0; font-size: 16px;">Orion Chat</h5>
-                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">1.2.57</span>
+                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">1.2.61</span>
                             </div>
                             <small style="display: block; margin-bottom: 14px; opacity: 0.75; line-height: 1.45;">
                                 Keep Orion Chat updated with the latest performance enhancements, security fixes, and features over the air.

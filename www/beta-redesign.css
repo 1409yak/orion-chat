@@ -2120,3 +2120,24 @@ body.orion-beta .lb-zoom-btn:hover,
 body.orion-beta .lb-zoom-reset-btn:hover {
     background: rgba(255, 255, 255, 0.1);
 }
+
+body.orion-beta .storage-cache-size {
+    color: var(--o2-text-muted);
+}
+
+body.orion-beta .storage-safe-note {
+    color: var(--o2-text-muted);
+    background: rgba(255, 255, 255, 0.03);
+    border-color: var(--o2-border);
+}
+
+body.orion-beta .clear-cache-btn {
+    background: rgba(248, 113, 113, 0.12);
+    border-color: rgba(248, 113, 113, 0.32);
+    color: #fca5a5;
+}
+
+body.orion-beta .clear-cache-btn:hover:not(:disabled) {
+    background: rgba(248, 113, 113, 0.22);
+    border-color: rgba(248, 113, 113, 0.5);
+}

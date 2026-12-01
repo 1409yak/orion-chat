@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Settings Storage Category & Safe Cache Cleanup (v1.2.61):* Added a Storage section to Settings showing estimated cache usage, a clear notice that clearing cache does not impact the app, and a safe Clear Cache button that removes inactive OTA update bundles, Cache Storage entries, and inactive in-memory caches while preserving login, messages, settings, and the active app version. Added automatic background pruning of old OTA bundles on boot.
+
 - *Photo Lightbox Mouse-Wheel Zoom & Pan (v1.2.60):* Added cursor-centered mouse wheel zoom (1x–5x), click-and-drag panning with drag-close protection, double-click zoom toggle, keyboard (`+`/`-`/`0`) and touch pinch support, and a minimal floating zoom controls pill to the image lightbox.
 
 - *Older Poll Sync & Window-Eviction Fix (v1.2.59):* Fixed older polls loaded from history stopping working by attaching per-chat live `onValue` watchers (`watchPollLive`) and ensuring vote/results handlers read live data. Fixed already-visible messages and polls vanishing back into 'older messages' by checking `snap.exists()` in `onChildRemoved` so `limitToLast(60)` window evictions never remove messages from the DOM or `chatMessageCache`.
