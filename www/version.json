@@ -1,6 +1,6 @@
 {
-  "version": "1.2.60",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.60/bundle.zip",
-  "checksum": "2bf13be4f6d72706058b9b4e3ac315a6af5b271ce3100a083f681b4555c4d743",
-  "notes": "Added smooth mouse-wheel zoom and drag-to-pan when viewing photos!"
+  "version": "1.2.61",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.61/bundle.zip",
+  "checksum": "854252b0e13e7e15fca0d8269ea5d3fd1b6150d5dabf7a6cce56418c898c9eb8",
+  "notes": "Added a Storage section in Settings to safely clear old update files and app cache!"
 }
