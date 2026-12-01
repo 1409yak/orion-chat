@@ -462,6 +462,112 @@ function applyCustomBadge(badgeId) {
     updateCurrentUserBadgeUI();
 }
 
+const ORION_NAMEPLATES = [
+    // Weather
+    { id: 'weather-rain', name: 'Midnight Rain', category: 'weather', desc: 'Stormy slate with drifting rain' },
+    { id: 'weather-snow', name: 'Arctic Snowfall', category: 'weather', desc: 'Frost night with falling snow' },
+    { id: 'weather-storm', name: 'Thunderstorm', category: 'weather', desc: 'Charcoal indigo with lightning shimmer' },
+    { id: 'weather-aurora', name: 'Northern Lights', category: 'weather', desc: 'Flowing emerald-violet aurora' },
+    { id: 'weather-sunset', name: 'Golden Dusk', category: 'weather', desc: 'Twilight violet into warm amber' },
+    { id: 'weather-sakura', name: 'Sakura Breeze', category: 'weather', desc: 'Dusk plum with cherry blossom petals' },
+    // Country Flags
+    { id: 'flag-ie', name: 'Ireland', category: 'flags', desc: 'Irish tricolour banner' },
+    { id: 'flag-ua', name: 'Ukraine', category: 'flags', desc: 'Blue and gold banner' },
+    { id: 'flag-us', name: 'United States', category: 'flags', desc: 'Stars and stripes banner' },
+    { id: 'flag-gb', name: 'United Kingdom', category: 'flags', desc: 'Union Jack banner' },
+    { id: 'flag-jp', name: 'Japan', category: 'flags', desc: 'Rising sun banner' },
+    { id: 'flag-de', name: 'Germany', category: 'flags', desc: 'Black, red and gold banner' },
+    { id: 'flag-fr', name: 'France', category: 'flags', desc: 'French tricolour banner' },
+    { id: 'flag-it', name: 'Italy', category: 'flags', desc: 'Italian tricolour banner' },
+    { id: 'flag-es', name: 'Spain', category: 'flags', desc: 'Spanish red and gold banner' },
+    { id: 'flag-pl', name: 'Poland', category: 'flags', desc: 'White and crimson banner' },
+    { id: 'flag-br', name: 'Brazil', category: 'flags', desc: 'Green, gold and blue banner' },
+    { id: 'flag-ca', name: 'Canada', category: 'flags', desc: 'Maple leaf banner' },
+    { id: 'flag-kr', name: 'South Korea', category: 'flags', desc: 'Taegeukgi banner' },
+    { id: 'flag-in', name: 'India', category: 'flags', desc: 'Saffron, white and green banner' },
+    { id: 'flag-tr', name: 'Turkey', category: 'flags', desc: 'Crescent and star banner' },
+    { id: 'flag-ru', name: 'Russia', category: 'flags', desc: 'White, blue and red banner' },
+    // Aesthetic
+    { id: 'luxe-obsidian', name: 'Obsidian Gold', category: 'aesthetic', desc: 'Matte obsidian with champagne gold' },
+    { id: 'luxe-cyber', name: 'Cyber Neon', category: 'aesthetic', desc: 'Electric cyan and magenta grid' },
+    { id: 'luxe-crimson', name: 'Crimson Ember', category: 'aesthetic', desc: 'Volcanic black with glowing embers' },
+    { id: 'luxe-emerald', name: 'Emerald Velvet', category: 'aesthetic', desc: 'Deep jade with diagonal glass sheen' },
+    { id: 'luxe-nebula', name: 'Deep Nebula', category: 'aesthetic', desc: 'Violet space cloud with starlight' },
+    { id: 'luxe-synthwave', name: 'Synthwave', category: 'aesthetic', desc: 'Retro sunset with scanlines' }
+];
+
+const LEGACY_NAMEPLATE_MAP = {
+    'gold-elite': 'luxe-obsidian',
+    'platinum': 'luxe-obsidian',
+    'diamond': 'weather-snow',
+    'obsidian': 'luxe-obsidian',
+    'titanium': 'luxe-obsidian',
+    'royal-black': 'luxe-obsidian',
+    'crystal-edge': 'weather-snow',
+    'glowing-neon': 'luxe-cyber',
+    'rgb-pulse': 'luxe-synthwave',
+    'electric-blue': 'luxe-cyber',
+    'flame-border': 'luxe-crimson',
+    'frozen-ice': 'weather-snow',
+    'galaxy-flow': 'luxe-nebula',
+    'lightning-strike': 'weather-storm',
+    'sakura-bloom': 'weather-sakura',
+    'forest-vine': 'luxe-emerald',
+    'ocean-wave': 'weather-rain',
+    'autumn-leaves': 'weather-sunset',
+    'snowfall': 'weather-snow',
+    'emerald-nature': 'luxe-emerald',
+    'sunset-glow': 'weather-sunset',
+    'cyberpunk-np': 'luxe-cyber',
+    'hacker-matrix': 'luxe-emerald',
+    'pixel-retro': 'luxe-synthwave',
+    'sci-fi-hud': 'luxe-cyber',
+    'glitch': 'luxe-cyber',
+    'console-gamer': 'luxe-emerald',
+    'space-commander': 'luxe-nebula',
+    'pink-hearts': 'weather-sakura',
+    'soft-pastel': 'weather-sakura',
+    'cat-ears': 'weather-sakura',
+    'starry-dream': 'luxe-nebula',
+    'cloud-nine': 'weather-rain',
+    'bubble-pop': 'weather-rain',
+    'angel-wings': 'weather-snow',
+    'founder': 'luxe-crimson',
+    'og-member': 'luxe-obsidian',
+    'veteran': 'luxe-obsidian',
+    'moderator': 'luxe-cyber',
+    'vip': 'luxe-obsidian',
+    'legendary': 'weather-sunset',
+    'mythic': 'luxe-nebula',
+    'elite-member': 'luxe-cyber'
+};
+
+function resolveNameplateId(rawId) {
+    if (!rawId || rawId === 'none') return null;
+    const mapped = LEGACY_NAMEPLATE_MAP[rawId] || rawId;
+    return ORION_NAMEPLATES.some(n => n.id === mapped) ? mapped : null;
+}
+
+function applyNameplateToElement(el, rawId, isEligible = true) {
+    if (!el) return null;
+    el.classList.remove('has-nameplate');
+    Array.from(el.classList).forEach(cls => {
+        if (cls.startsWith('nameplate-')) el.classList.remove(cls);
+    });
+    el.removeAttribute('data-nameplate');
+
+    const plateId = isEligible ? resolveNameplateId(rawId) : null;
+    if (plateId) {
+        el.setAttribute('data-nameplate', plateId);
+        el.classList.add('has-nameplate', `nameplate-${plateId}`);
+    }
+    return plateId;
+}
+
+window.ORION_NAMEPLATES = ORION_NAMEPLATES;
+window.resolveNameplateId = resolveNameplateId;
+window.applyNameplateToElement = applyNameplateToElement;
+
 function getSenderBadge(msg) {
     const isDM = !currentChatId || !(currentChatData?.isGroup || currentChatData?.isChannel);
     if (isDM) return null; // Never show badges in DMs
@@ -5543,12 +5649,12 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '1.2.55';
+const CURRENT_APP_VERSION = '1.2.56';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 
 async function updateSettingsVersionDisplay() {
     const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.55';
+    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.56';
 
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
@@ -5710,7 +5816,7 @@ async function checkForUpdates(isManual = false) {
 
         activeOtaManifest = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.55';
+        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.56';
         try {
             if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
                 const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
@@ -6641,6 +6747,8 @@ function fetchMyProfile(uid) {
             applyTheme(isPremium ? data.theme : 'default');
         }
         applyCustomBadge(isPremium ? data.customBadge : null);
+        applyNameplateToElement(document.getElementById('open-profile-modal'), data.nameplate, isPremium);
+        applyNameplateToElement(document.querySelector('#profile-modal .profile-header'), data.nameplate, isPremium);
     });
 }
 
@@ -6759,6 +6867,9 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
     const viewTypeElem = document.getElementById('view-user-type');
     viewTypeElem.innerText = viewedDisplayType;
 
+    const uvBannerEl = document.querySelector('#user-view-modal .uv-banner');
+    applyNameplateToElement(uvBannerEl, userData.nameplate, isTargetPremium);
+
     const nameElem = document.getElementById('view-user-name');
     const username = getDisplayName(userData);
     const chatInfo = chatId ? (allChatsStore.get(chatId) || (chatId === currentChatId ? currentChatData : null)) : null;
@@ -6805,7 +6916,7 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
     } else {
         nameElem.innerHTML = `
             <div style="display:flex; flex-direction:column; align-items:center; gap:6px; margin-bottom:15px;">
-                <h2 style="margin:0; font-size:20px;" class="${isTargetPremium && userData.nameplate ? `nameplate-applied ${userData.nameplate}` : ''}">${escapeHTML(username)}</h2>
+                <h2 style="margin:0; font-size:20px;">${escapeHTML(username)}</h2>
                 ${role ? `<span style="background:rgba(255,215,0,0.15); color:#ffd700; padding:4px 10px; border-radius:12px; font-size:12px; font-weight:600; letter-spacing:0.5px;">${role.toUpperCase()}</span>` : ''}
             </div>
         `;
@@ -10685,7 +10796,7 @@ async function renderMembersList(msnap, groupCreatorId) {
             const uData = uSnap.val() || {};
             const isAdmin = uData.isAdmin === true || String(uData.isAdmin).toLowerCase() === "true";
             const isPremium = isAdmin || uData.type === "Premium";
-            const nameplateClass = (isPremium && uData.nameplate) ? `nameplate-applied ${uData.nameplate}` : '';
+            applyNameplateToElement(div, uData.nameplate, isPremium);
             const memberRole = membersMap[member.uid]?.role || member.role || 'member';
             const isCreator = member.uid === groupCreatorId;
             const displayUsername = (getDisplayName(uData) || "Unknown").substring(0, 15);
@@ -10694,9 +10805,9 @@ async function renderMembersList(msnap, groupCreatorId) {
 
             let roleIcon = "";
             if (isCreator || memberRole === 'admin') {
-                roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#ffd700;" title="${isCreator ? 'Creator / Admin' : 'Admin'}">${window.getOrionSvg('crown', 13)}</span>`;
+                roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#ffd700; flex-shrink:0;" title="${isCreator ? 'Creator / Admin' : 'Admin'}">${window.getOrionSvg('crown', 13)}</span>`;
             } else if (memberRole === 'mod') {
-                roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#38ef7d;" title="Moderator">${window.getOrionSvg('shield', 13)}</span>`;
+                roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#38ef7d; flex-shrink:0;" title="Moderator">${window.getOrionSvg('shield', 13)}</span>`;
             }
 
             div.innerHTML = `
@@ -10706,7 +10817,7 @@ async function renderMembersList(msnap, groupCreatorId) {
                         <span class="status-dot ${status === 'online' ? 'online' : ''}"></span>
                     </div>
                     <div style="flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden;">
-                        <span class="${nameplateClass}" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(displayUsername)}</span>${roleIcon}
+                        <span class="member-name" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(displayUsername)}</span>${roleIcon}
                     </div>
                 </div>
             `;
@@ -12442,123 +12553,122 @@ document.addEventListener('click', (e) => {
         applyUiPrefs();
     };
 
-    const nameplateCategories = [
-        {
-            name: "None",
-            nameplates: [
-                { id: 'none', name: 'None' }
-            ]
-        },
-        {
-            name: "Clean Premium",
-            nameplates: [
-                { id: 'gold-elite', name: 'Gold Elite' },
-                { id: 'platinum', name: 'Platinum' },
-                { id: 'diamond', name: 'Diamond' },
-                { id: 'obsidian', name: 'Obsidian' },
-                { id: 'titanium', name: 'Titanium' },
-                { id: 'royal-black', name: 'Royal Black' },
-                { id: 'crystal-edge', name: 'Crystal Edge' }
-            ]
-        },
-        {
-            name: "Animated",
-            nameplates: [
-                { id: 'glowing-neon', name: 'Glowing Neon' },
-                { id: 'rgb-pulse', name: 'RGB Pulse' },
-                { id: 'electric-blue', name: 'Electric Blue' },
-                { id: 'flame-border', name: 'Flame Border' },
-                { id: 'frozen-ice', name: 'Frozen Ice' },
-                { id: 'galaxy-flow', name: 'Galaxy Flow' },
-                { id: 'lightning-strike', name: 'Lightning Strike' }
-            ]
-        },
-        {
-            name: "Nature",
-            nameplates: [
-                { id: 'sakura-bloom', name: 'Sakura Bloom' },
-                { id: 'forest-vine', name: 'Forest Vine' },
-                { id: 'ocean-wave', name: 'Ocean Wave' },
-                { id: 'autumn-leaves', name: 'Autumn Leaves' },
-                { id: 'snowfall', name: 'Snowfall' },
-                { id: 'emerald-nature', name: 'Emerald Nature' },
-                { id: 'sunset-glow', name: 'Sunset Glow' }
-            ]
-        },
-        {
-            name: "Gaming / Tech",
-            nameplates: [
-                { id: 'cyberpunk-np', name: 'Cyberpunk' },
-                { id: 'hacker-matrix', name: 'Hacker Matrix' },
-                { id: 'pixel-retro', name: 'Pixel Retro' },
-                { id: 'sci-fi-hud', name: 'Sci-Fi HUD' },
-                { id: 'glitch', name: 'Glitch' },
-                { id: 'console-gamer', name: 'Console Gamer' },
-                { id: 'space-commander', name: 'Space Commander' }
-            ]
-        },
-        {
-            name: "Cute / Social",
-            nameplates: [
-                { id: 'pink-hearts', name: 'Pink Hearts' },
-                { id: 'soft-pastel', name: 'Soft Pastel' },
-                { id: 'cat-ears', name: 'Cat Ears' },
-                { id: 'starry-dream', name: 'Starry Dream' },
-                { id: 'cloud-nine', name: 'Cloud Nine' },
-                { id: 'bubble-pop', name: 'Bubble Pop' },
-                { id: 'angel-wings', name: 'Angel Wings' }
-            ]
-        },
-        {
-            name: "Status / Rank",
-            nameplates: [
-                { id: 'founder', name: 'Founder' },
-                { id: 'og-member', name: 'OG Member' },
-                { id: 'veteran', name: 'Veteran' },
-                { id: 'moderator', name: 'Moderator' },
-                { id: 'vip', name: 'VIP' },
-                { id: 'legendary', name: 'Legendary' },
-                { id: 'mythic', name: 'Mythic' },
-                { id: 'elite-member', name: 'Elite Member' }
-            ]
-        }
-    ];
+    let activeNameplateFilter = 'all';
 
     async function renderNameplateOptions() {
         const grid = document.getElementById('nameplate-selection-grid');
+        const tabsEl = document.getElementById('nameplate-category-tabs');
+        if (!grid) return;
+
         const snap = await get(ref(db, `users/${auth.currentUser.uid}/nameplate`));
-        const currentNameplate = snap.val() || 'none'; // Default to 'none'
-        
-        grid.innerHTML = ''; // Clear only after fetching to prevent flicker
+        const currentNameplate = resolveNameplateId(snap.val()) || 'none';
 
-        nameplateCategories.forEach(cat => {
-            const header = document.createElement('h5');
-            header.innerText = cat.name;
-            header.style.gridColumn = '1 / -1';
-            header.style.margin = '15px 0 5px 0';
-            header.style.opacity = '0.6';
-            grid.appendChild(header);
+        const myName = (window.currentUsername || getDisplayName(window.currentUserData || {}) || 'You').substring(0, 15);
+        const myPfpRaw = window.currentUserData?.profilePic;
+        const myPfp = myPfpRaw ? window.toDisplayableDriveImageUrl(myPfpRaw) : '';
+        const myAvatarHtml = myPfp
+            ? `<img src="${escapeHTML(myPfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">`
+            : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`;
 
-            cat.nameplates.forEach(nameplate => {
+        const filterDefs = [
+            { id: 'all', label: 'All' },
+            { id: 'weather', label: 'Weather' },
+            { id: 'flags', label: 'Flags' },
+            { id: 'aesthetic', label: 'Aesthetic' }
+        ];
+
+        if (tabsEl) {
+            tabsEl.innerHTML = '';
+            filterDefs.forEach(f => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `nameplate-filter-pill ${activeNameplateFilter === f.id ? 'active' : ''}`;
+                btn.textContent = f.label;
+                btn.onclick = () => {
+                    activeNameplateFilter = f.id;
+                    renderNameplateOptions();
+                };
+                tabsEl.appendChild(btn);
+            });
+
+            const clearBtn = document.createElement('button');
+            clearBtn.type = 'button';
+            clearBtn.className = `nameplate-filter-pill nameplate-clear-pill ${currentNameplate === 'none' ? 'active' : ''}`;
+            clearBtn.textContent = 'None (Clear)';
+            clearBtn.onclick = async () => {
+                await update(ref(db, `users/${auth.currentUser.uid}`), { nameplate: null });
+                renderNameplateOptions();
+                if (typeof showNotification === 'function') showNotification('Nameplate cleared', 'info');
+            };
+            tabsEl.appendChild(clearBtn);
+        }
+
+        grid.innerHTML = '';
+
+        const catLabels = { weather: 'Weather', flags: 'Country Flags', aesthetic: 'Aesthetic' };
+        const categoriesToShow = activeNameplateFilter === 'all'
+            ? ['weather', 'flags', 'aesthetic']
+            : [activeNameplateFilter];
+
+        categoriesToShow.forEach(catKey => {
+            const items = ORION_NAMEPLATES.filter(n => n.category === catKey);
+            if (!items.length) return;
+
+            if (activeNameplateFilter === 'all') {
+                const header = document.createElement('h5');
+                header.className = 'nameplate-section-heading';
+                header.textContent = catLabels[catKey] || catKey;
+                grid.appendChild(header);
+            }
+
+            items.forEach(plate => {
+                const isActive = currentNameplate === plate.id;
+                const isLocked = !isCurrentUserPremium;
+
                 const card = document.createElement('div');
-                const isLocked = nameplate.id !== 'none' && !isCurrentUserPremium;
-                card.className = `nameplate-card ${currentNameplate === nameplate.id ? 'active' : ''} ${isLocked ? 'is-locked' : ''}`;
-                const lockHtml = isLocked ? `<span class="cosmetic-lock-badge" title="Orion Premium">${window.getOrionSvg('lock', 13)}</span>` : '';
-                card.innerHTML = `${lockHtml}<div><span class="nameplate-preview nameplate-applied ${nameplate.id}">${nameplate.name}</span></div>`;
+                card.className = `nameplate-card nameplate-picker-card ${isActive ? 'active' : ''} ${isLocked ? 'is-locked' : ''}`;
+
+                const checkHtml = isActive
+                    ? `<span class="nameplate-active-check" title="Equipped">${window.getOrionSvg('check', 13)}</span>`
+                    : '';
+                const lockHtml = isLocked
+                    ? `<span class="cosmetic-lock-badge" title="Orion Premium">${window.getOrionSvg('lock', 13)}</span>`
+                    : '';
+
+                card.innerHTML = `
+                    ${lockHtml}
+                    ${checkHtml}
+                    <div class="member-row has-nameplate nameplate-${plate.id} nameplate-live-preview" data-nameplate="${plate.id}">
+                        <div class="member-item-content">
+                            <div class="member-avatar-container">
+                                ${myAvatarHtml}
+                                <span class="status-dot online"></span>
+                            </div>
+                            <div style="flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden;">
+                                <span class="member-name" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(myName)}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="nameplate-card-meta">
+                        <span class="nameplate-card-title">${escapeHTML(plate.name)}</span>
+                        ${isActive ? '<span class="nameplate-equipped-tag">Equipped</span>' : ''}
+                    </div>
+                `;
+
                 card.onclick = async () => {
-                    // Paywall check: Free users see locked preview; clicking triggers upgrade modal
                     if (isLocked) {
                         showNotification("Custom Nameplates are an Orion Premium feature. Support Orion to unlock!", "info");
                         document.getElementById('payment-modal').style.display = 'flex';
                         return;
                     }
-                    const selectedId = nameplate.id === 'none' ? null : nameplate.id; // Store null for 'none'
-                    await update(ref(db, `users/${auth.currentUser.uid}`), { nameplate: selectedId });
+                    await update(ref(db, `users/${auth.currentUser.uid}`), { nameplate: plate.id });
                     renderNameplateOptions();
                 };
+
                 grid.appendChild(card);
             });
         });
+
         twemoji.parse(grid);
     }
 
@@ -13270,11 +13380,14 @@ async function openGroupInfoModal(chatId, chatData) {
             const uData = uSnap.val() || {};
             const displayName = getDisplayName(uData);
             const isGlobalAdmin = uData.role === 'admin' || uData.isAdmin === true || String(uData.isAdmin).toLowerCase() === "true";
+            const isPremium = isGlobalAdmin || uData.type === 'Premium';
             return {
                 uid,
                 displayName: displayName,
                 username: displayName || uData.username || '',
                 profilePic: uData.profilePic,
+                nameplate: uData.nameplate || null,
+                isPremium,
                 role: membersMap[uid]?.role || 'member',
                 isCreator: uid === chatData.creatorId,
                 isGlobalAdmin,
@@ -13298,8 +13411,8 @@ async function openGroupInfoModal(chatId, chatData) {
             const roleInfo = getGroupRoleInfo(m.role);
             const badgeHtml = (roleInfo && roleInfo.badge) ? `<span class="custom-user-badge" style="border-color: ${roleInfo.color}55; color: ${roleInfo.color};">${formatRoleBadgeHtml(roleInfo, 11)}</span>` : '';
             const row = document.createElement('div');
-            row.className = 'member-item';
-            row.style.cssText = 'display: flex; align-items: center; padding: 10px 12px; gap: 12px; cursor: pointer; border-radius: 12px; transition: background 0.2s;';
+            row.className = 'member-item group-info-member-row';
+            applyNameplateToElement(row, m.nameplate, m.isPremium);
             const memberPic = m.profilePic ? window.toDisplayableDriveImageUrl(m.profilePic) : '';
             row.innerHTML = `
                 <div class="member-avatar-container" style="position: relative; width: 36px; height: 36px; flex-shrink: 0;">
@@ -13308,7 +13421,7 @@ async function openGroupInfoModal(chatId, chatData) {
                 </div>
                 <div style="flex: 1; min-width: 0; display: flex; flex-direction: column;">
                     <div style="display: flex; align-items: center; gap: 6px; overflow: hidden;">
-                        <span style="font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(m.displayName)}</span>
+                        <span class="member-name" style="font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(m.displayName)}</span>
                         ${badgeHtml}
                     </div>
                     ${m.isCreator ? '<span style="font-size: 11px; color: #ffd700; font-weight: 600;">Group Creator</span>' : (m.role === 'admin' ? '<span style="font-size: 11px; color: #ff4d6d; font-weight: 600;">Admin</span>' : '')}

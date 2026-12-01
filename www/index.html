@@ -695,7 +695,7 @@
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">1.2.55</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">1.2.56</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <button type="button" id="account-check-update-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 16px;">Check for Updates</button>
@@ -768,8 +768,9 @@
                     </div>
                     <!-- New Nameplates Tab Content -->
                     <div id="premium-tab-nameplates" class="premium-tab-content" style="display: none;">
-                        <h4 style="margin-top: 0;">Select a Nameplate</h4>
-                        <div class="theme-grid" id="nameplate-selection-grid"> <!-- Reusing theme-grid for layout -->
+                        <h4 style="margin-top: 0; margin-bottom: 10px;">Select a Nameplate</h4>
+                        <div id="nameplate-category-tabs" class="nameplate-filter-bar"></div>
+                        <div class="nameplate-picker-grid" id="nameplate-selection-grid">
                             <!-- Nameplates injected by JS -->
                         </div>
                     </div>

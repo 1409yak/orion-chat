@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Full-Row Nameplates & Weather/Flags/Aesthetic Collection (v1.2.56):* Replaced cramped username-pill nameplates with full-width member row background banners featuring a left-to-right readability scrim. Introduced a categorized nameplate catalog (6 animated Weather themes, 16 crisp SVG/CSS Country Flags, and 6 Aesthetic banners) with legacy ID mapping and an upgraded categorized live-preview picker.
+
 - *Profile Display Name, SVG Icon Pass & Wide Edit Group Modal (v1.2.55):* Moved Display Name editing from Settings into the user's own Profile modal. Replaced all emoji UI chrome icons (including Settings/Group gear icons) with consistent stroke SVG icons across Standard and Beta views. Stripped underline/color/hover effects from the clickable group header title (retaining `cursor: pointer` only). Redesigned Edit Group into a wider 2-column layout (`max-width: 680px`) with a split footer to minimize scrolling.
 
 - *Group Picture Save & Drive Image Rendering Fix (v1.2.54):* Fixed 'Failed to save group changes' after Drive upload by aligning `uploadMediaToDrive` with `doPost` JSON fields, stripping `undefined` properties before Firebase writes, verifying `database.rules.json` group write permissions, and normalizing Drive image URLs (`lh3.googleusercontent.com/d/...` with `thumbnail` fallback) so avatars, group pics, and stickers always render.

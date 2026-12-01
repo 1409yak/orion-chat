@@ -431,7 +431,7 @@ body.orion-beta .sidebar-top-bar {
     background: transparent;
 }
 
-body.orion-beta .sidebar-top-bar .user-profile-btn {
+body.orion-beta .sidebar-top-bar .user-profile-btn:not(.has-nameplate) {
     margin: 0;
     padding: 4px 6px;
     border: none;
@@ -441,8 +441,22 @@ body.orion-beta .sidebar-top-bar .user-profile-btn {
     gap: 8px;
 }
 
-body.orion-beta .sidebar-top-bar .user-profile-btn:hover {
+body.orion-beta .sidebar-top-bar .user-profile-btn.has-nameplate {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 11px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: none;
+    gap: 8px;
+}
+
+body.orion-beta .sidebar-top-bar .user-profile-btn:not(.has-nameplate):hover {
     background: var(--o2-bg-hover);
+    transform: none;
+}
+
+body.orion-beta .sidebar-top-bar .user-profile-btn.has-nameplate:hover {
+    border-color: rgba(255, 255, 255, 0.28);
     transform: none;
 }
 
@@ -1516,15 +1530,28 @@ body.orion-beta #chat-members-sidebar .section-header {
     color: var(--o2-text-muted);
 }
 
-body.orion-beta .member-item {
+body.orion-beta .member-item:not(.has-nameplate) {
     margin: 1px 8px;
     padding: 7px 10px;
     border-radius: 9px;
     border-bottom: none;
 }
 
-body.orion-beta .member-item:hover {
+body.orion-beta .member-item.has-nameplate,
+body.orion-beta .member-row.has-nameplate {
+    margin: 3px 6px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+body.orion-beta .member-item:not(.has-nameplate):hover {
     background: var(--o2-bg-hover);
+}
+
+body.orion-beta .member-item.has-nameplate:hover,
+body.orion-beta .member-row.has-nameplate:hover {
+    border-color: rgba(255, 255, 255, 0.28);
 }
 
 body.orion-beta .member-avatar-img,
@@ -2003,4 +2030,13 @@ body.orion-beta .o2-command-item-left {
     display: flex;
     align-items: center;
     gap: 10px;
+}
+
+body.orion-beta .user-profile-btn.has-nameplate .o2-settings-gear-btn {
+    color: rgba(255, 255, 255, 0.88);
+}
+
+body.orion-beta .nameplate-filter-pill.active {
+    background: color-mix(in srgb, var(--o2-accent) 32%, rgba(255, 255, 255, 0.12));
+    border-color: var(--o2-accent);
 }

@@ -3077,8 +3077,9 @@ img.emoji {
 
 /* --- PC ONLY HOVER EFFECTS --- */
 @media (hover: hover) {
-    .user-profile-btn:hover { background: rgba(255,255,255,0.2); transform: translateY(-2px); }
-    .member-item:hover { background: var(--glass-bg-subtle); }
+    .user-profile-btn:not(.has-nameplate):hover { background: rgba(255,255,255,0.2); transform: translateY(-2px); }
+    .user-profile-btn.has-nameplate:hover { transform: translateY(-2px); border-color: rgba(255,255,255,0.28); }
+    .member-item:not(.has-nameplate):hover { background: var(--glass-bg-subtle); }
     .send-icon-btn:hover { transform: scale(1.1); filter: brightness(1.2); }
     .chat-link:hover { background: rgba(255,255,255,0.06); }
     .glass-btn-primary:hover { opacity: 0.9; transform: translateY(-2px); box-shadow: 0 4px 15px rgba(112, 0, 255, 0.4); }
@@ -3096,7 +3097,6 @@ img.emoji {
     .back-btn:hover { transform: translateX(-5px); opacity: 0.8; }
     .tag:hover { filter: brightness(1.2); transform: translateY(-1px); }
     .chat-embedded-image:hover { transform: scale(1.02); }
-    .nameplate-applied:hover { transform: scale(1.05); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); z-index: 5; }
     
     button:not(.emoji-trigger-btn):active { transform: scale(0.98); }
 }
@@ -3143,13 +3143,13 @@ img.emoji {
     grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
 }
 
-.theme-card, .nameplate-card { 
+.theme-card { 
     aspect-ratio: 1; border-radius: 12px; border: 2px solid var(--glass-border); 
     cursor: pointer; display: flex; align-items: center; justify-content: center; 
     font-size: 12px; font-weight: 600; text-align: center; transition: 0.2s; 
 }
-.theme-card:hover, .nameplate-card:hover { transform: scale(1.05); border-color: #ffd700; }
-.theme-card.active, .nameplate-card.active { border-color: #ffd700; background: rgba(255,215,0,0.1); }
+.theme-card:hover { transform: scale(1.05); border-color: #ffd700; }
+.theme-card.active { border-color: #ffd700; background: rgba(255,215,0,0.1); }
 
 /* --- THEME ANIMATIONS --- */
 #toggle-premium-sidebar { display: none; }
@@ -3587,330 +3587,533 @@ body.theme-high-contrast .input-wrapper { border: 2px solid #fff; background: #0
 }
 .info-icon:hover { opacity: 0.8; }
 
-.nameplate-applied {
-    font-weight: 800 !important;
-    padding: 4px 14px;
-    border-radius: 10px;
-    display: inline-block;
-    font-size: 16px;
-    letter-spacing: 0.5px;
-    backdrop-filter: blur(12px) saturate(180%);
-    -webkit-backdrop-filter: blur(12px) saturate(180%);
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
-    border: 1px solid rgba(255, 255, 255, 0.2) !important;
-    text-transform: capitalize;
-    margin: 4px 0;
+/* =====================================================================
+   FULL-ROW MEMBER NAMEPLATES — WEATHER, COUNTRY FLAGS & AESTHETIC
+   ===================================================================== */
+
+.member-item.has-nameplate,
+.member-row.has-nameplate {
     position: relative;
     overflow: hidden;
+    border-radius: 10px;
+    padding: 6px 10px;
+    margin: 3px 6px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    isolation: isolate;
+    transition: transform 0.15s ease, border-color 0.15s ease;
 }
 
-.nameplate-applied::after {
+.group-info-member-row {
+    display: flex;
+    align-items: center;
+    padding: 10px 12px;
+    gap: 12px;
+    cursor: pointer;
+    border-radius: 12px;
+    transition: background 0.2s ease, transform 0.15s ease, border-color 0.15s ease;
+}
+.group-info-member-row.has-nameplate {
+    padding: 8px 12px;
+    margin: 4px 0;
+}
+
+/* Keep avatar, username, status dot, and crown crisp above background layers */
+.member-item.has-nameplate > *,
+.member-row.has-nameplate > * {
+    position: relative;
+    z-index: 2;
+}
+
+/* Smooth left-to-right readability scrim so text is always crisp on the left and art shines on the right */
+.member-item.has-nameplate::before,
+.member-row.has-nameplate::before {
     content: "";
     position: absolute;
-    top: -50%; left: 0;
-    width: 20%; height: 200%;
-    background: rgba(255, 255, 255, 0.2);
-    animation: shimmer 3s infinite;
-    will-change: transform;
+    inset: 0;
+    z-index: 1;
+    background: linear-gradient(90deg, rgba(12, 13, 19, 0.78) 0%, rgba(12, 13, 19, 0.44) 55%, rgba(12, 13, 19, 0.14) 100%);
+    pointer-events: none;
 }
 
-@keyframes shimmer {
-    0%   { transform: translateX(-300%) rotate(30deg); }
-    20%  { transform: translateX(600%) rotate(30deg); }
-    100% { transform: translateX(600%) rotate(30deg); }
-}
-
-/* Clean Premium Category */
-.gold-elite {
-    color: #ffd700 !important;
-    text-shadow: 0 0 12px rgba(255, 215, 0, 0.5);
-    background: linear-gradient(135deg, rgba(255, 215, 0, 0.25), rgba(255, 165, 0, 0.1));
-    box-shadow: 0 0 20px rgba(255, 215, 0, 0.2);
-}
-
-.platinum {
-    color: #e5e4e2 !important;
-    text-shadow: 0 0 12px rgba(229, 228, 226, 0.5);
-    background: linear-gradient(135deg, rgba(229, 228, 226, 0.25), rgba(160, 160, 160, 0.1));
-    box-shadow: 0 0 20px rgba(229, 228, 226, 0.2);
-}
-
-.diamond {
-    color: #b9f2ff !important;
-    text-shadow: 0 0 10px rgba(185, 242, 255, 0.8);
-    background: linear-gradient(135deg, rgba(185, 242, 255, 0.3), rgba(255, 255, 255, 0.1));
-    border-color: #b9f2ff !important;
-}
-
-.obsidian {
-    color: #e0e0e0 !important;
-    background: linear-gradient(135deg, #1a1a1a, #333);
-    border-color: #444 !important;
-    box-shadow: 0 0 15px rgba(0, 0, 0, 0.5);
-}
-
-.titanium {
-    color: #d5d5d5 !important;
-    background: linear-gradient(135deg, #7b7b7b, #bdbdbd);
-    text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
-}
-
-.royal-black {
-    color: #ffd700 !important;
-    background: #000;
-    border: 1px solid #ffd700 !important;
-    box-shadow: inset 0 0 10px rgba(255, 215, 0, 0.3);
-}
-
-.crystal-edge {
-    color: #fff !important;
-    background: rgba(255, 255, 255, 0.1);
-    border: 1px solid rgba(255, 255, 255, 0.6) !important;
-    backdrop-filter: blur(8px);
-}
-
-/* Animated Category */
-.glowing-neon {
+.member-item.has-nameplate .member-name,
+.member-row.has-nameplate .member-name {
     color: #ffffff !important;
-    text-shadow: 0 0 5px #00f2ff, 0 0 15px #00f2ff, 0 0 30px #00f2ff;
-    background: rgba(0, 242, 255, 0.2);
-    border: 1px solid rgba(0, 242, 255, 0.5) !important;
-    animation: neon-pulse 1.5s infinite alternate;
+    font-weight: 600;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
 }
 
-.electric-blue {
-    color: #00d4ff !important;
-    text-shadow: 0 0 10px #00d4ff;
-    border-color: #00d4ff !important;
-    animation: neon-pulse 2s infinite alternate-reverse;
+@media (hover: hover) {
+    .member-item.has-nameplate:hover,
+    .member-row.has-nameplate:hover {
+        border-color: rgba(255, 255, 255, 0.28);
+        transform: translateY(-1px);
+    }
 }
 
-.lightning-strike {
-    color: #fff !important;
-    text-shadow: 0 0 5px #fff, 0 0 15px #fff, 0 0 25px #ffd700, 0 0 40px #ffd700;
-    background: rgba(255, 215, 0, 0.15);
-    border: 1px solid rgba(255, 215, 0, 0.5) !important;
-    animation: lightning-flicker 4s linear infinite;
+/* Bottom-left Profile Dock Nameplate (subtle background banner) */
+.user-profile-btn.has-nameplate,
+body.liquid-glass .user-profile-btn.has-nameplate {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.user-profile-btn.has-nameplate > * {
+    position: relative;
+    z-index: 2;
+}
+.user-profile-btn.has-nameplate::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: linear-gradient(90deg, rgba(12, 13, 19, 0.84) 0%, rgba(12, 13, 19, 0.58) 58%, rgba(12, 13, 19, 0.28) 100%);
+    pointer-events: none;
+}
+.user-profile-btn.has-nameplate #current-user-name,
+.user-profile-btn.has-nameplate #my-status-text,
+.user-profile-btn.has-nameplate .chevron {
+    color: #ffffff !important;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+}
+.user-profile-btn.has-nameplate #my-status-text {
+    opacity: 0.85 !important;
 }
 
-@keyframes lightning-flicker {
-    0%, 18%, 22%, 25%, 53%, 57%, 100% { opacity: 1; }
-    20%, 24%, 55% { opacity: 0.3; }
+/* Own Profile Modal Header Banner */
+.profile-header.has-nameplate {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    border-radius: 16px;
+    padding: 18px 16px 14px;
+    margin-bottom: 20px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.profile-header.has-nameplate > * {
+    position: relative;
+    z-index: 2;
+}
+.profile-header.has-nameplate::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: linear-gradient(90deg, rgba(12, 13, 19, 0.66) 0%, rgba(12, 13, 19, 0.34) 55%, rgba(12, 13, 19, 0.14) 100%);
+    pointer-events: none;
+}
+.profile-header.has-nameplate h3 {
+    color: #ffffff !important;
+    margin-bottom: 0;
+    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
+}
+.profile-header.has-nameplate .avatar-lg {
+    margin-bottom: 10px;
+    border-color: rgba(255, 255, 255, 0.35);
 }
 
-.flame-border {
-    color: #ff4b2b !important;
-    background: rgba(255, 75, 43, 0.15);
-    border-color: #ff416c !important;
-    text-shadow: 0 0 8px #ff4b2b;
+/* Profile View Modal Top Banner */
+.uv-banner.has-nameplate {
+    animation: none;
+    background-size: auto;
+    isolation: isolate;
+}
+.uv-banner.has-nameplate::before {
+    width: auto;
+    height: auto;
+    border-radius: 0;
+    inset: 0;
+    z-index: 1;
+    background: linear-gradient(180deg, rgba(12, 13, 19, 0.1) 0%, rgba(14, 14, 26, 0.52) 100%);
+    pointer-events: none;
 }
 
-.frozen-ice {
-    color: #a5f3fc !important;
-    background: rgba(165, 243, 252, 0.2);
-    border-color: #fff !important;
-    text-shadow: 0 0 5px #fff;
+/* Shared decorative layer slot (::after sits at z-index: 0 beneath the ::before scrim) */
+.has-nameplate::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
 }
 
-.galaxy-flow {
-    background: linear-gradient(90deg, #ff00ff, #7000ff, #00d4ff, #ff00ff);
-    background-size: 300% 100%;
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    animation: aurora-bg 5s linear infinite;
-    border-color: rgba(255, 255, 255, 0.2) !important;
+/* --- KEYFRAMES (GPU-lightweight transform / background-position only) --- */
+@keyframes orion-rain-fall {
+    0% { background-position: 0 0; }
+    100% { background-position: -28px 40px; }
+}
+@keyframes orion-snow-fall {
+    0% { background-position: 0 0, 12px 10px; }
+    100% { background-position: 10px 36px, -8px 24px; }
+}
+@keyframes orion-storm-flash {
+    0%, 72%, 78%, 83%, 100% { opacity: 0.18; }
+    74%, 80% { opacity: 0.95; }
+}
+@keyframes orion-aurora-drift {
+    0% { background-position: 0% 50%; }
+    100% { background-position: 100% 50%; }
+}
+@keyframes orion-sakura-drift {
+    0% { background-position: 0 0, 16px 8px; }
+    100% { background-position: -32px 32px, -16px 40px; }
 }
 
-/* Nature Category */
-.sakura-bloom { color: #ffb7c5 !important; background: rgba(255, 183, 197, 0.25); border-color: #ffb7c5 !important; }
-.forest-vine { color: #d8f3dc !important; background: #2d6a4f; border-color: #95d5b2 !important; }
-.ocean-wave { color: #0077b6 !important; background: #90e0ef; border-color: #00b4d8 !important; }
-.sunset-glow { background: linear-gradient(to right, #ff5f6d, #ffc371); color: #fff !important; border: none !important; }
-.snowfall { 
-    color: #fff !important; 
-    background: rgba(255, 255, 255, 0.1); 
-    border-color: #a5f3fc !important; 
-    text-shadow: 0 0 8px #fff;
-    animation: neon-pulse 2s infinite alternate;
+/* =====================================================================
+   CATEGORY 1: WEATHER (6)
+   ===================================================================== */
+.has-nameplate.nameplate-weather-rain {
+    background: linear-gradient(115deg, #0f172a 0%, #1e3a5f 56%, #38bdf8 100%);
 }
-.autumn-leaves { 
-    color: #ff9e00 !important; 
-    background: rgba(188, 108, 37, 0.2); 
-    border-color: #ff9e00 !important;
-    text-shadow: 0 0 5px rgba(255, 158, 0, 0.5);
-}
-.emerald-nature { 
-    color: #00ff88 !important; 
-    background: rgba(45, 106, 79, 0.2); 
-    border-color: #00ff88 !important; 
-    box-shadow: 0 0 10px rgba(0, 255, 136, 0.2);
-    animation: neon-pulse 3s infinite alternate;
+.has-nameplate.nameplate-weather-rain::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='40' viewBox='0 0 28 40'%3E%3Cline x1='10' y1='2' x2='5' y2='16' stroke='rgba(186,230,253,0.34)' stroke-width='1.1' stroke-linecap='round'/%3E%3Cline x1='24' y1='18' x2='19' y2='32' stroke='rgba(224,242,254,0.24)' stroke-width='1' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-size: 28px 40px;
+    animation: orion-rain-fall 1.6s linear infinite;
+    opacity: 0.85;
 }
 
-/* Tech/Gaming Category */
-.hacker-matrix {
-    color: #00ff00 !important;
-    background: #000;
-    font-family: 'Courier New', monospace;
-    border-color: #00ff00 !important;
-    text-shadow: 0 0 5px #00ff00;
+.has-nameplate.nameplate-weather-snow {
+    background: linear-gradient(115deg, #0f172a 0%, #1e40af 58%, #bae6fd 100%);
+}
+.has-nameplate.nameplate-weather-snow::after {
+    background-image:
+        radial-gradient(circle, rgba(255, 255, 255, 0.88) 1.3px, transparent 1.8px),
+        radial-gradient(circle, rgba(224, 242, 254, 0.65) 1px, transparent 1.5px);
+    background-size: 36px 36px, 24px 24px;
+    background-position: 0 0, 12px 10px;
+    animation: orion-snow-fall 4.5s linear infinite;
 }
 
-.glitch {
-    color: #fff !important;
-    text-shadow: 2px 0 #ff00ff, -2px 0 #00ffff;
-    background: rgba(255, 255, 255, 0.1);
-    border-color: #fff !important;
+.has-nameplate.nameplate-weather-storm {
+    background: linear-gradient(115deg, #0b0c18 0%, #312e81 58%, #6366f1 100%);
+}
+.has-nameplate.nameplate-weather-storm::after {
+    background:
+        radial-gradient(circle at 88% 35%, rgba(224, 231, 255, 0.62) 0%, rgba(129, 140, 248, 0.25) 30%, transparent 62%),
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 48'%3E%3Cpath d='M98 4 L90 22 L97 22 L88 44 L104 19 L96 19 Z' fill='rgba(255,255,255,0.28)'/%3E%3C/svg%3E") right center / 120px 100% no-repeat;
+    animation: orion-storm-flash 5.2s ease-in-out infinite;
 }
 
-.pixel-retro {
-    image-rendering: pixelated;
-    background: #5a189a;
-    color: #ff9e00 !important;
-    border: 2px solid #ff9e00 !important;
+.has-nameplate.nameplate-weather-aurora {
+    background: linear-gradient(120deg, #042f2e 0%, #10b981 36%, #06b6d4 66%, #8b5cf6 100%);
+    background-size: 220% 220%;
+    animation: orion-aurora-drift 9s ease-in-out infinite alternate;
 }
-.sci-fi-hud { 
-    color: #00f2ff !important; 
-    background: rgba(0, 242, 255, 0.05); 
-    border: 1px solid #00f2ff !important; 
-    font-family: 'Courier New', monospace; 
-    clip-path: polygon(0 0, 90% 0, 100% 30%, 100% 100%, 10% 100%, 0 70%);
+.has-nameplate.nameplate-weather-aurora::after {
+    background: linear-gradient(100deg, transparent 28%, rgba(167, 243, 208, 0.24) 58%, rgba(196, 181, 253, 0.24) 84%, transparent 100%);
+}
+
+.has-nameplate.nameplate-weather-sunset {
+    background: linear-gradient(115deg, #1e1b4b 0%, #be185d 56%, #f59e0b 100%);
+}
+.has-nameplate.nameplate-weather-sunset::after {
+    background: radial-gradient(circle at 86% 62%, rgba(253, 224, 71, 0.42) 0%, rgba(251, 146, 60, 0.18) 34%, transparent 66%);
+}
+
+.has-nameplate.nameplate-weather-sakura {
+    background: linear-gradient(115deg, #2e1065 0%, #be185d 56%, #fbcfe8 100%);
+}
+.has-nameplate.nameplate-weather-sakura::after {
+    background-image:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cellipse cx='10' cy='10' rx='3.2' ry='1.6' transform='rotate(-25 10 10)' fill='rgba(255,228,242,0.55)'/%3E%3Cellipse cx='24' cy='22' rx='2.6' ry='1.3' transform='rotate(20 24 22)' fill='rgba(251,207,232,0.45)'/%3E%3C/svg%3E"),
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40' viewBox='0 0 40 40'%3E%3Cellipse cx='22' cy='12' rx='2.8' ry='1.4' transform='rotate(-40 22 12)' fill='rgba(255,241,247,0.42)'/%3E%3C/svg%3E");
+    background-size: 32px 32px, 40px 40px;
+    background-position: 0 0, 16px 8px;
+    animation: orion-sakura-drift 6.5s linear infinite;
+}
+
+/* =====================================================================
+   CATEGORY 2: COUNTRY FLAGS (16) — Crisp inline SVG / CSS Banners
+   ===================================================================== */
+.has-nameplate[class*="nameplate-flag-"]::after {
+    left: 22%;
+    background-position: right center;
+    background-size: cover;
+    background-repeat: no-repeat;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.85) 18%, #000 32%);
+    mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.85) 18%, #000 32%);
+}
+
+.has-nameplate.nameplate-flag-ie { background: #0c3b24; }
+.has-nameplate.nameplate-flag-ie::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 60' preserveAspectRatio='none'%3E%3Crect width='54' height='60' fill='%23169B62'/%3E%3Crect x='54' width='53' height='60' fill='%23FFFFFF'/%3E%3Crect x='107' width='53' height='60' fill='%23FF883E'/%3E%3C/svg%3E");
+}
+
+.has-nameplate.nameplate-flag-ua { background: #004388; }
+.has-nameplate.nameplate-flag-ua::after {
+    background-image: linear-gradient(180deg, #005BBB 0% 50%, #FFD500 50% 100%);
+}
+
+.has-nameplate.nameplate-flag-us { background: #222244; }
+.has-nameplate.nameplate-flag-us::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 60' preserveAspectRatio='none'%3E%3Crect width='160' height='60' fill='%23FFFFFF'/%3E%3Cg fill='%23B22234'%3E%3Crect y='0' width='160' height='4.62'/%3E%3Crect y='9.23' width='160' height='4.62'/%3E%3Crect y='18.46' width='160' height='4.62'/%3E%3Crect y='27.69' width='160' height='4.62'/%3E%3Crect y='36.92' width='160' height='4.62'/%3E%3Crect y='46.15' width='160' height='4.62'/%3E%3Crect y='55.38' width='160' height='4.62'/%3E%3C/g%3E%3Crect width='66' height='32.31' fill='%233C3B6E'/%3E%3Cg fill='%23FFFFFF'%3E%3Ccircle cx='12' cy='7' r='1.8'/%3E%3Ccircle cx='24' cy='7' r='1.8'/%3E%3Ccircle cx='36' cy='7' r='1.8'/%3E%3Ccircle cx='48' cy='7' r='1.8'/%3E%3Ccircle cx='58' cy='7' r='1.8'/%3E%3Ccircle cx='18' cy='16' r='1.8'/%3E%3Ccircle cx='30' cy='16' r='1.8'/%3E%3Ccircle cx='42' cy='16' r='1.8'/%3E%3Ccircle cx='54' cy='16' r='1.8'/%3E%3Ccircle cx='12' cy='25' r='1.8'/%3E%3Ccircle cx='24' cy='25' r='1.8'/%3E%3Ccircle cx='36' cy='25' r='1.8'/%3E%3Ccircle cx='48' cy='25' r='1.8'/%3E%3Ccircle cx='58' cy='25' r='1.8'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.has-nameplate.nameplate-flag-gb { background: #011950; }
+.has-nameplate.nameplate-flag-gb::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 60' preserveAspectRatio='none'%3E%3Crect width='160' height='60' fill='%23012169'/%3E%3Cpath d='M0 0 L160 60 M160 0 L0 60' stroke='%23FFFFFF' stroke-width='11'/%3E%3Cpath d='M0 0 L160 60 M160 0 L0 60' stroke='%23C8102E' stroke-width='5'/%3E%3Crect x='70' width='20' height='60' fill='%23FFFFFF'/%3E%3Crect y='20' width='160' height='20' fill='%23FFFFFF'/%3E%3Crect x='74' width='12' height='60' fill='%23C8102E'/%3E%3Crect y='24' width='160' height='12' fill='%23C8102E'/%3E%3C/svg%3E");
+}
+
+.has-nameplate.nameplate-flag-jp { background: #1e293b; }
+.has-nameplate.nameplate-flag-jp::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 60'%3E%3Crect width='160' height='60' fill='%23FFFFFF'/%3E%3Ccircle cx='88' cy='30' r='16' fill='%23BC002D'/%3E%3C/svg%3E");
+}
+
+.has-nameplate.nameplate-flag-de { background: #111111; }
+.has-nameplate.nameplate-flag-de::after {
+    background-image: linear-gradient(180deg, #09090b 0% 33.3%, #DD0000 33.3% 66.6%, #FFCE00 66.6% 100%);
+}
+
+.has-nameplate.nameplate-flag-fr { background: #003570; }
+.has-nameplate.nameplate-flag-fr::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 60' preserveAspectRatio='none'%3E%3Crect width='54' height='60' fill='%230055A4'/%3E%3Crect x='54' width='53' height='60' fill='%23FFFFFF'/%3E%3Crect x='107' width='53' height='60' fill='%23EF4135'/%3E%3C/svg%3E");
+}
+
+.has-nameplate.nameplate-flag-it { background: #005c2c; }
+.has-nameplate.nameplate-flag-it::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 60' preserveAspectRatio='none'%3E%3Crect width='54' height='60' fill='%23009246'/%3E%3Crect x='54' width='53' height='60' fill='%23FFFFFF'/%3E%3Crect x='107' width='53' height='60' fill='%23CE2B37'/%3E%3C/svg%3E");
+}
+
+.has-nameplate.nameplate-flag-es { background: #7f1015; }
+.has-nameplate.nameplate-flag-es::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 60' preserveAspectRatio='none'%3E%3Crect width='160' height='15' fill='%23AA151B'/%3E%3Crect y='15' width='160' height='30' fill='%23F1BF00'/%3E%3Crect y='45' width='160' height='15' fill='%23AA151B'/%3E%3Cg transform='translate(58,19)'%3E%3Crect x='2' y='4' width='12' height='14' rx='3' fill='%23AA151B' stroke='%2392400E' stroke-width='1.2'/%3E%3Crect x='4' y='0' width='8' height='4' rx='1' fill='%23D97706'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.has-nameplate.nameplate-flag-pl { background: #334155; }
+.has-nameplate.nameplate-flag-pl::after {
+    background-image: linear-gradient(180deg, #FFFFFF 0% 50%, #DC143C 50% 100%);
+}
+
+.has-nameplate.nameplate-flag-br { background: #006124; }
+.has-nameplate.nameplate-flag-br::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 60'%3E%3Crect width='160' height='60' fill='%23009C3B'/%3E%3Cpolygon points='88,6 144,30 88,54 32,30' fill='%23FFDF00'/%3E%3Ccircle cx='88' cy='30' r='13' fill='%23002776'/%3E%3Cpath d='M75 28 Q88 23 101 32' stroke='%23FFFFFF' stroke-width='2.4' fill='none'/%3E%3C/svg%3E");
+}
+
+.has-nameplate.nameplate-flag-ca { background: #880e0e; }
+.has-nameplate.nameplate-flag-ca::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 60'%3E%3Crect width='38' height='60' fill='%23FF0000'/%3E%3Crect x='38' width='84' height='60' fill='%23FFFFFF'/%3E%3Crect x='122' width='38' height='60' fill='%23FF0000'/%3E%3Cpath d='M80 11 L83.5 21 L91.5 18.5 L88.5 26.5 L97 27.5 L93.5 32.5 L96.5 36.5 L86.5 37.5 L87.5 44.5 L81.5 43.5 L80.8 50.5 L79.2 50.5 L78.5 43.5 L72.5 44.5 L73.5 37.5 L63.5 36.5 L66.5 32.5 L63 27.5 L71.5 26.5 L68.5 18.5 L76.5 21 Z' fill='%23FF0000'/%3E%3C/svg%3E");
+}
+
+.has-nameplate.nameplate-flag-kr { background: #1f2937; }
+.has-nameplate.nameplate-flag-kr::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 60'%3E%3Crect width='160' height='60' fill='%23FFFFFF'/%3E%3Cg transform='translate(88,30)'%3E%3Ccircle r='13' fill='%230047A0'/%3E%3Cpath d='M-13 0 A13 13 0 0 1 13 0 A6.5 6.5 0 0 1 0 0 A6.5 6.5 0 0 0 -13 0 Z' fill='%23CD2E3A'/%3E%3C/g%3E%3Cg stroke='%23111111' stroke-width='2.2'%3E%3Cpath d='M52 15 L60 9 M54.5 18.5 L62.5 12.5 M57 22 L65 16'/%3E%3Cpath d='M116 9 L124 15 M113.5 12.5 L121.5 18.5 M111 16 L119 22'/%3E%3Cpath d='M52 45 L60 51 M54.5 41.5 L62.5 47.5 M57 38 L65 44'/%3E%3Cpath d='M116 51 L124 45 M113.5 47.5 L121.5 41.5 M111 44 L119 38'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.has-nameplate.nameplate-flag-in { background: #1e293b; }
+.has-nameplate.nameplate-flag-in::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 60'%3E%3Crect width='160' height='20' fill='%23FF9933'/%3E%3Crect y='20' width='160' height='20' fill='%23FFFFFF'/%3E%3Crect y='40' width='160' height='20' fill='%23138808'/%3E%3Ccircle cx='88' cy='30' r='7.8' fill='none' stroke='%23000080' stroke-width='1.4'/%3E%3Ccircle cx='88' cy='30' r='1.6' fill='%23000080'/%3E%3Cg stroke='%23000080' stroke-width='0.9'%3E%3Cline x1='88' y1='22.2' x2='88' y2='37.8'/%3E%3Cline x1='80.2' y1='30' x2='95.8' y2='30'/%3E%3Cline x1='82.5' y1='24.5' x2='93.5' y2='35.5'/%3E%3Cline x1='93.5' y1='24.5' x2='82.5' y2='35.5'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.has-nameplate.nameplate-flag-tr { background: #8f060e; }
+.has-nameplate.nameplate-flag-tr::after {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 60'%3E%3Crect width='160' height='60' fill='%23E30A17'/%3E%3Ccircle cx='74' cy='30' r='13' fill='%23FFFFFF'/%3E%3Ccircle cx='77.5' cy='30' r='10.4' fill='%23E30A17'/%3E%3Cpolygon points='98,23 99.8,28.1 105.2,28.1 100.8,31.2 102.5,36.3 98,33.2 93.5,36.3 95.2,31.2 90.8,28.1 96.2,28.1' fill='%23FFFFFF'/%3E%3C/svg%3E");
+}
+
+.has-nameplate.nameplate-flag-ru { background: #172554; }
+.has-nameplate.nameplate-flag-ru::after {
+    background-image: linear-gradient(180deg, #FFFFFF 0% 33.3%, #0039A6 33.3% 66.6%, #D52B1E 66.6% 100%);
+}
+
+/* =====================================================================
+   CATEGORY 3: AESTHETIC (6)
+   ===================================================================== */
+.has-nameplate.nameplate-luxe-obsidian {
+    background: linear-gradient(115deg, #111218 0%, #1a1b24 54%, #453518 82%, #d4af37 100%);
+    border-color: rgba(212, 175, 55, 0.45) !important;
+}
+.has-nameplate.nameplate-luxe-obsidian::after {
+    background: linear-gradient(125deg, transparent 42%, rgba(250, 224, 138, 0.28) 68%, rgba(212, 175, 55, 0.34) 86%, transparent 100%);
+}
+
+.has-nameplate.nameplate-luxe-cyber {
+    background: linear-gradient(115deg, #090d1f 0%, #0f172a 42%, #06b6d4 78%, #ec4899 100%);
+    border-color: rgba(34, 211, 238, 0.35) !important;
+}
+.has-nameplate.nameplate-luxe-cyber::after {
+    background-image:
+        linear-gradient(rgba(34, 211, 238, 0.22) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(236, 72, 153, 0.2) 1px, transparent 1px);
+    background-size: 16px 12px;
+    -webkit-mask-image: linear-gradient(90deg, transparent 22%, #000 72%);
+    mask-image: linear-gradient(90deg, transparent 22%, #000 72%);
+}
+
+.has-nameplate.nameplate-luxe-crimson {
+    background: linear-gradient(115deg, #0b090a 0%, #450a0a 52%, #dc2626 84%, #fb7185 100%);
+    border-color: rgba(248, 113, 113, 0.32) !important;
+}
+.has-nameplate.nameplate-luxe-crimson::after {
+    background-image:
+        radial-gradient(circle at 84% 28%, rgba(253, 186, 116, 0.72) 1.4px, transparent 2.5px),
+        radial-gradient(circle at 72% 72%, rgba(251, 113, 133, 0.7) 1.5px, transparent 2.8px),
+        radial-gradient(circle at 92% 64%, rgba(254, 215, 170, 0.75) 1.1px, transparent 2.2px),
+        radial-gradient(circle at 80% 50%, rgba(239, 68, 68, 0.35) 0%, transparent 45%);
+}
+
+.has-nameplate.nameplate-luxe-emerald {
+    background: linear-gradient(115deg, #041d15 0%, #064e3b 52%, #10b981 100%);
+    border-color: rgba(52, 211, 153, 0.32) !important;
+}
+.has-nameplate.nameplate-luxe-emerald::after {
+    background: linear-gradient(125deg, transparent 36%, rgba(167, 243, 208, 0.24) 56%, transparent 74%);
+}
+
+.has-nameplate.nameplate-luxe-nebula {
+    background: linear-gradient(115deg, #0b081b 0%, #312e81 50%, #7c3aed 82%, #c084fc 100%);
+    border-color: rgba(192, 132, 252, 0.32) !important;
+}
+.has-nameplate.nameplate-luxe-nebula::after {
+    background-image:
+        radial-gradient(circle at 74% 26%, rgba(255, 255, 255, 0.92) 1px, transparent 1.6px),
+        radial-gradient(circle at 88% 42%, rgba(243, 232, 255, 0.85) 1.4px, transparent 2.1px),
+        radial-gradient(circle at 66% 68%, rgba(255, 255, 255, 0.75) 1px, transparent 1.5px),
+        radial-gradient(circle at 93% 76%, rgba(233, 213, 255, 0.85) 1.2px, transparent 1.9px),
+        radial-gradient(circle at 80% 70%, rgba(255, 255, 255, 0.7) 0.9px, transparent 1.4px);
+}
+
+.has-nameplate.nameplate-luxe-synthwave {
+    background: linear-gradient(115deg, #1a0933 0%, #6d28d9 48%, #ec4899 82%, #fb923c 100%);
+    border-color: rgba(244, 114, 182, 0.34) !important;
+}
+.has-nameplate.nameplate-luxe-synthwave::after {
+    background-image: repeating-linear-gradient(0deg, transparent 0 3px, rgba(0, 0, 0, 0.26) 3px 4px);
+    -webkit-mask-image: linear-gradient(90deg, transparent 28%, #000 72%);
+    mask-image: linear-gradient(90deg, transparent 28%, #000 72%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .has-nameplate,
+    .has-nameplate::before,
+    .has-nameplate::after {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
+/* =====================================================================
+   UPGRADED NAMEPLATE PICKER UI (Category Pills + Live Full-Row Previews)
+   ===================================================================== */
+.nameplate-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+    align-items: center;
+}
+
+.nameplate-filter-pill {
+    padding: 6px 13px;
+    border-radius: 999px;
+    border: 1px solid var(--glass-border);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+    font-family: inherit;
+}
+.nameplate-filter-pill:hover {
+    background: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.28);
+}
+.nameplate-filter-pill.active {
+    background: color-mix(in srgb, var(--accent, #7000ff) 32%, rgba(255, 255, 255, 0.12));
+    border-color: var(--accent, #7000ff);
+    color: #ffffff;
+}
+.nameplate-clear-pill {
+    margin-left: auto;
+    opacity: 0.85;
+}
+.nameplate-clear-pill.active {
+    background: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 255, 255, 0.45);
+    opacity: 1;
+}
+
+.nameplate-picker-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 12px;
+}
+
+.nameplate-section-heading {
+    grid-column: 1 / -1;
+    margin: 10px 0 2px;
+    font-size: 11px;
     text-transform: uppercase;
     letter-spacing: 1px;
-}
-.console-gamer { 
-    color: #107c10 !important; 
-    background: #000; 
-    border: 2px solid #107c10 !important; 
-    font-weight: 900 !important;
-    box-shadow: inset 0 0 5px #107c10;
-}
-.space-commander { 
-    color: #fff !important; 
-    background: linear-gradient(135deg, #1e3a8a, #581c87); 
-    border-color: #c084fc !important;
-    box-shadow: 0 0 15px rgba(192, 132, 252, 0.3);
+    opacity: 0.65;
 }
 
-/* Cute/Social Category */
-.pink-hearts { 
-    color: #ff007f !important; 
-    background: rgba(255, 192, 203, 0.3); 
-    border-color: #ff007f !important; 
-    text-shadow: 0 0 5px #ff007f;
+.nameplate-picker-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 8px;
+    border-radius: 13px;
+    border: 1.5px solid var(--glass-border);
+    background: rgba(255, 255, 255, 0.04);
+    cursor: pointer;
+    transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
 }
-.soft-pastel { 
-    color: #fff !important; 
-    background: linear-gradient(135deg, #a5b4fc, #f9a8d4); 
-    border: none !important;
-    animation: aurora-bg 6s ease infinite;
+.nameplate-picker-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(255, 255, 255, 0.35);
+    background: rgba(255, 255, 255, 0.08);
 }
-.cat-ears { 
-    color: #f472b6 !important; 
-    background: #fff; 
-    border: 1.5px solid #f472b6 !important;
-    box-shadow: 0 4px 10px rgba(244, 114, 182, 0.2);
-}
-.starry-dream { 
-    color: #fef08a !important; 
-    background: #1e1b4b; 
-    border-color: #fef08a !important; 
-    text-shadow: 0 0 8px #fef08a;
-}
-.cloud-nine { 
-    color: #0ea5e9 !important; 
-    background: #fff; 
-    border-radius: 20px !important;
-    box-shadow: 0 4px 15px rgba(14, 165, 233, 0.2);
-}
-.bubble-pop { 
-    color: #fff !important; 
-    background: radial-gradient(circle, #38bdf8, #0ea5e9); 
-    border: none !important;
-    box-shadow: 0 5px 15px rgba(56, 189, 248, 0.4);
-}
-.angel-wings { 
-    color: #fff !important; 
-    text-shadow: 0 0 10px #fff; 
-    background: rgba(255, 255, 255, 0.1); 
-    border-color: #fff !important;
-    animation: neon-pulse 4s infinite alternate;
+.nameplate-picker-card.active {
+    border-color: #ffd700;
+    background: rgba(255, 215, 0, 0.09);
+    box-shadow: 0 0 0 1px rgba(255, 215, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.25);
 }
 
-/* Status / Rank Category */
-.founder {
-    color: #ff4b2b !important;
-    background: rgba(255, 75, 43, 0.1);
-    border: 2px solid #ff4b2b !important;
-    font-weight: 900 !important;
+.nameplate-live-preview {
+    margin: 0 !important;
+    width: 100%;
+    box-sizing: border-box;
+    pointer-events: none;
+}
+
+.nameplate-card-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 0 3px;
+}
+.nameplate-card-title {
+    font-size: 12px;
+    font-weight: 600;
+    opacity: 0.9;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.nameplate-equipped-tag {
+    font-size: 10px;
+    font-weight: 700;
+    color: #ffd700;
     text-transform: uppercase;
-    letter-spacing: 1px;
+    letter-spacing: 0.5px;
+    flex-shrink: 0;
 }
-.vip {
-    color: #ffd700 !important;
-    background: rgba(255, 215, 0, 0.1);
-    border: 1px solid #ffd700 !important;
-    text-transform: uppercase;
-}
-.moderator { color: #00d4ff !important; border-color: #00d4ff !important; background: rgba(0, 212, 255, 0.1); }
-.og-member { 
-    color: #fbbf24 !important; 
-    background: #78350f; 
-    border-color: #fbbf24 !important; 
-    font-style: italic;
-}
-.veteran { 
-    color: #94a3b8 !important; 
-    background: #1e293b; 
-    border: 2px solid #64748b !important;
-}
-.legendary { 
-    color: #fff !important; 
-    background: linear-gradient(90deg, #d97706, #fbbf24, #d97706); 
-    background-size: 200% 100%; 
-    animation: aurora-bg 3s linear infinite; 
-    border: 1px solid #f59e0b !important;
-}
-.mythic { 
-    color: #fff !important; 
-    background: linear-gradient(90deg, #7000ff, #d946ef, #7000ff); 
-    background-size: 200% 100%; 
-    animation: aurora-bg 3s linear infinite; 
-    border: 1px solid #a21caf !important;
-}
-.elite-member { 
-    color: #00d4ff !important; 
-    background: rgba(0, 0, 0, 0.3); 
-    border: 2px solid #00d4ff !important;
-    box-shadow: inset 0 0 10px rgba(0, 212, 255, 0.2);
-}
-.rgb-pulse {
-    animation: rgb-text-pulse 3s infinite linear;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.2) !important;
-    text-shadow: 0 0 8px rgba(255, 255, 255, 0.3);
-}
-
-/* Tech Category */
-.cyberpunk-np {
-    color: #000 !important;
-    background: #fcee0a;
-    border: 1px solid #00f2ff !important;
-    box-shadow: 3px 3px 0px #00f2ff;
-    text-transform: uppercase;
-    font-style: italic;
-    padding: 8px 18px;
-    clip-path: polygon(5% 0%, 100% 0%, 95% 100%, 0% 100%);
-}
-
-@keyframes neon-pulse {
-    from { opacity: 0.8; text-shadow: 0 0 5px #00f2ff; }
-    to { opacity: 1; text-shadow: 0 0 12px #00f2ff, 0 0 20px #00f2ff; }
-}
-
-@keyframes rgb-text-pulse {
-    0% { color: #ff0000; } 33% { color: #00ff00; } 66% { color: #0000ff; } 100% { color: #ff0000; }
+.nameplate-active-check {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #ffd700;
+    color: #0b0c12;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 6;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
 }
 
 /* --- CONFIRMATION MODAL --- */
@@ -4661,7 +4864,7 @@ body.liquid-glass .glass-input-area {
     border-top: 1px solid rgba(255, 255, 255, 0.07);
     box-shadow: none;
 }
-body.liquid-glass .user-profile-btn,
+body.liquid-glass .user-profile-btn:not(.has-nameplate),
 body.liquid-glass .glass-btn-secondary,
 body.liquid-glass .glider-track,
 body.liquid-glass .members-btn,
@@ -5471,9 +5674,16 @@ body:not(.liquid-glass):not(.theme-liquid-glass):not(.orion-beta) .group-header 
     padding: 8px 12px;
 }
 
-body:not(.liquid-glass):not(.theme-liquid-glass):not(.orion-beta) .user-profile-btn {
+body:not(.liquid-glass):not(.theme-liquid-glass):not(.orion-beta) .user-profile-btn:not(.has-nameplate) {
     background: rgba(255, 255, 255, 0.03);
     border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 10px;
+    box-shadow: none;
+    margin: 12px 14px;
+    padding: 10px 14px;
+}
+
+body:not(.liquid-glass):not(.theme-liquid-glass):not(.orion-beta) .user-profile-btn.has-nameplate {
     border-radius: 10px;
     box-shadow: none;
     margin: 12px 14px;
