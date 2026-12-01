@@ -2141,3 +2141,19 @@ body.orion-beta .clear-cache-btn:hover:not(:disabled) {
     background: rgba(248, 113, 113, 0.22);
     border-color: rgba(248, 113, 113, 0.5);
 }
+
+/* Hide Liquid Glass toggles when Orion 2.0 [BETA] is active */
+body.orion-beta #lg-theme-row,
+body.orion-beta #lg-anim-row,
+body.orion-beta .orion-lg-setting-row {
+    display: none !important;
+}
+
+@media (max-width: 768px) {
+    body.orion-beta #toggle-premium-sidebar,
+    body.orion-beta .premium-sidebar-toggle {
+        background: rgba(255, 255, 255, 0.06);
+        border: 1px solid var(--o2-border-strong);
+        color: var(--o2-text);
+    }
+}

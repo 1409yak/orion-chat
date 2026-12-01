@@ -5771,12 +5771,12 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '1.2.61';
+const CURRENT_APP_VERSION = '1.2.62';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 
 async function updateSettingsVersionDisplay() {
     const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.61';
+    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.62';
 
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
@@ -6068,7 +6068,7 @@ async function checkForUpdates(isManual = false) {
 
         activeOtaManifest = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.61';
+        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.62';
         try {
             if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
                 const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
@@ -13244,6 +13244,7 @@ document.addEventListener('click', (e) => {
             renderStickerOptions();
         } else if (tabId === 'optimisation') {
             syncUiPrefToggles();
+            if (typeof window.syncBetaRedesignCard === 'function') window.syncBetaRedesignCard();
         } else if (tabId === 'storage') {
             if (typeof window.updateStorageUsageUI === 'function') window.updateStorageUsageUI();
         } else if (tabId === 'account') {
@@ -13340,6 +13341,9 @@ document.addEventListener('click', (e) => {
         }
 
         setActivePremiumTab(initialTab);
+        if (typeof window.syncBetaRedesignCard === 'function') {
+            window.syncBetaRedesignCard();
+        }
         if (typeof window.updateStorageUsageUI === 'function') {
             window.updateStorageUsageUI();
         }
@@ -13517,42 +13521,42 @@ document.addEventListener('click', (e) => {
                 applyUiPrefs();
             };
         }
+    }
 
-        const betaToggle = document.getElementById('toggle-beta-redesign');
-        if (betaToggle) {
-            betaToggle.onchange = () => {
-                if (!window.canAccessBetaRedesign(window.currentUserData)) {
-                    betaToggle.checked = false;
-                    if (typeof window.syncBetaRedesignCard === 'function') window.syncBetaRedesignCard();
-                    showNotification("Orion 2.0 Beta Redesign requires Premium.", "info");
-                    return;
-                }
-                const next = betaToggle.checked;
-                const wasCustomView = document.body.classList.contains('o2-view-customization');
-                localStorage.setItem('orion_beta_ui', next ? 'true' : 'false');
-                if (typeof window.applyBetaRedesignState === 'function') window.applyBetaRedesignState(next);
-                showNotification(
-                    next ? "Orion 2.0 Beta Redesign enabled." : "Switched back to Classic Orion view.",
-                    "success"
-                );
-                if (typeof window.openCustomizationHub === 'function') {
-                    if (next) {
-                        closeAnimatedModal(document.getElementById('customization-modal'));
-                        window.openCustomizationHub('appearance');
-                    } else if (wasCustomView) {
-                        window.openCustomizationHub('appearance');
-                    }
-                }
-            };
-        }
+    // Orion 2.0 Beta Redesign toggle & unlock handlers inside Settings
+    const betaToggleEl = document.getElementById('toggle-beta-redesign');
+    if (betaToggleEl) {
+        betaToggleEl.onchange = () => {
+            if (!window.canAccessBetaRedesign(window.currentUserData)) {
+                betaToggleEl.checked = false;
+                if (typeof window.syncBetaRedesignCard === 'function') window.syncBetaRedesignCard();
+                showNotification("Orion 2.0 Beta Redesign requires Premium.", "info");
+                return;
+            }
+            const next = betaToggleEl.checked;
+            localStorage.setItem('orion_beta_ui', next ? 'true' : 'false');
+            if (typeof window.applyBetaRedesignState === 'function') window.applyBetaRedesignState(next);
+            showNotification(
+                next ? "Orion 2.0 Beta Redesign enabled." : "Switched back to Classic Orion view.",
+                "success"
+            );
+            // If Customization is open in background or re-opened later, keep Liquid Glass rows in sync
+            const o2Body = document.getElementById('o2-customization-body');
+            const modalBody = document.getElementById('customization-modal-body');
+            if (next && document.body.classList.contains('o2-view-customization') && o2Body) {
+                renderCustomizationHub(o2Body, activeCustomizationSubTab);
+            } else if (!next && modalBody && document.getElementById('customization-modal')?.style.display === 'flex') {
+                renderCustomizationHub(modalBody, activeCustomizationSubTab);
+            }
+        };
+    }
 
-        const betaUnlockBtn = document.getElementById('beta-unlock-btn');
-        if (betaUnlockBtn) {
-            betaUnlockBtn.onclick = () => {
-                const paymentModal = document.getElementById('payment-modal');
-                if (paymentModal) paymentModal.style.display = 'flex';
-            };
-        }
+    const betaUnlockBtnEl = document.getElementById('beta-unlock-btn');
+    if (betaUnlockBtnEl) {
+        betaUnlockBtnEl.onclick = () => {
+            const paymentModal = document.getElementById('payment-modal');
+            if (paymentModal) paymentModal.style.display = 'flex';
+        };
     }
 
     let activeCustomizationSubTab = 'appearance';
@@ -13561,7 +13565,7 @@ document.addEventListener('click', (e) => {
         if (!targetBodyEl) return;
         activeCustomizationSubTab = subTab === 'nameplates' ? 'nameplates' : 'appearance';
 
-        // Clear inactive Customization host so IDs (theme grid, nameplate grid, beta card, toggles) never duplicate in DOM
+        // Clear inactive Customization host so IDs (theme grid, nameplate grid, toggles) never duplicate in DOM
         const o2Body = document.getElementById('o2-customization-body');
         const modalBody = document.getElementById('customization-modal-body');
         if (o2Body && o2Body !== targetBodyEl) o2Body.innerHTML = '';
@@ -13582,39 +13586,12 @@ document.addEventListener('click', (e) => {
             return;
         }
 
-        targetBodyEl.innerHTML = `
-            <div class="customization-section">
-                <h4 style="margin-top: 0; margin-bottom: 12px;">Interface &amp; Effects</h4>
-                <div id="beta-redesign-card" class="setting-card beta-redesign-card" style="margin-bottom: 14px;">
-                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px;">
-                        <div style="display: flex; align-items: center; gap: 8px;">
-                            <h5 style="margin: 0;">Orion 2.0 Beta Redesign</h5>
-                            <span id="beta-lock-badge" class="beta-lock-badge" title="Premium Feature">PRO</span>
-                        </div>
-                        <span class="beta-status-pill">BETA</span>
-                    </div>
-                    <small style="display: block; margin-bottom: 12px; opacity: 0.8;">
-                        Modern 3-column workstation layout with navigation rail, Friends hub, docked input bar, and Cmd+K Quick Switcher.
-                    </small>
-                    <div id="beta-access-unlocked" class="setting-row" style="margin-bottom: 0; padding: 10px 12px;">
-                        <div class="setting-text">
-                            <strong>Enable Orion 2.0 UI</strong>
-                            <p style="margin: 2px 0 0 0;">Switch smoothly between the classic interface and the new workspace.</p>
-                        </div>
-                        <label class="switch">
-                            <input type="checkbox" id="toggle-beta-redesign" aria-label="Enable Orion 2.0 Beta Redesign">
-                            <span class="switch-slider"></span>
-                        </label>
-                    </div>
-                    <div id="beta-access-locked" class="beta-locked-notice" style="display: none;">
-                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
-                            <span>Available for Orion Premium members.</span>
-                            <button type="button" id="beta-unlock-btn" class="glass-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Unlock Premium</button>
-                        </div>
-                    </div>
-                </div>
+        const isBetaActive = document.body.classList.contains('orion-beta');
 
-                <div class="setting-row">
+        targetBodyEl.innerHTML = `
+            <div id="lg-customization-section" class="customization-section orion-lg-setting-row" style="${isBetaActive ? 'display: none;' : ''} margin-bottom: 22px;">
+                <h4 style="margin-top: 0; margin-bottom: 12px;">Interface &amp; Effects</h4>
+                <div id="lg-theme-row" class="setting-row orion-lg-setting-row">
                     <div class="setting-text">
                         <strong>Liquid Glass theme</strong>
                         <p>Translucent frosted glass over an animated background. Turn off for a simpler Minimalist look.</p>
@@ -13625,7 +13602,7 @@ document.addEventListener('click', (e) => {
                     </label>
                 </div>
 
-                <div class="setting-row" id="lg-anim-row">
+                <div class="setting-row orion-lg-setting-row" id="lg-anim-row">
                     <div class="setting-text">
                         <strong>Animate glass highlights</strong>
                         <p>Soft moving sheen across the backdrop. Turn off to keep the backdrop still.</p>
@@ -13637,7 +13614,7 @@ document.addEventListener('click', (e) => {
                 </div>
             </div>
 
-            <div class="customization-section" style="margin-top: 22px;">
+            <div class="customization-section">
                 <h4 style="margin-top: 0; margin-bottom: 4px;">Chat Wallpaper</h4>
                 <small style="opacity: 0.72; display: block; margin-bottom: 12px;">Subtle backdrop texture behind your conversation feed.</small>
                 <div id="wallpaper-selection-grid" class="wallpaper-grid"></div>

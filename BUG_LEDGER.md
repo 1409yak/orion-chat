@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Subtle Weather Nameplates, Beta Settings Cleanup & Styled Hide Menu Button (v1.2.62):* Toned down Midnight Rain and weather nameplate animation speed/opacity. Hid Liquid Glass and Animate Glass Highlights toggles while Orion 2.0 Beta is active. Moved the Orion 2.0 Beta toggle back into Settings. Hid the unstyled `< Hide Menu` button on desktop and restyled it cleanly for mobile.
+
 - *Settings Storage Category & Safe Cache Cleanup (v1.2.61):* Added a Storage section to Settings showing estimated cache usage, a clear notice that clearing cache does not impact the app, and a safe Clear Cache button that removes inactive OTA update bundles, Cache Storage entries, and inactive in-memory caches while preserving login, messages, settings, and the active app version. Added automatic background pruning of old OTA bundles on boot.
 
 - *Photo Lightbox Mouse-Wheel Zoom & Pan (v1.2.60):* Added cursor-centered mouse wheel zoom (1x–5x), click-and-drag panning with drag-close protection, double-click zoom toggle, keyboard (`+`/`-`/`0`) and touch pinch support, and a minimal floating zoom controls pill to the image lightbox.

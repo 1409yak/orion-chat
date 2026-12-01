@@ -3173,7 +3173,15 @@ img.emoji {
 .theme-card.active { border-color: #ffd700; background: rgba(255,215,0,0.1); }
 
 /* --- THEME ANIMATIONS --- */
-#toggle-premium-sidebar { display: none; }
+#toggle-premium-sidebar,
+.premium-sidebar-toggle { display: none !important; }
+
+@media (min-width: 769px) {
+    #toggle-premium-sidebar,
+    .premium-sidebar-toggle {
+        display: none !important;
+    }
+}
 
 @media (max-width: 768px) {
     .premium-layout {
@@ -3214,29 +3222,35 @@ img.emoji {
         transition: gap 0.4s ease;
     }
 
-    #toggle-premium-sidebar { 
+    #toggle-premium-sidebar,
+    .premium-sidebar-toggle { 
         display: inline-flex !important; 
         align-items: center;
         gap: 6px;
-        background: rgba(255, 255, 255, 0.07); 
-        border: 1px solid rgba(255, 255, 255, 0.14); 
-        color: var(--text, #ffffff); 
-        border-radius: 10px; 
-        padding: 7px 12px; 
-        margin-bottom: 12px; 
-        font-size: 12px; 
-        font-weight: 600; 
-        cursor: pointer;
-        align-self: flex-start;
         width: auto;
+        padding: 7px 14px; 
+        margin-bottom: 12px; 
+        border-radius: 8px; 
+        background: rgba(255, 255, 255, 0.06); 
+        border: 1px solid rgba(255, 255, 255, 0.12); 
+        color: rgba(255, 255, 255, 0.9); 
+        font-size: 13px; 
+        font-weight: 500; 
+        cursor: pointer;
+        -webkit-appearance: none;
+        appearance: none;
+        align-self: flex-start;
         user-select: none;
         flex-shrink: 0;
         transition: background 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
     }
-    #toggle-premium-sidebar:hover {
-        background: rgba(255, 255, 255, 0.15);
+    #toggle-premium-sidebar:hover,
+    .premium-sidebar-toggle:hover {
+        background: rgba(255, 255, 255, 0.12);
+        border-color: rgba(255, 255, 255, 0.22);
     }
-    #toggle-premium-sidebar:active {
+    #toggle-premium-sidebar:active,
+    .premium-sidebar-toggle:active {
         transform: scale(0.96);
     }
     .premium-nav-item, .admin-nav-item {
@@ -3753,21 +3767,21 @@ body.liquid-glass .user-profile-btn.has-nameplate {
     pointer-events: none;
 }
 
-/* --- KEYFRAMES (GPU-accelerated transform / background-position / opacity) --- */
+/* --- KEYFRAMES (GPU-accelerated, subtle atmospheric pacing) --- */
 @keyframes orionRainFall {
     0% { transform: translate3d(0, 0, 0); }
-    100% { transform: translate3d(-36px, 48px, 0); }
+    100% { transform: translate3d(-56px, 64px, 0); }
 }
 @keyframes orionSnowFall {
     0% { transform: translate3d(0, 0, 0); }
-    50% { transform: translate3d(12px, 32px, 0); }
+    50% { transform: translate3d(10px, 32px, 0); }
     100% { transform: translate3d(0, 64px, 0); }
 }
 @keyframes orionLightningFlash {
-    0%, 70%, 76%, 81%, 100% { opacity: 0.22; }
-    72% { opacity: 1; }
-    74% { opacity: 0.35; }
-    78% { opacity: 0.92; }
+    0%, 74%, 80%, 85%, 100% { opacity: 0.14; }
+    76% { opacity: 0.42; }
+    78% { opacity: 0.2; }
+    82% { opacity: 0.36; }
 }
 @keyframes orionAuroraWave {
     0% { background-position: 0% 50%; }
@@ -3775,12 +3789,12 @@ body.liquid-glass .user-profile-btn.has-nameplate {
     100% { background-position: 0% 50%; }
 }
 @keyframes orionAuroraCurtain {
-    0% { transform: translate3d(-12%, 0, 0) scaleY(1); opacity: 0.55; }
-    100% { transform: translate3d(12%, 0, 0) scaleY(1.06); opacity: 0.9; }
+    0% { transform: translate3d(-8%, 0, 0) scaleY(1); opacity: 0.22; }
+    100% { transform: translate3d(8%, 0, 0) scaleY(1.03); opacity: 0.36; }
 }
 @keyframes orionDuskGlow {
-    0% { transform: translate3d(-8%, 0, 0); opacity: 0.65; }
-    100% { transform: translate3d(10%, -4%, 0); opacity: 0.95; }
+    0% { transform: translate3d(-6%, 0, 0); opacity: 0.26; }
+    100% { transform: translate3d(6%, -3%, 0); opacity: 0.42; }
 }
 @keyframes orionSakuraDrift {
     0% { transform: translate3d(0, 0, 0); }
@@ -3788,18 +3802,19 @@ body.liquid-glass .user-profile-btn.has-nameplate {
 }
 
 /* =====================================================================
-   CATEGORY 1: WEATHER (6) — GPU-Animated Overlays
+   CATEGORY 1: WEATHER (6) — Subtle GPU-Animated Overlays
    ===================================================================== */
 .has-nameplate.nameplate-weather-rain {
     background: linear-gradient(115deg, #0f172a 0%, #1e3a5f 55%, #38bdf8 100%);
 }
 .has-nameplate.nameplate-weather-rain::after {
-    inset: -48px -36px 0 0;
+    inset: -64px -56px 0 0;
     width: auto;
     height: auto;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='36' height='48' viewBox='0 0 36 48'%3E%3Cline x1='12' y1='2' x2='5' y2='18' stroke='rgba(186,230,253,0.62)' stroke-width='1.35' stroke-linecap='round'/%3E%3Cline x1='28' y1='14' x2='21' y2='30' stroke='rgba(224,242,254,0.45)' stroke-width='1.15' stroke-linecap='round'/%3E%3Cline x1='18' y1='31' x2='12' y2='45' stroke='rgba(125,211,252,0.48)' stroke-width='1.1' stroke-linecap='round'/%3E%3C/svg%3E");
-    background-size: 36px 48px;
-    animation: orionRainFall 0.85s linear infinite;
+    opacity: 0.25;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='64' viewBox='0 0 56 64'%3E%3Cline x1='16' y1='6' x2='8' y2='22' stroke='rgba(186,230,253,0.75)' stroke-width='0.95' stroke-linecap='round'/%3E%3Cline x1='42' y1='34' x2='34' y2='50' stroke='rgba(224,242,254,0.65)' stroke-width='0.9' stroke-linecap='round'/%3E%3C/svg%3E");
+    background-size: 56px 64px;
+    animation: orionRainFall 2.4s linear infinite;
     will-change: transform;
 }
 
@@ -3807,12 +3822,13 @@ body.liquid-glass .user-profile-btn.has-nameplate {
     background: linear-gradient(115deg, #0f172a 0%, #1e40af 58%, #bae6fd 100%);
 }
 .has-nameplate.nameplate-weather-snow::after {
-    inset: -64px -32px 0 -32px;
+    inset: -64px -24px 0 -24px;
     width: auto;
     height: auto;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Ccircle cx='12' cy='10' r='1.9' fill='rgba(255,255,255,0.92)'/%3E%3Ccircle cx='44' cy='18' r='1.3' fill='rgba(224,242,254,0.82)'/%3E%3Ccircle cx='28' cy='34' r='2.1' fill='rgba(255,255,255,0.75)'/%3E%3Ccircle cx='56' cy='46' r='1.4' fill='rgba(186,230,253,0.85)'/%3E%3Ccircle cx='14' cy='52' r='1.1' fill='rgba(255,255,255,0.7)'/%3E%3Ccircle cx='38' cy='58' r='1.6' fill='rgba(255,255,255,0.88)'/%3E%3C/svg%3E");
+    opacity: 0.32;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Ccircle cx='14' cy='12' r='1.5' fill='rgba(255,255,255,0.9)'/%3E%3Ccircle cx='46' cy='22' r='1.1' fill='rgba(224,242,254,0.82)'/%3E%3Ccircle cx='28' cy='40' r='1.6' fill='rgba(255,255,255,0.78)'/%3E%3Ccircle cx='54' cy='52' r='1.2' fill='rgba(186,230,253,0.82)'/%3E%3C/svg%3E");
     background-size: 64px 64px;
-    animation: orionSnowFall 4.5s linear infinite;
+    animation: orionSnowFall 7.5s linear infinite;
     will-change: transform;
 }
 
@@ -3821,22 +3837,22 @@ body.liquid-glass .user-profile-btn.has-nameplate {
 }
 .has-nameplate.nameplate-weather-storm::after {
     background:
-        radial-gradient(circle at 86% 36%, rgba(238, 242, 255, 0.85) 0%, rgba(165, 180, 252, 0.38) 32%, transparent 64%),
-        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 130 52'%3E%3Cpath d='M104 4 L95 23 L103 23 L93 48 L112 20 L103 20 Z' fill='rgba(255,255,255,0.62)'/%3E%3Cline x1='24' y1='4' x2='17' y2='22' stroke='rgba(199,210,254,0.35)' stroke-width='1.1' stroke-linecap='round'/%3E%3Cline x1='66' y1='14' x2='59' y2='32' stroke='rgba(199,210,254,0.28)' stroke-width='1.1' stroke-linecap='round'/%3E%3C/svg%3E") right center / 130px 100% no-repeat;
-    animation: orionLightningFlash 5.5s ease-in-out infinite;
+        radial-gradient(circle at 86% 36%, rgba(238, 242, 255, 0.72) 0%, rgba(165, 180, 252, 0.3) 32%, transparent 64%),
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 130 52'%3E%3Cpath d='M104 4 L95 23 L103 23 L93 48 L112 20 L103 20 Z' fill='rgba(255,255,255,0.52)'/%3E%3Cline x1='26' y1='6' x2='19' y2='22' stroke='rgba(199,210,254,0.28)' stroke-width='0.95' stroke-linecap='round'/%3E%3C/svg%3E") right center / 130px 100% no-repeat;
+    animation: orionLightningFlash 8.5s ease-in-out infinite;
     will-change: opacity;
 }
 
 .has-nameplate.nameplate-weather-aurora {
     background: linear-gradient(120deg, #042f2e 0%, #10b981 30%, #06b6d4 58%, #8b5cf6 82%, #042f2e 100%);
     background-size: 280% 280%;
-    animation: orionAuroraWave 6s ease-in-out infinite;
+    animation: orionAuroraWave 10s ease-in-out infinite;
 }
 .has-nameplate.nameplate-weather-aurora::after {
-    width: 160%;
-    left: -30%;
-    background: linear-gradient(105deg, transparent 15%, rgba(167, 243, 208, 0.32) 38%, rgba(103, 232, 249, 0.25) 56%, rgba(196, 181, 253, 0.32) 76%, transparent 92%);
-    animation: orionAuroraCurtain 7s ease-in-out infinite alternate;
+    width: 150%;
+    left: -25%;
+    background: linear-gradient(105deg, transparent 18%, rgba(167, 243, 208, 0.28) 40%, rgba(103, 232, 249, 0.22) 56%, rgba(196, 181, 253, 0.28) 76%, transparent 90%);
+    animation: orionAuroraCurtain 9.5s ease-in-out infinite alternate;
     will-change: transform, opacity;
 }
 
@@ -3844,12 +3860,12 @@ body.liquid-glass .user-profile-btn.has-nameplate {
     background: linear-gradient(115deg, #1e1b4b 0%, #be185d 56%, #f59e0b 100%);
 }
 .has-nameplate.nameplate-weather-sunset::after {
-    width: 150%;
-    left: -25%;
+    width: 140%;
+    left: -20%;
     background:
-        radial-gradient(circle at 82% 60%, rgba(253, 224, 71, 0.56) 0%, rgba(251, 146, 60, 0.28) 34%, transparent 66%),
-        linear-gradient(105deg, transparent 28%, rgba(254, 240, 138, 0.24) 54%, transparent 80%);
-    animation: orionDuskGlow 7s ease-in-out infinite alternate;
+        radial-gradient(circle at 82% 60%, rgba(253, 224, 71, 0.5) 0%, rgba(251, 146, 60, 0.24) 34%, transparent 66%),
+        linear-gradient(105deg, transparent 28%, rgba(254, 240, 138, 0.2) 54%, transparent 80%);
+    animation: orionDuskGlow 9.5s ease-in-out infinite alternate;
     will-change: transform, opacity;
 }
 
@@ -3860,9 +3876,10 @@ body.liquid-glass .user-profile-btn.has-nameplate {
     inset: -48px -48px 0 0;
     width: auto;
     height: auto;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cellipse cx='12' cy='10' rx='3.8' ry='1.9' transform='rotate(-28 12 10)' fill='rgba(255,228,242,0.78)'/%3E%3Cellipse cx='36' cy='22' rx='3.2' ry='1.6' transform='rotate(24 36 22)' fill='rgba(251,207,232,0.68)'/%3E%3Cellipse cx='22' cy='38' rx='3.5' ry='1.7' transform='rotate(-45 22 38)' fill='rgba(255,241,247,0.62)'/%3E%3C/svg%3E");
+    opacity: 0.34;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='48' viewBox='0 0 48 48'%3E%3Cellipse cx='12' cy='10' rx='3.2' ry='1.6' transform='rotate(-28 12 10)' fill='rgba(255,228,242,0.82)'/%3E%3Cellipse cx='36' cy='24' rx='2.8' ry='1.4' transform='rotate(24 36 24)' fill='rgba(251,207,232,0.72)'/%3E%3Cellipse cx='22' cy='38' rx='3.0' ry='1.5' transform='rotate(-45 22 38)' fill='rgba(255,241,247,0.68)'/%3E%3C/svg%3E");
     background-size: 48px 48px;
-    animation: orionSakuraDrift 5.5s linear infinite;
+    animation: orionSakuraDrift 8.5s linear infinite;
     will-change: transform;
 }
 

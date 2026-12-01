@@ -755,7 +755,7 @@
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">1.2.61</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">1.2.62</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
@@ -833,7 +833,7 @@
                         </div>
                         <div id="settings-sticker-collections-root" class="sticker-collections-root"></div>
                     </div>
-                    <!-- Optimisation (everyone) -->
+                    <!-- Optimisation (everyone) & Orion 2.0 Beta -->
                     <div id="premium-tab-optimisation" class="premium-tab-content" style="display: none;">
                         <h4 style="margin-top: 0;">Optimisation</h4>
                         <div class="setting-row">
@@ -850,7 +850,36 @@
                             </div>
                             <label class="switch"><input type="checkbox" id="toggle-no-blur" aria-label="Disable blur effects"><span class="switch-slider"></span></label>
                         </div>
-                        <small style="opacity:.55;">These settings are saved on this device.</small>
+                        <small style="opacity:.55; display: block; margin-bottom: 16px;">These settings are saved on this device.</small>
+
+                        <div id="beta-redesign-card" class="setting-card beta-redesign-card" style="margin-top: 8px;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px;">
+                                <div style="display: flex; align-items: center; gap: 8px;">
+                                    <h5 style="margin: 0;">Orion 2.0 Redesign</h5>
+                                    <span id="beta-lock-badge" class="beta-lock-badge" title="Premium Feature">PRO</span>
+                                </div>
+                                <span class="beta-status-pill">BETA</span>
+                            </div>
+                            <small style="display: block; margin-bottom: 12px; opacity: 0.8;">
+                                Modern 3-column workstation layout with navigation rail, Friends hub, docked input bar, and Cmd+K Quick Switcher.
+                            </small>
+                            <div id="beta-access-unlocked" class="setting-row" style="margin-bottom: 0; padding: 10px 12px;">
+                                <div class="setting-text">
+                                    <strong>Enable Orion 2.0 UI</strong>
+                                    <p style="margin: 2px 0 0 0;">Switch smoothly between the classic interface and the new workspace.</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="toggle-beta-redesign" aria-label="Enable Orion 2.0 Beta Redesign">
+                                    <span class="switch-slider"></span>
+                                </label>
+                            </div>
+                            <div id="beta-access-locked" class="beta-locked-notice" style="display: none;">
+                                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                                    <span>Contact Admin to unlock Orion 2.0 [BETA].</span>
+                                    <button type="button" id="beta-unlock-btn" class="glass-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Contact Admin</button>
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     <!-- Storage Category (Safe Cache Cleanup) -->
@@ -880,7 +909,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                                 <h5 style="margin: 0; font-size: 16px;">Orion Chat</h5>
-                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">1.2.61</span>
+                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">1.2.62</span>
                             </div>
                             <small style="display: block; margin-bottom: 14px; opacity: 0.75; line-height: 1.45;">
                                 Keep Orion Chat updated with the latest performance enhancements, security fixes, and features over the air.
