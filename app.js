@@ -142,6 +142,71 @@ window.clearChatCleanups = function() {
         const fn = window.activeChatCleanups.pop();
         try { fn(); } catch (e) {}
     }
+    if (window._watchedPolls) window._watchedPolls.clear();
+};
+
+window.patchPollElementInPlace = function(msgId, msgData) {
+    if (!msgId || !msgData) return;
+    const cont = document.getElementById('messages-container');
+    const wrap = cont?.querySelector(`[data-msg-id="${msgId}"]`);
+    if (!wrap) return;
+    const pollObj = msgData.poll || (msgData.options ? msgData : null);
+    if (!pollObj) return;
+    const bubble = wrap.querySelector('.poll-bubble');
+    if (bubble) {
+        bubble._replyData = {
+            messageId: msgId,
+            text: pollObj.question ? `[Poll: ${pollObj.question}]` : '[Poll]',
+            senderName: msgData.sender_name || bubble.dataset.senderName || 'User'
+        };
+        const card = bubble.querySelector('.orion-poll-card');
+        if (card) {
+            patchPollCardInPlace(card, msgId, pollObj);
+        } else {
+            bubble.replaceChildren(createPollCardElement(msgId, pollObj));
+        }
+    } else if (typeof patchMessageElementInPlace === 'function') {
+        patchMessageElementInPlace(wrap, msgId, msgData);
+    }
+};
+
+window.watchPollLive = function(chatId, msgId) {
+    if (!chatId || !msgId) return;
+    if (!window._watchedPolls) window._watchedPolls = new Set();
+    const watchKey = `${chatId}:${msgId}`;
+    if (window._watchedPolls.has(watchKey)) return;
+    window._watchedPolls.add(watchKey);
+
+    const pollRef = ref(db, `messages/${chatId}/${msgId}`);
+    const unsub = onValue(pollRef, (snap) => {
+        if (chatId !== currentChatId) return;
+        const cont = document.getElementById('messages-container');
+        if (!snap.exists()) {
+            const el = cont?.querySelector(`[data-msg-id="${msgId}"]`);
+            if (el) {
+                let nextEl = el.nextElementSibling;
+                while (nextEl && (!nextEl.dataset || !nextEl.dataset.msgId)) {
+                    nextEl = nextEl.nextElementSibling;
+                }
+                el.remove();
+                if (nextEl && typeof window.updateMessageGrouping === 'function') window.updateMessageGrouping(nextEl);
+                if (cont && typeof window.syncDateDividers === 'function') window.syncDateDividers(cont);
+            }
+            window.chatMessageCache.get(chatId)?.messages?.delete(msgId);
+            return;
+        }
+        const updatedData = snap.val();
+        const cacheEntry = window.chatMessageCache.get(chatId);
+        if (cacheEntry?.messages) {
+            cacheEntry.messages.set(msgId, updatedData);
+        }
+        window.patchPollElementInPlace(msgId, updatedData);
+    });
+
+    window.registerChatCleanup(() => {
+        unsub();
+        window._watchedPolls.delete(watchKey);
+    });
 };
 
 let currentChatId = null;
@@ -4761,6 +4826,9 @@ async function jumpToPinnedMessage(pinMsgId) {
                 window.insertMessageInOrder(chatMessagesContainer, el);
                 insertedAny = true;
             }
+            if (item.data && (item.data.type === 'poll' || item.data.poll)) {
+                window.watchPollLive(expectedChatId, item.id);
+            }
         }
 
         if (insertedAny) {
@@ -5703,12 +5771,12 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '1.2.58';
+const CURRENT_APP_VERSION = '1.2.59';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 
 async function updateSettingsVersionDisplay() {
     const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.58';
+    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.59';
 
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
@@ -5870,7 +5938,7 @@ async function checkForUpdates(isManual = false) {
 
         activeOtaManifest = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.58';
+        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.59';
         try {
             if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
                 const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
@@ -8268,13 +8336,17 @@ async function openChat(chatId, title) {
                 currentOldestMessageKey = cachedList[0].id;
                 currentOldestMessageTs = Number(cachedList[0].data?.timestamp || 0);
                 let prevSender = null;
-                for (const { id: mId, data: mData } of cachedList) {
+                for (let i = 0; i < cachedList.length; i++) {
+                    const { id: mId, data: mData } = cachedList[i];
                     if (!mData) continue;
                     const sUid = mData.sender_id || mData.sender;
                     const el = buildMessageElement(mId, mData, Boolean(prevSender && prevSender === sUid));
                     prevSender = sUid;
                     lastSenderId = sUid;
                     frag.appendChild(el);
+                    if (i < cachedList.length - 60 && (mData.type === 'poll' || mData.poll)) {
+                        window.watchPollLive(chatId, mId);
+                    }
                 }
                 cont.replaceChildren(frag);
                 cont.querySelectorAll('.msg-wrapper[data-msg-id]').forEach(el => window.updateMessageGrouping(el));
@@ -8717,6 +8789,9 @@ async function openChat(chatId, title) {
             for (const item of olderMessages) {
                 const msg = item.data;
                 cacheEntry.messages.set(item.id, msg);
+                if (msg && (msg.type === 'poll' || msg.poll)) {
+                    window.watchPollLive(chatId, item.id);
+                }
                 if (cont.querySelector(`[data-msg-id="${item.id}"]`)) {
                     prevSender = msg.sender_id || msg.sender;
                     continue;
@@ -8877,15 +8952,38 @@ async function openChat(chatId, title) {
         });
         window.registerChatCleanup(changedOff);
 
-        const removedOff = onChildRemoved(msgQuery, (snap) => {
-            if (currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
-            cacheEntry.messages.delete(snap.key);
-            const unsub = activeLobbyCardUnsubs.get(snap.key);
+        const removedOff = onChildRemoved(msgQuery, async (snap) => {
+            const removedId = snap.key;
+            const activeChat = currentChatId;
+            if (!removedId || activeChat !== chatId || openToken !== window._chatSwitchToken) return;
+
+            try {
+                const checkSnap = await get(ref(db, `messages/${activeChat}/${removedId}`));
+                if (checkSnap.exists()) {
+                    // Message was NOT deleted — it only slid out of the limitToLast(60) window.
+                    // Keep it visible in the chat! If it's a poll, attach live poll sync so it keeps working.
+                    const msgData = checkSnap.val();
+                    if (msgData) {
+                        cacheEntry.messages.set(removedId, msgData);
+                        if (msgData.type === 'poll' || msgData.poll) {
+                            window.watchPollLive(activeChat, removedId);
+                        }
+                    }
+                    return;
+                }
+            } catch (e) {
+                return;
+            }
+
+            // Truly deleted from Firebase -> remove from DOM and cache
+            if (currentChatId !== activeChat || openToken !== window._chatSwitchToken) return;
+            cacheEntry.messages.delete(removedId);
+            const unsub = activeLobbyCardUnsubs.get(removedId);
             if (typeof unsub === 'function') {
                 unsub();
-                activeLobbyCardUnsubs.delete(snap.key);
+                activeLobbyCardUnsubs.delete(removedId);
             }
-            const existingEl = cont.querySelector(`[data-msg-id="${snap.key}"]`);
+            const existingEl = cont.querySelector(`[data-msg-id="${removedId}"]`);
             if (existingEl) {
                 let nextEl = existingEl.nextElementSibling;
                 while (nextEl && (!nextEl.dataset || !nextEl.dataset.msgId)) {
@@ -8923,11 +9021,14 @@ async function openChat(chatId, title) {
             });
             serverItems.sort(window.compareMessages);
             const oldestServerItem = serverItems[0] || null;
-            hasMoreOlderMessages = initialSnap.size >= 60;
+            hasMoreOlderMessages = cacheEntry.messages.size <= serverKeys.size
+                ? initialSnap.size >= 60
+                : Boolean(cacheEntry.hasMore);
             cacheEntry.hasMore = hasMoreOlderMessages;
             loadOlderBtn.style.display = hasMoreOlderMessages ? 'inline-flex' : 'none';
 
-            // Reconcile any messages deleted from the recent window while viewing another tab
+            // Reconcile any messages deleted from the recent window while viewing another tab,
+            // and attach live poll watchers to any cached older polls outside the live window
             let prunedAny = false;
             if (oldestServerItem) {
                 Array.from(cacheEntry.messages.entries()).forEach(([cachedKey, cachedData]) => {
@@ -8941,6 +9042,8 @@ async function openChat(chatId, title) {
                             staleEl.remove();
                             prunedAny = true;
                         }
+                    } else if (!serverKeys.has(cachedKey) && cachedData && (cachedData.type === 'poll' || cachedData.poll)) {
+                        window.watchPollLive(chatId, cachedKey);
                     }
                 });
             }
@@ -10164,15 +10267,36 @@ async function openPollResultsModal(messageId, pollData) {
         return;
     }
 
-    const totalVotes = getPollTotalVotes(pollData);
-    questionElem.textContent = pollData?.question || '';
+    let resolvedPoll = window.chatMessageCache?.get(currentChatId)?.messages?.get(messageId)?.poll || pollData;
+    if (currentChatId && messageId) {
+        try {
+            const liveSnap = await get(ref(db, `messages/${currentChatId}/${messageId}`));
+            if (liveSnap.exists()) {
+                const liveMsg = liveSnap.val();
+                if (liveMsg) {
+                    const cacheEntry = window.chatMessageCache?.get(currentChatId);
+                    if (cacheEntry?.messages) {
+                        cacheEntry.messages.set(messageId, liveMsg);
+                    }
+                    if (liveMsg.poll) {
+                        resolvedPoll = liveMsg.poll;
+                        window.patchPollElementInPlace(messageId, liveMsg);
+                    }
+                }
+            }
+        } catch (_) {}
+    }
+    if (!resolvedPoll) return;
+
+    const totalVotes = getPollTotalVotes(resolvedPoll);
+    questionElem.textContent = resolvedPoll?.question || '';
     if (totalBadge) {
         totalBadge.textContent = `${totalVotes} total ${totalVotes === 1 ? 'vote' : 'votes'}`;
     }
     optionsContainer.innerHTML = '';
 
     const allVoterUids = new Set();
-    (pollData?.options || []).forEach(opt => {
+    Object.values(resolvedPoll?.options || {}).forEach(opt => {
         if (opt?.votes) {
             Object.keys(opt.votes).forEach(uid => allVoterUids.add(uid));
         }
@@ -10200,7 +10324,7 @@ async function openPollResultsModal(messageId, pollData) {
         }
     }));
 
-    (pollData?.options || []).forEach((opt) => {
+    Object.values(resolvedPoll?.options || {}).forEach((opt) => {
         const voterUids = opt?.votes ? Object.keys(opt.votes) : [];
         const voteCount = voterUids.length;
         const percent = totalVotes > 0 ? Math.round((voteCount / totalVotes) * 100) : 0;
@@ -10282,26 +10406,64 @@ document.getElementById('close-poll-results-modal').onclick = () => {
 };
 
 async function togglePollVote(messageId, optionIndex) {
-    if (!currentChatId || !auth.currentUser) return;
+    const targetChatId = currentChatId;
+    if (!targetChatId || !auth.currentUser) return;
     const myUid = auth.currentUser.uid;
-    const optionsRef = ref(db, `messages/${currentChatId}/${messageId}/poll/options`);
-    
+    const optionsRef = ref(db, `messages/${targetChatId}/${messageId}/poll/options`);
+
     const snap = await get(optionsRef);
-    const options = snap.val();
-    if (!options) return;
+    const rawOptions = snap.val();
+    if (!rawOptions) return;
 
     const updates = {};
-    options.forEach((opt, idx) => {
+    const optEntries = Array.isArray(rawOptions)
+        ? rawOptions.map((opt, idx) => [idx, opt])
+        : Object.entries(rawOptions);
+    const nextOptions = Array.isArray(rawOptions)
+        ? rawOptions.map(o => ({ ...o, votes: { ...(o?.votes || {}) } }))
+        : { ...rawOptions };
+
+    optEntries.forEach(([key, opt]) => {
+        const idx = Number(key);
+        const currentlyVoted = Boolean(opt?.votes && opt.votes[myUid]);
         if (idx === optionIndex) {
-            // Toggle vote on selected option
-            const currentlyVoted = opt.votes && opt.votes[myUid];
-            updates[`${idx}/votes/${myUid}`] = currentlyVoted ? null : true;
+            updates[`${key}/votes/${myUid}`] = currentlyVoted ? null : true;
+            if (!nextOptions[key]) nextOptions[key] = { ...opt, votes: {} };
+            nextOptions[key].votes = { ...(nextOptions[key].votes || {}) };
+            if (currentlyVoted) delete nextOptions[key].votes[myUid];
+            else nextOptions[key].votes[myUid] = true;
         } else {
-            // Remove vote from other options (single choice)
-            updates[`${idx}/votes/${myUid}`] = null;
+            updates[`${key}/votes/${myUid}`] = null;
+            if (nextOptions[key]?.votes) {
+                nextOptions[key].votes = { ...nextOptions[key].votes };
+                delete nextOptions[key].votes[myUid];
+            }
         }
     });
+
+    const cacheEntry = window.chatMessageCache.get(targetChatId);
+    const cachedMsg = cacheEntry?.messages?.get(messageId);
+    if (cachedMsg && currentChatId === targetChatId) {
+        const optimisticMsg = {
+            ...cachedMsg,
+            poll: { ...(cachedMsg.poll || {}), options: nextOptions }
+        };
+        cacheEntry.messages.set(messageId, optimisticMsg);
+        window.patchPollElementInPlace(messageId, optimisticMsg);
+    }
+
     await update(optionsRef, updates);
+
+    try {
+        const updatedSnap = await get(ref(db, `messages/${targetChatId}/${messageId}`));
+        if (updatedSnap.exists() && currentChatId === targetChatId) {
+            const updatedData = updatedSnap.val();
+            if (cacheEntry?.messages) {
+                cacheEntry.messages.set(messageId, updatedData);
+            }
+            window.patchPollElementInPlace(messageId, updatedData);
+        }
+    } catch (_) {}
 }
 
 function populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe, isUserMentioned) {
