@@ -5104,8 +5104,11 @@ async function openStickerPackPreview(stickerId) {
     gridElem.style.display = 'flex';
     gridElem.style.justifyContent = 'center';
     const img = document.createElement('img');
-    img.src = meta.storagePath;
+    img.src = window.toDisplayableDriveImageUrl(meta.storagePath);
     img.alt = getStickerDisplayName(meta);
+    img.referrerPolicy = 'no-referrer';
+    img.setAttribute('referrerpolicy', 'no-referrer');
+    img.onerror = () => window.handleDriveImgError(img, meta.storagePath);
     img.style.cssText = 'max-width:240px; max-height:240px; object-fit:contain; border-radius:12px;';
     gridElem.appendChild(img);
 
@@ -5473,12 +5476,12 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '1.2.53';
+const CURRENT_APP_VERSION = '1.2.54';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 
 async function updateSettingsVersionDisplay() {
     const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.53';
+    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.54';
 
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
@@ -5640,7 +5643,7 @@ async function checkForUpdates(isManual = false) {
 
         activeOtaManifest = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.53';
+        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.54';
         try {
             if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
                 const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
@@ -6456,7 +6459,8 @@ function fetchMyProfile(uid) {
         const avatarLg = document.querySelector('.avatar-lg');
         const avatarSm = document.querySelector('.avatar-sm');
         if (data.profilePic) {
-            const imgHtml = `<img src="${data.profilePic}">`;
+            const safePfp = window.toDisplayableDriveImageUrl(data.profilePic);
+            const imgHtml = `<img src="${escapeHTML(safePfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`;
             avatarLg.innerHTML = imgHtml;
             avatarSm.innerHTML = imgHtml;
         } else {
@@ -6623,7 +6627,8 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
 
     const viewUserAvatarLg = document.getElementById('view-user-avatar-lg');
     if (userData.profilePic) {
-        viewUserAvatarLg.innerHTML = `<img src="${userData.profilePic}">`;
+        const safeViewPfp = window.toDisplayableDriveImageUrl(userData.profilePic);
+        viewUserAvatarLg.innerHTML = `<img src="${escapeHTML(safeViewPfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`;
     } else {
         viewUserAvatarLg.innerText = '\u{1F464}';
     }
@@ -6896,7 +6901,8 @@ document.getElementById('profile-pic-input').onchange = async (e) => {
             showNotification("Uploading profile picture...", "info");
             const base64 = await downscaleImageDimensions(event.target.result, 200, 200);
             const avatarFile = dataUrlToFile(base64, `avatar_${auth.currentUser?.uid || Date.now()}.jpg`);
-            const driveUrl = await uploadMediaToDrive(avatarFile, 'profile_pics');
+            const uploadedUrl = await uploadMediaToDrive(avatarFile, 'profile_pics');
+            const driveUrl = window.toDisplayableDriveImageUrl(uploadedUrl);
             await update(ref(db, `users/${auth.currentUser.uid}`), { profilePic: driveUrl });
             showNotification("Profile picture updated!", "success");
         } catch (err) {
@@ -6926,7 +6932,8 @@ function startStickersCacheSync() {
             document.querySelectorAll('.reaction-sticker-pending[data-sticker-id]').forEach((el) => {
                 const sid = el.dataset.stickerId;
                 const m = window.stickersCache.get(sid);
-                const url = m?.thumbnailStoragePath || m?.storagePath;
+                const rawUrl = m?.thumbnailStoragePath || m?.storagePath;
+                const url = window.toDisplayableDriveImageUrl(rawUrl);
                 if (url) {
                     const img = document.createElement('img');
                     img.className = 'reaction-sticker-img';
@@ -6935,6 +6942,7 @@ function startStickersCacheSync() {
                     img.loading = 'lazy';
                     img.referrerPolicy = 'no-referrer';
                     img.setAttribute('referrerpolicy', 'no-referrer');
+                    img.onerror = () => window.handleDriveImgError(img, rawUrl);
                     el.replaceWith(img);
                 }
             });
@@ -7149,8 +7157,9 @@ function initApp(myUid) {
 
                 const displayName = getDisplayName(user);
                 const status = user.status || 'offline';
-                const avatarHtml = user.profilePic 
-                    ? `<img src="${user.profilePic}" class="avatar-sm-img">` 
+                const safeFriendPic = user.profilePic ? window.toDisplayableDriveImageUrl(user.profilePic) : '';
+                const avatarHtml = safeFriendPic 
+                    ? `<img src="${escapeHTML(safeFriendPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="avatar-sm-img">` 
                     : `<div class="avatar-sm">\u{1F464}</div>`;
 
                 friendItemDiv.innerHTML = `
@@ -7311,7 +7320,7 @@ async function renderChatLink(chatId, data, myUid) {
 
     // Determine displayTitle
     let displayTitle = data.title || data.name || (chatId === 'channel_orion_updates' ? 'Orion Updates' : 'Chat');
-    let chatPic = data.profilePic;
+    let chatPic = window.toDisplayableDriveImageUrl(data.profilePic);
     const isSubChannel = !!data.groupId;
 
     const isDmChat = !(data.isGroup || data.isChannel || data.type === 'channel' || data.groupId || chatId === 'channel_orion_updates');
@@ -7322,7 +7331,7 @@ async function renderChatLink(chatId, data, myUid) {
             const partnerSnap = await get(ref(db, `users/${partnerId}`));
             const pData = partnerSnap.val();
             displayTitle = getDisplayName(pData);
-            chatPic = pData?.profilePic;
+            chatPic = window.toDisplayableDriveImageUrl(pData?.profilePic);
         }
     }
 
@@ -7347,7 +7356,7 @@ async function renderChatLink(chatId, data, myUid) {
 
         // Only show chatPic on the link if it's a DM or a standalone group/channel
         if (chatPic && !isSubChannel) {
-            iconHtml = `<div class="avatar-sm chat-type-icon" style="opacity: 1; width: 32px; height: 32px; margin-right: 12px;"><img src="${chatPic}" style="width: 100%; height: 100%; object-fit: cover;"></div>`;
+            iconHtml = `<div class="avatar-sm chat-type-icon" style="opacity: 1; width: 32px; height: 32px; margin-right: 12px;"><img src="${escapeHTML(chatPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; object-fit: cover;"></div>`;
         }
 
         const timePreview = data.timestamp ? formatSmartTimestamp(data.timestamp) : '';
@@ -7453,13 +7462,14 @@ async function renderChatLink(chatId, data, myUid) {
 
         // Apply the profile picture to the Group Header if available
         if (data.profilePic) {
+            const safeGroupPic = window.toDisplayableDriveImageUrl(data.profilePic);
             const gAvatar = groupContainer.querySelector('.group-avatar');
             if (gAvatar) {
-                gAvatar.innerHTML = `<img src="${data.profilePic}" style="width:100%; height:100%; object-fit:cover;">`;
+                gAvatar.innerHTML = `<img src="${escapeHTML(safeGroupPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`;
                 gAvatar.style.display = 'flex';
                 twemoji.parse(gAvatar);
             }
-            groupProfilePics.set(data.groupId, data.profilePic);
+            groupProfilePics.set(data.groupId, safeGroupPic);
         }
         const targetGroupList = document.getElementById(`group-list-${gid}`);
         if (div.parentNode !== targetGroupList) {
@@ -7836,14 +7846,14 @@ async function openChat(chatId, title) {
             if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
 
             if (headerAvatar) {
-                const cachedPic = chatData.profilePic || (chatData.groupId ? groupProfilePics.get(chatData.groupId) : null);
+                const cachedPic = window.toDisplayableDriveImageUrl(chatData.profilePic || (chatData.groupId ? groupProfilePics.get(chatData.groupId) : null));
                 const desiredAvatarKey = cachedPic
                     ? `group-pic:${cachedPic}`
                     : (chatId === 'channel_orion_updates' ? 'sys' : (chatData.groupId ? `group-fallback:${chatData.isChannel ? '1' : '0'}` : `chat-fallback:${chatData.isChannel ? '1' : '0'}`));
                 if (headerAvatar.dataset.renderedAvatarKey !== desiredAvatarKey) {
                     headerAvatar.dataset.renderedAvatarKey = desiredAvatarKey;
                     if (cachedPic) {
-                        headerAvatar.innerHTML = `<img src="${cachedPic}" style="width:100%; height:100%; object-fit:cover;">`;
+                        headerAvatar.innerHTML = `<img src="${escapeHTML(cachedPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`;
                     } else if (chatId === 'channel_orion_updates') {
                         headerAvatar.innerText = '🛡️';
                     } else if (chatData.groupId) {
@@ -7857,26 +7867,26 @@ async function openChat(chatId, title) {
 
                 if (cachedPic) {
                     if (chatData.profilePic && chatData.groupId && !groupProfilePics.has(chatData.groupId)) {
-                        groupProfilePics.set(chatData.groupId, chatData.profilePic);
+                        groupProfilePics.set(chatData.groupId, cachedPic);
                     }
                     if (chatData.profilePic && chatData.groupId) {
                         get(ref(db, `groups/${chatData.groupId}/profilePic`)).then(picSnap => {
                             if (!picSnap.val()) {
-                                set(ref(db, `groups/${chatData.groupId}/profilePic`), chatData.profilePic);
+                                set(ref(db, `groups/${chatData.groupId}/profilePic`), cachedPic);
                             }
                         });
                     }
                 } else if (chatData.groupId) {
                     // Fetch group photo directly from /groups/groupId/profilePic
                     get(ref(db, `groups/${chatData.groupId}/profilePic`)).then(picSnap => {
-                        const foundPic = picSnap.val();
+                        const foundPic = window.toDisplayableDriveImageUrl(picSnap.val());
                         if (foundPic) {
                             groupProfilePics.set(chatData.groupId, foundPic);
                             if (currentChatId === chatId && openToken === window._chatSwitchToken) {
                                 const foundKey = `group-pic:${foundPic}`;
                                 if (headerAvatar.dataset.renderedAvatarKey !== foundKey) {
                                     headerAvatar.dataset.renderedAvatarKey = foundKey;
-                                    headerAvatar.innerHTML = `<img src="${foundPic}" style="width:100%; height:100%; object-fit:cover;">`;
+                                    headerAvatar.innerHTML = `<img src="${escapeHTML(foundPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`;
                                     twemoji.parse(headerAvatar);
                                 }
                             }
@@ -7921,11 +7931,12 @@ async function openChat(chatId, title) {
 
                     if (headerAvatar) {
                         const status = isOnline ? 'online' : '';
-                        const desiredPicKey = `dm:${partnerId}:${pData?.profilePic || ''}`;
+                        const partnerPic = window.toDisplayableDriveImageUrl(pData?.profilePic || '');
+                        const desiredPicKey = `dm:${partnerId}:${partnerPic}`;
                         if (headerAvatar.dataset.renderedAvatarKey !== desiredPicKey) {
                             headerAvatar.dataset.renderedAvatarKey = desiredPicKey;
-                            const avatarContent = pData?.profilePic
-                                ? `<img src="${pData.profilePic}" style="width:100%; height:100%; object-fit:cover;">`
+                            const avatarContent = partnerPic
+                                ? `<img src="${escapeHTML(partnerPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`
                                 : '\u{1F464}';
 
                             headerAvatar.innerHTML = `
@@ -8487,8 +8498,9 @@ async function renderJoinCard(chatId, container) {
         const isJoined = myJoinSnap.exists();
         const icon = chatData.isChannel ? '\u{1F4E2}' : '\u{1F465}';
         
-        const avatarHtml = chatData.profilePic 
-            ? `<img src="${chatData.profilePic}" style="width:40px; height:40px; border-radius:12px; object-fit:cover;">`
+        const safeJoinPic = chatData.profilePic ? window.toDisplayableDriveImageUrl(chatData.profilePic) : '';
+        const avatarHtml = safeJoinPic 
+            ? `<img src="${escapeHTML(safeJoinPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:40px; height:40px; border-radius:12px; object-fit:cover;">`
             : `<div class="avatar-sm" style="width:40px; height:40px; background:var(--glass-bright); font-size:20px; border-radius:12px; border: 1px solid var(--glass-border);">${icon}</div>`;
 
         card.innerHTML = `
@@ -8557,12 +8569,12 @@ document.getElementById('chat-pic-input').onchange = async (e) => {
             showNotification("Uploading group picture...", "info");
             const base64 = await downscaleImageDimensions(event.target.result, 200, 200);
             const groupFile = dataUrlToFile(base64, `group_${Date.now()}.jpg`);
-            const driveUrl = await uploadMediaToDrive(groupFile, 'group_pics');
-            document.getElementById('edit-chat-avatar').innerHTML = `<img src="${escapeHTML(driveUrl)}" referrerpolicy="no-referrer" style="width:100%; height:100%; border-radius:50%; object-fit:cover;">`;
+            const driveUrl = window.toDisplayableDriveImageUrl(await uploadMediaToDrive(groupFile, 'group_pics'));
+            document.getElementById('edit-chat-avatar').innerHTML = `<img src="${escapeHTML(driveUrl)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; border-radius:50%; object-fit:cover;">`;
             document.getElementById('edit-group-modal').dataset.newPic = driveUrl;
             showNotification("Group picture ready — click Save to apply.", "success");
         } catch (err) {
-            console.error("Group picture upload error:", err);
+            console.error("Group picture upload error:", err?.message || err);
             showNotification("Failed to upload group picture.", "error");
         }
     };
@@ -8688,7 +8700,8 @@ function buildReactionsContainer(messageId, reactionsMap) {
         if (String(rawEmoji).startsWith('stk_')) {
             const stickerId = String(rawEmoji).slice(4);
             const meta = window.stickersCache.get(stickerId) || stickerMetadataCache.get(stickerId);
-            const url = meta?.thumbnailStoragePath || meta?.storagePath;
+            const rawStickerUrl = meta?.thumbnailStoragePath || meta?.storagePath;
+            const url = window.toDisplayableDriveImageUrl(rawStickerUrl);
             if (url) {
                 const img = document.createElement('img');
                 img.className = 'reaction-sticker-img';
@@ -8697,6 +8710,7 @@ function buildReactionsContainer(messageId, reactionsMap) {
                 img.loading = 'lazy';
                 img.referrerPolicy = 'no-referrer';
                 img.setAttribute('referrerpolicy', 'no-referrer');
+                img.onerror = () => window.handleDriveImgError(img, rawStickerUrl);
                 tag.appendChild(img);
             } else {
                 const placeholder = document.createElement('span');
@@ -8709,7 +8723,8 @@ function buildReactionsContainer(messageId, reactionsMap) {
                     if (m) {
                         m.stickerId = m.stickerId || stickerId;
                         window.stickersCache.set(stickerId, m);
-                        const resolvedUrl = m.thumbnailStoragePath || m.storagePath;
+                        const rawResolved = m.thumbnailStoragePath || m.storagePath;
+                        const resolvedUrl = window.toDisplayableDriveImageUrl(rawResolved);
                         if (resolvedUrl && placeholder.isConnected) {
                             const img = document.createElement('img');
                             img.className = 'reaction-sticker-img';
@@ -8718,6 +8733,7 @@ function buildReactionsContainer(messageId, reactionsMap) {
                             img.loading = 'lazy';
                             img.referrerPolicy = 'no-referrer';
                             img.setAttribute('referrerpolicy', 'no-referrer');
+                            img.onerror = () => window.handleDriveImgError(img, rawResolved);
                             placeholder.replaceWith(img);
                         }
                     }
@@ -8956,12 +8972,16 @@ function createMessageAvatarNode(senderUid, isSystem = false) {
         avatarCol.innerHTML = `<div class="msg-avatar-fallback system-avatar" style="background: rgba(56, 189, 248, 0.2); color: #38bdf8; display: flex; align-items: center; justify-content: center; border-radius: 50%; width: 28px; height: 28px; font-size: 15px;">🛡️</div>`;
         return avatarCol;
     }
-    const pfp = currentChatMemberPics.get(senderUid);
+    const rawPfp = currentChatMemberPics.get(senderUid);
+    const pfp = rawPfp ? window.toDisplayableDriveImageUrl(rawPfp) : '';
     if (pfp) {
         const img = document.createElement('img');
         img.src = pfp;
         img.loading = 'lazy';
         img.decoding = 'async';
+        img.referrerPolicy = 'no-referrer';
+        img.setAttribute('referrerpolicy', 'no-referrer');
+        img.onerror = () => window.handleDriveImgError(img, rawPfp);
         img.className = 'msg-avatar-img';
         img.onclick = (e) => {
             e.stopPropagation();
@@ -9172,8 +9192,9 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         imgWrap.style.display = 'flex';
         imgWrap.style.alignItems = 'center';
         imgWrap.style.justifyContent = 'center';
+        const displayUrl = window.toDisplayableDriveImageUrl(url);
         const img = document.createElement('img');
-        img.src = url;
+        img.src = displayUrl;
         img.className = 'chat-embedded-image';
         img.loading = 'lazy';
         img.decoding = 'async';
@@ -9189,6 +9210,8 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
             if (modal && modalImg && senderNameEl) {
                 modalImg.referrerPolicy = 'no-referrer';
                 modalImg.setAttribute('referrerpolicy', 'no-referrer');
+                modalImg.dataset.driveFallbackTried = '';
+                modalImg.onerror = () => window.handleDriveImgError(modalImg, url);
                 modalImg.src = img.src;
                 senderNameEl.textContent = msg.sender_name || msg.senderName || (isMe ? 'You' : 'Photo');
                 window.currentViewingImage = img.src;
@@ -9205,6 +9228,10 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         };
         img.onload = markLoaded;
         img.onerror = () => {
+            if (!img.dataset.driveFallbackTried && window.extractDriveFileId(url)) {
+                window.handleDriveImgError(img, url);
+                return;
+            }
             img.classList.add('img-loaded');
         };
         if (img.complete && img.naturalWidth > 0) {
@@ -9747,7 +9774,8 @@ function populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe
 
     const renderStickerContent = (stickerMeta) => {
         if (stickerMeta) {
-            const stickerUrl = stickerMeta.storagePath;
+            const rawStickerUrl = stickerMeta.storagePath;
+            const stickerUrl = window.toDisplayableDriveImageUrl(rawStickerUrl);
             const stickerImg = document.createElement('img');
             stickerImg.src = stickerUrl;
             stickerImg.alt = getStickerDisplayName(stickerMeta);
@@ -9756,6 +9784,7 @@ function populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe
             stickerImg.decoding = 'async';
             stickerImg.referrerPolicy = 'no-referrer';
             stickerImg.setAttribute('referrerpolicy', 'no-referrer');
+            stickerImg.onerror = () => window.handleDriveImgError(stickerImg, rawStickerUrl);
             stickerImg.onload = () => {
                 if (cont && (userPinnedToBottom || window.isUserNearBottom())) {
                     cont.scrollTop = cont.scrollHeight;
@@ -10122,13 +10151,18 @@ async function deletePrivateChat(chatId) {
 
 // --- Image Lightbox / Fullscreen Viewer ---
 function openImageLightbox(url, senderName = 'Photo') {
+    const displayUrl = window.toDisplayableDriveImageUrl(url);
     const modal = document.getElementById('image-viewer-modal');
     const modalImg = document.getElementById('viewer-main-img');
     const senderNameEl = document.getElementById('viewer-sender-name');
     if (modal && modalImg && senderNameEl) {
-        modalImg.src = url;
+        modalImg.referrerPolicy = 'no-referrer';
+        modalImg.setAttribute('referrerpolicy', 'no-referrer');
+        modalImg.dataset.driveFallbackTried = '';
+        modalImg.onerror = () => window.handleDriveImgError(modalImg, url);
+        modalImg.src = displayUrl;
         senderNameEl.textContent = senderName || 'Photo';
-        window.currentViewingImage = url;
+        window.currentViewingImage = displayUrl;
         modal.classList.remove('hidden');
         return;
     }
@@ -10137,12 +10171,60 @@ function openImageLightbox(url, senderName = 'Photo') {
     if (!lb || !img) return;
     img.referrerPolicy = 'no-referrer';
     img.setAttribute('referrerpolicy', 'no-referrer');
-    img.src = url;
+    img.dataset.driveFallbackTried = '';
+    img.onerror = () => window.handleDriveImgError(img, url);
+    img.src = displayUrl;
     lb.style.display = 'flex';
 }
 window.openImageLightbox = openImageLightbox;
 
 const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbycV8hAMQKvXxg9XKSlYFEPz9c3lEyj5aVxsdKhyrrElnVQLuEOHH2e1-uqCd1mc481ig/exec';
+
+window.extractDriveFileId = function(url) {
+    if (!url || typeof url !== 'string') return null;
+    let m = url.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+    if (m) return m[1];
+    m = url.match(/\/d\/([a-zA-Z0-9_-]{15,})/);
+    if (m) return m[1];
+    return null;
+};
+
+window.toDisplayableDriveImageUrl = function(url) {
+    if (!url || typeof url !== 'string') return url || '';
+    const trimmed = url.trim();
+    if (!trimmed) return '';
+    if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return trimmed;
+    if (/^https?:\/\/lh\d+\.googleusercontent\.com\/d\//i.test(trimmed)) return trimmed;
+    if (/drive\.google\.com/i.test(trimmed) && !/\/preview(?:[?#]|$)/i.test(trimmed)) {
+        const isDriveAsset = /\/uc\?|\/thumbnail\?|\/open\?|\/file\/d\/[^/]+\/view/i.test(trimmed);
+        if (isDriveAsset) {
+            const fid = window.extractDriveFileId(trimmed);
+            if (fid) return `https://lh3.googleusercontent.com/d/${fid}`;
+        }
+    }
+    return trimmed;
+};
+
+window.handleDriveImgError = function(imgEl, originalUrl = '') {
+    if (!imgEl || imgEl.dataset.driveFallbackTried === '1') return;
+    const fid = window.extractDriveFileId(originalUrl || imgEl.getAttribute('src') || imgEl.src);
+    if (!fid) return;
+    imgEl.dataset.driveFallbackTried = '1';
+    imgEl.referrerPolicy = 'no-referrer';
+    imgEl.setAttribute('referrerpolicy', 'no-referrer');
+    imgEl.src = `https://drive.google.com/thumbnail?id=${fid}&sz=w1000`;
+};
+
+function stripUndefinedProps(obj) {
+    if (!obj || typeof obj !== 'object') return {};
+    const clean = {};
+    Object.keys(obj).forEach((k) => {
+        if (obj[k] !== undefined) {
+            clean[k] = obj[k];
+        }
+    });
+    return clean;
+}
 
 function dataUrlToFile(dataUrl, filename = 'upload.jpg') {
     const parts = String(dataUrl).split(',');
@@ -10177,18 +10259,31 @@ async function uploadMediaToDrive(file, folderType = 'chat') {
                     body: JSON.stringify(payload)
                 });
 
-                const data = await response.json();
-                if (data.success) {
-                    const fileId = data.id || (data.url ? (data.url.includes('id=') ? data.url.split('id=')[1].split('&')[0] : (data.url.match(/[-\w]{25,}/) ? data.url.match(/[-\w]{25,}/)[0] : data.url)) : '');
+                if (!response.ok) {
+                    throw new Error(`Drive upload HTTP ${response.status}`);
+                }
 
-                    // Generate a raw, high-res image link that works natively in <img src>, or raw download stream for videos
-                    const renderUrl = (file.type && file.type.startsWith('image/')) 
-                        ? `https://drive.google.com/thumbnail?id=${fileId}&sz=w1200`
-                        : `https://drive.google.com/uc?export=download&id=${fileId}`;
-                        
-                    resolve(renderUrl);
+                const data = await response.json();
+                if (!data || data.success === false) {
+                    throw new Error(data?.error || 'Drive upload failed');
+                }
+
+                const rawUrl = data.url || data.fileUrl || data.link || '';
+                const fileId = data.id || window.extractDriveFileId(rawUrl) || '';
+                if (!fileId && !rawUrl) {
+                    throw new Error('Drive upload succeeded but returned no file URL or ID');
+                }
+
+                const isImageUpload = Boolean(
+                    (file.type && file.type.startsWith('image/')) ||
+                    ['stickers', 'profile_pics', 'group_pics'].includes(resolvedFolderType)
+                );
+
+                if (isImageUpload) {
+                    const candidate = fileId ? `https://drive.google.com/uc?export=download&id=${fileId}` : rawUrl;
+                    resolve(window.toDisplayableDriveImageUrl(candidate));
                 } else {
-                    reject(data.error);
+                    resolve(rawUrl || `https://drive.google.com/uc?export=download&id=${fileId}`);
                 }
             } catch (err) {
                 reject(err);
@@ -10446,7 +10541,7 @@ async function renderMembersList(msnap, groupCreatorId) {
             const isCreator = member.uid === groupCreatorId;
             const displayUsername = (getDisplayName(uData) || "Unknown").substring(0, 15);
             const status = uData.status;
-            const pfp = uData.profilePic;
+            const pfp = uData.profilePic ? window.toDisplayableDriveImageUrl(uData.profilePic) : '';
 
             let roleIcon = "";
             if (isCreator || memberRole === 'admin') {
@@ -10458,7 +10553,7 @@ async function renderMembersList(msnap, groupCreatorId) {
             div.innerHTML = `
                 <div class="member-item-content">
                     <div class="member-avatar-container">
-                        ${pfp ? `<img src="${pfp}" class="member-avatar-img">` : `<div class="avatar-sm">\u{1F464}</div>`}
+                        ${pfp ? `<img src="${escapeHTML(pfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">` : `<div class="avatar-sm">\u{1F464}</div>`}
                         <span class="status-dot ${status === 'online' ? 'online' : ''}"></span>
                     </div>
                     <div style="flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden;">
@@ -10490,6 +10585,7 @@ async function renderMembersList(msnap, groupCreatorId) {
 function updateMessageAvatarsForUser(targetUid, newPfp) {
     const messagesContainer = document.getElementById('messages-container');
     if (!messagesContainer) return;
+    const resolvedPfp = newPfp ? window.toDisplayableDriveImageUrl(newPfp) : '';
 
     Array.from(messagesContainer.children).forEach(messageElement => {
         if (messageElement.dataset.senderId === targetUid) {
@@ -10497,12 +10593,19 @@ function updateMessageAvatarsForUser(targetUid, newPfp) {
             if (msgHeader) { // Only update if the message actually displays an avatar
                 const existingAvatar = msgHeader.querySelector('.msg-avatar-img, .msg-avatar-fallback');
                 if (existingAvatar) {
-                    if (newPfp) {
+                    if (resolvedPfp) {
                         if (existingAvatar.tagName === 'IMG') {
-                            existingAvatar.src = newPfp;
+                            existingAvatar.dataset.driveFallbackTried = '';
+                            existingAvatar.referrerPolicy = 'no-referrer';
+                            existingAvatar.setAttribute('referrerpolicy', 'no-referrer');
+                            existingAvatar.onerror = () => window.handleDriveImgError(existingAvatar, newPfp);
+                            existingAvatar.src = resolvedPfp;
                         } else { // Was a fallback, now an image
                             const newImg = document.createElement('img');
-                            newImg.src = newPfp;
+                            newImg.referrerPolicy = 'no-referrer';
+                            newImg.setAttribute('referrerpolicy', 'no-referrer');
+                            newImg.onerror = () => window.handleDriveImgError(newImg, newPfp);
+                            newImg.src = resolvedPfp;
                             newImg.className = 'msg-avatar-img';
                             newImg.onclick = () => showUserProfile(targetUid, currentChatId, currentChatCreatorId);
                             existingAvatar.replaceWith(newImg);
@@ -12977,10 +13080,10 @@ async function openGroupInfoModal(chatId, chatData) {
     const myUid = auth.currentUser?.uid;
     const isCreator = myUid && myUid === chatData.creatorId;
     const myRole = currentChatMemberData?.[myUid]?.role;
-    const isAdmin = isCreator || myRole === 'admin';
+    const isAdmin = isCreator || myRole === 'admin' || Boolean(window.isGlobalAdmin?.());
 
     if (editBtn) {
-        editBtn.style.display = isCreator ? 'inline-flex' : 'none';
+        editBtn.style.display = (isCreator || isAdmin) ? 'inline-flex' : 'none';
         editBtn.onclick = () => {
             closeAnimatedModal(modal, () => {
                 openEditGroupModal(chatId, chatData.title, chatData.description, chatData.creatorId);
@@ -13084,9 +13187,10 @@ async function openGroupInfoModal(chatId, chatData) {
             const row = document.createElement('div');
             row.className = 'member-item';
             row.style.cssText = 'display: flex; align-items: center; padding: 10px 12px; gap: 12px; cursor: pointer; border-radius: 12px; transition: background 0.2s;';
+            const memberPic = m.profilePic ? window.toDisplayableDriveImageUrl(m.profilePic) : '';
             row.innerHTML = `
                 <div class="member-avatar-container" style="position: relative; width: 36px; height: 36px; flex-shrink: 0;">
-                    ${m.profilePic ? `<img src="${m.profilePic}" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;" loading="lazy">` : `<div class="avatar-sm">\u{1F464}</div>`}
+                    ${memberPic ? `<img src="${escapeHTML(memberPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;" loading="lazy">` : `<div class="avatar-sm">\u{1F464}</div>`}
                     <span class="status-dot ${m.status === 'online' ? 'online' : ''}"></span>
                 </div>
                 <div style="flex: 1; min-width: 0; display: flex; flex-direction: column;">
@@ -13176,20 +13280,24 @@ window.handleChatHeaderClick = handleChatHeaderClick;
 
 function openEditGroupModal(chatId, currentName, currentDescription, groupCreatorId) {
     const modal = document.getElementById('edit-group-modal');
-    document.getElementById('edit-group-name').value = currentName;
+    modal.removeAttribute('data-newPic');
+    delete modal.dataset.newPic;
+    document.getElementById('edit-group-name').value = currentName || '';
     document.getElementById('edit-group-description').value = currentDescription || '';
     modal.dataset.chatId = chatId;
-    modal.dataset.creatorId = groupCreatorId;
+    modal.dataset.creatorId = groupCreatorId || '';
     modal.style.display = 'flex';
-    document.getElementById('delete-group-area').style.display = (auth.currentUser.uid === groupCreatorId) ? 'block' : 'none';
+    const isCreatorOrGlobalAdmin = Boolean(auth.currentUser?.uid === groupCreatorId || window.isGlobalAdmin?.());
+    document.getElementById('delete-group-area').style.display = isCreatorOrGlobalAdmin ? 'block' : 'none';
     
     // Populate visibility and link
     get(ref(db, `chats/${chatId}`)).then(snap => {
-        const data = snap.val();
+        const data = snap.val() || {};
         setChatVisibility(!!data.isPublic);
         document.getElementById('chat-invite-link').value = generateInviteLink(chatId);
-        if (data.profilePic) {
-            document.getElementById('edit-chat-avatar').innerHTML = `<img src="${data.profilePic}" style="width:100%; height:100%; border-radius:50%; object-fit:cover;">`;
+        const existingPic = window.toDisplayableDriveImageUrl(data.profilePic || (data.groupId ? groupProfilePics.get(data.groupId) : '') || '');
+        if (existingPic) {
+            document.getElementById('edit-chat-avatar').innerHTML = `<img src="${escapeHTML(existingPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; border-radius:50%; object-fit:cover;">`;
         } else {
             document.getElementById('edit-chat-avatar').innerText = data.isChannel ? '\u{1F4E2}' : '\u{1F465}';
         }
@@ -13218,8 +13326,17 @@ document.getElementById('save-group-details-btn').onclick = async () => {
     const modal = document.getElementById('edit-group-modal');
     const chatId = modal.dataset.chatId;
     const groupCreatorId = modal.dataset.creatorId;
-    if (auth.currentUser.uid !== groupCreatorId) {
-        showNotification("Only the creator can edit group details.", "error");
+    const myUid = auth.currentUser?.uid;
+    const myChatRole = currentChatMemberData?.[myUid]?.role;
+    const canEditGroup = Boolean(
+        myUid && (
+            myUid === groupCreatorId ||
+            myChatRole === 'admin' ||
+            window.isGlobalAdmin?.()
+        )
+    );
+    if (!canEditGroup) {
+        showNotification("Only the creator or an admin can edit group details.", "error");
         return;
     }
     const newName = document.getElementById('edit-group-name').value.trim();
@@ -13233,43 +13350,113 @@ document.getElementById('save-group-details-btn').onclick = async () => {
     try {
         const chatSnap = await get(ref(db, `chats/${chatId}`));
         const chatData = chatSnap.val();
-        const updates = {};
-
-        const baseUpdate = {
-            groupTitle: newName,
-            isPublic: modal.dataset.isPublic === "true"
-        };
-        if (modal.dataset.newPic) baseUpdate.profilePic = modal.dataset.newPic;
-
-        if (chatData.isGroup && chatData.groupId) {
-            const currentPic = modal.dataset.newPic || chatData.profilePic;
-            if (currentPic) {
-                updates[`/groups/${chatData.groupId}/profilePic`] = currentPic;
-            }
-            // Sync changes to ALL chats in this group
-            const allChatsSnap = await get(query(ref(db, 'chats'), orderByChild('groupId'), equalTo(chatData.groupId)));
-            allChatsSnap.forEach(snap => {
-                const cid = snap.key;
-                const cData = snap.val();
-                const thisUpdate = { ...baseUpdate };
-                
-                // Only update the 'main' title and description for the specific chat being edited
-                if (cid === chatId) {
-                    thisUpdate.title = newName;
-                    thisUpdate.description = newDescription;
-                }
-                
-                updates[`/chats/${cid}`] = { ...cData, ...thisUpdate };
-            });
-        } else {
-            updates[`/chats/${chatId}`] = { ...chatData, title: newName, description: newDescription, ...baseUpdate };
+        if (!chatData) {
+            throw new Error(`Chat record ${chatId} not found`);
         }
 
-        await update(ref(db), updates);
-        closeAnimatedModal(document.getElementById('edit-group-modal'));
+        const updates = {};
+        const uploadedPic = modal.dataset.newPic ? window.toDisplayableDriveImageUrl(modal.dataset.newPic) : undefined;
+        const existingPic = chatData.profilePic ? window.toDisplayableDriveImageUrl(chatData.profilePic) : undefined;
+        const resolvedPic = uploadedPic || existingPic;
+        const isPublicVal = modal.dataset.isPublic === "true";
+
+        if (chatData.isGroup && chatData.groupId) {
+            updates[`/groups/${chatData.groupId}/name`] = newName;
+            if (resolvedPic) {
+                updates[`/groups/${chatData.groupId}/profilePic`] = resolvedPic;
+            }
+
+            let targetChatIds = [chatId];
+            try {
+                const allChatsSnap = await get(query(ref(db, 'chats'), orderByChild('groupId'), equalTo(chatData.groupId)));
+                const queriedIds = [];
+                allChatsSnap.forEach(snap => {
+                    if (snap.key) queriedIds.push(snap.key);
+                });
+                if (queriedIds.length > 0) targetChatIds = queriedIds;
+            } catch (queryErr) {
+                console.warn('[EditGroup] Indexed groupId query fallback to current chatId:', queryErr?.message || queryErr);
+            }
+
+            targetChatIds.forEach(cid => {
+                updates[`/chats/${cid}/groupTitle`] = newName;
+                updates[`/chats/${cid}/isPublic`] = isPublicVal;
+                if (uploadedPic) {
+                    updates[`/chats/${cid}/profilePic`] = uploadedPic;
+                } else if (resolvedPic) {
+                    updates[`/chats/${cid}/profilePic`] = resolvedPic;
+                }
+                if (cid === chatId) {
+                    updates[`/chats/${cid}/title`] = newName;
+                    updates[`/chats/${cid}/description`] = newDescription || '';
+                }
+            });
+        } else {
+            updates[`/chats/${chatId}/title`] = newName;
+            updates[`/chats/${chatId}/description`] = newDescription || '';
+            updates[`/chats/${chatId}/groupTitle`] = newName;
+            updates[`/chats/${chatId}/isPublic`] = isPublicVal;
+            if (uploadedPic) {
+                updates[`/chats/${chatId}/profilePic`] = uploadedPic;
+            }
+        }
+
+        const cleanUpdates = stripUndefinedProps(updates);
+        await update(ref(db), cleanUpdates);
+
+        // Update local caches & live DOM immediately (header avatar, title, sidebar avatar)
+        if (resolvedPic && chatData.groupId) {
+            groupProfilePics.set(chatData.groupId, resolvedPic);
+        }
+        if (currentChatId === chatId) {
+            if (currentChatData) {
+                currentChatData.title = newName;
+                currentChatData.description = newDescription || '';
+                currentChatData.groupTitle = newName;
+                if (resolvedPic) currentChatData.profilePic = resolvedPic;
+            }
+            const titleElem = document.getElementById('chat-title-text');
+            if (titleElem) titleElem.innerText = newName;
+            const descElem = document.getElementById('chat-description-text');
+            if (descElem) {
+                descElem.innerText = newDescription || '';
+                descElem.style.display = newDescription ? 'block' : 'none';
+            }
+            const headerAvatar = document.getElementById('chat-header-avatar');
+            if (headerAvatar && resolvedPic) {
+                headerAvatar.dataset.renderedAvatarKey = `group-pic:${resolvedPic}`;
+                headerAvatar.innerHTML = `<img src="${escapeHTML(resolvedPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`;
+                headerAvatar.style.display = 'flex';
+            }
+        }
+        if (chatData.groupId && resolvedPic) {
+            const safeGid = chatData.groupId.replace(/[^a-zA-Z0-9_-]/g, '_');
+            const groupContainer = document.getElementById(`group-container-${safeGid}`);
+            if (groupContainer) {
+                const gAvatar = groupContainer.querySelector('.group-avatar');
+                if (gAvatar) {
+                    gAvatar.innerHTML = `<img src="${escapeHTML(resolvedPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`;
+                    gAvatar.style.display = 'flex';
+                }
+                const gTitle = groupContainer.querySelector('.group-title-text');
+                if (gTitle) gTitle.innerText = newName;
+            }
+        }
+        const sidebarLink = document.getElementById(`link-${chatId}`);
+        if (sidebarLink && resolvedPic && !chatData.groupId) {
+            const linkAvatar = sidebarLink.querySelector('.avatar-sm.chat-type-icon');
+            if (linkAvatar) {
+                linkAvatar.innerHTML = `<img src="${escapeHTML(resolvedPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; object-fit: cover;">`;
+            }
+        }
+
+        modal.removeAttribute('data-newPic');
+        delete modal.dataset.newPic;
+        showNotification("Group details saved!", "success");
+        closeAnimatedModal(modal);
     } catch (err) {
-        console.error(err);
-        showNotification("Failed to save group details", "error");
+        console.error('[EditGroup] Failed to save group changes:', err?.code || '', err?.message || err, err);
+        showNotification("Failed to save group changes", "error");
     }
 };
 
@@ -13686,9 +13873,10 @@ async function renderStickerPicker() {
 function createStickerCard(stickerId, stickerMeta, usageCount = 0, ownerCount = 0) {
     const card = document.createElement('div');
     card.className = 'sticker-card';
-    const stickerUrl = stickerMeta.thumbnailStoragePath || stickerMeta.storagePath;
+    const rawStickerUrl = stickerMeta.thumbnailStoragePath || stickerMeta.storagePath;
+    const stickerUrl = window.toDisplayableDriveImageUrl(rawStickerUrl);
     const name = getStickerDisplayName(stickerMeta);
-    card.innerHTML = `<img src="${stickerUrl}" alt="${escapeHTML(name)}" loading="lazy" decoding="async">`;
+    card.innerHTML = `<img src="${escapeHTML(stickerUrl)}" alt="${escapeHTML(name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`;
     if (usageCount > 0) {
         const badge = document.createElement('span');
         badge.className = 'sticker-card-badge';
@@ -14327,7 +14515,8 @@ function buildInlineStickerCard(meta, usageCount, ownerCount) {
     const card = document.createElement('div');
     card.className = 'sticker-card';
     const name = getStickerDisplayName(meta);
-    card.innerHTML = `<img src="${escapeHTML(meta.thumbnailStoragePath || meta.storagePath)}" alt="${escapeHTML(name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
+    const stickerUrl = window.toDisplayableDriveImageUrl(meta.thumbnailStoragePath || meta.storagePath);
+    card.innerHTML = `<img src="${escapeHTML(stickerUrl)}" alt="${escapeHTML(name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`;
     if (usageCount > 0) {
         const badge = document.createElement('span');
         badge.className = 'sticker-card-badge';
@@ -14661,8 +14850,9 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         filtered.forEach(({ uid, user, name, online }) => {
             const row = document.createElement('div');
             row.className = 'o2-friend-row';
-            const avatarInner = user.profilePic
-                ? `<img src="${user.profilePic}" alt="${escapeHTML(name)}">`
+            const safeO2Pic = user.profilePic ? window.toDisplayableDriveImageUrl(user.profilePic) : '';
+            const avatarInner = safeO2Pic
+                ? `<img src="${escapeHTML(safeO2Pic)}" alt="${escapeHTML(name)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`
                 : `<span>\u{1F464}</span>`;
 
             row.innerHTML = `
