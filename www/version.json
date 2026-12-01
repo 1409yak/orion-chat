@@ -1,6 +1,6 @@
 {
-  "version": "1.2.58",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.58/bundle.zip",
-  "checksum": "a116f8db6e1efe09fac33bfbe93d2eea33b38f3ff85fc056ab2a2dd0a0bcf956",
-  "notes": "Animated weather nameplates, a new Customization hub right in the main sidebar, and a bigger Profile menu with Bio editing!"
+  "version": "1.2.59",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.59/bundle.zip",
+  "checksum": "9e399b7c26a8caa7187b2b1e2178e677aa7fb72ce2280c5b74d57c96bb7774f3",
+  "notes": "Fixed polls loaded from older messages stopping working and prevented visible messages from hiding back into older messages!"
 }
