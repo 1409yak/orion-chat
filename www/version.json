@@ -1,6 +1,6 @@
 {
-  "version": "1.2.56",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.56/bundle.zip",
-  "checksum": "37b9c54d585fdd25bf150a0ff8e41874bc2053d62c181c195646246877aef1a9",
-  "notes": "Redesigned nameplates to span the full member row, plus brand-new Weather, Country Flag, and Aesthetic nameplate collections!"
+  "version": "1.2.57",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.57/bundle.zip",
+  "checksum": "ba3b1a3705213e57ddb43d2ccba0aa98afcf80882dddf69fda72a8f74d31da03",
+  "notes": "New Telegram-style Sticker Collections (up to 30 stickers per pack) with Explore & tap-to-add in chat, restyled Sticker menu, and zero-flicker tab switching!"
 }
