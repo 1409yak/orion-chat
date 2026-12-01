@@ -1,6 +1,6 @@
 {
-  "version": "1.2.57",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.57/bundle.zip",
-  "checksum": "ba3b1a3705213e57ddb43d2ccba0aa98afcf80882dddf69fda72a8f74d31da03",
-  "notes": "New Telegram-style Sticker Collections (up to 30 stickers per pack) with Explore & tap-to-add in chat, restyled Sticker menu, and zero-flicker tab switching!"
+  "version": "1.2.58",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.58/bundle.zip",
+  "checksum": "a116f8db6e1efe09fac33bfbe93d2eea33b38f3ff85fc056ab2a2dd0a0bcf956",
+  "notes": "Animated weather nameplates, a new Customization hub right in the main sidebar, and a bigger Profile menu with Bio editing!"
 }
