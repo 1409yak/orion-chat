@@ -1,6 +1,6 @@
 {
-  "notes": "Fixed message ordering bugs and completely redesigned Polls & Poll Results!",
-  "version": "1.2.52",
-  "checksum": "c238723c0ee93fd18a0dab06956e5500c6e1b9a09ef97bfcc146ead803e771ec",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.52/bundle.zip"
+  "notes": "Bigger polls & game windows, leave-game confirmation, sticker reactions, fixed pinned message jumps, and permanent Drive storage for stickers & avatars!",
+  "version": "1.2.53",
+  "checksum": "1e94d838af622ba09b77a16f41694dd6dc74aaa4c3603ac767f543de781e85e2",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.53/bundle.zip"
 }
