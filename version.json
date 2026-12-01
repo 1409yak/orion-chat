@@ -1,6 +1,6 @@
 {
-  "version": "1.2.59",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.59/bundle.zip",
-  "checksum": "9e399b7c26a8caa7187b2b1e2178e677aa7fb72ce2280c5b74d57c96bb7774f3",
-  "notes": "Fixed polls loaded from older messages stopping working and prevented visible messages from hiding back into older messages!"
+  "version": "1.2.60",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.60/bundle.zip",
+  "checksum": "2bf13be4f6d72706058b9b4e3ac315a6af5b271ce3100a083f681b4555c4d743",
+  "notes": "Added smooth mouse-wheel zoom and drag-to-pan when viewing photos!"
 }
