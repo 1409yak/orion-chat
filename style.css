@@ -6457,8 +6457,31 @@ body:not(.orion-beta) .msg-wrapper:not(.system-msg) .msg-timestamp {
 }
 
 body:not(.orion-beta) .msg-wrapper.msg-grouped .msg-avatar-col,
-body:not(.orion-beta) .message-wrapper.msg-grouped .msg-avatar-col {
-    display: none;
+body:not(.orion-beta) .msg-wrapper.sent.msg-grouped .msg-avatar-col,
+body:not(.orion-beta) .msg-wrapper.own.msg-grouped .msg-avatar-col,
+body:not(.orion-beta) .message-wrapper.msg-grouped .msg-avatar-col,
+body:not(.orion-beta) .message-wrapper.sent.msg-grouped .msg-avatar-col,
+body:not(.orion-beta) .message-wrapper.own.msg-grouped .msg-avatar-col,
+body:not(.orion-beta) .msg-wrapper.msg-grouped .msg-author,
+body:not(.orion-beta) .msg-wrapper.sent.msg-grouped .msg-author,
+body:not(.orion-beta) .msg-wrapper.own.msg-grouped .msg-author,
+body:not(.orion-beta) .msg-wrapper.sent.msg-grouped:not(.system-msg) .msg-author,
+body:not(.orion-beta) .msg-wrapper.own.msg-grouped:not(.system-msg) .msg-author,
+body:not(.orion-beta) .msg-wrapper.msg-grouped .custom-user-badge,
+body:not(.orion-beta) .msg-wrapper.sent.msg-grouped .custom-user-badge,
+body:not(.orion-beta) .msg-wrapper.own.msg-grouped .custom-user-badge,
+body:not(.orion-beta) .message-wrapper.msg-grouped .msg-author,
+body:not(.orion-beta) .message-wrapper.sent.msg-grouped .msg-author,
+body:not(.orion-beta) .message-wrapper.own.msg-grouped .msg-author,
+body:not(.orion-beta) .message.msg-grouped .message-header,
+body:not(.orion-beta) .message.own.msg-grouped .message-header,
+body:not(.orion-beta) .message.msg-grouped .sender-info,
+body:not(.orion-beta) .message.own.msg-grouped .sender-info,
+body:not(.orion-beta) .message.msg-grouped .message-sender,
+body:not(.orion-beta) .message.own.msg-grouped .message-sender,
+body:not(.orion-beta) .message.msg-grouped .role-badge,
+body:not(.orion-beta) .message.own.msg-grouped .role-badge {
+    display: none !important;
 }
 
 body:not(.orion-beta) .msg-wrapper.system-msg .msg-avatar-col {

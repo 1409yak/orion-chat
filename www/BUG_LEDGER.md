@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Grouped Outgoing Message Header Fix (v1.2.51):* Resolved a CSS specificity conflict in `beta-redesign.css` and `style.css` where outgoing (`.own`) message header rules overrode `.msg-grouped`, causing consecutive own messages to repeat the sender name and role badge.
+
 - *Beta Message Grid, GIF Alignment & Input Focus Fix (v1.2.50):* Enforced a strict 2-column CSS Grid across all Orion 2.0 Beta message types so headers, replies, grouped follow-ups, and outgoing messages never collide or stair-step. Stripped centered letterbox wrappers from GIFs/media so all media sits flush-left beneath its sender header. Removed all browser default and hardcoded blue/teal focus contours (`outline` + `box-shadow`) across input fields globally.
 
 - *Orion 2.0 Beta Architectural Overhaul (v1.2.49):* Rebuilt the Premium Beta UI (`body.orion-beta`) into a clean, minimalist, modern architecture while keeping Standard Liquid Glass untouched. Added a 60px far-left icon rail, moved Friends out of the sidebar into a dedicated full-stage Friends hub (`#o2-friends-view`), kept the bottom-left Profile + Settings dock, converted the Beta chat feed to a spacious left-aligned full-width stream with a docked inline-action composer, and streamlined the collapsible hairline Members drawer using theme-compatible obsidian tokens.

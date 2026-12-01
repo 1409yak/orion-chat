@@ -1791,3 +1791,63 @@ body.orion-beta #beta-cmd-input:focus,
 body.orion-beta #beta-cmd-input:focus-visible {
     border-color: transparent !important;
 }
+
+/* Force-hide grouped message header, author, badge, views & timestamp for BOTH incoming and outgoing (.sent/.own) */
+body.orion-beta .msg-wrapper.msg-grouped,
+body.orion-beta .msg-wrapper.sent.msg-grouped,
+body.orion-beta .msg-wrapper.own.msg-grouped,
+body.orion-beta .message-wrapper.msg-grouped,
+body.orion-beta .message-wrapper.sent.msg-grouped,
+body.orion-beta .message-wrapper.own.msg-grouped {
+    margin-top: 0 !important;
+    padding-top: 2px !important;
+    padding-bottom: 2px !important;
+}
+
+body.orion-beta .msg-wrapper.msg-grouped .msg-avatar-col,
+body.orion-beta .msg-wrapper.sent.msg-grouped .msg-avatar-col,
+body.orion-beta .msg-wrapper.own.msg-grouped .msg-avatar-col,
+body.orion-beta .message-wrapper.msg-grouped .msg-avatar-col,
+body.orion-beta .message-wrapper.sent.msg-grouped .msg-avatar-col,
+body.orion-beta .message-wrapper.own.msg-grouped .msg-avatar-col {
+    visibility: hidden !important;
+    height: 0 !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    overflow: hidden !important;
+    pointer-events: none;
+}
+
+body.orion-beta .msg-wrapper.msg-grouped .msg-header,
+body.orion-beta .msg-wrapper.sent.msg-grouped .msg-header,
+body.orion-beta .msg-wrapper.own.msg-grouped .msg-header,
+body.orion-beta .msg-wrapper.sent.msg-grouped:not(.system-msg) .msg-header,
+body.orion-beta .msg-wrapper.own.msg-grouped:not(.system-msg) .msg-header,
+body.orion-beta .message-wrapper.msg-grouped .msg-header,
+body.orion-beta .message-wrapper.sent.msg-grouped .msg-header,
+body.orion-beta .message-wrapper.own.msg-grouped .msg-header,
+body.orion-beta .message.msg-grouped .message-header,
+body.orion-beta .message.own.msg-grouped .message-header,
+body.orion-beta .message.msg-grouped .msg-header,
+body.orion-beta .message.own.msg-grouped .msg-header,
+body.orion-beta .msg-wrapper.msg-grouped .msg-author,
+body.orion-beta .msg-wrapper.sent.msg-grouped .msg-author,
+body.orion-beta .msg-wrapper.own.msg-grouped .msg-author,
+body.orion-beta .msg-wrapper.sent.msg-grouped:not(.system-msg) .msg-author,
+body.orion-beta .msg-wrapper.own.msg-grouped:not(.system-msg) .msg-author,
+body.orion-beta .msg-wrapper.msg-grouped .custom-user-badge,
+body.orion-beta .msg-wrapper.sent.msg-grouped .custom-user-badge,
+body.orion-beta .msg-wrapper.own.msg-grouped .custom-user-badge,
+body.orion-beta .msg-wrapper.msg-grouped .msg-timestamp,
+body.orion-beta .msg-wrapper.sent.msg-grouped .msg-timestamp,
+body.orion-beta .msg-wrapper.own.msg-grouped .msg-timestamp,
+body.orion-beta .msg-wrapper.sent.msg-grouped:not(.system-msg) .msg-timestamp,
+body.orion-beta .msg-wrapper.own.msg-grouped:not(.system-msg) .msg-timestamp,
+body.orion-beta .message.msg-grouped .sender-info,
+body.orion-beta .message.own.msg-grouped .sender-info,
+body.orion-beta .message.msg-grouped .message-sender,
+body.orion-beta .message.own.msg-grouped .message-sender,
+body.orion-beta .message.msg-grouped .role-badge,
+body.orion-beta .message.own.msg-grouped .role-badge {
+    display: none !important;
+}

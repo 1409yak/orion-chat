@@ -5274,12 +5274,12 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '1.2.50';
+const CURRENT_APP_VERSION = '1.2.51';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 
 async function updateSettingsVersionDisplay() {
     const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.50';
+    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.51';
 
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
@@ -5441,7 +5441,7 @@ async function checkForUpdates(isManual = false) {
 
         activeOtaManifest = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.50';
+        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.51';
         try {
             if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
                 const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
@@ -8000,6 +8000,13 @@ async function openChat(chatId, title) {
                 existingEl.querySelectorAll('.msg-failed-indicator').forEach(ind => ind.remove());
                 if (msgData.timestamp) {
                     existingEl.dataset.timestamp = msgData.timestamp;
+                }
+                existingEl.dataset.senderId = senderUid;
+                existingEl.dataset.hasReply = (msgData.reply_to || msgData.replyTo) ? '1' : '0';
+                existingEl.dataset.isSpecial = (msgData.gameId || msgData.gameInvite || msgData.isGameInvite || msgData.poll || msgData.type === 'system' || senderUid === 'system') ? '1' : '0';
+                window.updateMessageGrouping(existingEl);
+                if (existingEl.nextElementSibling && existingEl.nextElementSibling.dataset?.msgId) {
+                    window.updateMessageGrouping(existingEl.nextElementSibling);
                 }
                 const tsEl = existingEl.querySelector('.msg-timestamp');
                 if (tsEl) {
