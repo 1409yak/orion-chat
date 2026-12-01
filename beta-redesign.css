@@ -1236,8 +1236,8 @@ body.orion-beta .msg-bubble.game-invite-bubble {
 
 body.orion-beta .msg-bubble.poll-bubble {
     order: 3;
-    width: 100% !important;
-    max-width: 360px !important;
+    width: min(100%, 460px) !important;
+    max-width: 460px !important;
     background: transparent !important;
     border: none !important;
     border-radius: 0 !important;
@@ -1248,11 +1248,30 @@ body.orion-beta .msg-bubble.poll-bubble {
 }
 
 body.orion-beta .orion-poll-card {
+    width: min(100%, 460px);
+    max-width: 460px;
     background: var(--o2-bg-elevated);
     border: 1px solid var(--o2-border-strong);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     color: var(--o2-text);
+}
+
+body.orion-beta .reaction-tag,
+body.orion-beta .reaction-pill {
+    background: var(--o2-bg-elevated);
+    border: 1px solid var(--o2-border-strong);
+    color: var(--o2-text);
+}
+
+body.orion-beta .reaction-tag.active,
+body.orion-beta .reaction-pill.active {
+    background: color-mix(in srgb, var(--o2-accent) 22%, var(--o2-bg-elevated));
+    border-color: color-mix(in srgb, var(--o2-accent) 65%, var(--o2-border-strong));
+}
+
+body.orion-beta .msg-wrapper.msg-jump-highlight {
+    border-radius: 0;
 }
 
 body.orion-beta .orion-poll-badge {

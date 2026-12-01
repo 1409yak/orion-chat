@@ -39,7 +39,9 @@ import {
     onDisconnect,
     endAt,
     limitToLast,
+    limitToFirst,
     endBefore,
+    startAt,
     startAfter,
     orderByKey,
     runTransaction
@@ -148,6 +150,7 @@ window._chatSwitchToken = 0;
 let unreadBelowCount = 0;
 let userPinnedToBottom = true;
 const stickerMetadataCache = new Map();
+window.stickersCache = stickerMetadataCache;
 const MAX_CACHED_CHATS = 20;
 window.chatMessageCache = new Map(); // chatId -> { messages: Map<msgId, msgData>, scrollTop: number | null, hasMore: boolean }
 window.globalAdminUids = new Set();
@@ -1215,7 +1218,45 @@ function initFlagGame() {
 }
 window.initFlagGame = initFlagGame;
 
-window.closeFlagsGame = function() {
+let activeFlagGameStatus = null;
+
+window.confirmCloseActiveGame = function(isActiveGame, onConfirmClose) {
+    if (typeof onConfirmClose !== 'function') return;
+    if (!isActiveGame) {
+        onConfirmClose();
+        return;
+    }
+
+    const modal = document.getElementById('game-leave-confirm-modal');
+    const stayBtn = document.getElementById('game-leave-stay-btn');
+    const leaveBtn = document.getElementById('game-leave-confirm-btn');
+    if (!modal || !stayBtn || !leaveBtn) {
+        onConfirmClose();
+        return;
+    }
+
+    const closePrompt = () => {
+        if (typeof closeAnimatedModal === 'function') {
+            closeAnimatedModal(modal);
+        } else {
+            modal.style.display = 'none';
+        }
+    };
+
+    stayBtn.onclick = () => closePrompt();
+    leaveBtn.onclick = () => {
+        closePrompt();
+        onConfirmClose();
+    };
+
+    if (typeof openAnimatedModal === 'function') {
+        openAnimatedModal(modal);
+    } else {
+        modal.style.display = 'flex';
+    }
+};
+
+function performCloseFlagsGame() {
     const ui = document.getElementById('flags-game-ui'); // Match your exact ID
     if (ui) ui.style.display = 'none';
     if (window.flagsGameInterval) {
@@ -1231,6 +1272,7 @@ window.closeFlagsGame = function() {
         flagsGameUnsub = null;
     }
     gameStartedLocally = false;
+    activeFlagGameStatus = null;
     const screen = document.getElementById('flag-game-screen');
     if (screen) {
         closeAnimatedModal(screen);
@@ -1242,6 +1284,29 @@ window.closeFlagsGame = function() {
         endScreen.style.display = 'none';
         endScreen.innerHTML = '';
     }
+}
+
+window.closeFlagsGame = function(force = false) {
+    const podiumVisible = document.getElementById('podium-area')?.style.display === 'flex';
+    const isActive = !force && Boolean(
+        gameStartedLocally &&
+        activeGameChatId &&
+        activeGameId &&
+        activeFlagGameStatus !== 'finished' &&
+        !podiumVisible
+    );
+    window.confirmCloseActiveGame(isActive, async () => {
+        const chatId = activeGameChatId;
+        const gameId = activeGameId;
+        performCloseFlagsGame();
+        if (isActive && chatId && gameId && auth.currentUser) {
+            try {
+                const pRef = ref(db, `games/${chatId}/${gameId}/players/${auth.currentUser.uid}`);
+                await onDisconnect(pRef).cancel().catch(() => {});
+                await remove(pRef);
+            } catch (_) {}
+        }
+    });
 };
 
 function startLocalGameUI(gameData, gameId = activeGameId, chatId = activeGameChatId || currentChatId) {
@@ -1258,9 +1323,10 @@ function startLocalGameUI(gameData, gameId = activeGameId, chatId = activeGameCh
     // Unlock input pointer events when a game starts
     const flagsUi = document.getElementById('flags-game-ui');
     if (flagsUi) {
-        flagsUi.style.display = 'block';
+        flagsUi.style.display = 'flex';
         flagsUi.style.pointerEvents = 'auto';
     }
+    activeFlagGameStatus = gameData?.status || 'playing';
 
     // Ensure initial visibility is correct
     const flagsTimer = document.getElementById('flags-timer');
@@ -1334,6 +1400,7 @@ function startLocalGameUI(gameData, gameId = activeGameId, chatId = activeGameCh
             gameData.endTime = currentData.endTime;
         }
         gameData.status = currentData.status;
+        activeFlagGameStatus = currentData.status;
 
         // Inside the game state listener, tracking previous score to detect a steal
         const currentScore = currentData.scores?.[auth.currentUser.uid] ?? currentData.players?.[auth.currentUser.uid]?.gold ?? 0;
@@ -1638,24 +1705,27 @@ function startWordleGame(gameData, gameId = activeGameId, chatId = activeGameCha
 
     const closeBtn = document.getElementById('close-wordle-btn');
     if (closeBtn) {
-        closeBtn.onclick = async () => {
-            if (wordleGameUnsub) {
-                wordleGameUnsub();
-                wordleGameUnsub = null;
-            }
-            gameStartedLocally = false;
-            wordleFinished = true;
-            closeAnimatedModal(document.getElementById('wordle-game-screen'));
-            if (chatId && gameId && auth.currentUser) {
-                const myUid = auth.currentUser.uid;
-                const pRef = ref(db, `games/${chatId}/${gameId}/players/${myUid}`);
-                try { await onDisconnect(pRef).cancel(); } catch (_) {}
-                await remove(pRef);
-                const pSnap = await get(ref(db, `games/${chatId}/${gameId}/players`));
-                if (!pSnap.exists() || Object.keys(pSnap.val()).length === 0) {
-                    await update(ref(db, `games/${chatId}/${gameId}`), { emptySince: serverTimestamp() });
+        closeBtn.onclick = () => {
+            const isActive = Boolean(!wordleFinished && gameStartedLocally);
+            window.confirmCloseActiveGame(isActive, async () => {
+                if (wordleGameUnsub) {
+                    wordleGameUnsub();
+                    wordleGameUnsub = null;
                 }
-            }
+                gameStartedLocally = false;
+                wordleFinished = true;
+                closeAnimatedModal(document.getElementById('wordle-game-screen'));
+                if (chatId && gameId && auth.currentUser) {
+                    const myUid = auth.currentUser.uid;
+                    const pRef = ref(db, `games/${chatId}/${gameId}/players/${myUid}`);
+                    try { await onDisconnect(pRef).cancel(); } catch (_) {}
+                    await remove(pRef);
+                    const pSnap = await get(ref(db, `games/${chatId}/${gameId}/players`));
+                    if (!pSnap.exists() || Object.keys(pSnap.val()).length === 0) {
+                        await update(ref(db, `games/${chatId}/${gameId}`), { emptySince: serverTimestamp() });
+                    }
+                }
+            });
         };
     }
 
@@ -2011,8 +2081,8 @@ function startDoodleGame(gameData, gameId = activeGameId, chatId = activeGameCha
     if (window.twemoji) twemoji.parse(screen);
 
     const ctx = cvs.getContext('2d', { willReadFrequently: true });
-    cvs.width = cvs.clientWidth || 320;
-    cvs.height = cvs.clientHeight || 320;
+    cvs.width = cvs.clientWidth || 720;
+    cvs.height = cvs.clientHeight || 400;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
@@ -2233,23 +2303,26 @@ function startDoodleGame(gameData, gameId = activeGameId, chatId = activeGameCha
     let doodleEnded = false;
     const closeDoodleBtn = document.getElementById('close-doodle-btn');
     if (closeDoodleBtn) {
-        closeDoodleBtn.onclick = async () => {
-            doodleEnded = true;
-            cleanupDoodleListeners();
-            currentDoodleTurn = -1;
-            currentDoodleRound = -1;
-            currentDoodleStatus = null;
-            gameStartedLocally = false;
-            closeAnimatedModal(screen);
-            if (chatId && gameId && auth.currentUser) {
-                const pRef = ref(db, `games/${chatId}/${gameId}/players/${myUid}`);
-                try { await onDisconnect(pRef).cancel(); } catch (_) {}
-                await remove(pRef);
-                const pSnap = await get(ref(db, `games/${chatId}/${gameId}/players`));
-                if (!pSnap.exists() || Object.keys(pSnap.val()).length === 0) {
-                    await update(ref(db, `games/${chatId}/${gameId}`), { emptySince: serverTimestamp() });
+        closeDoodleBtn.onclick = () => {
+            const isActive = Boolean(!doodleEnded && currentDoodleStatus !== 'finished' && gameStartedLocally);
+            window.confirmCloseActiveGame(isActive, async () => {
+                doodleEnded = true;
+                cleanupDoodleListeners();
+                currentDoodleTurn = -1;
+                currentDoodleRound = -1;
+                currentDoodleStatus = null;
+                gameStartedLocally = false;
+                closeAnimatedModal(screen);
+                if (chatId && gameId && auth.currentUser) {
+                    const pRef = ref(db, `games/${chatId}/${gameId}/players/${myUid}`);
+                    try { await onDisconnect(pRef).cancel(); } catch (_) {}
+                    await remove(pRef);
+                    const pSnap = await get(ref(db, `games/${chatId}/${gameId}/players`));
+                    if (!pSnap.exists() || Object.keys(pSnap.val()).length === 0) {
+                        await update(ref(db, `games/${chatId}/${gameId}`), { emptySince: serverTimestamp() });
+                    }
                 }
-            }
+            });
         };
     }
 
@@ -3147,6 +3220,23 @@ window.openSpyGame = function(gameId = activeGameId, chatId = activeGameChatId |
     });
 
     window.spyGameInterval = setInterval(updateSpyTimerDisplay, 500);
+};
+
+window.requestCloseSpyGame = function() {
+    const isActive = Boolean(activeSpyGameData && activeSpyGameData.status !== 'finished');
+    window.confirmCloseActiveGame(isActive, async () => {
+        const chatId = activeSpyChatId;
+        const gameId = activeSpyGameId;
+        const myUid = auth.currentUser?.uid;
+        window.closeSpyGame(true);
+        if (isActive && chatId && gameId && myUid) {
+            try {
+                const pRef = ref(db, `games/${chatId}/${gameId}/players/${myUid}`);
+                await onDisconnect(pRef).cancel().catch(() => {});
+                await remove(pRef);
+            } catch (_) {}
+        }
+    });
 };
 
 window.closeSpyGame = function(resetLobbyFlag = true) {
@@ -4416,6 +4506,96 @@ async function unpinMessage(msgId) {
 }
 window.unpinMessage = unpinMessage;
 
+async function jumpToPinnedMessage(pinMsgId) {
+    const chatMessagesContainer = document.getElementById('messages-container');
+    if (!chatMessagesContainer || !currentChatId || !pinMsgId) return;
+
+    const applyJumpHighlight = (el) => {
+        if (!el) return;
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.classList.remove('msg-jump-highlight');
+        void el.offsetWidth;
+        el.classList.add('msg-jump-highlight');
+        setTimeout(() => {
+            el.classList.remove('msg-jump-highlight');
+        }, 1900);
+    };
+
+    let targetEl = chatMessagesContainer.querySelector(`[data-msg-id="${pinMsgId}"]`);
+    if (targetEl) {
+        applyJumpHighlight(targetEl);
+        return;
+    }
+
+    const expectedChatId = currentChatId;
+    try {
+        const snap = await get(ref(db, `messages/${expectedChatId}/${pinMsgId}`));
+        if (currentChatId !== expectedChatId) return;
+        if (!snap.exists()) {
+            showNotification("This pinned message no longer exists.", "info");
+            return;
+        }
+
+        const pinData = snap.val();
+        const pinTs = Number(pinData?.timestamp || 0);
+        const cacheEntry = window.chatMessageCache?.get(expectedChatId);
+
+        const loadedItems = [];
+        try {
+            const rangeSnap = await get(
+                query(
+                    ref(db, `messages/${expectedChatId}`),
+                    orderByChild('timestamp'),
+                    startAt(pinTs),
+                    limitToFirst(80)
+                )
+            );
+            if (currentChatId !== expectedChatId) return;
+            rangeSnap.forEach(child => {
+                if (child.key && child.val()) {
+                    loadedItems.push({ id: child.key, data: child.val() });
+                }
+            });
+        } catch (_) {
+            // Fallback to inserting just the pinned message if range query fails
+        }
+
+        if (!loadedItems.some(item => item.id === pinMsgId)) {
+            loadedItems.push({ id: pinMsgId, data: pinData });
+        }
+        loadedItems.sort(window.compareMessages);
+
+        clearChatEmptyState(chatMessagesContainer);
+        let insertedAny = false;
+        for (const item of loadedItems) {
+            if (cacheEntry?.messages) {
+                cacheEntry.messages.set(item.id, item.data);
+            }
+            if (!chatMessagesContainer.querySelector(`[data-msg-id="${item.id}"]`)) {
+                const el = buildMessageElement(item.id, item.data, false);
+                window.insertMessageInOrder(chatMessagesContainer, el);
+                insertedAny = true;
+            }
+        }
+
+        if (insertedAny) {
+            chatMessagesContainer.querySelectorAll('.msg-wrapper[data-msg-id]').forEach(el => window.updateMessageGrouping(el));
+            window.syncDateDividers(chatMessagesContainer);
+        }
+
+        targetEl = chatMessagesContainer.querySelector(`[data-msg-id="${pinMsgId}"]`);
+        if (targetEl) {
+            applyJumpHighlight(targetEl);
+        } else {
+            showNotification("Could not locate pinned message.", "info");
+        }
+    } catch (err) {
+        console.warn('[Pins] Failed to jump to pinned message:', err);
+        showNotification("Could not load pinned message.", "error");
+    }
+}
+window.jumpToPinnedMessage = jumpToPinnedMessage;
+
 function updatePinnedMessageBanner(chatData, expectedChatId = currentChatId) {
     const banner = document.getElementById('pinned-message-banner');
     const pinsContainer = document.getElementById('pinned-messages-container');
@@ -4455,18 +4635,7 @@ function updatePinnedMessageBanner(chatData, expectedChatId = currentChatId) {
             };
 
             item.onclick = () => {
-                const msgEl = document.getElementById(`msg-${msgId}`);
-                if (msgEl) {
-                    msgEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    msgEl.classList.add('highlight-flash');
-                    msgEl.style.background = 'rgba(255, 255, 255, 0.1)';
-                    setTimeout(() => {
-                        msgEl.style.background = '';
-                        msgEl.classList.remove('highlight-flash');
-                    }, 1500);
-                } else {
-                    showNotification("Pinned message is older than loaded history.", "info");
-                }
+                jumpToPinnedMessage(msgId);
             };
 
             pinsContainer.appendChild(item);
@@ -5051,22 +5220,24 @@ async function uploadSticker(file, targetPackId = null) {
     const stickerName = stickerNameInput.trim() || defaultName;
 
     showNotification("Uploading and processing sticker...", "info");
-    
-    const dataUrl = await new Promise((resolve) => {
-        const reader = new FileReader();
-        reader.onload = (e) => resolve(e.target.result);
-        reader.readAsDataURL(file);
-    });
-    
+
+    let driveUrl;
+    try {
+        driveUrl = await uploadMediaToDrive(file, 'stickers');
+    } catch (uploadErr) {
+        console.error("Error uploading sticker to Drive:", uploadErr);
+        showNotification("Failed to upload sticker to storage.", "error");
+        return;
+    }
+
     const stickerId = push(ref(db, `sticker_metadata`)).key;
-    const simulatedPath = dataUrl;
 
     const stickerMetadata = {
         stickerId: stickerId,
         ownerId: myUid,
         originalFileName: stickerName,
-        storagePath: simulatedPath, 
-        thumbnailStoragePath: simulatedPath,
+        storagePath: driveUrl,
+        thumbnailStoragePath: driveUrl,
         createdAt: serverTimestamp(),
         fileSize: file.size,
         mimeType: file.type,
@@ -5150,9 +5321,10 @@ document.addEventListener('click', (e) => {
 });
 
 async function toggleReaction(messageId, emoji) {
-    if (!currentChatId || !auth.currentUser) return;
+    if (!currentChatId || !auth.currentUser || !emoji) return;
     const myUid = auth.currentUser.uid;
-    const reactionRef = ref(db, `messages/${currentChatId}/${messageId}/reactions/${emoji}/${myUid}`);
+    const safeKey = String(emoji).replace(/[.#$\[\]/]/g, '_');
+    const reactionRef = ref(db, `messages/${currentChatId}/${messageId}/reactions/${safeKey}/${myUid}`);
     
     try {
         const snap = await get(reactionRef);
@@ -5160,6 +5332,13 @@ async function toggleReaction(messageId, emoji) {
             await remove(reactionRef);
         } else {
             await set(reactionRef, true);
+            if (safeKey.startsWith('stk_')) {
+                const stkId = safeKey.slice(4);
+                if (stkId) {
+                    runTransaction(ref(db, `stickerStats/${stkId}/usageCount`), (curr) => (Number(curr || 0) + 1)).catch(() => {});
+                    set(ref(db, `stickerStats/${stkId}/usedBy/${myUid}`), true).catch(() => {});
+                }
+            }
         }
     } catch (err) {
         console.error("Reaction error:", err);
@@ -5294,12 +5473,12 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '1.2.52';
+const CURRENT_APP_VERSION = '1.2.53';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 
 async function updateSettingsVersionDisplay() {
     const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.52';
+    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.53';
 
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
@@ -5461,7 +5640,7 @@ async function checkForUpdates(isManual = false) {
 
         activeOtaManifest = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.52';
+        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.53';
         try {
             if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
                 const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
@@ -6087,6 +6266,12 @@ window.addEventListener('keydown', (e) => {
             return;
         }
 
+        const gameLeaveModal = document.getElementById('game-leave-confirm-modal');
+        if (gameLeaveModal && isElementVisible(gameLeaveModal)) {
+            document.getElementById('game-leave-stay-btn')?.click();
+            return;
+        }
+
         const confirmModal = document.getElementById('confirm-modal');
         if (confirmModal && isElementVisible(confirmModal)) {
             document.getElementById('confirm-cancel-btn')?.click();
@@ -6707,13 +6892,15 @@ document.getElementById('profile-pic-input').onchange = async (e) => {
 
     const reader = new FileReader();
     reader.onload = async (event) => {
-        let base64 = event.target.result;
-        // Downscale for profile picture efficiency (using existing helper)
-        base64 = await downscaleImageDimensions(base64, 200, 200);
         try {
-            await update(ref(db, `users/${auth.currentUser.uid}`), { profilePic: base64 });
+            showNotification("Uploading profile picture...", "info");
+            const base64 = await downscaleImageDimensions(event.target.result, 200, 200);
+            const avatarFile = dataUrlToFile(base64, `avatar_${auth.currentUser?.uid || Date.now()}.jpg`);
+            const driveUrl = await uploadMediaToDrive(avatarFile, 'profile_pics');
+            await update(ref(db, `users/${auth.currentUser.uid}`), { profilePic: driveUrl });
             showNotification("Profile picture updated!", "success");
         } catch (err) {
+            console.error("Profile picture upload error:", err);
             showNotification("Failed to update profile picture.", "error");
         }
     };
@@ -6722,7 +6909,41 @@ document.getElementById('profile-pic-input').onchange = async (e) => {
 
 /* ---------------- INIT APP ---------------- */
 
+let stickersCacheUnsub = null;
+function startStickersCacheSync() {
+    if (stickersCacheUnsub) return;
+    try {
+        stickersCacheUnsub = onValue(ref(db, 'sticker_metadata'), (snap) => {
+            const val = snap.val() || {};
+            window.stickersCache.clear();
+            Object.entries(val).forEach(([id, meta]) => {
+                if (meta && typeof meta === 'object') {
+                    meta.stickerId = meta.stickerId || id;
+                    window.stickersCache.set(id, meta);
+                }
+            });
+            // Upgrade any placeholder sticker reaction images already mounted
+            document.querySelectorAll('.reaction-sticker-pending[data-sticker-id]').forEach((el) => {
+                const sid = el.dataset.stickerId;
+                const m = window.stickersCache.get(sid);
+                const url = m?.thumbnailStoragePath || m?.storagePath;
+                if (url) {
+                    const img = document.createElement('img');
+                    img.className = 'reaction-sticker-img';
+                    img.src = url;
+                    img.alt = 'sticker';
+                    img.loading = 'lazy';
+                    img.referrerPolicy = 'no-referrer';
+                    img.setAttribute('referrerpolicy', 'no-referrer');
+                    el.replaceWith(img);
+                }
+            });
+        }, () => {});
+    } catch (_) {}
+}
+
 function initApp(myUid) {
+    startStickersCacheSync();
 
     // Ensure Orion Updates broadcast channel exists and user is subscribed
     ensureOrionUpdatesChannel(myUid);
@@ -8332,9 +8553,18 @@ document.getElementById('chat-pic-input').onchange = async (e) => {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = async (event) => {
-        let base64 = await downscaleImageDimensions(event.target.result, 200, 200);
-        document.getElementById('edit-chat-avatar').innerHTML = `<img src="${base64}" style="width:100%; height:100%; border-radius:50%; object-fit:cover;">`;
-        document.getElementById('edit-group-modal').dataset.newPic = base64;
+        try {
+            showNotification("Uploading group picture...", "info");
+            const base64 = await downscaleImageDimensions(event.target.result, 200, 200);
+            const groupFile = dataUrlToFile(base64, `group_${Date.now()}.jpg`);
+            const driveUrl = await uploadMediaToDrive(groupFile, 'group_pics');
+            document.getElementById('edit-chat-avatar').innerHTML = `<img src="${escapeHTML(driveUrl)}" referrerpolicy="no-referrer" style="width:100%; height:100%; border-radius:50%; object-fit:cover;">`;
+            document.getElementById('edit-group-modal').dataset.newPic = driveUrl;
+            showNotification("Group picture ready — click Save to apply.", "success");
+        } catch (err) {
+            console.error("Group picture upload error:", err);
+            showNotification("Failed to upload group picture.", "error");
+        }
     };
     reader.readAsDataURL(file);
 };
@@ -8429,17 +8659,18 @@ function buildReactionsContainer(messageId, reactionsMap) {
 
     const reactionsCont = document.createElement('div');
     reactionsCont.className = 'msg-reactions-container';
+    const myUid = auth.currentUser?.uid;
 
     for (const [rawEmoji, users] of entries) {
-        const emoji = sanitizeMojibakeEmoji(rawEmoji);
         const uids = Object.keys(users);
+        const iReacted = Boolean(myUid && users[myUid]);
 
         const tag = document.createElement('div');
-        tag.className = 'reaction-tag';
-        tag.title = uids.map(uid => uid === auth.currentUser?.uid ? "You" : (currentChatMemberNames.get(uid) || "...")).join(", ");
+        tag.className = iReacted ? 'reaction-tag reaction-pill active' : 'reaction-tag reaction-pill';
+        tag.title = uids.map(uid => uid === myUid ? "You" : (currentChatMemberNames.get(uid) || "...")).join(", ");
 
         Promise.all(uids.map(async (uid) => {
-            if (uid === auth.currentUser?.uid) return "You";
+            if (uid === myUid) return "You";
             if (currentChatMemberNames.has(uid)) return currentChatMemberNames.get(uid);
             try {
                 const uSnap = await get(ref(db, `users/${uid}`));
@@ -8454,7 +8685,52 @@ function buildReactionsContainer(messageId, reactionsMap) {
             tag.title = resolvedNames.join(", ");
         });
 
-        tag.innerHTML = `<span>${emoji}</span> <small>${uids.length}</small>`;
+        if (String(rawEmoji).startsWith('stk_')) {
+            const stickerId = String(rawEmoji).slice(4);
+            const meta = window.stickersCache.get(stickerId) || stickerMetadataCache.get(stickerId);
+            const url = meta?.thumbnailStoragePath || meta?.storagePath;
+            if (url) {
+                const img = document.createElement('img');
+                img.className = 'reaction-sticker-img';
+                img.src = url;
+                img.alt = 'sticker';
+                img.loading = 'lazy';
+                img.referrerPolicy = 'no-referrer';
+                img.setAttribute('referrerpolicy', 'no-referrer');
+                tag.appendChild(img);
+            } else {
+                const placeholder = document.createElement('span');
+                placeholder.className = 'reaction-sticker-pending';
+                placeholder.dataset.stickerId = stickerId;
+                placeholder.textContent = '✨';
+                tag.appendChild(placeholder);
+                safeGet(ref(db, `sticker_metadata/${stickerId}`)).then(sSnap => {
+                    const m = sSnap?.val();
+                    if (m) {
+                        m.stickerId = m.stickerId || stickerId;
+                        window.stickersCache.set(stickerId, m);
+                        const resolvedUrl = m.thumbnailStoragePath || m.storagePath;
+                        if (resolvedUrl && placeholder.isConnected) {
+                            const img = document.createElement('img');
+                            img.className = 'reaction-sticker-img';
+                            img.src = resolvedUrl;
+                            img.alt = 'sticker';
+                            img.loading = 'lazy';
+                            img.referrerPolicy = 'no-referrer';
+                            img.setAttribute('referrerpolicy', 'no-referrer');
+                            placeholder.replaceWith(img);
+                        }
+                    }
+                });
+            }
+            const countEl = document.createElement('small');
+            countEl.textContent = String(uids.length);
+            tag.appendChild(countEl);
+        } else {
+            const emoji = sanitizeMojibakeEmoji(rawEmoji);
+            tag.innerHTML = `<span>${emoji}</span> <small>${uids.length}</small>`;
+        }
+
         tag.onclick = (e) => {
             e.stopPropagation();
             toggleReaction(messageId, rawEmoji);
@@ -8504,14 +8780,15 @@ function buildReactionsBar(messageId) {
         e.stopPropagation();
         const picker = document.getElementById('emoji-picker');
         const isSameMessage = activeReactionMessageId === messageId;
+        const isOpen = picker && picker.style.display !== 'none' && window.getComputedStyle(picker).display !== 'none';
 
-        activeReactionMessageId = isSameMessage && picker.style.display === 'grid' ? null : messageId;
+        activeReactionMessageId = isSameMessage && isOpen ? null : messageId;
 
-        if (picker.style.display === 'none' || !isSameMessage) {
+        if (!isOpen || !isSameMessage) {
             const pm = document.getElementById('plus-menu');
             if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
             await renderEmojiPicker();
-            picker.style.display = 'grid';
+            picker.style.display = 'flex';
             picker.scrollTop = 0;
         } else {
             picker.style.display = 'none';
@@ -9477,6 +9754,8 @@ function populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe
             stickerImg.className = 'chat-sticker sticker-img';
             stickerImg.loading = 'lazy';
             stickerImg.decoding = 'async';
+            stickerImg.referrerPolicy = 'no-referrer';
+            stickerImg.setAttribute('referrerpolicy', 'no-referrer');
             stickerImg.onload = () => {
                 if (cont && (userPinnedToBottom || window.isUserNearBottom())) {
                     cont.scrollTop = cont.scrollHeight;
@@ -9865,17 +10144,32 @@ window.openImageLightbox = openImageLightbox;
 
 const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbycV8hAMQKvXxg9XKSlYFEPz9c3lEyj5aVxsdKhyrrElnVQLuEOHH2e1-uqCd1mc481ig/exec';
 
-async function uploadMediaToDrive(file) {
+function dataUrlToFile(dataUrl, filename = 'upload.jpg') {
+    const parts = String(dataUrl).split(',');
+    const mimeMatch = parts[0]?.match(/:(.*?);/);
+    const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+    const bstr = atob(parts[1] || '');
+    const u8arr = new Uint8Array(bstr.length);
+    for (let i = 0; i < bstr.length; i++) {
+        u8arr[i] = bstr.charCodeAt(i);
+    }
+    return new File([u8arr], filename, { type: mime });
+}
+
+async function uploadMediaToDrive(file, folderType = 'chat') {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.readAsDataURL(file);
         reader.onload = async () => {
             try {
                 const base64String = reader.result.split(',')[1];
+                const resolvedFolderType = folderType || 'chat';
                 const payload = {
                     filename: `${Date.now()}_${(file.name || 'upload').replace(/\s+/g, '_')}`,
                     mimeType: file.type || 'application/octet-stream',
-                    base64: base64String
+                    base64: base64String,
+                    folderType: resolvedFolderType,
+                    mediaCategory: resolvedFolderType
                 };
 
                 const response = await fetch(APPS_SCRIPT_URL, {
@@ -9955,7 +10249,7 @@ async function sendImageMessage(imageData, targetChatId = null) {
     if (imageData instanceof Blob || imageData instanceof File) {
         try {
             console.log(`[UPLOAD] Uploading media to Google Drive backend...`);
-            driveUrl = await uploadMediaToDrive(imageData);
+            driveUrl = await uploadMediaToDrive(imageData, 'chat');
         } catch (uploadErr) {
             console.warn('[UPLOAD] Direct Drive upload failed, falling back to local payload:', uploadErr);
         }
@@ -10762,7 +11056,7 @@ window.pasteLastCopiedItem = async function() {
                     await handleMediaUpload(file, 'Clipboard Paste');
                 } else {
                     showNotification("Uploading pasted image...", "info");
-                    const driveUrl = await uploadMediaToDrive(file);
+                    const driveUrl = await uploadMediaToDrive(file, 'chat');
                     const msgRef = push(ref(db, `messages/${currentChatId}`));
                     await update(msgRef, {
                         sender: auth.currentUser.uid,
@@ -11006,7 +11300,7 @@ async function handleMediaUpload(file, sourceLabel = 'File') {
 
     try {
         showNotification("Uploading to secure cloud...", "info");
-        const driveUrl = await uploadMediaToDrive(selectedFile);
+        const driveUrl = await uploadMediaToDrive(selectedFile, 'chat');
 
         const destChatId = currentChatId;
         const msgRef = push(ref(db, `messages/${destChatId}`));
@@ -14033,7 +14327,7 @@ function buildInlineStickerCard(meta, usageCount, ownerCount) {
     const card = document.createElement('div');
     card.className = 'sticker-card';
     const name = getStickerDisplayName(meta);
-    card.innerHTML = `<img src="${meta.thumbnailStoragePath || meta.storagePath}" alt="${escapeHTML(name)}" loading="lazy" decoding="async">`;
+    card.innerHTML = `<img src="${escapeHTML(meta.thumbnailStoragePath || meta.storagePath)}" alt="${escapeHTML(name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
     if (usageCount > 0) {
         const badge = document.createElement('span');
         badge.className = 'sticker-card-badge';
@@ -14043,6 +14337,13 @@ function buildInlineStickerCard(meta, usageCount, ownerCount) {
     card.title = `${name} \u{2022} \u{1F525} ${formatMoney(usageCount)} uses \u{2022} \u{1F465} ${formatMoney(ownerCount)} saved`;
     card.onclick = (e) => {
         e.stopPropagation();
+        if (activeReactionMessageId) {
+            const targetMsgId = activeReactionMessageId;
+            activeReactionMessageId = null;
+            if (emojiPicker) emojiPicker.style.display = 'none';
+            toggleReaction(targetMsgId, `stk_${meta.stickerId}`);
+            return;
+        }
         currentStickerPickerMessageId = meta.stickerId;
         sendMessage();
     };

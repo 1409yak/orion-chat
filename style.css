@@ -750,17 +750,41 @@ body {
 .sent .msg-reactions-container { right: 12px; left: auto; flex-direction: row-reverse; }
 .rcv .msg-reactions-container { left: 12px; right: auto; flex-direction: row; }
 
-.reaction-tag {
+.reaction-tag,
+.reaction-pill {
     background: rgba(30, 30, 50, 0.9);
     backdrop-filter: blur(5px);
     border: 1px solid var(--glass-border);
     border-radius: 12px;
-    padding: 2px 6px;
-    font-size: 11px;
+    padding: 3px 8px;
+    font-size: 11.5px;
     cursor: pointer;
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 5px;
+    transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+
+.reaction-tag:hover,
+.reaction-pill:hover {
+    border-color: rgba(255, 255, 255, 0.28);
+    transform: translateY(-1px);
+}
+
+.reaction-tag.active,
+.reaction-pill.active {
+    background: color-mix(in srgb, var(--accent-color, var(--accent, #7c6aef)) 24%, rgba(30, 30, 50, 0.92));
+    border-color: color-mix(in srgb, var(--accent-color, var(--accent, #7c6aef)) 68%, rgba(255, 255, 255, 0.25));
+}
+
+.reaction-sticker-img {
+    width: 18px;
+    height: 18px;
+    object-fit: contain;
+    display: inline-block;
+    vertical-align: middle;
+    border-radius: 3px;
+    pointer-events: none;
 }
 
 /* Input Styling */
@@ -896,9 +920,9 @@ body.liquid-glass .sticker-bubble {
 .msg-bubble.poll-bubble,
 body.liquid-glass .sent .msg-bubble.poll-bubble,
 body.liquid-glass .rcv .msg-bubble.poll-bubble {
-    min-width: 260px;
-    width: 100%;
-    max-width: 360px;
+    min-width: 280px;
+    width: min(100%, 460px);
+    max-width: 460px !important;
     padding: 0 !important;
     background: transparent !important;
     background-image: none !important;
@@ -909,13 +933,13 @@ body.liquid-glass .rcv .msg-bubble.poll-bubble {
 }
 
 .orion-poll-card {
-    width: 100%;
-    max-width: 360px;
-    padding: 14px;
-    border-radius: 14px;
+    width: min(100%, 460px);
+    max-width: 460px;
+    padding: 18px;
+    border-radius: 16px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
     box-sizing: border-box;
     background: var(--glass-bg-strong, rgba(25, 27, 42, 0.72));
     border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.14));
@@ -951,7 +975,7 @@ body.liquid-glass .rcv .msg-bubble.poll-bubble {
 }
 
 .orion-poll-question {
-    font-size: 14.5px;
+    font-size: 16px;
     font-weight: 600;
     line-height: 1.4;
     color: #fff;
@@ -962,7 +986,7 @@ body.liquid-glass .rcv .msg-bubble.poll-bubble {
 .orion-poll-options {
     display: flex;
     flex-direction: column;
-    gap: 7px;
+    gap: 8px;
     width: 100%;
 }
 
@@ -971,7 +995,7 @@ body.liquid-glass .rcv .msg-bubble.poll-bubble {
     position: relative;
     overflow: hidden;
     border-radius: 10px;
-    padding: 10px 12px;
+    padding: 12px 14px;
     background: rgba(255, 255, 255, 0.04);
     border: 1px solid rgba(255, 255, 255, 0.08);
     cursor: pointer;
@@ -1014,7 +1038,7 @@ body.liquid-glass .rcv .msg-bubble.poll-bubble {
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    font-size: 13.5px;
+    font-size: 14.5px;
     font-weight: 500;
     line-height: 1.35;
     min-width: 0;
@@ -1061,11 +1085,13 @@ body.liquid-glass .rcv .msg-bubble.poll-bubble {
 
 /* Redesigned Poll Results Modal */
 .poll-results-modal-card {
-    width: 92vw;
-    max-width: 460px;
+    width: 92vw !important;
+    max-width: 540px !important;
+    padding: 22px !important;
     display: flex;
     flex-direction: column;
     gap: 14px;
+    box-sizing: border-box;
 }
 
 .poll-results-header {
@@ -1109,17 +1135,20 @@ body.liquid-glass .rcv .msg-bubble.poll-bubble {
 }
 
 .poll-results-body {
-    max-height: 55vh;
+    max-height: 68vh !important;
     overflow-y: auto;
-    padding-right: 2px;
+    padding: 0;
+    margin: 0;
+    border: none !important;
+    background: transparent !important;
 }
 
 .poll-result-group {
     background: rgba(255, 255, 255, 0.03);
     border: 1px solid rgba(255, 255, 255, 0.07);
     border-radius: 12px;
-    padding: 12px;
-    margin-bottom: 10px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
 }
 
 .poll-result-group:last-child {
@@ -1135,13 +1164,13 @@ body.liquid-glass .rcv .msg-bubble.poll-bubble {
 }
 
 .poll-result-option-label {
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 600;
     word-break: break-word;
 }
 
 .poll-result-stat {
-    font-size: 11.5px;
+    font-size: 12px;
     font-weight: 600;
     padding: 2px 8px;
     border-radius: 999px;
@@ -1182,7 +1211,7 @@ body.liquid-glass .rcv .msg-bubble.poll-bubble {
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.06);
     border: 1px solid rgba(255, 255, 255, 0.08);
-    font-size: 12.5px;
+    font-size: 13px;
 }
 
 .poll-voter-avatar,
@@ -6036,14 +6065,15 @@ body.theme-retro #active-lobby-text {
 }
 
 .spy-modal-card {
-    width: 95%;
-    max-width: 520px;
-    max-height: 90vh;
+    width: 94vw;
+    max-width: 880px;
+    min-height: 74vh;
+    max-height: 92vh;
     overflow-y: auto;
     background: rgba(20, 22, 34, 0.96);
     border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: 20px;
-    padding: 20px;
+    padding: 24px;
     box-sizing: border-box;
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
     color: #fff;
@@ -6783,6 +6813,107 @@ select:focus {
 #beta-cmd-input:focus,
 #beta-cmd-input:focus-visible {
     border-color: transparent !important;
+}
+
+/* Enlarged Game Modals & Leave Game Confirmation */
+.flags-container,
+.wordle-container,
+.doodle-container {
+    width: 94vw !important;
+    max-width: 880px !important;
+    min-height: 74vh;
+    max-height: 92vh;
+    padding: 24px;
+    box-sizing: border-box;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    text-align: center;
+}
+
+.flags-container {
+    justify-content: space-between;
+}
+
+.wordle-container {
+    justify-content: space-between;
+}
+
+.doodle-canvas-el {
+    width: 100%;
+    flex: 1 1 auto;
+    min-height: 360px;
+    max-height: 54vh;
+    background: #ffffff;
+    border-radius: 14px;
+    border: 2px solid var(--glass-border);
+    touch-action: none;
+    cursor: crosshair;
+    display: block;
+}
+
+@media (max-width: 768px) {
+    .flags-container,
+    .wordle-container,
+    .doodle-container,
+    .spy-modal-card {
+        width: 96vw !important;
+        min-height: auto;
+        max-height: 92dvh;
+        padding: 16px;
+    }
+
+    .doodle-canvas-el {
+        min-height: 260px;
+        max-height: 44dvh;
+    }
+}
+
+.game-leave-confirm-card {
+    width: 92vw;
+    max-width: 400px;
+    padding: 22px;
+    box-sizing: border-box;
+    text-align: left;
+}
+
+.game-leave-danger-btn {
+    background: #ef4444;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 12px;
+    color: #ffffff;
+    font-weight: 700;
+    font-size: 14px;
+    padding: 12px 16px;
+    min-height: 44px;
+    cursor: pointer;
+    transition: background 0.16s ease, transform 0.12s ease;
+}
+
+.game-leave-danger-btn:hover {
+    background: #dc2626;
+}
+
+/* Pinned Message Jump Highlight */
+@keyframes msgJumpFlash {
+    0% {
+        background: color-mix(in srgb, var(--accent-color, var(--accent, #7c6aef)) 34%, rgba(255, 255, 255, 0.1));
+        box-shadow: inset 3px 0 0 var(--accent-color, var(--accent, #7c6aef));
+    }
+    45% {
+        background: color-mix(in srgb, var(--accent-color, var(--accent, #7c6aef)) 22%, rgba(255, 255, 255, 0.06));
+        box-shadow: inset 3px 0 0 var(--accent-color, var(--accent, #7c6aef));
+    }
+    100% {
+        background: transparent;
+        box-shadow: none;
+    }
+}
+
+.msg-jump-highlight {
+    animation: msgJumpFlash 1.8s ease-out forwards;
+    border-radius: 10px;
 }
 
 

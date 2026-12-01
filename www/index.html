@@ -697,7 +697,7 @@
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">1.2.52</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">1.2.53</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <button type="button" id="account-check-update-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 16px;">Check for Updates</button>
@@ -990,7 +990,7 @@
                 </div>
                 <div id="poll-results-question" class="poll-results-question"></div>
             </div>
-            <div id="poll-results-options-container" class="poll-results-body selection-scroll">
+            <div id="poll-results-options-container" class="poll-results-body">
                 <!-- Poll options and voters will be injected here -->
             </div>
             <div class="modal-actions-vertical poll-results-footer">
@@ -1062,7 +1062,7 @@
 
     <!-- Active Flag Game Screen -->
     <div id="flag-game-screen" class="modal">
-        <div id="flags-game-ui" class="game-ui-container" style="width: 100%; max-width: 800px; padding: 20px; text-align: center;">
+        <div id="flags-game-ui" class="glass-card game-ui-container flags-container">
             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 15px;">
                 <div style="display: flex; align-items: center; gap: 8px;">
                     <span style="font-size: 20px;">🚩</span>
@@ -1074,7 +1074,7 @@
             <div id="game-timer" style="display: none;"></div>
             
             <div id="question-area">
-                <img id="flag-display" src="" style="height: 150px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); margin-bottom: 30px;">
+                <img id="flag-display" src="" style="height: 180px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); margin-bottom: 30px;">
                 <div id="flag-options" class="duration-grid" style="grid-template-columns: 1fr 1fr; gap: 15px;"></div>
             </div>
 
@@ -1091,12 +1091,12 @@
             <!-- Podium Summary -->
             <div id="podium-area" style="display: none; flex-direction: column; align-items: center; justify-content: center; gap: 20px;">
                 <h2 style="color: #ffd700; font-size: 42px; margin: 0; text-shadow: 0 0 20px rgba(255, 215, 0, 0.4);">🏆 FINAL STANDINGS 🏆</h2>
-                <div id="podium-list" style="width: 100%; max-width: 400px; display: flex; flex-direction: column; gap: 12px;"></div>
-                <div id="flags-end-screen" style="width: 100%; max-width: 400px;"></div>
+                <div id="podium-list" style="width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: 12px;"></div>
+                <div id="flags-end-screen" style="width: 100%; max-width: 460px;"></div>
                 <button type="button" id="close-podium-btn" class="glass-btn-secondary" style="margin-top: 8px; min-width: 140px;">Close</button>
             </div>
 
-            <div id="game-leaderboard" style="margin-top: 40px; background: var(--glass); padding: 20px; border-radius: 20px;">
+            <div id="game-leaderboard" style="margin-top: 24px; background: var(--glass); padding: 20px; border-radius: 20px;">
                 <h4 style="margin: 0 0 10px 0;">Standings</h4>
                 <div id="leaderboard-content"></div>
             </div>
@@ -1105,25 +1105,25 @@
 
     <!-- Active Word Rush (Wordle) Game Screen -->
     <div id="wordle-game-screen" class="modal">
-        <div class="glass-card game-ui-container wordle-container" style="width: 100%; max-width: 480px; padding: 20px; text-align: center; display: flex; flex-direction: column; gap: 12px;">
+        <div class="glass-card game-ui-container wordle-container">
             <div style="display: flex; align-items: center; justify-content: space-between;">
                 <h3 style="margin: 0;">📝 Word Rush</h3>
                 <button type="button" id="close-wordle-btn" class="glass-btn-secondary" style="padding: 6px 12px; font-size: 14px;" aria-label="Close">✕</button>
             </div>
             <div id="wordle-opponent-status" style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;"></div>
-            <div id="wordle-board" style="display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 330px; margin: 0 auto;"></div>
-            <div id="wordle-keyboard" style="display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 440px; margin: 6px auto 0;"></div>
+            <div id="wordle-board" style="display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 380px; margin: 0 auto;"></div>
+            <div id="wordle-keyboard" style="display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 560px; margin: 6px auto 0;"></div>
         </div>
     </div>
 
     <!-- Active Doodle Dash Game Screen -->
     <div id="doodle-game-screen" class="modal">
-        <div class="glass-card game-ui-container doodle-container" style="position: relative; width: 100%; max-width: 500px; padding: 20px; text-align: center; display: flex; flex-direction: column; gap: 12px; overflow: hidden;">
+        <div class="glass-card game-ui-container doodle-container" style="position: relative; overflow-x: hidden;">
             <!-- Word Choice Overlay for Drawer -->
             <div id="doodle-word-selection-overlay" style="display: none; position: absolute; inset: 0; background: rgba(15, 17, 26, 0.95); backdrop-filter: blur(10px); z-index: 50; border-radius: 18px; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px;">
                 <h3 id="doodle-choice-title" style="margin: 0; font-size: 20px; font-weight: 700; color: var(--accent);">Choose a word to draw</h3>
                 <div id="doodle-choice-timer" style="font-size: 20px; color: #ffd700; font-weight: 800;">10s</div>
-                <div id="doodle-choice-buttons" style="display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 260px;"></div>
+                <div id="doodle-choice-buttons" style="display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 280px;"></div>
             </div>
 
             <div style="display: flex; align-items: center; justify-content: space-between;">
@@ -1132,8 +1132,8 @@
             </div>
             <div id="doodle-word-display" style="font-weight: 700; font-size: 18px; letter-spacing: 2px; color: var(--accent); min-height: 24px;"></div>
             <div id="doodle-status" style="font-size: 13px; opacity: 0.8; color: var(--text-main, #fff);">Waiting...</div>
-            <div id="doodle-chat-box" style="height: 85px; overflow-y: auto; background: rgba(0, 0, 0, 0.2); border: 1px solid var(--glass-border); border-radius: 10px; padding: 6px 10px; text-align: left; font-size: 13px; display: flex; flex-direction: column; gap: 2px;"></div>
-            <canvas id="doodle-canvas" style="width: 100%; height: 320px; background: #ffffff; border-radius: 14px; border: 2px solid var(--glass-border); touch-action: none; cursor: crosshair; display: block;"></canvas>
+            <div id="doodle-chat-box" style="height: 100px; overflow-y: auto; background: rgba(0, 0, 0, 0.2); border: 1px solid var(--glass-border); border-radius: 10px; padding: 6px 10px; text-align: left; font-size: 13px; display: flex; flex-direction: column; gap: 2px;"></div>
+            <canvas id="doodle-canvas" class="doodle-canvas-el"></canvas>
             <div id="doodle-tools" style="display: none; flex-direction: column; gap: 10px;">
                 <input type="hidden" id="doodle-color" value="#000000">
                 <div id="doodle-color-palette" style="display: flex; align-items: center; gap: 10px; overflow-x: auto; padding: 6px 4px; scrollbar-width: none;">
@@ -1175,11 +1175,25 @@
                 <h3 style="margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px;">🕵️ Spy</h3>
                 <div style="display: flex; align-items: center; gap: 8px;">
                     <span id="spy-phase-timer" class="spy-phase-badge">Waiting...</span>
-                    <button type="button" id="close-spy-btn" class="glass-btn-secondary" onclick="closeSpyGame()" style="padding: 6px 12px; font-size: 14px; min-height: 32px;" aria-label="Close">✕</button>
+                    <button type="button" id="close-spy-btn" class="glass-btn-secondary" onclick="requestCloseSpyGame()" style="padding: 6px 12px; font-size: 14px; min-height: 32px;" aria-label="Close">✕</button>
                 </div>
             </div>
             <div id="spy-role-card" class="spy-role-card" style="display: none;"></div>
             <div id="spy-stage-content"></div>
+        </div>
+    </div>
+
+    <!-- Reusable Leave Active Game Confirmation Modal -->
+    <div id="game-leave-confirm-modal" class="modal" style="z-index: 10050;">
+        <div class="glass-card modal-content game-leave-confirm-card">
+            <h3 style="margin: 0 0 8px 0;">Leave Game?</h3>
+            <p style="margin: 0 0 18px 0; font-size: 14px; line-height: 1.5; opacity: 0.85;">
+                Are you sure you want to close this game? You won't be able to join back once you leave.
+            </p>
+            <div class="confirm-actions" style="display: flex; gap: 10px;">
+                <button type="button" id="game-leave-stay-btn" class="glass-btn-secondary" style="flex: 1;">Stay</button>
+                <button type="button" id="game-leave-confirm-btn" class="game-leave-danger-btn" style="flex: 1;">Leave Game</button>
+            </div>
         </div>
     </div>
 
