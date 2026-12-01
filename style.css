@@ -778,7 +778,8 @@ input {
 }
 
 /* Move timestamp lower if there are reactions to prevent overlap */
-.msg-bubble:has(.msg-reactions-container) + .msg-timestamp {
+.msg-bubble:has(.msg-reactions-container) + .msg-timestamp,
+body:not(.orion-beta) .msg-wrapper:has(.msg-reactions-container) .msg-timestamp {
     margin-top: 10px;
 }
 
@@ -4200,8 +4201,8 @@ body.theme-retro .lobby-player-count {
     --ease-out: cubic-bezier(.22, 1, .36, 1);
 }
 
-/* Visible keyboard focus everywhere */
-button:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible,
+/* Visible keyboard focus for non-input controls */
+button:focus-visible, [tabindex]:focus-visible,
 .user-profile-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 #message-input:focus,
 #message-input:focus-visible {
@@ -4224,7 +4225,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:fo
     background: rgba(255,255,255,.06) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23ffffff99' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='5'/%3E%3Cpath d='M11 11l3.5 3.5'/%3E%3C/svg%3E") no-repeat 12px center;
     border: 1px solid var(--glass-border); transition: background-color .2s, border-color .2s;
 }
-.sidebar-search input:focus { background-color: rgba(255,255,255,.1); border-color: rgba(0,212,255,.5); }
+.sidebar-search input:focus { background-color: rgba(255,255,255,.1); border-color: color-mix(in srgb, var(--accent-color, var(--accent, #ffffff)) 55%, rgba(255, 255, 255, 0.25)); }
 
 /* Section headers read as headings, not noise */
 .section-header { color: rgba(255,255,255,.7); letter-spacing: 1.5px; }
@@ -4411,12 +4412,8 @@ body.liquid-glass .setting-card input {
 }
 body.liquid-glass .sidebar-search input:focus,
 body.liquid-glass .setting-card input:focus {
-    border-color: color-mix(in srgb, var(--accent) 55%, #fff);
-    box-shadow:
-        inset 0 3px 8px rgb(0 0 0 / .28),
-        inset 0 -1px 0 rgb(255 255 255 / .65),
-        0 0 0 3px color-mix(in srgb, var(--accent) 32%, transparent),
-        0 10px 30px color-mix(in srgb, var(--accent) 38%, transparent);
+    border-color: color-mix(in srgb, var(--accent-color, var(--accent, #ffffff)) 55%, rgba(255, 255, 255, 0.25));
+    box-shadow: none;
 }
 body.liquid-glass .input-wrapper:focus-within {
     outline: none !important;
@@ -4440,7 +4437,7 @@ body.liquid-glass #message-input::selection { background: color-mix(in srgb, var
 .setting-card h5 { margin: 0; font-size: 14px; }
 .setting-card small { opacity: .7; }
 .setting-card input { width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--glass-border); background: rgba(255,255,255,.07); color: var(--text); font-size: 14px; }
-.setting-card input:focus { outline: none; border-color: rgba(0,212,255,.55); box-shadow: var(--focus-ring); }
+.setting-card input:focus { outline: none; border-color: color-mix(in srgb, var(--accent-color, var(--accent, #ffffff)) 55%, rgba(255, 255, 255, 0.25)); box-shadow: none; }
 .setting-card .glass-btn-primary { align-self: flex-start; width: auto; padding: 11px 22px; }
 .setting-card .glass-btn-primary:disabled { opacity: .6; cursor: progress; }
 .settings-msg { min-height: 1.2em; opacity: 1 !important; font-size: 12.5px; line-height: 1.4; }
@@ -6393,6 +6390,105 @@ body:not(.theme-retro):not(.theme-amoled):not(.theme-hacker):not(.liquid-glass):
     background: color-mix(in srgb, var(--accent) 26%, transparent) !important;
     border-color: var(--accent) !important;
     color: #fff !important;
+}
+
+/* Standard Liquid Glass Message Grid Compatibility (.msg-avatar-col + .msg-content-col) */
+body:not(.orion-beta) .msg-wrapper:not(.system-msg),
+body:not(.orion-beta) .message-wrapper:not(.system-msg) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+}
+
+body:not(.orion-beta) .msg-wrapper.sent:not(.system-msg),
+body:not(.orion-beta) .message-wrapper.sent:not(.system-msg) {
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+
+body:not(.orion-beta) .msg-wrapper:not(.system-msg) .msg-content-col,
+body:not(.orion-beta) .msg-wrapper:not(.system-msg) .msg-header,
+body:not(.orion-beta) .msg-wrapper.system-msg .msg-content-col,
+body:not(.orion-beta) .msg-wrapper.system-msg .msg-header {
+    display: contents;
+}
+
+body:not(.orion-beta) .msg-wrapper:not(.system-msg) .msg-avatar-col {
+    grid-column: 1;
+    grid-row: 1;
+    display: flex;
+    align-items: center;
+    align-self: center;
+    margin-right: 8px;
+    margin-bottom: 4px;
+}
+
+body:not(.orion-beta) .msg-wrapper.sent:not(.system-msg) .msg-avatar-col {
+    grid-column: 2;
+    margin-right: 0;
+    margin-left: 8px;
+}
+
+body:not(.orion-beta) .msg-wrapper:not(.system-msg) .msg-author {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    justify-self: start;
+}
+
+body:not(.orion-beta) .msg-wrapper.sent:not(.system-msg) .msg-author {
+    grid-column: 1;
+    justify-self: end;
+}
+
+body:not(.orion-beta) .msg-wrapper:not(.system-msg) .msg-bubble {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: start;
+}
+
+body:not(.orion-beta) .msg-wrapper.sent:not(.system-msg) .msg-bubble {
+    justify-self: end;
+}
+
+body:not(.orion-beta) .msg-wrapper:not(.system-msg) .msg-timestamp {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    justify-self: end;
+}
+
+body:not(.orion-beta) .msg-wrapper.msg-grouped .msg-avatar-col,
+body:not(.orion-beta) .message-wrapper.msg-grouped .msg-avatar-col {
+    display: none;
+}
+
+body:not(.orion-beta) .msg-wrapper.system-msg .msg-avatar-col {
+    margin-bottom: 4px;
+}
+
+/* Global Input Focus Normalization: Remove browser default and hardcoded blue/teal focus contours */
+input:focus,
+input:focus-visible,
+textarea:focus,
+textarea:focus-visible,
+select:focus,
+select:focus-visible,
+[contenteditable]:focus,
+[contenteditable]:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
+}
+
+input:not(#message-input):not(#beta-cmd-input):focus,
+textarea:focus,
+select:focus {
+    border-color: color-mix(in srgb, var(--accent-color, var(--accent, #ffffff)) 55%, rgba(255, 255, 255, 0.25)) !important;
+}
+
+#message-input:focus,
+#message-input:focus-visible,
+#beta-cmd-input:focus,
+#beta-cmd-input:focus-visible {
+    border-color: transparent !important;
 }
 
 

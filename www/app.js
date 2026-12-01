@@ -5274,12 +5274,12 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '1.2.49';
+const CURRENT_APP_VERSION = '1.2.50';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 
 async function updateSettingsVersionDisplay() {
     const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.49';
+    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.50';
 
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
@@ -5441,7 +5441,7 @@ async function checkForUpdates(isManual = false) {
 
         activeOtaManifest = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.49';
+        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.50';
         try {
             if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
                 const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
@@ -8635,6 +8635,66 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
     return bar;
 }
 
+function createMessageAvatarNode(senderUid, isSystem = false) {
+    const avatarCol = document.createElement('div');
+    avatarCol.className = 'msg-avatar-col';
+    if (isSystem) {
+        avatarCol.innerHTML = `<div class="msg-avatar-fallback system-avatar" style="background: rgba(56, 189, 248, 0.2); color: #38bdf8; display: flex; align-items: center; justify-content: center; border-radius: 50%; width: 28px; height: 28px; font-size: 15px;">🛡️</div>`;
+        return avatarCol;
+    }
+    const pfp = currentChatMemberPics.get(senderUid);
+    if (pfp) {
+        const img = document.createElement('img');
+        img.src = pfp;
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        img.className = 'msg-avatar-img';
+        img.onclick = (e) => {
+            e.stopPropagation();
+            showUserProfile(senderUid, currentChatId, currentChatCreatorId);
+        };
+        avatarCol.appendChild(img);
+    } else {
+        const fallback = document.createElement('div');
+        fallback.className = 'msg-avatar-fallback';
+        fallback.textContent = '\u{1F464}';
+        avatarCol.appendChild(fallback);
+    }
+    return avatarCol;
+}
+
+function assembleMessageWrapper(wrap, { messageId, msg, senderUid, isMe, isSystem, bubble, includeReactionsBar = true }) {
+    if (!isSystem && includeReactionsBar) {
+        wrap.appendChild(buildReactionsBar(messageId));
+    }
+    if (!isSystem) {
+        wrap.appendChild(buildQuickActionsBar(messageId, msg, bubble, wrap, isMe));
+    }
+
+    const avatarCol = createMessageAvatarNode(senderUid, isSystem);
+
+    const contentCol = document.createElement('div');
+    contentCol.className = 'msg-content-col';
+
+    const header = document.createElement('div');
+    header.className = 'msg-header';
+
+    const author = createAuthorElement(msg, () => showUserProfile(senderUid, currentChatId, currentChatCreatorId));
+    const timestampElem = document.createElement('span');
+    timestampElem.className = 'msg-timestamp';
+    timestampElem.innerHTML = buildMessageTimestampHtml(msg);
+
+    header.appendChild(author);
+    header.appendChild(timestampElem);
+
+    contentCol.appendChild(header);
+    contentCol.appendChild(bubble);
+
+    wrap.appendChild(avatarCol);
+    wrap.appendChild(contentCol);
+    return wrap;
+}
+
 function buildMessageElement(messageId, msg, isConsecutive = false) {
     const cont = document.getElementById('messages-container');
     const wrap = document.createElement('div');
@@ -8728,8 +8788,6 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
             attachLobbyCardListener(currentChatId, messageId, msgGameId, countBadge, joinBtn, inviteText, lobbyHeaderText);
         }
     }
-
-    wrap.appendChild(buildReactionsBar(messageId));
 
     // Quoted reply
     if (msg.reply_to) {
@@ -8901,33 +8959,15 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         attachTouchQuickActionsToggle(bubble, wrap);
     }
 
-    let avatarHtml;
-    if (isSystem) {
-        avatarHtml = `<div class="msg-avatar-fallback system-avatar" style="background: rgba(56, 189, 248, 0.2); color: #38bdf8; display: flex; align-items: center; justify-content: center; border-radius: 50%; width: 28px; height: 28px; font-size: 15px;">🛡️</div>`;
-    } else {
-        const pfp = currentChatMemberPics.get(senderUid);
-        avatarHtml = pfp
-            ? `<img src="${pfp}" loading="lazy" decoding="async" class="msg-avatar-img" onclick="event.stopPropagation(); showUserProfile('${senderUid}', currentChatId, currentChatCreatorId)">`
-            : `<div class="msg-avatar-fallback">\u{1F464}</div>`;
-    }
-
-    const author = createAuthorElement(msg, () => showUserProfile(senderUid, currentChatId, currentChatCreatorId));
-
-    const timestampElem = document.createElement('span');
-    timestampElem.className = 'msg-timestamp';
-    timestampElem.innerHTML = buildMessageTimestampHtml(msg);
-
-    const header = document.createElement('div');
-    header.className = 'msg-header';
-    header.innerHTML = avatarHtml;
-    header.appendChild(author);
-    wrap.appendChild(header);
-
-    if (!isSystem) {
-        wrap.appendChild(buildQuickActionsBar(messageId, msg, bubble, wrap, isMe));
-    }
-    wrap.appendChild(bubble);
-    wrap.appendChild(timestampElem);
+    assembleMessageWrapper(wrap, {
+        messageId,
+        msg,
+        senderUid,
+        isMe,
+        isSystem,
+        bubble,
+        includeReactionsBar: true
+    });
     if (window.twemoji) twemoji.parse(wrap);
     return wrap;
 }
@@ -9025,6 +9065,9 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
         const isConsecutive = wrap.classList.contains('consecutive');
         const rebuilt = buildMessageElement(messageId, msg, isConsecutive);
         wrap.replaceWith(rebuilt);
+        if (typeof window.updateMessageGrouping === 'function') {
+            window.updateMessageGrouping(rebuilt);
+        }
         return;
     }
 
@@ -9130,16 +9173,16 @@ function populatePollMessageElement(wrap, msg, isConsecutive, messageId, isMe, i
     bubble.appendChild(viewResultsBtn);
     attachTouchQuickActionsToggle(bubble, wrap);
 
-    const author = createAuthorElement(msg, () => showUserProfile(msg.sender_id, currentChatId, currentChatCreatorId));
-
-    const timestampElem = document.createElement('span');
-    timestampElem.className = 'msg-timestamp';
-    timestampElem.innerHTML = buildMessageTimestampHtml(msg);
-
-    if (!isConsecutive || !isMe) wrap.appendChild(author);
-    wrap.appendChild(buildQuickActionsBar(messageId, msg, bubble, wrap, isMe));
-    wrap.appendChild(bubble);
-    wrap.appendChild(timestampElem);
+    const senderUid = msg.sender_id || msg.sender || msg.senderId || '';
+    assembleMessageWrapper(wrap, {
+        messageId,
+        msg,
+        senderUid,
+        isMe,
+        isSystem: false,
+        bubble,
+        includeReactionsBar: false
+    });
 
     if (window.twemoji) twemoji.parse(wrap);
     return wrap;
@@ -9237,8 +9280,6 @@ function populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe
     if (isConsecutive) wrap.classList.add('consecutive');
     if (isUserMentioned) wrap.classList.add('user-mentioned');
 
-    wrap.appendChild(buildReactionsBar(messageId));
-
     const bubble = document.createElement('div');
     bubble.className = 'msg-bubble sticker-bubble';
     bubble.dataset.messageId = messageId;
@@ -9292,28 +9333,17 @@ function populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe
     }
     syncReactionsContainerInPlace(bubble, messageId, msg.reactions);
 
-    const pfp = currentChatMemberPics.get(msg.sender_id);
-    const avatarHtml = pfp
-        ? `<img src="${pfp}" loading="lazy" decoding="async" class="msg-avatar-img" onclick="event.stopPropagation(); showUserProfile('${msg.sender_id}', currentChatId, currentChatCreatorId)">`
-        : `<div class="msg-avatar-fallback">\u{1F464}</div>`;
-
-    const author = createAuthorElement(msg, () => showUserProfile(msg.sender_id, currentChatId, currentChatCreatorId));
-
-    const timestampElem = document.createElement('span');
-    timestampElem.className = 'msg-timestamp';
-    timestampElem.innerHTML = buildMessageTimestampHtml(msg);
-
-    const header = document.createElement('div');
-    header.className = 'msg-header';
-    header.innerHTML = avatarHtml;
-    header.appendChild(author);
-    wrap.appendChild(header);
-
-    if ((msg.sender_id || msg.sender) !== 'system' && msg.type !== 'system') {
-        wrap.appendChild(buildQuickActionsBar(messageId, msg, bubble, wrap, isMe));
-    }
-    wrap.appendChild(bubble);
-    wrap.appendChild(timestampElem);
+    const senderUid = msg.sender_id || msg.sender || msg.senderId || '';
+    const isSystem = senderUid === 'system' || msg.type === 'system';
+    assembleMessageWrapper(wrap, {
+        messageId,
+        msg,
+        senderUid,
+        isMe,
+        isSystem,
+        bubble,
+        includeReactionsBar: true
+    });
     if (window.twemoji) twemoji.parse(wrap);
     return wrap;
 }
@@ -9991,7 +10021,7 @@ function updateMessageAvatarsForUser(targetUid, newPfp) {
 
     Array.from(messagesContainer.children).forEach(messageElement => {
         if (messageElement.dataset.senderId === targetUid) {
-            const msgHeader = messageElement.querySelector('.msg-header');
+            const msgHeader = messageElement.querySelector('.msg-avatar-col') || messageElement.querySelector('.msg-header');
             if (msgHeader) { // Only update if the message actually displays an avatar
                 const existingAvatar = msgHeader.querySelector('.msg-avatar-img, .msg-avatar-fallback');
                 if (existingAvatar) {
