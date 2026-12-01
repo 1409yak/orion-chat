@@ -1,6 +1,6 @@
 {
-  "notes": "Fixed saving and displaying group pictures, profile pictures, and stickers from Google Drive.",
-  "version": "1.2.54",
-  "checksum": "058230972aeeb3297abe781c170845f629e4592af716dce7c5fcfd06a0bf247c",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.54/bundle.zip"
+  "notes": "Edit your display name right in your Profile, cleaner SVG icons across the app, and a wider, less cramped Edit Group window!",
+  "version": "1.2.55",
+  "checksum": "7db723ae86a79be392f84079fb2d9881d9f7cdca127a44760641bd56397b7287",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.55/bundle.zip"
 }
