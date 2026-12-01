@@ -1,6 +1,6 @@
 {
-  "version": "1.2.62",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.62/bundle.zip",
-  "checksum": "3494cb64132c2c7a52a4d6287d76fc5ef37c2d95d0681073fe8ea18cc6d7fe15",
-  "notes": "Toned down weather nameplate animations, hid Liquid Glass toggles in Beta, moved Orion 2.0 Beta back to Settings, and fixed the unstyled Settings menu button!"
+  "version": "1.2.63",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.63/bundle.zip",
+  "checksum": "3a83f08567d9d3cb10bf12996f14f46283503e32a4d3d0309eff84fc319c9dd6",
+  "notes": "Seasonal Christmas theme, nameplate & Santa hat avatars, new animated nameplates, photo/video uploading animation, fixed wallpaper previews & Profile close button, and stopped password autofill in chat!"
 }
