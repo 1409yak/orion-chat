@@ -1,6 +1,6 @@
 {
-  "notes": "Fixed consecutive outgoing messages repeating your username and badge.",
-  "version": "1.2.51",
-  "checksum": "bd8830ea8759007cfee07c91e8d71104458d4406500defc7f6cbfef1549541a3",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.51/bundle.zip"
+  "notes": "Fixed message ordering bugs and completely redesigned Polls & Poll Results!",
+  "version": "1.2.52",
+  "checksum": "c238723c0ee93fd18a0dab06956e5500c6e1b9a09ef97bfcc146ead803e771ec",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.52/bundle.zip"
 }
