@@ -29,6 +29,15 @@
         <div class="viewer-body">
             <img id="viewer-main-img" referrerpolicy="no-referrer" src="" alt="Photo">
         </div>
+        <div id="lightbox-zoom-controls" class="lightbox-zoom-controls" onclick="event.stopPropagation()">
+            <button type="button" id="lb-zoom-out-btn" class="lb-zoom-btn" title="Zoom out (-)" aria-label="Zoom out">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            </button>
+            <button type="button" id="lb-zoom-reset-btn" class="lb-zoom-reset-btn" title="Reset zoom">100%</button>
+            <button type="button" id="lb-zoom-in-btn" class="lb-zoom-btn" title="Zoom in (+)" aria-label="Zoom in">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+            </button>
+        </div>
     </div>
 
 
@@ -745,7 +754,7 @@
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">1.2.59</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">1.2.60</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
@@ -939,7 +948,7 @@
         </div>
     </div>
 
-    <div id="image-lightbox" class="modal" onclick="closeAnimatedModal(this)">
+    <div id="image-lightbox" class="modal">
         <img id="lightbox-img" referrerpolicy="no-referrer" src="" alt="Zoomed View">
     </div>
 

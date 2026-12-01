@@ -2110,3 +2110,13 @@ body.orion-beta .profile-edit-form textarea {
     border-color: var(--o2-border-strong);
     color: var(--o2-text);
 }
+
+body.orion-beta #lightbox-zoom-controls {
+    background: rgba(15, 16, 22, 0.9);
+    border-color: var(--o2-border-strong);
+}
+
+body.orion-beta .lb-zoom-btn:hover,
+body.orion-beta .lb-zoom-reset-btn:hover {
+    background: rgba(255, 255, 255, 0.1);
+}

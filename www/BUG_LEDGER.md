@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Photo Lightbox Mouse-Wheel Zoom & Pan (v1.2.60):* Added cursor-centered mouse wheel zoom (1x–5x), click-and-drag panning with drag-close protection, double-click zoom toggle, keyboard (`+`/`-`/`0`) and touch pinch support, and a minimal floating zoom controls pill to the image lightbox.
+
 - *Older Poll Sync & Window-Eviction Fix (v1.2.59):* Fixed older polls loaded from history stopping working by attaching per-chat live `onValue` watchers (`watchPollLive`) and ensuring vote/results handlers read live data. Fixed already-visible messages and polls vanishing back into 'older messages' by checking `snap.exists()` in `onChildRemoved` so `limitToLast(60)` window evictions never remove messages from the DOM or `chatMessageCache`.
 
 - *Animated Weather Nameplates, Primary Nav Customization Hub & Enlarged Profile with Bio (v1.2.58):* Upgraded all Weather nameplates with visible GPU-accelerated CSS animations (falling rain, snow, lightning flashes, aurora waves, sakura petals) across Members, Profile banners, and previews. Moved Themes, Nameplates, Wallpapers, and Orion 2.0 Beta out of Settings into a dedicated Customization hub accessible directly from the primary navigation panel (`#o2-rail` in Beta / sidebar in Standard). Enlarged the Profile modal (`max-width: 600px`) with an animated nameplate hero banner and moved Bio editing from Settings into the user's own Profile modal.
