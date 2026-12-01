@@ -358,17 +358,80 @@ let typingTimeout = null;
 let isCurrentUserPremium = false;
 let currentMyBadge = null; // Equipped custom badge for current user
 
+// ---- Crisp Monochrome SVG Icon Helper (UI Chrome) ----
+window.getOrionSvg = function(name, size = 16) {
+    const p = {
+        user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle>',
+        users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path>',
+        shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>',
+        crown: '<path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14"></path>',
+        star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>',
+        gem: '<path d="M6 3h12l4 6-10 13L2 9Z"></path><path d="M11 3 8 9l4 13 4-13-3-6"></path><path d="M2 9h20"></path>',
+        rocket: '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"></path><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"></path>',
+        sparkles: '<path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"></path>',
+        zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>',
+        megaphone: '<path d="m3 11 18-5v12L3 14v-3z"></path><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"></path>',
+        pin: '<line x1="12" y1="17" x2="12" y2="22"></line><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"></path>',
+        flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"></path>',
+        clock: '<circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline>',
+        refresh: '<polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>',
+        alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line>',
+        message: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>',
+        userPlus: '<path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line>',
+        tag: '<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path><line x1="7" y1="7" x2="7.01" y2="7"></line>',
+        volume2: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>',
+        volumeX: '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="23" y1="9" x2="17" y2="15"></line><line x1="17" y1="9" x2="23" y2="15"></line>',
+        userMinus: '<path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="23" y1="11" x2="17" y2="11"></line>',
+        ban: '<circle cx="12" cy="12" r="10"></circle><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"></line>',
+        check: '<polyline points="20 6 9 17 4 12"></polyline>',
+        close: '<line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>',
+        menu: '<line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line>',
+        flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line>',
+        fileText: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line>',
+        palette: '<circle cx="13.5" cy="6.5" r=".5"></circle><circle cx="17.5" cy="10.5" r=".5"></circle><circle cx="8.5" cy="7.5" r=".5"></circle><circle cx="6.5" cy="12.5" r=".5"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path>',
+        search: '<circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>',
+        gamepad: '<rect x="2" y="6" width="20" height="12" rx="4"></rect><line x1="6" y1="12" x2="10" y2="12"></line><line x1="8" y1="10" x2="8" y2="14"></line><circle cx="15" cy="11" r="1"></circle><circle cx="18" cy="13" r="1"></circle>',
+        eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle>',
+        camera: '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle>',
+        lock: '<rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path>',
+        globe: '<circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>',
+        bookmark: '<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>',
+        gear: '<circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>',
+        gift: '<polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path>',
+        trees: '<path d="M10 10v.2A3 3 0 0 1 8.9 16H5a3 3 0 0 1-1-5.8V10a3 3 0 0 1 6 0Z"></path><path d="M7 16v6"></path><path d="M13 19v3"></path><path d="M12 19h8.3a1 1 0 0 0 .7-1.7L18 14h.3a1 1 0 0 0 .7-1.7L16 9h.2a1 1 0 0 0 .8-1.7L13 3l-1.4 1.5"></path>',
+        waves: '<path d="M2 6c.6.5 1.2 1 2.5 1C7 7 7 5 9.5 5c2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"></path><path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"></path><path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 2.6 0 2.4 2 5 2 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"></path>',
+        cloudRain: '<line x1="16" y1="13" x2="16" y2="21"></line><line x1="8" y1="13" x2="8" y2="21"></line><line x1="12" y1="15" x2="12" y2="23"></line><path d="M20 16.58A5 5 0 0 0 18 7h-1.26A8 8 0 1 0 4 15.25"></path>',
+        sun: '<circle cx="12" cy="12" r="4"></circle><path d="M12 2v2"></path><path d="M12 20v2"></path><path d="m4.93 4.93 1.41 1.41"></path><path d="m17.66 17.66 1.41 1.41"></path><path d="M2 12h2"></path><path d="M20 12h2"></path><path d="m6.34 17.66-1.41 1.41"></path><path d="m19.07 4.93-1.41 1.41"></path>',
+        mountain: '<path d="m8 3 4 8 5-5 5 15H2L8 3z"></path>',
+        moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>',
+        snowflake: '<line x1="2" y1="12" x2="22" y2="12"></line><line x1="12" y1="2" x2="12" y2="22"></line><path d="m20 16-4-4 4-4"></path><path d="m4 8 4 4-4 4"></path><path d="m16 4-4 4-4-4"></path><path d="m8 20 4-4 4 4"></path>',
+        leaf: '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"></path><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"></path>',
+        terminal: '<polyline points="4 17 10 11 4 5"></polyline><line x1="12" y1="19" x2="20" y2="19"></line>',
+        contrast: '<circle cx="12" cy="12" r="10"></circle><path d="M12 18a6 6 0 0 0 0-12v12z"></path>',
+        cpu: '<rect x="4" y="4" width="16" height="16" rx="2"></rect><rect x="9" y="9" width="6" height="6"></rect><path d="M15 2v2"></path><path d="M15 20v2"></path><path d="M2 15h2"></path><path d="M2 9h2"></path><path d="M20 15h2"></path><path d="M20 9h2"></path><path d="M9 2v2"></path><path d="M9 20v2"></path>',
+        hash: '<line x1="4" y1="9" x2="20" y2="9"></line><line x1="4" y1="15" x2="20" y2="15"></line><line x1="10" y1="3" x2="8" y2="21"></line><line x1="16" y1="3" x2="14" y2="21"></line>'
+    };
+    const inner = p[name] || p.sparkles;
+    return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+};
+
+function formatRoleBadgeHtml(roleInfo, iconSize = 11) {
+    if (!roleInfo || !roleInfo.badge) return '';
+    const iconHtml = roleInfo.icon ? `<span class="orion-ui-icon">${window.getOrionSvg(roleInfo.icon, iconSize)}</span>` : '';
+    return `${iconHtml}<span>${escapeHTML(roleInfo.badge)}</span>`;
+}
+
 // ---- Discord-Style Group Roles (Group Exclusive) ----
 const GROUP_ROLES = [
-    { id: 'admin', label: 'Admin', badge: '\u{1F6E1}\u{FE0F} Admin', desc: 'Full group management permissions', canManage: true, color: '#ff4d6d' },
-    { id: 'mod', label: 'Moderator', badge: '\u{2694}\u{FE0F} Mod', desc: 'Group moderation permissions', canManage: false, color: '#38ef7d' },
-    { id: 'vip', label: 'VIP', badge: '\u{1F451} VIP', desc: 'Distinguished group member', canManage: false, color: '#ffd700' },
-    { id: 'supporter', label: 'Supporter', badge: '\u{2B50} Supporter', desc: 'Dedicated group supporter', canManage: false, color: '#ffb300' },
-    { id: 'diamond', label: 'Diamond', badge: '\u{1F48E} Diamond', desc: 'Prestigious member status', canManage: false, color: '#00d2ff' },
-    { id: 'pioneer', label: 'Pioneer', badge: '\u{1F680} Pioneer', desc: 'Early member / pioneer', canManage: false, color: '#9d4edd' },
-    { id: 'luminary', label: 'Luminary', badge: '\u{2728} Luminary', desc: 'Honored group member', canManage: false, color: '#ff70a6' },
-    { id: 'overcharged', label: 'Overcharged', badge: '\u{26A1} Overcharged', desc: 'High-energy elite member', canManage: false, color: '#f72585' },
-    { id: 'member', label: 'Member', badge: '', desc: 'Standard group member', canManage: false, color: '#888888' }
+    { id: 'admin', label: 'Admin', badge: 'Admin', icon: 'shield', desc: 'Full group management permissions', canManage: true, color: '#ff4d6d' },
+    { id: 'mod', label: 'Moderator', badge: 'Mod', icon: 'shield', desc: 'Group moderation permissions', canManage: false, color: '#38ef7d' },
+    { id: 'vip', label: 'VIP', badge: 'VIP', icon: 'crown', desc: 'Distinguished group member', canManage: false, color: '#ffd700' },
+    { id: 'supporter', label: 'Supporter', badge: 'Supporter', icon: 'star', desc: 'Dedicated group supporter', canManage: false, color: '#ffb300' },
+    { id: 'diamond', label: 'Diamond', badge: 'Diamond', icon: 'gem', desc: 'Prestigious member status', canManage: false, color: '#00d2ff' },
+    { id: 'pioneer', label: 'Pioneer', badge: 'Pioneer', icon: 'rocket', desc: 'Early member / pioneer', canManage: false, color: '#9d4edd' },
+    { id: 'luminary', label: 'Luminary', badge: 'Luminary', icon: 'sparkles', desc: 'Honored group member', canManage: false, color: '#ff70a6' },
+    { id: 'overcharged', label: 'Overcharged', badge: 'Overcharged', icon: 'zap', desc: 'High-energy elite member', canManage: false, color: '#f72585' },
+    { id: 'member', label: 'Member', badge: '', icon: '', desc: 'Standard group member', canManage: false, color: '#888888' }
 ];
 
 function getGroupRoleInfo(roleId) {
@@ -419,13 +482,12 @@ function updateMessageBadgesForUser(uid, roleId) {
                     existingBadge.className = 'custom-user-badge';
                     author.appendChild(existingBadge);
                 }
-                existingBadge.innerText = roleInfo.badge;
+                existingBadge.innerHTML = formatRoleBadgeHtml(roleInfo, 11);
                 if (roleInfo.color) {
                     existingBadge.style.borderColor = roleInfo.color + '55';
                     existingBadge.style.color = roleInfo.color;
                 }
                 existingBadge.style.display = 'inline-flex';
-                twemoji.parse(existingBadge);
             } else if (existingBadge) {
                 existingBadge.remove();
             }
@@ -447,7 +509,7 @@ function createAuthorElement(msg, onClick) {
     if (msg.sender_id === 'system' || msg.senderId === 'system' || msg.sender_role === 'system') {
         const systemBadge = document.createElement('span');
         systemBadge.className = 'custom-user-badge orion-system-badge';
-        systemBadge.innerText = '🛡️ Orion System';
+        systemBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('shield', 11)}</span><span>Orion System</span>`;
         author.appendChild(systemBadge);
         if (onClick) author.onclick = onClick;
         return author;
@@ -469,7 +531,7 @@ function createAuthorElement(msg, onClick) {
         if (roleInfo && roleInfo.badge) {
             const badgeSpan = document.createElement('span');
             badgeSpan.className = 'custom-user-badge';
-            badgeSpan.innerText = roleInfo.badge;
+            badgeSpan.innerHTML = formatRoleBadgeHtml(roleInfo, 11);
             if (roleInfo.color) {
                 badgeSpan.style.borderColor = roleInfo.color + '55';
                 badgeSpan.style.color = roleInfo.color;
@@ -3520,7 +3582,11 @@ window.pickChest = async (idx, event) => {
                 const btn = document.createElement('button');
                 btn.className = 'game-option-btn';
                 const victimName = getPlayerDisplayName(allPlayers[uid]);
-                btn.innerText = `\u{1F464} ${victimName}`;
+                btn.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('user', 15)}</span><span>${escapeHTML(victimName)}</span>`;
+                btn.style.display = 'inline-flex';
+                btn.style.alignItems = 'center';
+                btn.style.justifyContent = 'center';
+                btn.style.gap = '6px';
                 btn.onclick = async (e) => {
                     e.stopPropagation();
                     const victimGold = allPlayers[uid].gold || 0;
@@ -3602,10 +3668,11 @@ function finishChestRound() {
     document.getElementById('chest-area').style.display = 'none';
     document.getElementById('question-area').style.display = 'block';
     // Reset chest buttons for next round
+    const giftSvg = window.getOrionSvg('gift', 32);
     document.getElementById('chests-container').innerHTML = `
-        <div class="chest-box" onclick="pickChest(0, event)">\u{1F381}</div>
-        <div class="chest-box" onclick="pickChest(1, event)">\u{1F381}</div>
-        <div class="chest-box" onclick="pickChest(2, event)">\u{1F381}</div>
+        <div class="chest-box" onclick="pickChest(0, event)">${giftSvg}</div>
+        <div class="chest-box" onclick="pickChest(1, event)">${giftSvg}</div>
+        <div class="chest-box" onclick="pickChest(2, event)">${giftSvg}</div>
     `;
     if (window.twemoji) twemoji.parse(document.getElementById('chests-container'));
     nextFlagRound();
@@ -4623,7 +4690,7 @@ function updatePinnedMessageBanner(chatData, expectedChatId = currentChatId) {
 
             item.innerHTML = `
                 <div style="display: flex; align-items: center; gap: 8px; overflow: hidden; flex: 1; min-width: 0;">
-                    <span style="color: var(--accent); font-size: 14px; white-space: nowrap;">📌 <small style="opacity:0.65; font-size:10px;">${index + 1}/${pins.length}</small></span>
+                    <span style="color: var(--accent); font-size: 14px; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;"><span class="orion-ui-icon">${window.getOrionSvg('pin', 14)}</span><small style="opacity:0.65; font-size:10px;">${index + 1}/${pins.length}</small></span>
                     <div id="pin-text-${msgId}" style="font-size: 13px; color: var(--text, #ffffff); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;">Loading...</div>
                 </div>
                 <button type="button" class="glass-btn-secondary unpin-dynamic-btn" style="display: ${hasPerms ? 'block' : 'none'}; padding: 4px 8px; font-size: 10px; margin-left: 10px;">Unpin</button>
@@ -4833,7 +4900,7 @@ async function applyMute(chatId, targetUid, durationMinutes, reason, currentMemb
     // Post System Message
     const readableTime = durationMinutes >= 1440 ? Math.floor(durationMinutes/1440) + "d" : durationMinutes >= 60 ? Math.floor(durationMinutes/60) + "h" : durationMinutes + "m";
     const sysMsgKey = push(ref(db, `messages/${chatId}`)).key;
-    const sysText = `\u{1F6AB} ${userName} has been muted for ${readableTime}. Reason: ${reason}`;
+    const sysText = `${userName} has been muted for ${readableTime}. Reason: ${reason}`;
     
     updates[`/messages/${chatId}/${sysMsgKey}`] = {
         sender_id: "system",
@@ -5094,8 +5161,8 @@ async function openStickerPackPreview(stickerId) {
     authorElem.innerText = `By ${ownerName}`;
     if (statsElem) {
         statsElem.innerHTML = `
-            <span class="sticker-stat-pill">\u{1F465} ${formatMoney(ownerCount)} saved</span>
-            <span class="sticker-stat-pill">\u{1F525} ${formatMoney(usageCount)} uses</span>
+            <span class="sticker-stat-pill"><span class="orion-ui-icon">${window.getOrionSvg('users', 13)}</span><span>${formatMoney(ownerCount)} saved</span></span>
+            <span class="sticker-stat-pill"><span class="orion-ui-icon">${window.getOrionSvg('flame', 13)}</span><span>${formatMoney(usageCount)} uses</span></span>
         `;
         if (window.twemoji) twemoji.parse(statsElem);
     }
@@ -5476,12 +5543,12 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '1.2.54';
+const CURRENT_APP_VERSION = '1.2.55';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 
 async function updateSettingsVersionDisplay() {
     const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.54';
+    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.55';
 
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
@@ -5643,7 +5710,7 @@ async function checkForUpdates(isManual = false) {
 
         activeOtaManifest = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.54';
+        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.55';
         try {
             if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
                 const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
@@ -5692,7 +5759,7 @@ async function checkForUpdates(isManual = false) {
         if (isManual) {
             if (btnCheck) {
                 btnCheck.disabled = false;
-                btnCheck.innerHTML = origBtnHtml || '🔄 Check for Updates';
+                btnCheck.innerHTML = origBtnHtml || `<span class="orion-ui-icon">${window.getOrionSvg('refresh', 16)}</span><span>Check for Updates</span>`;
             }
             if (accountCheckBtn) accountCheckBtn.disabled = false;
         }
@@ -5792,7 +5859,7 @@ async function downloadAndApplyUpdate(targetVersion, bundleUrl, checksum = null)
         console.error("Full update failure details:", err);
         btns.forEach(btn => {
             btn.disabled = false;
-            btn.textContent = "⚠️ Failed (Tap to retry)";
+            btn.textContent = "Failed (Tap to retry)";
         });
         alert("Download failed: " + (err.message || JSON.stringify(err)));
     }
@@ -6464,8 +6531,8 @@ function fetchMyProfile(uid) {
             avatarLg.innerHTML = imgHtml;
             avatarSm.innerHTML = imgHtml;
         } else {
-            avatarLg.innerText = '\u{1F464}';
-            avatarSm.innerText = '\u{1F464}';
+            avatarLg.innerHTML = window.getOrionSvg('user', 34);
+            avatarSm.innerHTML = window.getOrionSvg('user', 18);
         }
 
         // Update self-status in sidebar
@@ -6477,13 +6544,14 @@ function fetchMyProfile(uid) {
             myStatusText.innerText = isOnline ? 'Online' : 'Offline';
         }
 
-        // Update display name elements (Settings exclusive for editing)
+        // Keep global & Profile Display Name elements synced
+        window.currentUsername = name;
         const profileDisplayNameText = document.getElementById('profile-display-name-text');
         if (profileDisplayNameText) profileDisplayNameText.innerText = name;
         const profileDisplayNameInput = document.getElementById('profile-display-name');
-        if (profileDisplayNameInput) profileDisplayNameInput.value = name;
-        const settingsDisplayName = document.getElementById('settings-display-name');
-        if (settingsDisplayName) settingsDisplayName.value = name;
+        if (profileDisplayNameInput && document.activeElement !== profileDisplayNameInput) {
+            profileDisplayNameInput.value = name;
+        }
 
         // Update bio elements (Settings exclusive for editing)
         const profileDescText = document.getElementById('profile-description-text');
@@ -6595,15 +6663,66 @@ function applySavedSidebarStates() {
     }
 }
 
-// Direct shortcut links from Profile view to Settings > Account
-const profileToSettingsBtn = document.getElementById('profile-to-settings-btn');
-if (profileToSettingsBtn) {
-    profileToSettingsBtn.onclick = () => {
-        closeAnimatedModal(document.getElementById('profile-modal'));
-        openPremiumPanelModal('account', true);
-    };
+// Shared Display Name save helper (used by Your Profile modal & User Profile self-view)
+window.saveUserDisplayName = async function(rawName, statusEl = null) {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return false;
+    const cleanName = String(rawName || '').trim().substring(0, 15);
+    if (!cleanName) {
+        if (statusEl) {
+            statusEl.innerText = "Name can't be empty.";
+            statusEl.style.color = '#ff6b6b';
+        }
+        showNotification("Display name cannot be empty.", "error");
+        return false;
+    }
+    try {
+        await update(ref(db, `users/${uid}`), { username: cleanName, displayName: cleanName });
+        window.currentUsername = cleanName;
+        if (window.currentUserData) {
+            window.currentUserData.username = cleanName;
+            window.currentUserData.displayName = cleanName;
+        }
+        const curName = document.getElementById('current-user-name');
+        if (curName) curName.innerText = cleanName;
+        const pfInput = document.getElementById('profile-display-name');
+        if (pfInput) pfInput.value = cleanName;
+        const pfText = document.getElementById('profile-display-name-text');
+        if (pfText) pfText.innerText = cleanName;
+        const uvInput = document.getElementById('uv-display-name-input');
+        if (uvInput) uvInput.value = cleanName;
+        if (statusEl) {
+            statusEl.innerText = "Saved!";
+            statusEl.style.color = '#00ff88';
+            setTimeout(() => { if (statusEl.innerText === "Saved!") statusEl.innerText = ""; }, 2500);
+        }
+        showNotification("Display name updated!", "success");
+        return true;
+    } catch (err) {
+        console.error("Failed to save display name:", err);
+        if (statusEl) {
+            statusEl.innerText = "Couldn't update name: " + err.message;
+            statusEl.style.color = '#ff6b6b';
+        }
+        showNotification("Couldn't update display name.", "error");
+        return false;
+    }
+};
+
+const saveProfileDisplayBtn = document.getElementById('save-profile-display-name-btn');
+const profileDisplayNameInputEl = document.getElementById('profile-display-name');
+const profileNameMsgEl = document.getElementById('profile-name-msg');
+if (saveProfileDisplayBtn && profileDisplayNameInputEl) {
+    saveProfileDisplayBtn.onclick = () => window.saveUserDisplayName(profileDisplayNameInputEl.value, profileNameMsgEl);
+    profileDisplayNameInputEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            window.saveUserDisplayName(profileDisplayNameInputEl.value, profileNameMsgEl);
+        }
+    });
 }
 
+// Direct shortcut link from Profile view to Settings > Account (Bio / About Me)
 const bioToSettingsBtn = document.getElementById('bio-to-settings-btn');
 if (bioToSettingsBtn) {
     bioToSettingsBtn.onclick = () => {
@@ -6630,7 +6749,7 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
         const safeViewPfp = window.toDisplayableDriveImageUrl(userData.profilePic);
         viewUserAvatarLg.innerHTML = `<img src="${escapeHTML(safeViewPfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`;
     } else {
-        viewUserAvatarLg.innerText = '\u{1F464}';
+        viewUserAvatarLg.innerHTML = window.getOrionSvg('user', 36);
     }
 
     const viewedIsAdmin = userData.isAdmin === true || String(userData.isAdmin).toLowerCase() === "true";
@@ -6660,14 +6779,37 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
         }
     }
 
+    const isViewingSelf = targetUid === myUid;
     nameElem.className = 'uv-name';
-    nameElem.innerHTML = `
-        <div style="display:flex; flex-direction:column; align-items:center; gap:6px; margin-bottom:15px;">
-            <h2 style="margin:0; font-size:20px;" class="${isTargetPremium && userData.nameplate ? `nameplate-applied ${userData.nameplate}` : ''}">${escapeHTML(username)}</h2>
-            ${role ? `<span style="background:rgba(255,215,0,0.15); color:#ffd700; padding:4px 10px; border-radius:12px; font-size:12px; font-weight:600; letter-spacing:0.5px;">${role.toUpperCase()}</span>` : ''}
-        </div>
-    `;
-    twemoji.parse(nameElem);
+    if (isViewingSelf) {
+        nameElem.innerHTML = `
+            <div style="display:flex; flex-direction:column; align-items:center; gap:8px; margin-bottom:14px;">
+                <div class="uv-self-name-row">
+                    <input type="text" id="uv-display-name-input" class="uv-self-name-input" maxlength="15" value="${escapeHTML(username)}" placeholder="Display Name" autocomplete="nickname">
+                    <button type="button" id="uv-save-display-name-btn" class="profile-save-icon-btn" title="Save Display Name" aria-label="Save Display Name">${window.getOrionSvg('check', 16)}</button>
+                </div>
+                ${role ? `<span style="background:rgba(255,215,0,0.15); color:#ffd700; padding:4px 10px; border-radius:12px; font-size:12px; font-weight:600; letter-spacing:0.5px;">${role.toUpperCase()}</span>` : ''}
+            </div>
+        `;
+        const uvInput = document.getElementById('uv-display-name-input');
+        const uvSaveBtn = document.getElementById('uv-save-display-name-btn');
+        if (uvSaveBtn && uvInput) {
+            uvSaveBtn.onclick = () => window.saveUserDisplayName(uvInput.value);
+            uvInput.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    window.saveUserDisplayName(uvInput.value);
+                }
+            });
+        }
+    } else {
+        nameElem.innerHTML = `
+            <div style="display:flex; flex-direction:column; align-items:center; gap:6px; margin-bottom:15px;">
+                <h2 style="margin:0; font-size:20px;" class="${isTargetPremium && userData.nameplate ? `nameplate-applied ${userData.nameplate}` : ''}">${escapeHTML(username)}</h2>
+                ${role ? `<span style="background:rgba(255,215,0,0.15); color:#ffd700; padding:4px 10px; border-radius:12px; font-size:12px; font-weight:600; letter-spacing:0.5px;">${role.toUpperCase()}</span>` : ''}
+            </div>
+        `;
+    }
 
     const actions = document.getElementById('user-view-actions');
     actions.innerHTML = '';
@@ -6711,7 +6853,7 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
         // ── 1. MAIN CTA: Send Message ──
         const messageBtn = document.createElement('button');
         messageBtn.className = 'uv-cta';
-        messageBtn.innerHTML = '<span>\u{1F4AC}</span> Send Message';
+        messageBtn.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('message', 16)}</span><span>Send Message</span>`;
         messageBtn.onclick = () => {
             startChat(myUid, targetUid, getDisplayName(userData));
             closeAnimatedModal(document.getElementById('user-view-modal'));
@@ -6722,7 +6864,7 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
         const friendSnap = await get(ref(db, `friends/${myUid}/${targetUid}`));
         if (!friendSnap.exists()) {
             const socialSection = makeSection('Relationship');
-            socialSection.appendChild(makeActionRow('Add Friend', '\u{1F91D}', false, () => {
+            socialSection.appendChild(makeActionRow('Add Friend', window.getOrionSvg('userPlus', 16), false, () => {
                 addFriend(myUid, targetUid);
                 closeAnimatedModal(document.getElementById('user-view-modal'));
             }));
@@ -6738,7 +6880,7 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
                 const targetRoleInfo = getGroupRoleInfo(targetRole);
                 modSection.appendChild(makeActionRow(
                     `Role: ${targetRoleInfo.label}`,
-                    '\u{1F3F7}\u{FE0F}',
+                    window.getOrionSvg('tag', 16),
                     false,
                     () => {
                         closeAnimatedModal(document.getElementById('user-view-modal'));
@@ -6762,7 +6904,7 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
                 const targetUsername = getDisplayName(userData);
                 modSection.appendChild(makeActionRow(
                     isMutedInGroup ? 'Unmute' : 'Mute User',
-                    isMutedInGroup ? '\u{1F50A}' : '\u{1F507}',
+                    window.getOrionSvg(isMutedInGroup ? 'volume2' : 'volumeX', 16),
                     false,
                     async () => {
                         closeAnimatedModal(document.getElementById('user-view-modal'));
@@ -6790,7 +6932,7 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
             
         // Remove Friend
         if (friendSnap.exists()) {
-            dangerSection.appendChild(makeActionRow('Remove Friend', '\u{1F494}', true, async () => {
+            dangerSection.appendChild(makeActionRow('Remove Friend', window.getOrionSvg('userMinus', 16), true, async () => {
                 closeAnimatedModal(document.getElementById('user-view-modal'));
                 await removeFriend(myUid, targetUid);
             }));
@@ -6798,7 +6940,7 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
 
         // Remove from Group
         if (canKickTarget) {
-            dangerSection.appendChild(makeActionRow('Kick from Group', '\u{1F6AB}', true, async () => {
+            dangerSection.appendChild(makeActionRow('Kick from Group', window.getOrionSvg('ban', 16), true, async () => {
                 closeAnimatedModal(document.getElementById('user-view-modal'));
                 const confirmed = await showConfirm("Remove Member", `Are you sure you want to remove ${userData.displayName || "User"} from this group?`);
                 if (confirmed) {
@@ -6844,7 +6986,7 @@ function openGroupRoleModal(targetUid, chatId, currentRole = 'member', targetNam
         card.style.transition = 'all 0.2s ease';
 
         const badgeHtml = role.badge 
-            ? `<span class="custom-user-badge" style="border-color: ${role.color}55; color: ${role.color}; font-size: 12px; padding: 2px 8px;">${role.badge}</span>` 
+            ? `<span class="custom-user-badge" style="border-color: ${role.color}55; color: ${role.color}; font-size: 12px; padding: 2px 8px;">${formatRoleBadgeHtml(role, 12)}</span>` 
             : `<span style="opacity: 0.5; font-size: 12px;">(No badge)</span>`;
 
         card.innerHTML = `
@@ -6855,7 +6997,7 @@ function openGroupRoleModal(targetUid, chatId, currentRole = 'member', targetNam
                 </div>
                 <small style="opacity: 0.7; font-size: 11px;">${role.desc}</small>
             </div>
-            <span style="font-size: 16px; color: var(--accent);">${isActive ? '\u{2713}' : ''}</span>
+            <span class="orion-ui-icon" style="color: var(--accent);">${isActive ? window.getOrionSvg('check', 16) : ''}</span>
         `;
 
         card.onclick = async () => {
@@ -7160,7 +7302,7 @@ function initApp(myUid) {
                 const safeFriendPic = user.profilePic ? window.toDisplayableDriveImageUrl(user.profilePic) : '';
                 const avatarHtml = safeFriendPic 
                     ? `<img src="${escapeHTML(safeFriendPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="avatar-sm-img">` 
-                    : `<div class="avatar-sm">\u{1F464}</div>`;
+                    : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`;
 
                 friendItemDiv.innerHTML = `
                     <div class="profile-brief">
@@ -7351,8 +7493,10 @@ async function renderChatLink(chatId, data, myUid) {
             }
         }
 
-        const icon = isChannel ? '\u{1F4E2}' : (data.groupId ? '#' : (!data.isGroup && !data.groupId ? '\u{1F464}' : ''));
-        let iconHtml = icon ? `<span class="chat-type-icon">${icon}</span>` : '';
+        const iconMarkup = isChannel
+            ? window.getOrionSvg('megaphone', 15)
+            : (data.groupId ? window.getOrionSvg('hash', 15) : (!data.isGroup && !data.groupId ? window.getOrionSvg('user', 15) : ''));
+        let iconHtml = iconMarkup ? `<span class="chat-type-icon orion-ui-icon">${iconMarkup}</span>` : '';
 
         // Only show chatPic on the link if it's a DM or a standalone group/channel
         if (chatPic && !isSubChannel) {
@@ -7855,11 +7999,11 @@ async function openChat(chatId, title) {
                     if (cachedPic) {
                         headerAvatar.innerHTML = `<img src="${escapeHTML(cachedPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`;
                     } else if (chatId === 'channel_orion_updates') {
-                        headerAvatar.innerText = '🛡️';
+                        headerAvatar.innerHTML = window.getOrionSvg('shield', 18);
                     } else if (chatData.groupId) {
-                        headerAvatar.innerText = chatData.isChannel ? '\u{1F4E2}' : '#';
+                        headerAvatar.innerHTML = chatData.isChannel ? window.getOrionSvg('megaphone', 17) : window.getOrionSvg('hash', 17);
                     } else {
-                        headerAvatar.innerText = chatData.isChannel ? '\u{1F4E2}' : '\u{1F465}';
+                        headerAvatar.innerHTML = chatData.isChannel ? window.getOrionSvg('megaphone', 17) : window.getOrionSvg('users', 18);
                     }
                     headerAvatar.style.display = 'flex';
                     twemoji.parse(headerAvatar);
@@ -7937,7 +8081,7 @@ async function openChat(chatId, title) {
                             headerAvatar.dataset.renderedAvatarKey = desiredPicKey;
                             const avatarContent = partnerPic
                                 ? `<img src="${escapeHTML(partnerPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`
-                                : '\u{1F464}';
+                                : window.getOrionSvg('user', 18);
 
                             headerAvatar.innerHTML = `
                                 <div class="member-avatar-container" style="margin-right: 0;">
@@ -8496,12 +8640,12 @@ async function renderJoinCard(chatId, container) {
         const members = membersSnap.val() || {};
         const memberCount = Object.keys(members).length;
         const isJoined = myJoinSnap.exists();
-        const icon = chatData.isChannel ? '\u{1F4E2}' : '\u{1F465}';
+        const iconSvg = chatData.isChannel ? window.getOrionSvg('megaphone', 18) : window.getOrionSvg('users', 18);
         
         const safeJoinPic = chatData.profilePic ? window.toDisplayableDriveImageUrl(chatData.profilePic) : '';
         const avatarHtml = safeJoinPic 
             ? `<img src="${escapeHTML(safeJoinPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:40px; height:40px; border-radius:12px; object-fit:cover;">`
-            : `<div class="avatar-sm" style="width:40px; height:40px; background:var(--glass-bright); font-size:20px; border-radius:12px; border: 1px solid var(--glass-border);">${icon}</div>`;
+            : `<div class="avatar-sm" style="width:40px; height:40px; background:var(--glass-bright); border-radius:12px; border: 1px solid var(--glass-border); display:flex; align-items:center; justify-content:center;">${iconSvg}</div>`;
 
         card.innerHTML = `
             <div class="join-card-header">
@@ -8560,6 +8704,12 @@ window.setChatVisibility = (isPublic) => {
 
 // Handle Chat Picture Selection
 document.getElementById('edit-chat-avatar').onclick = () => document.getElementById('chat-pic-input').click();
+const editAvatarTrigger = document.getElementById('edit-group-avatar-trigger');
+if (editAvatarTrigger) {
+    editAvatarTrigger.onclick = (e) => {
+        if (e.target?.id !== 'chat-pic-input') document.getElementById('chat-pic-input').click();
+    };
+}
 document.getElementById('chat-pic-input').onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -8591,35 +8741,31 @@ function attachLobbyCardListener(chatId, messageId, gameId, countBadge, joinBtn,
         const gameData = snap.val();
 
         if (!gameData) {
-            countBadge.innerText = '\u{1F3C1} Finished';
+            countBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('check', 13)}</span><span>Finished</span>`;
             countBadge.dataset.status = 'finished';
-            if (inviteText) inviteText.innerText = '\u{1F6A9} GAME CLOSED';
+            if (inviteText) inviteText.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('flag', 14)}</span><span>GAME CLOSED</span>`;
             if (joinBtn) {
                 joinBtn.disabled = true;
                 joinBtn.innerText = 'Closed';
                 joinBtn.className = 'glass-btn-secondary';
-            }
-            if (window.twemoji) {
-                twemoji.parse(countBadge);
-                if (inviteText) twemoji.parse(inviteText);
             }
             return;
         }
 
         const status = gameData.status || 'lobby';
         if (status === 'finished') {
-            countBadge.innerText = '\u{1F3C1} Finished';
+            countBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('check', 13)}</span><span>Finished</span>`;
             countBadge.dataset.status = 'finished';
-            if (inviteText) inviteText.innerText = lobbyHeaderText;
+            if (inviteText) inviteText.innerHTML = lobbyHeaderText;
             if (joinBtn) {
                 joinBtn.disabled = true;
                 joinBtn.innerText = 'Finished';
                 joinBtn.className = 'glass-btn-secondary';
             }
         } else if (status === 'playing' || status === 'choosing' || status === 'active' || status === 'reveal' || status === 'clues' || status === 'voting' || status === 'spy_guess') {
-            countBadge.innerText = '\u{1F3AE} In Progress';
+            countBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('gamepad', 13)}</span><span>In Progress</span>`;
             countBadge.dataset.status = 'playing';
-            if (inviteText) inviteText.innerText = lobbyHeaderText;
+            if (inviteText) inviteText.innerHTML = lobbyHeaderText;
             if (joinBtn) {
                 joinBtn.disabled = true;
                 joinBtn.innerText = 'In Progress';
@@ -8627,18 +8773,14 @@ function attachLobbyCardListener(chatId, messageId, gameId, countBadge, joinBtn,
             }
         } else {
             const playerCount = Object.keys(gameData.players || {}).length;
-            countBadge.innerText = `\u{1F465} ${playerCount} in lobby`;
+            countBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('users', 13)}</span><span>${playerCount} in lobby</span>`;
             countBadge.dataset.status = 'lobby';
-            if (inviteText) inviteText.innerText = lobbyHeaderText;
+            if (inviteText) inviteText.innerHTML = lobbyHeaderText;
             if (joinBtn) {
                 joinBtn.disabled = false;
                 joinBtn.innerText = 'Join Game';
                 joinBtn.className = 'glass-btn-primary';
             }
-        }
-        if (window.twemoji) {
-            twemoji.parse(countBadge);
-            if (inviteText) twemoji.parse(inviteText);
         }
     }, (err) => {
         console.warn('[Game] Lobby card listener error:', err);
@@ -8656,9 +8798,9 @@ function buildMessageTimestampHtml(msg) {
 
     if (viewCount > 0) {
         if (isDM) {
-            viewCounterHtml = `<span class="msg-views" title="Seen">\u{1F441}\u{FE0F}</span>`;
+            viewCounterHtml = `<span class="msg-views" title="Seen">${window.getOrionSvg('eye', 12)}</span>`;
         } else {
-            viewCounterHtml = `<span class="msg-views" title="${viewCount} views">\u{1F441}\u{FE0F} ${viewCount}</span>`;
+            viewCounterHtml = `<span class="msg-views" title="${viewCount} views">${window.getOrionSvg('eye', 12)}<span>${viewCount}</span></span>`;
         }
     }
     return `${msg.edited_at ? "Edited \u{2022} " : ""}${viewCounterHtml} ${timeStr}`;
@@ -8716,7 +8858,7 @@ function buildReactionsContainer(messageId, reactionsMap) {
                 const placeholder = document.createElement('span');
                 placeholder.className = 'reaction-sticker-pending';
                 placeholder.dataset.stickerId = stickerId;
-                placeholder.textContent = '✨';
+                placeholder.innerHTML = window.getOrionSvg('sparkles', 14);
                 tag.appendChild(placeholder);
                 safeGet(ref(db, `sticker_metadata/${stickerId}`)).then(sSnap => {
                     const m = sSnap?.val();
@@ -8969,7 +9111,7 @@ function createMessageAvatarNode(senderUid, isSystem = false) {
     const avatarCol = document.createElement('div');
     avatarCol.className = 'msg-avatar-col';
     if (isSystem) {
-        avatarCol.innerHTML = `<div class="msg-avatar-fallback system-avatar" style="background: rgba(56, 189, 248, 0.2); color: #38bdf8; display: flex; align-items: center; justify-content: center; border-radius: 50%; width: 28px; height: 28px; font-size: 15px;">🛡️</div>`;
+        avatarCol.innerHTML = `<div class="msg-avatar-fallback system-avatar" style="background: rgba(56, 189, 248, 0.2); color: #38bdf8; display: flex; align-items: center; justify-content: center; border-radius: 50%; width: 28px; height: 28px;">${window.getOrionSvg('shield', 15)}</div>`;
         return avatarCol;
     }
     const rawPfp = currentChatMemberPics.get(senderUid);
@@ -8991,7 +9133,7 @@ function createMessageAvatarNode(senderUid, isSystem = false) {
     } else {
         const fallback = document.createElement('div');
         fallback.className = 'msg-avatar-fallback';
-        fallback.textContent = '\u{1F464}';
+        fallback.innerHTML = window.getOrionSvg('user', 16);
         avatarCol.appendChild(fallback);
     }
     return avatarCol;
@@ -9082,23 +9224,30 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         const inviteType = normalizeGameTypeKey(msg.gameType || msg.type);
         const msgGameId = msg.gameId || null;
         const lobbyHeaderText = inviteType === 'wordle'
-            ? "\u{1F4DD} WORD RUSH LOBBY"
+            ? `<span class="orion-ui-icon">${window.getOrionSvg('fileText', 14)}</span><span>WORD RUSH LOBBY</span>`
             : (inviteType === 'doodle'
-                ? "\u{1F3A8} DOODLE DASH LOBBY"
-                : (inviteType === 'spy' ? "\u{1F575}\u{FE0F} SPY LOBBY" : "\u{1F6A9} WORLD FLAGS LOBBY"));
+                ? `<span class="orion-ui-icon">${window.getOrionSvg('palette', 14)}</span><span>DOODLE DASH LOBBY</span>`
+                : (inviteType === 'spy'
+                    ? `<span class="orion-ui-icon">${window.getOrionSvg('search', 14)}</span><span>SPY LOBBY</span>`
+                    : `<span class="orion-ui-icon">${window.getOrionSvg('flag', 14)}</span><span>WORLD FLAGS LOBBY</span>`));
 
         const inviteText = document.createElement('div');
         inviteText.className = 'lobby-invite-title';
-        inviteText.style.fontWeight = '700';
-        inviteText.innerText = msg.expired ? "\u{1F6A9} GAME CLOSED" : lobbyHeaderText;
+        inviteText.style.cssText = 'font-weight:700; display:flex; align-items:center; gap:6px;';
+        inviteText.innerHTML = msg.expired
+            ? `<span class="orion-ui-icon">${window.getOrionSvg('flag', 14)}</span><span>GAME CLOSED</span>`
+            : lobbyHeaderText;
         bubble.appendChild(inviteText);
 
         let countBadge = null;
         if (msgGameId) {
             countBadge = document.createElement('span');
             countBadge.className = 'lobby-player-count';
+            countBadge.style.cssText = 'display:inline-flex; align-items:center; gap:5px;';
             countBadge.dataset.gameId = msgGameId;
-            countBadge.innerText = msg.expired ? '\u{1F3C1} Finished' : '\u{1F465} 1 in lobby';
+            countBadge.innerHTML = msg.expired
+                ? `<span class="orion-ui-icon">${window.getOrionSvg('check', 13)}</span><span>Finished</span>`
+                : `<span class="orion-ui-icon">${window.getOrionSvg('users', 13)}</span><span>1 in lobby</span>`;
             bubble.appendChild(countBadge);
         }
 
@@ -9178,8 +9327,8 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         updateCard.className = 'channel-update-card';
         updateCard.innerHTML = `
             <span class="update-badge">v${escapeHTML(updateVersion)} Available</span>
-            <button type="button" class="channel-install-btn" onclick="window.triggerOtaUpdate('${escapeHTML(updateVersion)}')">
-                ⚡ Install Update & Reload
+            <button type="button" class="channel-install-btn" style="display:inline-flex; align-items:center; gap:6px;" onclick="window.triggerOtaUpdate('${escapeHTML(updateVersion)}')">
+                <span class="orion-ui-icon">${window.getOrionSvg('zap', 15)}</span><span>Install Update & Reload</span>
             </button>
         `;
         msgContent.appendChild(updateCard);
@@ -9276,7 +9425,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         const ttWrap = document.createElement('div');
         ttWrap.className = 'tt-embed-wrapper';
         ttWrap.style.cssText = 'padding: 12px; background: rgba(255,255,255,0.04); border-radius: 12px; font-size: 11.5px; opacity: 0.7; margin-top: 10px; border: 1px solid var(--glass-border); text-align: center;';
-        ttWrap.innerText = '📱 TikTok mobile links cannot be embedded directly. Click the link above to watch.';
+        ttWrap.innerText = 'TikTok mobile links cannot be embedded directly. Click the link above to watch.';
         msgContent.appendChild(ttWrap);
     }
 
@@ -9409,9 +9558,9 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
 
     if (msg.expired && (msg.gameInvite || msg.isGameInvite)) {
         const titleEl = wrap.querySelector('.lobby-invite-title');
-        if (titleEl) titleEl.innerText = "\u{1F6A9} GAME CLOSED";
+        if (titleEl) titleEl.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('flag', 14)}</span><span>GAME CLOSED</span>`;
         const countBadge = wrap.querySelector('.lobby-player-count');
-        if (countBadge) countBadge.innerText = '\u{1F3C1} Finished';
+        if (countBadge) countBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('check', 13)}</span><span>Finished</span>`;
         const joinBtn = wrap.querySelector('button');
         if (joinBtn) {
             joinBtn.disabled = true;
@@ -9871,7 +10020,7 @@ function updateGroupMuteUI(groupData, chatData = currentChatData) {
             const chatContainer = document.getElementById('chat-container') || document.querySelector('.chat-container') || document.querySelector('.glass-main');
             if (chatContainer) chatContainer.appendChild(banner);
         }
-        banner.innerHTML = `🚫 You are muted <strong>${timeStr}</strong><br><span style="opacity:0.8">Reason: ${muteData.reason || "No reason provided"}</span>`;
+        banner.innerHTML = `<span style="display:inline-flex; align-items:center; justify-content:center; gap:6px;"><span class="orion-ui-icon">${window.getOrionSvg('ban', 15)}</span><span>You are muted <strong>${timeStr}</strong></span></span><br><span style="opacity:0.8">Reason: ${escapeHTML(muteData.reason || "No reason provided")}</span>`;
 
         const typingInd = document.getElementById('typing-indicator');
         if (typingInd) typingInd.style.display = 'none';
@@ -10545,15 +10694,15 @@ async function renderMembersList(msnap, groupCreatorId) {
 
             let roleIcon = "";
             if (isCreator || memberRole === 'admin') {
-                roleIcon = `<span style="font-size:12px; margin-left:4px;" title="${isCreator ? 'Creator / Admin' : 'Admin'}">👑</span>`;
+                roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#ffd700;" title="${isCreator ? 'Creator / Admin' : 'Admin'}">${window.getOrionSvg('crown', 13)}</span>`;
             } else if (memberRole === 'mod') {
-                roleIcon = `<span style="font-size:12px; margin-left:4px;" title="Moderator">🛡️</span>`;
+                roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#38ef7d;" title="Moderator">${window.getOrionSvg('shield', 13)}</span>`;
             }
 
             div.innerHTML = `
                 <div class="member-item-content">
                     <div class="member-avatar-container">
-                        ${pfp ? `<img src="${escapeHTML(pfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">` : `<div class="avatar-sm">\u{1F464}</div>`}
+                        ${pfp ? `<img src="${escapeHTML(pfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
                         <span class="status-dot ${status === 'online' ? 'online' : ''}"></span>
                     </div>
                     <div style="flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden;">
@@ -10612,11 +10761,11 @@ function updateMessageAvatarsForUser(targetUid, newPfp) {
                         }
                     } else { // No profile pic, use fallback
                         if (existingAvatar.tagName === 'DIV') {
-                            existingAvatar.innerText = '\u{1F464}';
+                            existingAvatar.innerHTML = window.getOrionSvg('user', 16);
                         } else { // Was an image, now a fallback
                             const newFallback = document.createElement('div');
                             newFallback.className = 'msg-avatar-fallback';
-                            newFallback.innerText = '\u{1F464}';
+                            newFallback.innerHTML = window.getOrionSvg('user', 16);
                             newFallback.onclick = () => showUserProfile(targetUid, currentChatId, currentChatCreatorId);
                             existingAvatar.replaceWith(newFallback);
                         }
@@ -11008,7 +11157,7 @@ function setupInputAreaListeners() {
                 createdAt: serverTimestamp(),
                 poll: { question: question, options: options.map(t => ({ text: t })) }
             };
-            updates[`/chats/${currentChatId}/last_message`] = `\u{1F4CA} Poll: ${question}`;
+            updates[`/chats/${currentChatId}/last_message`] = `Poll: ${question}`;
             updates[`/chats/${currentChatId}/timestamp`] = serverTimestamp();
 
             await update(ref(db), updates);
@@ -11293,7 +11442,7 @@ function renderMentionDropdownList(filter = "") {
         }
         
         div.innerHTML = `
-            <div class="mention-avatar">\u{1F464}</div>
+            <div class="mention-avatar">${window.getOrionSvg('user', 15)}</div>
             <span class="mention-name">${highlightedName}</span>
         `;
 
@@ -11519,7 +11668,7 @@ window.openPcCameraModal = async function() {
             <video id="pc-camera-video" autoplay playsinline style="width:100%;border-radius:10px;background:#000;max-height:360px;object-fit:cover;"></video>
             <div style="display:flex;gap:10px;">
                 <button type="button" id="pc-camera-cancel" style="flex:1;padding:10px;border-radius:8px;border:none;background:rgba(255,255,255,0.1);color:#fff;cursor:pointer;font-weight:600;">Cancel</button>
-                <button type="button" id="pc-camera-snap" style="flex:1;padding:10px;border-radius:8px;border:none;background:#4CAF50;color:#fff;cursor:pointer;font-weight:600;">📸 Take Photo</button>
+                <button type="button" id="pc-camera-snap" style="flex:1;padding:10px;border-radius:8px;border:none;background:#4CAF50;color:#fff;cursor:pointer;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;"><span class="orion-ui-icon">${window.getOrionSvg('camera', 16)}</span><span>Take Photo</span></button>
             </div>
         </div>
     `;
@@ -12083,10 +12232,10 @@ document.addEventListener('click', (e) => {
         if (!layout || !toggleBtn) return;
         const isFolded = layout.classList.contains('folded');
         if (isFolded) {
-            toggleBtn.innerHTML = '☰ Menu';
+            toggleBtn.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('menu', 15)}</span><span>Menu</span>`;
             toggleBtn.setAttribute('title', 'Show menu options');
         } else {
-            toggleBtn.innerHTML = '✕ Close Menu';
+            toggleBtn.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('close', 15)}</span><span>Close Menu</span>`;
             toggleBtn.setAttribute('title', 'Close options and give more space to content');
         }
     }
@@ -12112,11 +12261,19 @@ document.addEventListener('click', (e) => {
         // Dynamically add/remove locked indicator to nav items if not premium
         document.querySelectorAll('#settings-layout .premium-nav-item, #premium-panel-modal .premium-nav-item').forEach(item => {
             const tab = item.dataset.tab;
-            let text = item.innerText.replace(/\s*[\u{1F512}\u{1F513}]/gu, '').replace(/\s*\?\?/g, '').trim();
+            const existingLock = item.querySelector('.nav-lock-icon');
+            if (existingLock) existingLock.remove();
+            const labelText = item.textContent.replace(/\s*[\u{1F512}\u{1F513}]/gu, '').trim();
+            item.textContent = labelText;
             if (!isCurrentUserPremium && ['themes', 'nameplates'].includes(tab)) {
-                item.innerText = text + ' \u{1F512}';
-            } else {
-                item.innerText = text;
+                item.style.display = 'flex';
+                item.style.alignItems = 'center';
+                item.style.justifyContent = 'space-between';
+                item.style.gap = '6px';
+                const lockSpan = document.createElement('span');
+                lockSpan.className = 'nav-lock-icon orion-ui-icon';
+                lockSpan.innerHTML = window.getOrionSvg('lock', 13);
+                item.appendChild(lockSpan);
             }
         });
 
@@ -12153,29 +12310,22 @@ document.addEventListener('click', (e) => {
         };
     }
 
-    // --- Account tab (name + bio auto-save + email change with password confirmation) ---
+    // --- Account tab (bio auto-save + email change with password confirmation) ---
     async function renderAccountTab() {
         const u = auth.currentUser;
         if (!u) return;
-        const nameInput = document.getElementById('settings-display-name');
         const bioInput = document.getElementById('settings-profile-description');
         
         try {
             const snap = await get(ref(db, `users/${u.uid}`));
             const data = snap.val() || {};
-            if (nameInput) nameInput.value = data.displayName || u.email?.split('@')[0] || '';
             if (bioInput) bioInput.value = data.description || '';
-        } catch (e) {
-            const nameFromProfile = document.getElementById('profile-display-name')?.value;
-            if (nameInput) nameInput.value = nameFromProfile || document.getElementById('current-user-name')?.innerText || '';
-        }
+        } catch (e) {}
 
         document.getElementById('settings-current-email').innerText = u.email || '\u{2014}';
         document.getElementById('settings-new-email').value = '';
         document.getElementById('settings-email-password').value = '';
         setEmailMsg('');
-        const nameMsg = document.getElementById('settings-name-msg');
-        if (nameMsg) nameMsg.innerText = '';
         const bioMsg = document.getElementById('settings-bio-msg');
         if (bioMsg) bioMsg.innerText = '';
         const accVer = document.getElementById('account-tab-app-version');
@@ -12189,49 +12339,10 @@ document.addEventListener('click', (e) => {
         m.style.color = isError ? '#ff6b6b' : '#00ff88';
     }
 
-    // Auto-save Display Name on change/blur
-    const settingsNameInput = document.getElementById('settings-display-name');
-    if (settingsNameInput) {
-        const handleNameAutoSave = async () => {
-            const name = settingsNameInput.value.trim().substring(0, 15);
-            const nameMsg = document.getElementById('settings-name-msg');
-            if (!name) {
-                if (nameMsg) { nameMsg.innerText = "Name can't be empty."; nameMsg.style.color = '#ff6b6b'; }
-                return;
-            }
-            try {
-                await update(ref(db, `users/${auth.currentUser.uid}`), { displayName: name, username: name });
-                const pf = document.getElementById('profile-display-name');
-                if (pf) pf.value = name;
-                const pfText = document.getElementById('profile-display-name-text');
-                if (pfText) pfText.innerText = name;
-                const curName = document.getElementById('current-user-name');
-                if (curName) curName.innerText = name;
-                if (nameMsg) {
-                    nameMsg.innerText = "Saved!";
-                    nameMsg.style.color = '#00ff88';
-                    setTimeout(() => { if (nameMsg.innerText === "Saved!") nameMsg.innerText = ""; }, 2500);
-                }
-            } catch (err) {
-                console.error(err);
-                if (nameMsg) { nameMsg.innerText = "Couldn't update name: " + err.message; nameMsg.style.color = '#ff6b6b'; }
-            }
-        };
-        settingsNameInput.onchange = handleNameAutoSave;
-        settingsNameInput.onblur = handleNameAutoSave;
-    }
-
     window.saveProfile = async function() {
-        const input = document.getElementById('settings-display-name') || document.getElementById('profile-username-input') || document.getElementById('profile-display-name');
+        const input = document.getElementById('uv-display-name-input') || document.getElementById('profile-display-name');
         if (!input) return;
-        const newUsername = input.value.trim().substring(0, 15);
-        if (!newUsername) return;
-        try {
-            await update(ref(db, `users/${auth.currentUser.uid}`), { displayName: newUsername, username: newUsername });
-            showNotification("Profile saved", "success");
-        } catch (e) {
-            showNotification("Failed to save profile", "error");
-        }
+        await window.saveUserDisplayName(input.value);
     };
 
     // Auto-save About Me / Bio on change/blur
@@ -12432,7 +12543,7 @@ document.addEventListener('click', (e) => {
                 const card = document.createElement('div');
                 const isLocked = nameplate.id !== 'none' && !isCurrentUserPremium;
                 card.className = `nameplate-card ${currentNameplate === nameplate.id ? 'active' : ''} ${isLocked ? 'is-locked' : ''}`;
-                const lockHtml = isLocked ? `<span class="cosmetic-lock-badge" title="Orion Premium">🔒</span>` : '';
+                const lockHtml = isLocked ? `<span class="cosmetic-lock-badge" title="Orion Premium">${window.getOrionSvg('lock', 13)}</span>` : '';
                 card.innerHTML = `${lockHtml}<div><span class="nameplate-preview nameplate-applied ${nameplate.id}">${nameplate.name}</span></div>`;
                 card.onclick = async () => {
                     // Paywall check: Free users see locked preview; clicking triggers upgrade modal
@@ -12455,51 +12566,51 @@ document.addEventListener('click', (e) => {
         {
             name: "Nature & Atmosphere",
             themes: [
-                { id: 'default', name: 'Default', icon: '\u{1F30C}' },
-                { id: 'forest', name: 'Forest', icon: '\u{1F332}' },
-                { id: 'ocean', name: 'Ocean', icon: '\u{1F30A}' },
-                { id: 'rainy-night', name: 'Rainy Night', icon: '\u{1F327}\u{FE0F}' },
-                { id: 'sunset', name: 'Sunset', icon: '\u{1F307}' },
-                { id: 'mountain', name: 'Mountain', icon: '\u{26F0}\u{FE0F}' },
-                { id: 'aurora', name: 'Aurora', icon: '\u{1F30C}' },
-                { id: 'desert', name: 'Desert', icon: '\u{1F335}' },
-                { id: 'tropical', name: 'Tropical', icon: '\u{1F3DD}\u{FE0F}' },
-                { id: 'space', name: 'Space', icon: '\u{1F680}' }
+                { id: 'default', name: 'Default', icon: 'sparkles' },
+                { id: 'forest', name: 'Forest', icon: 'trees' },
+                { id: 'ocean', name: 'Ocean', icon: 'waves' },
+                { id: 'rainy-night', name: 'Rainy Night', icon: 'cloudRain' },
+                { id: 'sunset', name: 'Sunset', icon: 'sun' },
+                { id: 'mountain', name: 'Mountain', icon: 'mountain' },
+                { id: 'aurora', name: 'Aurora', icon: 'sparkles' },
+                { id: 'desert', name: 'Desert', icon: 'sun' },
+                { id: 'tropical', name: 'Tropical', icon: 'waves' },
+                { id: 'space', name: 'Space', icon: 'rocket' }
             ]
         },
         {
             name: "Seasons",
             themes: [
-                { id: 'spring', name: 'Spring', icon: '\u{1F338}' },
-                { id: 'summer', name: 'Summer', icon: '\u{2600}\u{FE0F}' },
-                { id: 'autumn', name: 'Autumn', icon: '\u{1F341}' },
-                { id: 'winter', name: 'Winter', icon: '\u{2744}\u{FE0F}' }
+                { id: 'spring', name: 'Spring', icon: 'leaf' },
+                { id: 'summer', name: 'Summer', icon: 'sun' },
+                { id: 'autumn', name: 'Autumn', icon: 'leaf' },
+                { id: 'winter', name: 'Winter', icon: 'snowflake' }
             ]
         },
         {
             name: "Modern / Aesthetic",
             themes: [
-                { id: 'cyberpunk', name: 'Neon Cyberpunk', icon: '\u{1F3D9}\u{FE0F}' },
-                { id: 'amoled', name: 'AMOLED Black', icon: '\u{1F311}' },
-                { id: 'vaporwave', name: 'Vaporwave', icon: '\u{1F334}' },
-                { id: 'retro', name: 'Retro 2000s', icon: '\u{1F4BE}' },
-                { id: 'frutiger', name: 'Frutiger Aero', icon: '\u{1FAE7}' },
-                { id: 'synthwave', name: 'Synthwave', icon: '\u{1F576}\u{FE0F}' }
+                { id: 'cyberpunk', name: 'Neon Cyberpunk', icon: 'zap' },
+                { id: 'amoled', name: 'AMOLED Black', icon: 'moon' },
+                { id: 'vaporwave', name: 'Vaporwave', icon: 'palette' },
+                { id: 'retro', name: 'Retro 2000s', icon: 'cpu' },
+                { id: 'frutiger', name: 'Frutiger Aero', icon: 'globe' },
+                { id: 'synthwave', name: 'Synthwave', icon: 'sun' }
             ]
         },
         {
             name: "Fun & Creative",
             themes: [
-                { id: 'hacker', name: 'Hacker Terminal', icon: '\u{1F4DF}' },
-                { id: 'pixel', name: 'Pixel Art', icon: '\u{1F47E}' },
-                { id: 'pastel', name: 'Cute/Pastel', icon: '\u{1F9F8}' },
-                { id: 'sci-fi', name: 'Sci-Fi', icon: '\u{1F680}' }
+                { id: 'hacker', name: 'Hacker Terminal', icon: 'terminal' },
+                { id: 'pixel', name: 'Pixel Art', icon: 'gamepad' },
+                { id: 'pastel', name: 'Cute/Pastel', icon: 'star' },
+                { id: 'sci-fi', name: 'Sci-Fi', icon: 'rocket' }
             ]
         },
         {
             name: "Accessibility",
             themes: [
-                { id: 'high-contrast', name: 'High Contrast', icon: '\u{1F313}' }
+                { id: 'high-contrast', name: 'High Contrast', icon: 'contrast' }
             ]
         }
     ];
@@ -12522,8 +12633,8 @@ document.addEventListener('click', (e) => {
                 const card = document.createElement('div');
                 const isLocked = theme.id !== 'default' && !isCurrentUserPremium;
                 card.className = `theme-card ${currentTheme === theme.id ? 'active' : ''} ${isLocked ? 'is-locked' : ''}`;
-                const lockHtml = isLocked ? `<span class="cosmetic-lock-badge" title="Orion Premium">\u{1F512}</span>` : '';
-                card.innerHTML = `${lockHtml}<div><div style="font-size: 24px;">${theme.icon}</div>${theme.name}</div>`;
+                const lockHtml = isLocked ? `<span class="cosmetic-lock-badge" title="Orion Premium">${window.getOrionSvg('lock', 13)}</span>` : '';
+                card.innerHTML = `${lockHtml}<div style="display:flex; flex-direction:column; align-items:center; gap:6px;"><div class="orion-ui-icon">${window.getOrionSvg(theme.icon, 22)}</div><span>${theme.name}</span></div>`;
                 card.onclick = async () => {
                     // Paywall gate: locked themes trigger upgrade modal without applying
                     if (isLocked) {
@@ -12622,7 +12733,7 @@ document.addEventListener('click', (e) => {
         section.style.gridColumn = '1 / -1';
         const header = document.createElement('div');
         header.className = 'sticker-pack-header';
-        header.innerHTML = `<span class="pack-title-author">\u{1F39F}\u{FE0F} My Saved Stickers (${list.length})</span>`;
+        header.innerHTML = `<span class="pack-title-author"><span class="orion-ui-icon">${window.getOrionSvg('bookmark', 14)}</span><span>My Saved Stickers (${list.length})</span></span>`;
         section.appendChild(header);
 
         if (list.length === 0) {
@@ -12636,14 +12747,15 @@ document.addEventListener('click', (e) => {
             list.forEach(({ meta, kind, usageCount, ownerCount }) => {
                 const card = document.createElement('div');
                 card.className = 'sticker-card';
-                card.innerHTML = `<img src="${meta.thumbnailStoragePath || meta.storagePath}" alt="${escapeHTML(getStickerDisplayName(meta))}" decoding="async">`;
+                const sUrl = window.toDisplayableDriveImageUrl(meta.thumbnailStoragePath || meta.storagePath);
+                card.innerHTML = `<img src="${escapeHTML(sUrl)}" alt="${escapeHTML(getStickerDisplayName(meta))}" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`;
                 if (usageCount > 0) {
                     const badge = document.createElement('span');
                     badge.className = 'sticker-card-badge';
-                    badge.textContent = `\u{1F525}${formatMoney(usageCount)}`;
+                    badge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('flame', 11)}</span><span>${formatMoney(usageCount)}</span>`;
                     card.appendChild(badge);
                 }
-                card.title = `${getStickerDisplayName(meta)} \u{2022} \u{1F525} ${formatMoney(usageCount)} uses \u{2022} \u{1F465} ${formatMoney(ownerCount)} saved`;
+                card.title = `${getStickerDisplayName(meta)} • ${formatMoney(usageCount)} uses • ${formatMoney(ownerCount)} saved`;
                 card.onclick = async () => {
                     if (kind === 'owned') {
                         const ok = await showConfirm("Delete Sticker", `Are you sure you want to delete "${getStickerDisplayName(meta)}" for everyone?`);
@@ -12893,7 +13005,7 @@ document.addEventListener('click', (e) => {
             const item = document.createElement('div');
             item.style.cssText = 'background: rgba(255, 255, 255, 0.04); border: 1px solid var(--glass-border); border-radius: 14px; padding: 12px 14px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;';
 
-            const adminTag = user.isAdmin ? ' <span style="font-size: 11px; opacity: 0.85;">👑</span>' : '';
+            const adminTag = user.isAdmin ? ` <span class="orion-ui-icon" style="color:#ffd700; margin-left:4px; vertical-align:middle;" title="Admin">${window.getOrionSvg('crown', 13)}</span>` : '';
             const sliderHtml = `
                 <div class="tier-slider" data-uid="${escapeHTML(user.uid)}">
                     <div class="tier-slider-thumb" style="width: calc((100% - 6px) / ${ADMIN_USER_TIERS.length}); transform: translateX(${activeIndex * 100}%); background: ${ADMIN_USER_TIERS[activeIndex].color};"></div>
@@ -13072,9 +13184,10 @@ async function openGroupInfoModal(chatId, chatData) {
 
     const groupPic = chatData.profilePic || (chatData.groupId ? groupProfilePics.get(chatData.groupId) : null);
     if (groupPic) {
-        avatarEl.innerHTML = `<img src="${groupPic}" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;" loading="lazy">`;
+        const safeGInfoPic = window.toDisplayableDriveImageUrl(groupPic);
+        avatarEl.innerHTML = `<img src="${escapeHTML(safeGInfoPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;" loading="lazy">`;
     } else {
-        avatarEl.innerText = chatData.isChannel ? '\u{1F4E2}' : '\u{1F465}';
+        avatarEl.innerHTML = chatData.isChannel ? window.getOrionSvg('megaphone', 30) : window.getOrionSvg('users', 30);
     }
 
     const myUid = auth.currentUser?.uid;
@@ -13183,14 +13296,14 @@ async function openGroupInfoModal(chatId, chatData) {
         listEl.innerHTML = '';
         for (const m of details) {
             const roleInfo = getGroupRoleInfo(m.role);
-            const badgeHtml = (roleInfo && roleInfo.badge) ? `<span class="custom-user-badge" style="border-color: ${roleInfo.color}55; color: ${roleInfo.color};">${roleInfo.badge}</span>` : '';
+            const badgeHtml = (roleInfo && roleInfo.badge) ? `<span class="custom-user-badge" style="border-color: ${roleInfo.color}55; color: ${roleInfo.color};">${formatRoleBadgeHtml(roleInfo, 11)}</span>` : '';
             const row = document.createElement('div');
             row.className = 'member-item';
             row.style.cssText = 'display: flex; align-items: center; padding: 10px 12px; gap: 12px; cursor: pointer; border-radius: 12px; transition: background 0.2s;';
             const memberPic = m.profilePic ? window.toDisplayableDriveImageUrl(m.profilePic) : '';
             row.innerHTML = `
                 <div class="member-avatar-container" style="position: relative; width: 36px; height: 36px; flex-shrink: 0;">
-                    ${memberPic ? `<img src="${escapeHTML(memberPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;" loading="lazy">` : `<div class="avatar-sm">\u{1F464}</div>`}
+                    ${memberPic ? `<img src="${escapeHTML(memberPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;" loading="lazy">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
                     <span class="status-dot ${m.status === 'online' ? 'online' : ''}"></span>
                 </div>
                 <div style="flex: 1; min-width: 0; display: flex; flex-direction: column;">
@@ -13299,7 +13412,7 @@ function openEditGroupModal(chatId, currentName, currentDescription, groupCreato
         if (existingPic) {
             document.getElementById('edit-chat-avatar').innerHTML = `<img src="${escapeHTML(existingPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; border-radius:50%; object-fit:cover;">`;
         } else {
-            document.getElementById('edit-chat-avatar').innerText = data.isChannel ? '\u{1F4E2}' : '\u{1F465}';
+            document.getElementById('edit-chat-avatar').innerHTML = data.isChannel ? window.getOrionSvg('megaphone', 34) : window.getOrionSvg('users', 34);
         }
     });
 
@@ -13319,7 +13432,7 @@ document.getElementById('close-edit-group-modal').onclick = () => {
     document.getElementById('edit-group-modal').removeAttribute('data-chatId');
     document.getElementById('edit-group-modal').removeAttribute('data-creatorId');
     document.getElementById('edit-group-modal').removeAttribute('data-newPic');
-    document.getElementById('edit-chat-avatar').innerText = '\u{1F464}';
+    document.getElementById('edit-chat-avatar').innerHTML = window.getOrionSvg('users', 34);
 };
 
 document.getElementById('save-group-details-btn').onclick = async () => {
@@ -13754,7 +13867,7 @@ async function stopScanner() {
         html5QrCode = null;
     }
     const btn = document.getElementById('toggle-scanner-btn');
-    if (btn) btn.innerText = "📷 Open Camera";
+    if (btn) btn.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('camera', 16)}</span><span>Open Camera</span>`;
 }
 
 const qrScannerBtn = document.getElementById('toggle-scanner-btn');
@@ -13794,7 +13907,7 @@ if (qrScannerBtn && qrFileInput) {
             showNotification("No readable QR code found in photo.", "error");
         } finally {
             qrFileInput.value = '';
-            qrScannerBtn.innerText = "📷 Open Camera";
+            qrScannerBtn.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('camera', 16)}</span><span>Open Camera</span>`;
         }
     };
 }
@@ -13802,18 +13915,16 @@ if (qrScannerBtn && qrFileInput) {
 // --- Sticker Picker Logic (Free Community & Saved Stickers) ---
 function syncStickerSortButtons() {
     const isPop = communityStickerSortMode === 'popular';
-    const label = isPop ? '\u{1F525} Popular' : '\u{1F552} Newest';
+    const labelHtml = `<span class="orion-ui-icon">${window.getOrionSvg(isPop ? 'flame' : 'clock', 14)}</span><span>${isPop ? 'Popular' : 'Newest'}</span>`;
     const modalBtn = document.getElementById('sticker-modal-sort-btn');
     if (modalBtn) {
-        modalBtn.innerText = label;
+        modalBtn.innerHTML = labelHtml;
         modalBtn.classList.toggle('sticker-sort-active', isPop);
-        if (window.twemoji) twemoji.parse(modalBtn);
     }
     const inlineBtn = document.getElementById('picker-sticker-sort-btn');
     if (inlineBtn) {
-        inlineBtn.innerText = label;
+        inlineBtn.innerHTML = labelHtml;
         inlineBtn.classList.toggle('sticker-sort-active', isPop);
-        if (window.twemoji) twemoji.parse(inlineBtn);
     }
 }
 
@@ -13880,10 +13991,10 @@ function createStickerCard(stickerId, stickerMeta, usageCount = 0, ownerCount = 
     if (usageCount > 0) {
         const badge = document.createElement('span');
         badge.className = 'sticker-card-badge';
-        badge.textContent = `\u{1F525}${formatMoney(usageCount)}`;
+        badge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('flame', 11)}</span><span>${formatMoney(usageCount)}</span>`;
         card.appendChild(badge);
     }
-    card.title = `${name} \u{2022} \u{1F525} ${formatMoney(usageCount)} uses \u{2022} \u{1F465} ${formatMoney(ownerCount)} saved`;
+    card.title = `${name} \u{2022} ${formatMoney(usageCount)} uses \u{2022} ${formatMoney(ownerCount)} saved`;
     card.onclick = () => {
         currentStickerPickerMessageId = stickerId;
         sendMessage();
@@ -14520,10 +14631,10 @@ function buildInlineStickerCard(meta, usageCount, ownerCount) {
     if (usageCount > 0) {
         const badge = document.createElement('span');
         badge.className = 'sticker-card-badge';
-        badge.textContent = `\u{1F525}${formatMoney(usageCount)}`;
+        badge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('flame', 11)}</span><span>${formatMoney(usageCount)}</span>`;
         card.appendChild(badge);
     }
-    card.title = `${name} \u{2022} \u{1F525} ${formatMoney(usageCount)} uses \u{2022} \u{1F465} ${formatMoney(ownerCount)} saved`;
+    card.title = `${name} \u{2022} ${formatMoney(usageCount)} uses \u{2022} ${formatMoney(ownerCount)} saved`;
     card.onclick = (e) => {
         e.stopPropagation();
         if (activeReactionMessageId) {
@@ -14558,7 +14669,7 @@ async function renderPickerStickers() {
     toolbar.innerHTML = `
         <span style="font-size:12px; opacity:0.75; font-weight:600;">Free Community Stickers (${communityList.length})</span>
         <div class="sticker-toolbar-actions">
-            <button type="button" id="picker-sticker-sort-btn" class="glass-btn-secondary" style="padding:4px 9px; font-size:11px;">${communityStickerSortMode === 'popular' ? '\u{1F525} Popular' : '\u{1F552} Newest'}</button>
+            <button type="button" id="picker-sticker-sort-btn" class="glass-btn-secondary with-svg-icon" style="padding:4px 9px; font-size:11px;"><span class="orion-ui-icon">${window.getOrionSvg(communityStickerSortMode === 'popular' ? 'flame' : 'clock', 13)}</span><span>${communityStickerSortMode === 'popular' ? 'Popular' : 'Newest'}</span></button>
             <button type="button" id="picker-sticker-upload-btn" class="glass-btn-primary" style="padding:4px 10px; font-size:11px; width:auto;">+ Upload</button>
         </div>
     `;
@@ -14585,7 +14696,7 @@ async function renderPickerStickers() {
     savedSection.className = 'sticker-pack-section';
     const savedHeader = document.createElement('div');
     savedHeader.className = 'sticker-pack-header';
-    savedHeader.innerHTML = `<span class="pack-title-author">\u{2B50} My Saved Stickers (${savedList.length})</span>`;
+    savedHeader.innerHTML = `<span class="pack-title-author"><span class="orion-ui-icon">${window.getOrionSvg('bookmark', 14)}</span><span>My Saved Stickers (${savedList.length})</span></span>`;
     savedSection.appendChild(savedHeader);
 
     if (savedList.length === 0) {
@@ -14608,7 +14719,7 @@ async function renderPickerStickers() {
     commSection.style.marginTop = '10px';
     const commHeader = document.createElement('div');
     commHeader.className = 'sticker-pack-header';
-    commHeader.innerHTML = `<span class="pack-title-author">\u{1F30D} Community Stickers (${communityList.length})</span>`;
+    commHeader.innerHTML = `<span class="pack-title-author"><span class="orion-ui-icon">${window.getOrionSvg('globe', 14)}</span><span>Community Stickers (${communityList.length})</span></span>`;
     commSection.appendChild(commHeader);
 
     if (communityList.length === 0) {
@@ -14853,7 +14964,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             const safeO2Pic = user.profilePic ? window.toDisplayableDriveImageUrl(user.profilePic) : '';
             const avatarInner = safeO2Pic
                 ? `<img src="${escapeHTML(safeO2Pic)}" alt="${escapeHTML(name)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`
-                : `<span>\u{1F464}</span>`;
+                : `<span class="orion-ui-icon">${window.getOrionSvg('user', 18)}</span>`;
 
             row.innerHTML = `
                 <div class="o2-friend-main">
@@ -15181,7 +15292,9 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             const isChannel = chat.isChannel === true || chat.type === 'channel' || chat.isSystem === true || chatId === 'channel_orion_updates';
             const isGroup = !isChannel && (chat.isGroup === true || !!chat.groupId);
             const kind = isChannel ? 'Channel' : (isGroup ? 'Group' : 'DM');
-            const icon = isChannel ? '📢' : (isGroup ? '#' : '💬');
+            const icon = isChannel
+                ? window.getOrionSvg('megaphone', 15)
+                : (isGroup ? window.getOrionSvg('hash', 15) : window.getOrionSvg('message', 15));
             return {
                 section: 'Conversations',
                 id: chatId,
@@ -15200,19 +15313,19 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         const actions = [];
         if (currentChatId && currentChatId !== 'channel_orion_updates') {
             actions.push(
-                { section: 'Actions', title: 'Launch Spy', meta: 'Game', icon: '🕵️', run: () => setupGameLobby('spy') },
-                { section: 'Actions', title: 'Launch Doodle Dash', meta: 'Game', icon: '🎨', run: () => setupGameLobby('doodle') },
-                { section: 'Actions', title: 'Launch Word Rush', meta: 'Game', icon: '📝', run: () => setupGameLobby('wordle') },
-                { section: 'Actions', title: 'Launch World Flags', meta: 'Game', icon: '🚩', run: () => setupGameLobby('flags') }
+                { section: 'Actions', title: 'Launch Spy', meta: 'Game', icon: window.getOrionSvg('search', 15), run: () => setupGameLobby('spy') },
+                { section: 'Actions', title: 'Launch Doodle Dash', meta: 'Game', icon: window.getOrionSvg('palette', 15), run: () => setupGameLobby('doodle') },
+                { section: 'Actions', title: 'Launch Word Rush', meta: 'Game', icon: window.getOrionSvg('fileText', 15), run: () => setupGameLobby('wordle') },
+                { section: 'Actions', title: 'Launch World Flags', meta: 'Game', icon: window.getOrionSvg('flag', 15), run: () => setupGameLobby('flags') }
             );
             const betaMembersBtn = document.getElementById('beta-members-toggle-btn');
             if (betaMembersBtn && betaMembersBtn.dataset.eligible === '1') {
-                actions.push({ section: 'Actions', title: 'Toggle Members Panel', meta: 'View', icon: '👥', run: () => toggleBetaMembersDrawer() });
+                actions.push({ section: 'Actions', title: 'Toggle Members Panel', meta: 'View', icon: window.getOrionSvg('users', 15), run: () => toggleBetaMembersDrawer() });
             }
         }
         actions.push(
-            { section: 'Actions', title: 'Open Friends Hub', meta: 'Social', icon: '👥', run: () => openO2FriendsView('online') },
-            { section: 'Actions', title: 'Open Settings', meta: 'Preferences', icon: '⚙️', run: () => openPremiumPanelModal('account') }
+            { section: 'Actions', title: 'Open Friends Hub', meta: 'Social', icon: window.getOrionSvg('users', 15), run: () => openO2FriendsView('online') },
+            { section: 'Actions', title: 'Open Settings', meta: 'Preferences', icon: window.getOrionSvg('gear', 15), run: () => openPremiumPanelModal('account') }
         );
 
         actions.forEach(act => {
@@ -15248,7 +15361,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             row.dataset.idx = String(idx);
             row.innerHTML = `
                 <div class="o2-command-item-left">
-                    <span>${item.icon}</span>
+                    <span class="orion-ui-icon">${item.icon}</span>
                     <span class="o2-command-item-title">${escapeHTML(item.title)}</span>
                 </div>
                 <span class="o2-command-item-meta">${escapeHTML(item.meta)}</span>

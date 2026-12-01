@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Profile Display Name, SVG Icon Pass & Wide Edit Group Modal (v1.2.55):* Moved Display Name editing from Settings into the user's own Profile modal. Replaced all emoji UI chrome icons (including Settings/Group gear icons) with consistent stroke SVG icons across Standard and Beta views. Stripped underline/color/hover effects from the clickable group header title (retaining `cursor: pointer` only). Redesigned Edit Group into a wider 2-column layout (`max-width: 680px`) with a split footer to minimize scrolling.
+
 - *Group Picture Save & Drive Image Rendering Fix (v1.2.54):* Fixed 'Failed to save group changes' after Drive upload by aligning `uploadMediaToDrive` with `doPost` JSON fields, stripping `undefined` properties before Firebase writes, verifying `database.rules.json` group write permissions, and normalizing Drive image URLs (`lh3.googleusercontent.com/d/...` with `thumbnail` fallback) so avatars, group pics, and stickers always render.
 
 - *Larger Polls & Games, Sticker Reactions, Pinned Message Fixes & Permanent Drive Folders (v1.2.53):* Enlarged in-chat Poll cards, Poll Results modal, and all 4 game windows; added active-game close confirmation ('cannot join back'). Added Stickers tab to the message reaction picker using Firebase-safe `stk_${stickerId}` keys rendered at standard emoji size (18px). Upgraded pinned-message jump to fetch and chronologically insert unloaded older messages. Added `folderType` routing (`stickers`, `profile_pics`, `group_pics`, `chat`) and generated `apps_script_update.gs` to store permanent assets in protected `Orion Media` subfolders, protect pinned messages from 5-day deletion, and provide `resetOldPermanentMediaOnce()`.

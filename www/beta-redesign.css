@@ -1955,3 +1955,52 @@ body.orion-beta .message.msg-grouped .role-badge,
 body.orion-beta .message.own.msg-grouped .role-badge {
     display: none !important;
 }
+
+/* Strip hover/active/focus effects on clickable group title under Beta */
+body.orion-beta #chat-title-text.is-group-clickable,
+body.orion-beta .chat-header-title.is-group-clickable,
+body.orion-beta .group-title-clickable {
+    cursor: pointer;
+}
+
+body.orion-beta #chat-title-text.is-group-clickable:hover,
+body.orion-beta #chat-title-text.is-group-clickable:active,
+body.orion-beta #chat-title-text.is-group-clickable:focus,
+body.orion-beta #chat-title-text.is-group-clickable:focus-visible,
+body.orion-beta .chat-header-title.is-group-clickable:hover,
+body.orion-beta .chat-header-title.is-group-clickable:active,
+body.orion-beta .chat-header-title.is-group-clickable:focus,
+body.orion-beta .group-title-clickable:hover,
+body.orion-beta .group-title-clickable:active,
+body.orion-beta .group-title-clickable:focus {
+    color: inherit !important;
+    text-decoration: none !important;
+    opacity: 1 !important;
+    filter: none !important;
+    background: transparent !important;
+    transform: none !important;
+    box-shadow: none !important;
+    outline: none !important;
+}
+
+/* Beta overrides for Profile Display Name editor, SVG icons & Wide Edit Group modal */
+body.orion-beta .glass-btn-primary,
+body.orion-beta #edit-group-modal .duration-chip.active,
+body.orion-beta .edit-save-group-btn,
+body.orion-beta .profile-save-icon-btn {
+    color: var(--accent-contrast, #ffffff) !important;
+}
+
+body.orion-beta .edit-group-footer {
+    border-top-color: var(--o2-border);
+}
+
+body.orion-beta .edit-avatar-cam-badge {
+    border-color: var(--o2-bg-sidebar);
+}
+
+body.orion-beta .o2-command-item-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}

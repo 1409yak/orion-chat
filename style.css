@@ -2205,16 +2205,30 @@ body.theme-hacker .uv-banner { background: linear-gradient(135deg, #001a00, #003
 .field-group label { display: block; font-size: 11px; font-weight: 600; opacity: 0.6; margin-bottom: 8px; text-transform: uppercase; }
 .field-group input, .field-group textarea { width: 100%; background: rgba(0,0,0,0.2); border: 1px solid var(--glass-border); color: white; border-radius: 12px; padding: 12px; box-sizing: border-box; outline: none; }
 
-#chat-title-text.is-group-clickable {
+#chat-title-text.is-group-clickable,
+.chat-header-title.is-group-clickable,
+.group-title-clickable {
     cursor: pointer;
-    transition: color 0.15s ease, opacity 0.15s ease;
-    border-radius: 6px;
 }
 
-#chat-title-text.is-group-clickable:hover {
-    color: var(--accent);
-    text-decoration: underline;
-    text-underline-offset: 3px;
+#chat-title-text.is-group-clickable:hover,
+#chat-title-text.is-group-clickable:active,
+#chat-title-text.is-group-clickable:focus,
+#chat-title-text.is-group-clickable:focus-visible,
+.chat-header-title.is-group-clickable:hover,
+.chat-header-title.is-group-clickable:active,
+.chat-header-title.is-group-clickable:focus,
+.group-title-clickable:hover,
+.group-title-clickable:active,
+.group-title-clickable:focus {
+    color: inherit !important;
+    text-decoration: none !important;
+    opacity: 1 !important;
+    filter: none !important;
+    background: transparent !important;
+    transform: none !important;
+    box-shadow: none !important;
+    outline: none !important;
 }
 .modal-actions-vertical { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
 .glass-btn-secondary { background: rgba(255,255,255,0.1); border: none; border-radius: 12px; color: white; font-weight: 600; cursor: pointer; padding: 12px; transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); user-select: none; }
@@ -6915,6 +6929,347 @@ select:focus {
     animation: msgJumpFlash 1.8s ease-out forwards;
     border-radius: 10px;
 }
+
+/* =====================================================================
+   v1.2.55: PROFILE NAME EDITOR, MONOCHROME SVG ICONS & WIDE EDIT GROUP
+   ===================================================================== */
+
+:root {
+    --accent-contrast: #ffffff;
+}
+
+body.theme-winter,
+body.theme-autumn,
+body.theme-spring,
+body.theme-summer,
+body.theme-space,
+body.theme-hacker,
+body.theme-pixel,
+body.theme-cyberpunk,
+body.theme-ocean,
+body.theme-mountain,
+body.theme-desert,
+body.theme-tropical,
+body.theme-sci-fi,
+body.theme-high-contrast {
+    --accent-contrast: #0b0c10;
+}
+
+.orion-ui-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    line-height: 1;
+    pointer-events: none;
+}
+
+button.with-svg-icon,
+#open-add-friend-modal,
+#open-creation-modal,
+#group-info-modal .group-info-actions button,
+#sticker-modal-sort-btn,
+#picker-sticker-sort-btn,
+#delete-sticker-preview-btn,
+#toggle-scanner-btn,
+#btn-check-updates,
+.doodle-tool-btn,
+.profile-save-icon-btn,
+.edit-add-members-btn,
+.edit-delete-group-btn,
+.edit-copy-invite-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 6px;
+}
+
+.plus-popup button {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 10px !important;
+}
+
+.emoji-trigger-btn,
+.camera-icon-btn,
+.cancel-edit-btn,
+.uv-x-close,
+.chat-header-menu-btn,
+#beta-members-toggle-btn,
+#o2-pins-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.msg-views,
+.sticker-card-badge,
+.sticker-stat-pill,
+.chat-retention-badge,
+.beta-lock-badge,
+.settings-nav-label,
+.pack-title-author {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+/* Editable Display Name inside Profile & User View modals */
+.profile-name-edit-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.profile-name-edit-row input {
+    flex: 1;
+    min-width: 0;
+}
+
+.profile-save-icon-btn {
+    width: 40px;
+    height: 40px;
+    min-height: 40px !important;
+    flex-shrink: 0;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: var(--accent);
+    color: var(--accent-contrast, #ffffff) !important;
+    cursor: pointer;
+    padding: 0;
+    transition: filter 0.15s ease, transform 0.12s ease;
+}
+
+.profile-save-icon-btn:hover {
+    filter: brightness(1.08);
+}
+
+.uv-self-name-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    max-width: 260px;
+    margin: 0 auto;
+}
+
+.uv-self-name-input {
+    flex: 1;
+    min-width: 0;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--glass-border);
+    background: rgba(0, 0, 0, 0.25);
+    color: var(--text, #ffffff);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    outline: none;
+}
+
+/* Edit Group Modal — Wide 2-Column Minimal-Scroll Layout */
+#edit-group-modal .edit-group-card,
+#edit-group-modal .modal-content.edit-group-card {
+    width: 94vw !important;
+    max-width: 680px !important;
+    max-height: 88vh;
+    padding: 24px !important;
+    border-radius: 18px !important;
+    overflow-y: auto;
+    box-sizing: border-box;
+    text-align: left;
+}
+
+.edit-group-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+.edit-group-header h3 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+.edit-group-grid {
+    display: grid;
+    grid-template-columns: 210px 1fr;
+    gap: 24px;
+    align-items: start;
+}
+
+.edit-group-left {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+}
+
+.edit-group-left .field-group,
+.edit-group-right .field-group {
+    margin-bottom: 0;
+}
+
+.edit-group-avatar-wrap {
+    position: relative;
+    width: 96px;
+    height: 96px;
+    margin: 2px auto 4px;
+    cursor: pointer;
+}
+
+.edit-chat-avatar-lg {
+    width: 96px !important;
+    height: 96px !important;
+    margin: 0 !important;
+}
+
+.edit-avatar-cam-badge {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--accent);
+    color: var(--accent-contrast, #ffffff);
+    border: 2px solid #161822;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+    opacity: 0.92;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+    pointer-events: none;
+}
+
+.edit-group-avatar-wrap:hover .edit-avatar-cam-badge {
+    opacity: 1;
+    transform: scale(1.06);
+}
+
+.edit-visibility-grid {
+    grid-template-columns: 1fr 1fr !important;
+    gap: 8px !important;
+    margin-top: 0 !important;
+}
+
+#edit-group-modal .duration-chip {
+    padding: 9px 10px;
+    border-radius: 10px;
+    font-size: 13px;
+}
+
+#edit-group-modal .duration-chip.active {
+    background: var(--accent);
+    border-color: transparent;
+    color: var(--accent-contrast, #ffffff) !important;
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 36%, transparent);
+}
+
+.edit-add-members-btn {
+    width: 100%;
+    padding: 10px 14px;
+    min-height: 40px;
+}
+
+.edit-group-right {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+}
+
+.edit-invite-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.edit-invite-row input {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    opacity: 0.78;
+}
+
+.edit-copy-invite-btn {
+    width: auto !important;
+    min-height: 40px !important;
+    padding: 0 14px !important;
+    white-space: nowrap;
+    flex-shrink: 0;
+    color: var(--accent-contrast, #ffffff) !important;
+}
+
+.edit-group-footer {
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding-top: 16px;
+    margin-top: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.edit-group-danger-slot {
+    display: flex;
+    align-items: center;
+}
+
+.edit-delete-group-btn {
+    width: auto !important;
+    min-height: 40px !important;
+    padding: 9px 15px !important;
+    color: #ff6b6b !important;
+    border: 1px solid rgba(239, 68, 68, 0.35) !important;
+    background: rgba(239, 68, 68, 0.08) !important;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.edit-delete-group-btn:hover {
+    background: rgba(239, 68, 68, 0.16) !important;
+}
+
+.edit-save-group-btn {
+    width: auto !important;
+    min-width: 148px;
+    min-height: 40px !important;
+    padding: 9px 20px !important;
+    margin-left: auto;
+    color: var(--accent-contrast, #ffffff) !important;
+    font-weight: 700;
+}
+
+@media (max-width: 640px) {
+    #edit-group-modal .edit-group-card,
+    #edit-group-modal .modal-content.edit-group-card {
+        padding: 18px !important;
+        max-height: 92vh;
+    }
+
+    .edit-group-grid {
+        grid-template-columns: 1fr;
+        gap: 16px;
+    }
+
+    .edit-group-footer {
+        flex-wrap: wrap;
+    }
+
+    .edit-save-group-btn {
+        flex: 1 1 auto;
+    }
+}
+
 
 
 
