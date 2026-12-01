@@ -1,6 +1,6 @@
 {
-  "notes": "Massive Orion 2.0 [BETA] overhaul: new minimalist layout, dedicated Friends hub, clean full-width chat stream, and streamlined navigation!",
-  "version": "1.2.49",
-  "checksum": "dfd25e0042c667e8c7ed919ece500e7de20099bae33990307347e1d41aeaff17",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.49/bundle.zip"
+  "notes": "Fixed Orion 2.0 [BETA] message & GIF alignment and removed blue input focus outlines.",
+  "version": "1.2.50",
+  "checksum": "11c8f3e594961b4b2a9f60ad13364a1a479d3d08bfa94f4ab7364803138e9070",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.50/bundle.zip"
 }
