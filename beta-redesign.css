@@ -525,8 +525,9 @@ body.orion-beta.theme-pastel .glass-main {
     background: rgba(247, 248, 252, 0.84);
 }
 
-/* Dedicated Friends Hub View */
-body.orion-beta.o2-view-friends #o2-friends-view {
+/* Dedicated Friends & Customization Hub Views */
+body.orion-beta.o2-view-friends #o2-friends-view,
+body.orion-beta.o2-view-customization #o2-customization-view {
     display: flex !important;
     flex-direction: column;
     flex: 1;
@@ -541,7 +542,16 @@ body.orion-beta.o2-view-friends #edit-preview-bar,
 body.orion-beta.o2-view-friends #reply-preview-bar,
 body.orion-beta.o2-view-friends #jump-to-bottom-btn,
 body.orion-beta.o2-view-friends #typing-indicator,
-body.orion-beta.o2-view-friends .glass-input-area {
+body.orion-beta.o2-view-friends .glass-input-area,
+body.orion-beta.o2-view-customization #chat-header,
+body.orion-beta.o2-view-customization #pinned-message-banner,
+body.orion-beta.o2-view-customization #active-lobby-banner,
+body.orion-beta.o2-view-customization .chat-body-wrapper,
+body.orion-beta.o2-view-customization #edit-preview-bar,
+body.orion-beta.o2-view-customization #reply-preview-bar,
+body.orion-beta.o2-view-customization #jump-to-bottom-btn,
+body.orion-beta.o2-view-customization #typing-indicator,
+body.orion-beta.o2-view-customization .glass-input-area {
     display: none !important;
 }
 
@@ -2076,4 +2086,27 @@ body.orion-beta .sticker-explore-search {
 body.orion-beta .sticker-accent-btn {
     background: var(--o2-accent) !important;
     color: var(--accent-contrast, #ffffff) !important;
+}
+
+body.orion-beta .profile-modal-shell,
+body.orion-beta .customization-modal-shell {
+    background: var(--o2-bg-stage);
+    border: 1px solid var(--o2-border-strong);
+    color: var(--o2-text);
+}
+
+body.orion-beta .profile-hero-avatar {
+    border-color: var(--o2-bg-stage) !important;
+}
+
+body.orion-beta .uv-elevated-bio-card {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+body.orion-beta .profile-edit-form input,
+body.orion-beta .profile-edit-form textarea {
+    background: var(--o2-bg-elevated);
+    border-color: var(--o2-border-strong);
+    color: var(--o2-text);
 }

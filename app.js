@@ -5703,12 +5703,12 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '1.2.57';
+const CURRENT_APP_VERSION = '1.2.58';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 
 async function updateSettingsVersionDisplay() {
     const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.57';
+    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.58';
 
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
@@ -5870,7 +5870,7 @@ async function checkForUpdates(isManual = false) {
 
         activeOtaManifest = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.57';
+        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.58';
         try {
             if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
                 const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
@@ -6671,9 +6671,13 @@ function fetchMyProfile(uid) {
         }
 
         document.getElementById('my-code-display').innerText = data.friendId;
+        const myProfileIdLabel = document.getElementById('my-profile-id-label');
+        if (myProfileIdLabel) myProfileIdLabel.innerText = data.friendId || '—';
 
         const name = data.displayName || auth.currentUser.email.split('@')[0];
         document.getElementById('current-user-name').innerText = name;
+        const myHeroName = document.getElementById('my-profile-hero-username');
+        if (myHeroName) myHeroName.innerText = name;
 
         // Keep the searchable email in sync after an email change
         if (auth.currentUser.email && data.email && data.email !== auth.currentUser.email) {
@@ -6681,28 +6685,33 @@ function fetchMyProfile(uid) {
         }
 
         // Update Profile Pictures in UI
-        const avatarLg = document.querySelector('.avatar-lg');
+        const avatarLg = document.querySelector('#my-profile-avatar-btn') || document.querySelector('.avatar-lg');
         const avatarSm = document.querySelector('.avatar-sm');
         if (data.profilePic) {
             const safePfp = window.toDisplayableDriveImageUrl(data.profilePic);
             const imgHtml = `<img src="${escapeHTML(safePfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`;
-            avatarLg.innerHTML = imgHtml;
-            avatarSm.innerHTML = imgHtml;
+            if (avatarLg) avatarLg.innerHTML = imgHtml;
+            if (avatarSm) avatarSm.innerHTML = imgHtml;
         } else {
-            avatarLg.innerHTML = window.getOrionSvg('user', 34);
-            avatarSm.innerHTML = window.getOrionSvg('user', 18);
+            if (avatarLg) avatarLg.innerHTML = window.getOrionSvg('user', 34);
+            if (avatarSm) avatarSm.innerHTML = window.getOrionSvg('user', 18);
         }
 
-        // Update self-status in sidebar
+        // Update self-status in sidebar and Profile modal
         const myDot = document.getElementById('my-status-dot');
         const myStatusText = document.getElementById('my-status-text');
+        const myProfileDot = document.getElementById('my-profile-modal-status-dot');
+        const isOnline = data.status === 'online';
         if (myDot && myStatusText) {
-            const isOnline = data.status === 'online';
             myDot.classList.toggle('online', isOnline);
             myStatusText.innerText = isOnline ? 'Online' : 'Offline';
         }
+        if (myProfileDot) {
+            myProfileDot.style.background = isOnline ? '#22c55e' : '#4b5563';
+            myProfileDot.style.boxShadow = isOnline ? '0 0 8px rgba(34, 197, 94, 0.55)' : 'none';
+        }
 
-        // Keep global & Profile Display Name elements synced
+        // Keep global & Profile Display Name & Bio elements synced
         window.currentUsername = name;
         const profileDisplayNameText = document.getElementById('profile-display-name-text');
         if (profileDisplayNameText) profileDisplayNameText.innerText = name;
@@ -6710,12 +6719,13 @@ function fetchMyProfile(uid) {
         if (profileDisplayNameInput && document.activeElement !== profileDisplayNameInput) {
             profileDisplayNameInput.value = name;
         }
-
-        // Update bio elements (Settings exclusive for editing)
-        const profileDescText = document.getElementById('profile-description-text');
-        if (profileDescText) profileDescText.innerText = data.description || "No bio yet.";
-        const settingsBio = document.getElementById('settings-profile-description');
-        if (settingsBio) settingsBio.value = data.description || "";
+        const rawBio = (data.bio !== undefined && data.bio !== null) ? data.bio : (data.description || '');
+        const profileBioInput = document.getElementById('profile-bio-input');
+        const profileBioCounter = document.getElementById('profile-bio-counter');
+        if (profileBioInput && document.activeElement !== profileBioInput) {
+            profileBioInput.value = String(rawBio).substring(0, 180);
+            if (profileBioCounter) profileBioCounter.innerText = `${profileBioInput.value.length} / 180`;
+        }
 
         document.getElementById('my-qr-code').src =
             `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${data.friendId}`;
@@ -6773,7 +6783,12 @@ function fetchMyProfile(uid) {
             }
         }
 
-        document.getElementById('my-user-type').innerText = displayType;
+        const myTypeEl = document.getElementById('my-user-type');
+        if (myTypeEl) {
+            myTypeEl.innerText = displayType;
+            myTypeEl.classList.toggle('admin', isAdmin);
+            myTypeEl.classList.toggle('premium', !isAdmin && isPremium);
+        }
         document.getElementById('my-type-info').title = "Basic - free\nPremium - 1€";
 
         document.getElementById('open-admin-panel-btn').style.display = isAdmin ? 'block' : 'none';
@@ -6798,9 +6813,12 @@ function fetchMyProfile(uid) {
         if (data.theme) {
             applyTheme(isPremium ? data.theme : 'default');
         }
+        if (typeof window.applyChatWallpaper === 'function') {
+            window.applyChatWallpaper(data.wallpaper || localStorage.getItem('orion_wallpaper') || 'default');
+        }
         applyCustomBadge(isPremium ? data.customBadge : null);
         applyNameplateToElement(document.getElementById('open-profile-modal'), data.nameplate, isPremium);
-        applyNameplateToElement(document.querySelector('#profile-modal .profile-header'), data.nameplate, isPremium);
+        applyNameplateToElement(document.getElementById('my-profile-hero-banner'), data.nameplate, isPremium);
     });
 }
 
@@ -6823,7 +6841,7 @@ function applySavedSidebarStates() {
     }
 }
 
-// Shared Display Name save helper (used by Your Profile modal & User Profile self-view)
+// Shared Display Name + Bio save helper (used by Your Profile modal & User Profile self-view)
 window.saveUserDisplayName = async function(rawName, statusEl = null) {
     const uid = auth.currentUser?.uid;
     if (!uid) return false;
@@ -6845,6 +6863,8 @@ window.saveUserDisplayName = async function(rawName, statusEl = null) {
         }
         const curName = document.getElementById('current-user-name');
         if (curName) curName.innerText = cleanName;
+        const heroName = document.getElementById('my-profile-hero-username');
+        if (heroName) heroName.innerText = cleanName;
         const pfInput = document.getElementById('profile-display-name');
         if (pfInput) pfInput.value = cleanName;
         const pfText = document.getElementById('profile-display-name-text');
@@ -6869,25 +6889,102 @@ window.saveUserDisplayName = async function(rawName, statusEl = null) {
     }
 };
 
-const saveProfileDisplayBtn = document.getElementById('save-profile-display-name-btn');
+window.saveMyProfileChanges = async function(rawName, rawBio, statusEl = null) {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return false;
+    const cleanName = String(rawName || '').trim().substring(0, 15);
+    const cleanBio = String(rawBio || '').trim().substring(0, 180);
+    if (!cleanName) {
+        if (statusEl) {
+            statusEl.innerText = "Name can't be empty.";
+            statusEl.style.color = '#ff6b6b';
+        }
+        showNotification("Display name cannot be empty.", "error");
+        return false;
+    }
+    try {
+        await update(ref(db, `users/${uid}`), {
+            username: cleanName,
+            displayName: cleanName,
+            bio: cleanBio,
+            description: cleanBio
+        });
+        window.currentUsername = cleanName;
+        if (window.currentUserData) {
+            window.currentUserData.username = cleanName;
+            window.currentUserData.displayName = cleanName;
+            window.currentUserData.bio = cleanBio;
+            window.currentUserData.description = cleanBio;
+        }
+        const curName = document.getElementById('current-user-name');
+        if (curName) curName.innerText = cleanName;
+        const heroName = document.getElementById('my-profile-hero-username');
+        if (heroName) heroName.innerText = cleanName;
+        const pfInput = document.getElementById('profile-display-name');
+        if (pfInput) pfInput.value = cleanName;
+        const pfBio = document.getElementById('profile-bio-input');
+        if (pfBio) pfBio.value = cleanBio;
+        const uvInput = document.getElementById('uv-display-name-input');
+        if (uvInput) uvInput.value = cleanName;
+        const uvBio = document.getElementById('uv-bio-input');
+        if (uvBio) uvBio.value = cleanBio;
+        if (statusEl) {
+            statusEl.innerText = "Profile saved!";
+            statusEl.style.color = '#00ff88';
+            setTimeout(() => { if (statusEl.innerText === "Profile saved!") statusEl.innerText = ""; }, 2500);
+        }
+        showNotification("Profile saved!", "success");
+        return true;
+    } catch (err) {
+        console.error("Failed to save profile:", err);
+        showNotification("Couldn't save profile.", "error");
+        return false;
+    }
+};
+
+const profileBioInputEl = document.getElementById('profile-bio-input');
+const profileBioCounterEl = document.getElementById('profile-bio-counter');
+if (profileBioInputEl && profileBioCounterEl) {
+    profileBioInputEl.addEventListener('input', () => {
+        if (profileBioInputEl.value.length > 180) {
+            profileBioInputEl.value = profileBioInputEl.value.substring(0, 180);
+        }
+        profileBioCounterEl.innerText = `${profileBioInputEl.value.length} / 180`;
+    });
+}
+
+const saveMyProfileBtn = document.getElementById('save-my-profile-btn');
 const profileDisplayNameInputEl = document.getElementById('profile-display-name');
 const profileNameMsgEl = document.getElementById('profile-name-msg');
-if (saveProfileDisplayBtn && profileDisplayNameInputEl) {
-    saveProfileDisplayBtn.onclick = () => window.saveUserDisplayName(profileDisplayNameInputEl.value, profileNameMsgEl);
+if (saveMyProfileBtn && profileDisplayNameInputEl) {
+    saveMyProfileBtn.onclick = () => window.saveMyProfileChanges(profileDisplayNameInputEl.value, profileBioInputEl?.value || '', profileNameMsgEl);
     profileDisplayNameInputEl.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
             e.preventDefault();
-            window.saveUserDisplayName(profileDisplayNameInputEl.value, profileNameMsgEl);
+            window.saveMyProfileChanges(profileDisplayNameInputEl.value, profileBioInputEl?.value || '', profileNameMsgEl);
         }
     });
 }
 
-// Direct shortcut link from Profile view to Settings > Account (Bio / About Me)
-const bioToSettingsBtn = document.getElementById('bio-to-settings-btn');
-if (bioToSettingsBtn) {
-    bioToSettingsBtn.onclick = () => {
+const myProfileCopyIdBtn = document.getElementById('my-profile-copy-id-btn');
+if (myProfileCopyIdBtn) {
+    myProfileCopyIdBtn.onclick = () => {
+        const fid = window.currentUserData?.friendId || document.getElementById('my-profile-id-label')?.innerText;
+        if (fid && fid !== '—') {
+            navigator.clipboard?.writeText(fid).then(() => {
+                showNotification("User ID copied!", "success");
+            }).catch(() => {});
+        }
+    };
+}
+
+const profileCustomizeNameplateBtn = document.getElementById('profile-customize-nameplate-btn');
+if (profileCustomizeNameplateBtn) {
+    profileCustomizeNameplateBtn.onclick = () => {
         closeAnimatedModal(document.getElementById('profile-modal'));
-        openPremiumPanelModal('account', true);
+        if (typeof window.openCustomizationHub === 'function') {
+            window.openCustomizationHub('nameplates');
+        }
     };
 }
 
@@ -6917,7 +7014,19 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
     const viewedDisplayType = viewedIsAdmin ? "Admin" : viewedRawType;
     const isTargetPremium = viewedIsAdmin || viewedRawType === "Premium";
     const viewTypeElem = document.getElementById('view-user-type');
-    viewTypeElem.innerText = viewedDisplayType;
+    if (viewTypeElem) {
+        viewTypeElem.innerText = viewedDisplayType;
+        viewTypeElem.classList.toggle('admin', viewedIsAdmin);
+        viewTypeElem.classList.toggle('premium', !viewedIsAdmin && isTargetPremium);
+    }
+
+    const isOnline = userData.status === 'online';
+    const uvAvatarWrap = document.getElementById('uv-avatar-wrap');
+    if (uvAvatarWrap) uvAvatarWrap.classList.toggle('online', isOnline);
+    const uvStatusRow = document.getElementById('view-user-status-row');
+    const uvStatusText = document.getElementById('view-user-status-text');
+    if (uvStatusRow) uvStatusRow.classList.toggle('online', isOnline);
+    if (uvStatusText) uvStatusText.innerText = isOnline ? 'Online' : 'Offline';
 
     const uvBannerEl = document.querySelector('#user-view-modal .uv-banner');
     applyNameplateToElement(uvBannerEl, userData.nameplate, isTargetPremium);
@@ -6942,36 +7051,96 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
         }
     }
 
+    const roleBadgeEl = document.getElementById('uv-role-badge');
+    if (roleBadgeEl) {
+        if (role) {
+            roleBadgeEl.style.display = 'inline-flex';
+            roleBadgeEl.innerText = role.toUpperCase();
+        } else {
+            roleBadgeEl.style.display = 'none';
+        }
+    }
+
+    const uvCopyIdBtn = document.getElementById('uv-copy-id-btn');
+    const uvIdLabel = document.getElementById('uv-user-id-label');
+    if (uvCopyIdBtn && uvIdLabel) {
+        if (userData.friendId) {
+            uvCopyIdBtn.style.display = 'inline-flex';
+            uvIdLabel.innerText = userData.friendId;
+            uvCopyIdBtn.onclick = () => {
+                navigator.clipboard?.writeText(userData.friendId).then(() => {
+                    showNotification("User ID copied!", "success");
+                }).catch(() => {});
+            };
+        } else {
+            uvCopyIdBtn.style.display = 'none';
+        }
+    }
+
     const isViewingSelf = targetUid === myUid;
     nameElem.className = 'uv-name';
+    nameElem.innerHTML = `<h2 style="margin:0; font-size:20px; font-weight:700;">${escapeHTML(username)}</h2>`;
+
+    const uvOtherBioCard = document.getElementById('uv-other-bio-card');
+    const uvBioEl = document.getElementById('view-user-desc');
+    const uvSelfEditSection = document.getElementById('uv-self-edit-section');
+    const uvSelfCamOverlay = document.getElementById('uv-self-cam-overlay');
+    const bioVal = (userData.bio !== undefined && userData.bio !== null) ? userData.bio : (userData.description || '');
+
     if (isViewingSelf) {
-        nameElem.innerHTML = `
-            <div style="display:flex; flex-direction:column; align-items:center; gap:8px; margin-bottom:14px;">
-                <div class="uv-self-name-row">
-                    <input type="text" id="uv-display-name-input" class="uv-self-name-input" maxlength="15" value="${escapeHTML(username)}" placeholder="Display Name" autocomplete="nickname">
-                    <button type="button" id="uv-save-display-name-btn" class="profile-save-icon-btn" title="Save Display Name" aria-label="Save Display Name">${window.getOrionSvg('check', 16)}</button>
-                </div>
-                ${role ? `<span style="background:rgba(255,215,0,0.15); color:#ffd700; padding:4px 10px; border-radius:12px; font-size:12px; font-weight:600; letter-spacing:0.5px;">${role.toUpperCase()}</span>` : ''}
-            </div>
-        `;
-        const uvInput = document.getElementById('uv-display-name-input');
-        const uvSaveBtn = document.getElementById('uv-save-display-name-btn');
-        if (uvSaveBtn && uvInput) {
-            uvSaveBtn.onclick = () => window.saveUserDisplayName(uvInput.value);
-            uvInput.addEventListener('keydown', (e) => {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    window.saveUserDisplayName(uvInput.value);
+        if (uvOtherBioCard) uvOtherBioCard.style.display = 'none';
+        if (uvSelfEditSection) uvSelfEditSection.style.display = 'flex';
+        if (uvSelfCamOverlay) uvSelfCamOverlay.style.display = 'flex';
+        if (viewUserAvatarLg) {
+            viewUserAvatarLg.style.cursor = 'pointer';
+            viewUserAvatarLg.title = 'Click to change profile picture';
+            viewUserAvatarLg.onclick = () => document.getElementById('profile-pic-input')?.click();
+        }
+        const uvNameInput = document.getElementById('uv-display-name-input');
+        const uvBioInput = document.getElementById('uv-bio-input');
+        const uvBioCounter = document.getElementById('uv-bio-counter');
+        if (uvNameInput) uvNameInput.value = username.substring(0, 15);
+        if (uvBioInput) {
+            uvBioInput.value = String(bioVal).substring(0, 180);
+            if (uvBioCounter) uvBioCounter.innerText = `${uvBioInput.value.length} / 180`;
+            uvBioInput.oninput = () => {
+                if (uvBioInput.value.length > 180) uvBioInput.value = uvBioInput.value.substring(0, 180);
+                if (uvBioCounter) uvBioCounter.innerText = `${uvBioInput.value.length} / 180`;
+            };
+        }
+        const uvSaveProfileBtn = document.getElementById('uv-save-profile-btn');
+        if (uvSaveProfileBtn) {
+            uvSaveProfileBtn.onclick = async () => {
+                const ok = await window.saveMyProfileChanges(uvNameInput?.value || '', uvBioInput?.value || '');
+                if (ok) {
+                    const updatedName = (uvNameInput?.value || '').trim().substring(0, 15);
+                    if (updatedName) nameElem.innerHTML = `<h2 style="margin:0; font-size:20px; font-weight:700;">${escapeHTML(updatedName)}</h2>`;
                 }
-            });
+            };
+        }
+        const uvCustomBtn = document.getElementById('uv-customize-nameplate-btn');
+        if (uvCustomBtn) {
+            uvCustomBtn.onclick = () => {
+                closeAnimatedModal(document.getElementById('user-view-modal'));
+                if (typeof window.openCustomizationHub === 'function') {
+                    window.openCustomizationHub('nameplates');
+                }
+            };
         }
     } else {
-        nameElem.innerHTML = `
-            <div style="display:flex; flex-direction:column; align-items:center; gap:6px; margin-bottom:15px;">
-                <h2 style="margin:0; font-size:20px;">${escapeHTML(username)}</h2>
-                ${role ? `<span style="background:rgba(255,215,0,0.15); color:#ffd700; padding:4px 10px; border-radius:12px; font-size:12px; font-weight:600; letter-spacing:0.5px;">${role.toUpperCase()}</span>` : ''}
-            </div>
-        `;
+        if (uvSelfEditSection) uvSelfEditSection.style.display = 'none';
+        if (uvSelfCamOverlay) uvSelfCamOverlay.style.display = 'none';
+        if (viewUserAvatarLg) {
+            viewUserAvatarLg.style.cursor = 'default';
+            viewUserAvatarLg.title = '';
+            viewUserAvatarLg.onclick = null;
+        }
+        if (uvOtherBioCard) uvOtherBioCard.style.display = 'block';
+        if (uvBioEl) {
+            const cleanBioText = String(bioVal || '').trim();
+            uvBioEl.innerText = cleanBioText || 'No bio yet.';
+            uvBioEl.style.opacity = cleanBioText ? '0.9' : '0.45';
+        }
     }
 
     const actions = document.getElementById('user-view-actions');
@@ -7195,7 +7364,8 @@ if (closeRoleModalBtn) {
 }
 
 // Handle Profile Picture Selection
-document.querySelector('.avatar-lg').onclick = () => document.getElementById('profile-pic-input').click();
+const myAvatarBtn = document.getElementById('my-profile-avatar-btn') || document.querySelector('.avatar-lg');
+if (myAvatarBtn) myAvatarBtn.onclick = () => document.getElementById('profile-pic-input').click();
 document.getElementById('profile-pic-input').onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
@@ -7947,6 +8117,7 @@ async function openChat(chatId, title) {
     if (chatId && chatId === currentChatId && existingFeedEl && existingFeedEl.children.length > 0) {
         document.body.classList.add('chat-open');
         document.body.classList.remove('o2-view-friends');
+        document.body.classList.remove('o2-view-customization');
         if (typeof window.setO2RailActive === 'function') window.setO2RailActive('chats');
         closeSidebarDrawer();
         return;
@@ -7990,6 +8161,7 @@ async function openChat(chatId, title) {
 
     document.body.classList.add('chat-open');
     document.body.classList.remove('o2-view-friends');
+    document.body.classList.remove('o2-view-customization');
     document.body.classList.remove('o2-pins-hidden');
     if (typeof window.setO2RailActive === 'function') window.setO2RailActive('chats');
     // Close members panel if open when switching chats
@@ -12423,14 +12595,23 @@ document.addEventListener('click', (e) => {
 
     // New function to handle tab switching and content rendering
     function setActivePremiumTab(tabId) {
-        document.querySelectorAll('.premium-nav-item').forEach(item => {
+        if (tabId === 'themes' || tabId === 'nameplates' || tabId === 'liquidglass') {
+            if (typeof window.openCustomizationHub === 'function') {
+                closeAnimatedModal(document.getElementById('premium-panel-modal'));
+                window.openCustomizationHub(tabId === 'nameplates' ? 'nameplates' : 'appearance');
+                return;
+            }
+            tabId = 'account';
+        }
+        document.querySelectorAll('#premium-panel-modal .premium-nav-item').forEach(item => {
             item.classList.remove('active');
         });
-        document.querySelectorAll('.premium-tab-content').forEach(content => {
+        document.querySelectorAll('#premium-panel-modal .premium-tab-content').forEach(content => {
             content.style.display = 'none';
         });
 
-        document.querySelector(`.premium-nav-item[data-tab="${tabId}"]`).classList.add('active');
+        const navItem = document.querySelector(`#premium-panel-modal .premium-nav-item[data-tab="${tabId}"]`);
+        if (navItem) navItem.classList.add('active');
         const targetTab = document.getElementById(`premium-tab-${tabId}`);
         if (targetTab) {
             targetTab.style.display = tabId === 'stickers' ? 'flex' : 'block';
@@ -12440,15 +12621,11 @@ document.addEventListener('click', (e) => {
             premiumMainEl.classList.toggle('stickers-tab-active', tabId === 'stickers');
         }
 
-        if (tabId === 'themes') {
-            renderThemeOptions();
-        } else if (tabId === 'nameplates') {
-            renderNameplateOptions();
-        } else if (tabId === 'notifications') {
+        if (tabId === 'notifications') {
             renderNotificationSettingsTab();
         } else if (tabId === 'stickers') {
             renderStickerOptions();
-        } else if (tabId === 'liquidglass' || tabId === 'optimisation') {
+        } else if (tabId === 'optimisation') {
             syncUiPrefToggles();
         } else if (tabId === 'account') {
             renderAccountTab();
@@ -12480,6 +12657,13 @@ document.addEventListener('click', (e) => {
     if (accountCheckUpdateBtn) {
         accountCheckUpdateBtn.onclick = () => checkForUpdates(true);
     }
+    const settingsLogoutBtn = document.getElementById('settings-logout-btn');
+    if (settingsLogoutBtn) {
+        settingsLogoutBtn.onclick = () => {
+            closeAnimatedModal(document.getElementById('premium-panel-modal'));
+            document.getElementById('logout-btn')?.click();
+        };
+    }
     const btnApplyUpdate = document.getElementById('btn-apply-update');
     if (btnApplyUpdate) {
         btnApplyUpdate.onclick = () => applyUpdateAndReload();
@@ -12504,6 +12688,13 @@ document.addEventListener('click', (e) => {
     }
 
     function openPremiumPanelModal(initialTab = 'account', startFoldedOnMobile = false) {
+        if (initialTab === 'themes' || initialTab === 'nameplates' || initialTab === 'liquidglass') {
+            if (typeof window.openCustomizationHub === 'function') {
+                window.openCustomizationHub(initialTab === 'nameplates' ? 'nameplates' : 'appearance');
+                return;
+            }
+            initialTab = 'account';
+        }
         updateSettingsVersionDisplay();
         const profileModal = document.getElementById('profile-modal');
         if (profileModal) closeAnimatedModal(profileModal);
@@ -12521,28 +12712,6 @@ document.addEventListener('click', (e) => {
             updateSettingsToggleBtn();
         }
 
-        // Dynamically add/remove locked indicator to nav items if not premium
-        document.querySelectorAll('#settings-layout .premium-nav-item, #premium-panel-modal .premium-nav-item').forEach(item => {
-            const tab = item.dataset.tab;
-            const existingLock = item.querySelector('.nav-lock-icon');
-            if (existingLock) existingLock.remove();
-            const labelText = item.textContent.replace(/\s*[\u{1F512}\u{1F513}]/gu, '').trim();
-            item.textContent = labelText;
-            if (!isCurrentUserPremium && ['themes', 'nameplates'].includes(tab)) {
-                item.style.display = 'flex';
-                item.style.alignItems = 'center';
-                item.style.justifyContent = 'space-between';
-                item.style.gap = '6px';
-                const lockSpan = document.createElement('span');
-                lockSpan.className = 'nav-lock-icon orion-ui-icon';
-                lockSpan.innerHTML = window.getOrionSvg('lock', 13);
-                item.appendChild(lockSpan);
-            }
-        });
-
-        if (typeof window.syncBetaRedesignCard === 'function') {
-            window.syncBetaRedesignCard();
-        }
         setActivePremiumTab(initialTab);
     }
 
@@ -12573,24 +12742,15 @@ document.addEventListener('click', (e) => {
         };
     }
 
-    // --- Account tab (bio auto-save + email change with password confirmation) ---
+    // --- Account tab (email change with password confirmation) ---
     async function renderAccountTab() {
         const u = auth.currentUser;
         if (!u) return;
-        const bioInput = document.getElementById('settings-profile-description');
-        
-        try {
-            const snap = await get(ref(db, `users/${u.uid}`));
-            const data = snap.val() || {};
-            if (bioInput) bioInput.value = data.description || '';
-        } catch (e) {}
 
         document.getElementById('settings-current-email').innerText = u.email || '\u{2014}';
         document.getElementById('settings-new-email').value = '';
         document.getElementById('settings-email-password').value = '';
         setEmailMsg('');
-        const bioMsg = document.getElementById('settings-bio-msg');
-        if (bioMsg) bioMsg.innerText = '';
         const accVer = document.getElementById('account-tab-app-version');
         if (accVer) accVer.textContent = CURRENT_VERSION;
         updateSettingsVersionDisplay();
@@ -12608,29 +12768,6 @@ document.addEventListener('click', (e) => {
         await window.saveUserDisplayName(input.value);
     };
 
-    // Auto-save About Me / Bio on change/blur
-    const settingsBioInput = document.getElementById('settings-profile-description');
-    if (settingsBioInput) {
-        const handleBioAutoSave = async () => {
-            const bio = settingsBioInput.value;
-            const bioMsg = document.getElementById('settings-bio-msg');
-            try {
-                await update(ref(db, `users/${auth.currentUser.uid}`), { description: bio });
-                const descText = document.getElementById('profile-description-text');
-                if (descText) descText.innerText = bio.trim() ? bio : "No bio yet.";
-                if (bioMsg) {
-                    bioMsg.innerText = "Saved!";
-                    bioMsg.style.color = '#00ff88';
-                    setTimeout(() => { if (bioMsg.innerText === "Saved!") bioMsg.innerText = ""; }, 2500);
-                }
-            } catch (err) {
-                console.error(err);
-                if (bioMsg) { bioMsg.innerText = "Save failed: " + err.message; bioMsg.style.color = '#ff6b6b'; }
-            }
-        };
-        settingsBioInput.onchange = handleBioAutoSave;
-        settingsBioInput.onblur = handleBioAutoSave;
-    }
     const changeEmailBtn = document.getElementById('settings-change-email');
     if (changeEmailBtn) changeEmailBtn.onclick = async () => {
         const user = auth.currentUser;
@@ -12676,24 +12813,254 @@ document.addEventListener('click', (e) => {
         }
     };
 
-    // --- Liquid Glass / Optimisation toggles ---
-    const lgToggle = document.getElementById('toggle-liquid-glass');
-    if (lgToggle) lgToggle.onchange = () => {
-        uiPrefs.set('lg', lgToggle.checked);
-        if (lgToggle.checked && uiPrefs.get('perf')) {
-            uiPrefs.set('perf', false);
-            showNotification("Performance mode turned off so Liquid Glass can show.", "info");
+    // --- Chat Wallpapers & Dedicated Customization Hub ---
+    const ORION_WALLPAPERS = [
+        { id: 'default', name: 'Default', swatch: 'linear-gradient(135deg, rgba(255,255,255,0.08), rgba(255,255,255,0.02))' },
+        { id: 'obsidian-grid', name: 'Obsidian Grid', swatch: 'radial-gradient(circle at 20% 20%, rgba(108,140,255,0.22), #0b0d14 75%)' },
+        { id: 'starlight', name: 'Starlight', swatch: 'radial-gradient(circle at 28% 35%, rgba(255,255,255,0.7) 1px, transparent 1.8px), radial-gradient(circle at 72% 65%, rgba(167,139,250,0.55) 1px, transparent 1.8px), #070a13' },
+        { id: 'aurora-mist', name: 'Aurora Mist', swatch: 'linear-gradient(135deg, rgba(16,185,129,0.34), rgba(99,102,241,0.32), #0a0f18)' },
+        { id: 'midnight-mesh', name: 'Midnight Mesh', swatch: 'radial-gradient(circle at 20% 20%, rgba(56,189,248,0.36), transparent 55%), radial-gradient(circle at 80% 80%, rgba(168,85,247,0.32), #090d16)' },
+        { id: 'warm-dusk', name: 'Warm Dusk', swatch: 'linear-gradient(135deg, rgba(244,63,94,0.32), rgba(245,158,11,0.26), #120c14)' },
+        { id: 'minimal-dots', name: 'Minimal Dots', swatch: 'radial-gradient(rgba(255,255,255,0.26) 1px, #0d1018 1px)' }
+    ];
+
+    window.applyChatWallpaper = function(wpId) {
+        const cleanId = ORION_WALLPAPERS.some(w => w.id === wpId) ? wpId : 'default';
+        if (cleanId === 'default') {
+            document.body.removeAttribute('data-wallpaper');
+        } else {
+            document.body.setAttribute('data-wallpaper', cleanId);
         }
-        applyUiPrefs();
+        try { localStorage.setItem('orion_chat_wallpaper', cleanId); } catch (_) {}
+    };
+    try {
+        const savedWp = localStorage.getItem('orion_chat_wallpaper');
+        if (savedWp) window.applyChatWallpaper(savedWp);
+    } catch (_) {}
+
+    function renderWallpaperOptions(gridEl) {
+        if (!gridEl) return;
+        const activeWp = document.body.getAttribute('data-wallpaper') || localStorage.getItem('orion_chat_wallpaper') || 'default';
+        gridEl.innerHTML = '';
+        ORION_WALLPAPERS.forEach(wp => {
+            const isActive = activeWp === wp.id;
+            const card = document.createElement('button');
+            card.type = 'button';
+            card.className = `wallpaper-card ${isActive ? 'active' : ''}`;
+            card.innerHTML = `
+                <div class="wallpaper-swatch" style="background: ${wp.swatch}; background-size: ${wp.id === 'minimal-dots' ? '12px 12px' : 'cover'};"></div>
+                <span class="wallpaper-name">${escapeHTML(wp.name)}</span>
+            `;
+            card.onclick = async () => {
+                window.applyChatWallpaper(wp.id);
+                renderWallpaperOptions(gridEl);
+                if (auth.currentUser) {
+                    try {
+                        await update(ref(db, `users/${auth.currentUser.uid}`), { wallpaper: wp.id === 'default' ? null : wp.id });
+                    } catch (_) {}
+                }
+                if (typeof showNotification === 'function') showNotification(`Wallpaper: ${wp.name}`, 'info');
+            };
+            gridEl.appendChild(card);
+        });
+    }
+
+    function bindAppearanceCustomizationHandlers() {
+        const lgToggle = document.getElementById('toggle-liquid-glass');
+        if (lgToggle) {
+            lgToggle.onchange = () => {
+                uiPrefs.set('lg', lgToggle.checked);
+                if (lgToggle.checked && uiPrefs.get('perf')) {
+                    uiPrefs.set('perf', false);
+                    showNotification("Performance mode turned off so Liquid Glass can show.", "info");
+                }
+                applyUiPrefs();
+                syncUiPrefToggles();
+                showNotification(lgToggle.checked ? "Liquid Glass theme enabled." : "Minimalist Modern theme enabled.", "info");
+            };
+        }
+
+        const lgAnimToggle = document.getElementById('toggle-lg-anim');
+        if (lgAnimToggle) {
+            lgAnimToggle.onchange = () => {
+                uiPrefs.set('lgstill', !lgAnimToggle.checked);
+                applyUiPrefs();
+            };
+        }
+
+        const betaToggle = document.getElementById('toggle-beta-redesign');
+        if (betaToggle) {
+            betaToggle.onchange = () => {
+                if (!window.canAccessBetaRedesign(window.currentUserData)) {
+                    betaToggle.checked = false;
+                    if (typeof window.syncBetaRedesignCard === 'function') window.syncBetaRedesignCard();
+                    showNotification("Orion 2.0 Beta Redesign requires Premium.", "info");
+                    return;
+                }
+                const next = betaToggle.checked;
+                const wasCustomView = document.body.classList.contains('o2-view-customization');
+                localStorage.setItem('orion_beta_ui', next ? 'true' : 'false');
+                if (typeof window.applyBetaRedesignState === 'function') window.applyBetaRedesignState(next);
+                showNotification(
+                    next ? "Orion 2.0 Beta Redesign enabled." : "Switched back to Classic Orion view.",
+                    "success"
+                );
+                if (typeof window.openCustomizationHub === 'function') {
+                    if (next) {
+                        closeAnimatedModal(document.getElementById('customization-modal'));
+                        window.openCustomizationHub('appearance');
+                    } else if (wasCustomView) {
+                        window.openCustomizationHub('appearance');
+                    }
+                }
+            };
+        }
+
+        const betaUnlockBtn = document.getElementById('beta-unlock-btn');
+        if (betaUnlockBtn) {
+            betaUnlockBtn.onclick = () => {
+                const paymentModal = document.getElementById('payment-modal');
+                if (paymentModal) paymentModal.style.display = 'flex';
+            };
+        }
+    }
+
+    let activeCustomizationSubTab = 'appearance';
+
+    function renderCustomizationHub(targetBodyEl, subTab = activeCustomizationSubTab) {
+        if (!targetBodyEl) return;
+        activeCustomizationSubTab = subTab === 'nameplates' ? 'nameplates' : 'appearance';
+
+        // Clear inactive Customization host so IDs (theme grid, nameplate grid, beta card, toggles) never duplicate in DOM
+        const o2Body = document.getElementById('o2-customization-body');
+        const modalBody = document.getElementById('customization-modal-body');
+        if (o2Body && o2Body !== targetBodyEl) o2Body.innerHTML = '';
+        if (modalBody && modalBody !== targetBodyEl) modalBody.innerHTML = '';
+
+        document.querySelectorAll('[data-custom-tab]').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.customTab === activeCustomizationSubTab);
+        });
+
+        if (activeCustomizationSubTab === 'nameplates') {
+            targetBodyEl.innerHTML = `
+                <h4 style="margin-top: 0; margin-bottom: 4px;">Profile Nameplate</h4>
+                <small style="opacity: 0.72; display: block; margin-bottom: 12px;">Full-row animated banners for Members list, Profile, and dock.</small>
+                <div id="nameplate-category-tabs" class="nameplate-category-tabs"></div>
+                <div id="nameplate-selection-grid" class="nameplate-grid"></div>
+            `;
+            renderNameplateOptions();
+            return;
+        }
+
+        targetBodyEl.innerHTML = `
+            <div class="customization-section">
+                <h4 style="margin-top: 0; margin-bottom: 12px;">Interface &amp; Effects</h4>
+                <div id="beta-redesign-card" class="setting-card beta-redesign-card" style="margin-bottom: 14px;">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px;">
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                            <h5 style="margin: 0;">Orion 2.0 Beta Redesign</h5>
+                            <span id="beta-lock-badge" class="beta-lock-badge" title="Premium Feature">PRO</span>
+                        </div>
+                        <span class="beta-status-pill">BETA</span>
+                    </div>
+                    <small style="display: block; margin-bottom: 12px; opacity: 0.8;">
+                        Modern 3-column workstation layout with navigation rail, Friends hub, docked input bar, and Cmd+K Quick Switcher.
+                    </small>
+                    <div id="beta-access-unlocked" class="setting-row" style="margin-bottom: 0; padding: 10px 12px;">
+                        <div class="setting-text">
+                            <strong>Enable Orion 2.0 UI</strong>
+                            <p style="margin: 2px 0 0 0;">Switch smoothly between the classic interface and the new workspace.</p>
+                        </div>
+                        <label class="switch">
+                            <input type="checkbox" id="toggle-beta-redesign" aria-label="Enable Orion 2.0 Beta Redesign">
+                            <span class="switch-slider"></span>
+                        </label>
+                    </div>
+                    <div id="beta-access-locked" class="beta-locked-notice" style="display: none;">
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+                            <span>Available for Orion Premium members.</span>
+                            <button type="button" id="beta-unlock-btn" class="glass-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Unlock Premium</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="setting-row">
+                    <div class="setting-text">
+                        <strong>Liquid Glass theme</strong>
+                        <p>Translucent frosted glass over an animated background. Turn off for a simpler Minimalist look.</p>
+                    </div>
+                    <label class="switch">
+                        <input type="checkbox" id="toggle-liquid-glass" aria-label="Liquid Glass theme" checked>
+                        <span class="switch-slider"></span>
+                    </label>
+                </div>
+
+                <div class="setting-row" id="lg-anim-row">
+                    <div class="setting-text">
+                        <strong>Animate glass highlights</strong>
+                        <p>Soft moving sheen across the backdrop. Turn off to keep the backdrop still.</p>
+                    </div>
+                    <label class="switch">
+                        <input type="checkbox" id="toggle-lg-anim" aria-label="Animate glass highlights" checked>
+                        <span class="switch-slider"></span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="customization-section" style="margin-top: 22px;">
+                <h4 style="margin-top: 0; margin-bottom: 4px;">Chat Wallpaper</h4>
+                <small style="opacity: 0.72; display: block; margin-bottom: 12px;">Subtle backdrop texture behind your conversation feed.</small>
+                <div id="wallpaper-selection-grid" class="wallpaper-grid"></div>
+            </div>
+
+            <div class="customization-section" style="margin-top: 22px;">
+                <h4 style="margin-top: 0; margin-bottom: 4px;">App Theme</h4>
+                <small style="opacity: 0.72; display: block; margin-bottom: 10px;">Customize your color palette and atmospheric theme.</small>
+                <div id="theme-selection-grid" class="theme-grid"></div>
+            </div>
+        `;
+
+        bindAppearanceCustomizationHandlers();
         syncUiPrefToggles();
-        showNotification(lgToggle.checked ? "Liquid Glass theme enabled." : "Minimalist Modern theme enabled.", "info");
+        if (typeof window.syncBetaRedesignCard === 'function') window.syncBetaRedesignCard();
+        renderWallpaperOptions(document.getElementById('wallpaper-selection-grid'));
+        renderThemeOptions();
+    }
+
+    window.openCustomizationHub = function(subTab = 'appearance') {
+        activeCustomizationSubTab = subTab === 'nameplates' ? 'nameplates' : 'appearance';
+        if (typeof closeSidebarDrawer === 'function') closeSidebarDrawer();
+        if (document.body.classList.contains('orion-beta')) {
+            document.body.classList.remove('o2-view-friends');
+            document.body.classList.add('o2-view-customization');
+            if (typeof window.setO2RailActive === 'function') window.setO2RailActive('customization');
+            renderCustomizationHub(document.getElementById('o2-customization-body'), activeCustomizationSubTab);
+        } else {
+            const modal = document.getElementById('customization-modal');
+            if (modal) openAnimatedModal(modal);
+            renderCustomizationHub(document.getElementById('customization-modal-body'), activeCustomizationSubTab);
+        }
     };
 
-    const lgAnimToggle = document.getElementById('toggle-lg-anim');
-    if (lgAnimToggle) lgAnimToggle.onchange = () => {
-        uiPrefs.set('lgstill', !lgAnimToggle.checked);
-        applyUiPrefs();
-    };
+    document.querySelectorAll('[data-custom-tab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const tab = btn.dataset.customTab === 'nameplates' ? 'nameplates' : 'appearance';
+            const bodyEl = document.body.classList.contains('orion-beta')
+                ? document.getElementById('o2-customization-body')
+                : document.getElementById('customization-modal-body');
+            renderCustomizationHub(bodyEl, tab);
+        });
+    });
+
+    const closeCustomModalBtn = document.getElementById('close-customization-modal');
+    if (closeCustomModalBtn) {
+        closeCustomModalBtn.onclick = () => closeAnimatedModal(document.getElementById('customization-modal'));
+    }
+    const standardCustomBtn = document.getElementById('standard-customization-btn');
+    if (standardCustomBtn) {
+        standardCustomBtn.onclick = () => window.openCustomizationHub('appearance');
+    }
+
     const perfToggle = document.getElementById('toggle-perf-mode');
     if (perfToggle) perfToggle.onchange = () => {
         uiPrefs.set('perf', perfToggle.checked);
@@ -12879,6 +13246,7 @@ document.addEventListener('click', (e) => {
 
     async function renderThemeOptions() {
         const grid = document.getElementById('theme-selection-grid');
+        if (!grid) return;
         grid.innerHTML = '';
         const snap = await get(ref(db, `users/${auth.currentUser.uid}/theme`));
         const currentTheme = snap.val() || 'default';
@@ -15591,6 +15959,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
 
     function openO2FriendsView(initialTab = 'online') {
         if (!document.body.classList.contains('orion-beta')) return;
+        document.body.classList.remove('o2-view-customization');
         document.body.classList.add('o2-view-friends');
         setO2RailActive('friends');
         setO2FriendsTab(initialTab);
@@ -15604,11 +15973,15 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         if (active) {
             const collapsed = localStorage.getItem('orion_beta_members_collapsed') === '1';
             document.body.classList.toggle('orion-beta-members-collapsed', collapsed);
-            setO2RailActive(document.body.classList.contains('o2-view-friends') ? 'friends' : 'chats');
+            const railKey = document.body.classList.contains('o2-view-customization')
+                ? 'customization'
+                : (document.body.classList.contains('o2-view-friends') ? 'friends' : 'chats');
+            setO2RailActive(railKey);
             renderO2FriendsView();
         } else {
             document.body.classList.remove('orion-beta-members-collapsed');
             document.body.classList.remove('o2-view-friends');
+            document.body.classList.remove('o2-view-customization');
             document.body.classList.remove('o2-pins-hidden');
             const chatContainer = document.getElementById('chat-container');
             if (chatContainer) chatContainer.classList.remove('o2-has-docked-preview');
@@ -15631,9 +16004,11 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
     if (railChats) {
         railChats.onclick = () => {
             const wasFriends = document.body.classList.contains('o2-view-friends');
+            const wasCustom = document.body.classList.contains('o2-view-customization');
             document.body.classList.remove('o2-view-friends');
+            document.body.classList.remove('o2-view-customization');
             setO2RailActive('chats');
-            if (!wasFriends && window.innerWidth <= 768 && typeof toggleSidebarDrawer === 'function') {
+            if (!wasFriends && !wasCustom && window.innerWidth <= 768 && typeof toggleSidebarDrawer === 'function') {
                 toggleSidebarDrawer();
             }
         };
@@ -15641,6 +16016,14 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
     const railFriends = document.getElementById('o2-rail-friends');
     if (railFriends) {
         railFriends.onclick = () => openO2FriendsView(o2FriendsFilter);
+    }
+    const railCustomization = document.getElementById('o2-rail-customization-btn');
+    if (railCustomization) {
+        railCustomization.onclick = () => {
+            if (typeof window.openCustomizationHub === 'function') {
+                window.openCustomizationHub('appearance');
+            }
+        };
     }
     const railGames = document.getElementById('o2-rail-games');
     if (railGames) {
@@ -15797,33 +16180,6 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
     }
     window.syncBetaRedesignCard = syncBetaRedesignCard;
 
-    const betaToggle = document.getElementById('toggle-beta-redesign');
-    if (betaToggle) {
-        betaToggle.onchange = () => {
-            if (!window.canAccessBetaRedesign(window.currentUserData)) {
-                betaToggle.checked = false;
-                syncBetaRedesignCard();
-                showNotification("Orion 2.0 Beta Redesign requires Premium.", "info");
-                return;
-            }
-            const next = betaToggle.checked;
-            localStorage.setItem('orion_beta_ui', next ? 'true' : 'false');
-            applyBetaRedesignState(next);
-            showNotification(
-                next ? "Orion 2.0 Beta Redesign enabled." : "Switched back to Classic Orion view.",
-                "success"
-            );
-        };
-    }
-
-    const betaUnlockBtn = document.getElementById('beta-unlock-btn');
-    if (betaUnlockBtn) {
-        betaUnlockBtn.onclick = () => {
-            const paymentModal = document.getElementById('payment-modal');
-            if (paymentModal) paymentModal.style.display = 'flex';
-        };
-    }
-
     const sidebarSettingsBtn = document.getElementById('beta-sidebar-settings-btn');
     if (sidebarSettingsBtn) {
         sidebarSettingsBtn.onclick = (e) => {
@@ -15907,6 +16263,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         }
         actions.push(
             { section: 'Actions', title: 'Open Friends Hub', meta: 'Social', icon: window.getOrionSvg('users', 15), run: () => openO2FriendsView('online') },
+            { section: 'Actions', title: 'Open Customization', meta: 'Themes & Nameplates', icon: window.getOrionSvg('palette', 15), run: () => { if (typeof window.openCustomizationHub === 'function') window.openCustomizationHub('appearance'); } },
             { section: 'Actions', title: 'Open Settings', meta: 'Preferences', icon: window.getOrionSvg('gear', 15), run: () => openPremiumPanelModal('account') }
         );
 

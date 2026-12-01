@@ -79,6 +79,9 @@
                 <button type="button" id="o2-rail-games" class="o2-rail-btn" data-rail="games" title="Games" aria-label="Games">
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="4"></rect><line x1="6" y1="12" x2="10" y2="12"></line><line x1="8" y1="10" x2="8" y2="14"></line><circle cx="15" cy="11" r="1"></circle><circle cx="18" cy="13" r="1"></circle></svg>
                 </button>
+                <button type="button" id="o2-rail-customization-btn" class="o2-rail-btn" data-rail="customization" title="Customization" aria-label="Customization">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5"></circle><circle cx="17.5" cy="10.5" r=".5"></circle><circle cx="8.5" cy="7.5" r=".5"></circle><circle cx="6.5" cy="12.5" r=".5"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg>
+                </button>
                 <button type="button" id="o2-rail-search" class="o2-rail-btn" data-rail="search" title="Quick Switcher (Ctrl+K)" aria-label="Quick Switcher">
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
                 </button>
@@ -137,6 +140,7 @@
             <div class="sidebar-action">
                 <button id="open-add-friend-modal" class="glass-btn-primary"><span class="btn-ico orion-ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg></span><span>Add Friend</span></button>
                 <button id="open-creation-modal" class="glass-btn-secondary"><span class="btn-ico orion-ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"></path></svg></span><span>New Group / Channel</span></button>
+                <button type="button" id="standard-customization-btn" class="glass-btn-secondary standard-custom-nav-btn"><span class="btn-ico orion-ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5"></circle><circle cx="17.5" cy="10.5" r=".5"></circle><circle cx="8.5" cy="7.5" r=".5"></circle><circle cx="6.5" cy="12.5" r=".5"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg></span><span>Customization</span></button>
             </div>
             <div class="sidebar-search">
                 <input type="search" id="sidebar-search-input" placeholder="Search friends &amp; chats" autocomplete="off" aria-label="Search friends and chats">
@@ -193,6 +197,20 @@
                     </div>
                 </div>
                 <div id="o2-friends-list" class="o2-friends-list"></div>
+            </section>
+
+            <section id="o2-customization-view" class="o2-customization-view" style="display: none;" aria-label="Customization">
+                <div class="o2-friends-topbar">
+                    <div class="o2-friends-title-group">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5"></circle><circle cx="17.5" cy="10.5" r=".5"></circle><circle cx="8.5" cy="7.5" r=".5"></circle><circle cx="6.5" cy="12.5" r=".5"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg>
+                        <h3>Customization</h3>
+                    </div>
+                    <div class="o2-friends-filters" role="tablist" aria-label="Customization sections">
+                        <button type="button" class="o2-filter-pill active" data-custom-tab="appearance">Appearance &amp; Themes</button>
+                        <button type="button" class="o2-filter-pill" data-custom-tab="nameplates">Nameplates</button>
+                    </div>
+                </div>
+                <div id="o2-customization-body" class="o2-customization-body"></div>
             </section>
 
             <div id="chat-header" class="chat-header-glass chat-header">
@@ -329,44 +347,69 @@
     </div>
 
     <div id="profile-modal" class="modal">
-        <div class="glass-card modal-content profile-card">
-            <div class="profile-header">
-                <div class="avatar-lg" title="Click to change profile picture"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg></div>
-                <input type="file" id="profile-pic-input" accept="image/*" style="display: none;">
-                <h3>Your Profile</h3>
+        <div class="glass-card modal-content profile-modal-shell">
+            <div class="profile-hero-banner" id="my-profile-hero-banner">
+                <button type="button" id="close-profile-modal" class="profile-hero-close-btn" aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
             </div>
-            <div class="profile-fields">
-                <div class="field-group">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                        <label for="profile-display-name" style="margin: 0;">Display Name</label>
-                        <span id="profile-modal-badge" class="custom-user-badge" style="display: none;"></span>
+            <div class="profile-modal-body">
+                <div class="profile-identity-header">
+                    <div class="profile-hero-avatar-wrap">
+                        <div class="avatar-lg profile-hero-avatar" id="my-profile-avatar-btn" title="Click to change profile picture">
+                            <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                        </div>
+                        <span class="profile-avatar-cam-overlay" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+                        </span>
+                        <span class="uv-status-indicator" id="my-profile-modal-status-dot"></span>
+                        <input type="file" id="profile-pic-input" accept="image/*" style="display: none;">
                     </div>
-                    <div class="profile-name-edit-row">
+                    <div class="profile-identity-meta">
+                        <div class="profile-identity-title-row">
+                            <h3 id="my-profile-hero-username" style="margin:0; font-size:20px; font-weight:700;">Your Profile</h3>
+                            <span id="profile-modal-badge" class="custom-user-badge" style="display: none;"></span>
+                            <span id="my-user-type" class="profile-tier-pill">Basic</span>
+                            <span id="my-type-info" class="info-icon" title="Basic - free&#10;Premium - 1€">(?)</span>
+                        </div>
+                        <div class="profile-id-row">
+                            <button type="button" id="my-profile-copy-id-btn" class="profile-copy-id-pill" title="Copy User ID">
+                                <span>ID: <strong id="my-profile-id-label">—</strong></span>
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="profile-edit-form">
+                    <div class="field-group">
+                        <label for="profile-display-name">Display Name</label>
                         <input type="text" id="profile-display-name" maxlength="15" placeholder="Your name (max 15 chars)" autocomplete="nickname">
-                        <button type="button" id="save-profile-display-name-btn" class="profile-save-icon-btn" title="Save Display Name" aria-label="Save Display Name"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg></button>
+                        <span id="profile-display-name-text" style="display: none;"></span>
+                        <small id="profile-name-msg" class="settings-msg" style="display: block; margin-top: 4px;"></small>
                     </div>
-                    <span id="profile-display-name-text" style="display: none;"></span>
-                    <small id="profile-name-msg" class="settings-msg" style="display: block; margin-top: 4px;"></small>
-                </div>
-                <div class="field-group">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                        <label style="margin: 0;">About Me</label>
-                        <button type="button" id="bio-to-settings-btn" class="profile-link-btn" title="Edit your bio in User Settings">Edit in Settings ›</button>
-                    </div>
-                    <div id="profile-description-view" class="bio-box read-only-field" style="min-height: 48px; color: var(--text);">
-                        <span id="profile-description-text" style="opacity: 0.85;">No bio yet.</span>
+                    <div class="field-group">
+                        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom: 6px;">
+                            <label for="profile-bio-input" style="margin: 0;">Bio</label>
+                            <small id="profile-bio-counter" class="profile-char-counter">0 / 180</small>
+                        </div>
+                        <textarea id="profile-bio-input" rows="3" maxlength="180" placeholder="Tell everyone a bit about yourself..." style="resize: none;"></textarea>
                     </div>
                 </div>
-                <div class="field-group">
-                    <label>Account Type <span id="my-type-info" class="info-icon">(?)</span></label>
-                    <div id="my-user-type" class="bio-box" style="min-height: auto; font-weight: 600;">Basic</div>
+
+                <div class="profile-bottom-actions">
+                    <button type="button" id="profile-customize-nameplate-btn" class="glass-btn-secondary with-svg-icon">
+                        <span class="orion-ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5"></circle><circle cx="17.5" cy="10.5" r=".5"></circle><circle cx="8.5" cy="7.5" r=".5"></circle><circle cx="6.5" cy="12.5" r=".5"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg></span>
+                        <span>Customize Nameplate</span>
+                    </button>
+                    <button type="button" id="save-my-profile-btn" class="glass-btn-primary sticker-accent-btn">Save Profile</button>
                 </div>
-            </div>
-            <div class="modal-actions-vertical">
-                <button id="open-premium-panel-btn" class="glass-btn-secondary" style="display: none;">Settings</button>
-                <button id="open-admin-panel-btn" class="glass-btn-secondary" style="display: none; border-color: var(--accent);">Admin Panel</button>
-                <button id="close-profile-modal" class="glass-btn-secondary">Close</button>
-                <button id="logout-btn" class="logout-link">Log Out</button>
+
+                <div class="profile-utility-footer">
+                    <button type="button" id="open-premium-panel-btn" class="glass-btn-secondary" style="display: none;">Settings</button>
+                    <button type="button" id="open-admin-panel-btn" class="glass-btn-secondary" style="display: none; border-color: var(--accent);">Admin Panel</button>
+                    <button type="button" id="logout-btn" class="logout-link">Log Out</button>
+                </div>
             </div>
         </div>
     </div>
@@ -470,25 +513,65 @@
     </div>
 
     <div id="user-view-modal" class="modal">
-        <div class="uv-card">
-            <button class="uv-x-close" onclick="closeAnimatedModal(document.getElementById('user-view-modal'))" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
-            <div class="uv-banner"></div>
-            <div class="uv-body">
-                <div class="uv-avatar-wrap" id="uv-avatar-wrap">
-                    <div class="uv-avatar" id="view-user-avatar-lg"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg></div>
-                    <span class="uv-status-indicator" id="view-user-status-dot"></span>
+        <div class="uv-card profile-modal-shell">
+            <div class="uv-banner profile-hero-banner">
+                <button class="uv-x-close profile-hero-close-btn" onclick="closeAnimatedModal(document.getElementById('user-view-modal'))" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+            </div>
+            <div class="uv-body profile-modal-body">
+                <div class="profile-identity-header">
+                    <div class="uv-avatar-wrap profile-hero-avatar-wrap" id="uv-avatar-wrap">
+                        <div class="uv-avatar profile-hero-avatar" id="view-user-avatar-lg"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg></div>
+                        <span class="profile-avatar-cam-overlay uv-self-cam-overlay" id="uv-self-cam-overlay" style="display:none;" aria-hidden="true">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+                        </span>
+                        <span class="uv-status-indicator" id="view-user-status-dot"></span>
+                    </div>
+                    <div class="profile-identity-meta">
+                        <div class="profile-identity-title-row">
+                            <div class="uv-name" id="view-user-name">User Name</div>
+                            <span id="uv-role-badge" class="profile-role-pill" style="display: none;"></span>
+                            <span class="uv-type-badge profile-tier-pill" id="view-user-type">Basic</span>
+                        </div>
+                        <div class="profile-id-row">
+                            <div class="uv-status-row" id="view-user-status-row" style="margin:0;">
+                                <span class="uv-status-dot-inline"></span>
+                                <span id="view-user-status-text">Offline</span>
+                            </div>
+                            <button type="button" id="uv-copy-id-btn" class="profile-copy-id-pill" style="display:none;" title="Copy User ID">
+                                <span>ID: <strong id="uv-user-id-label">—</strong></span>
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                            </button>
+                        </div>
+                    </div>
                 </div>
-                <h3 class="uv-name" id="view-user-name">User Name</h3>
-                <div class="uv-status-row" id="view-user-status-row">
-                    <span class="uv-status-dot-inline"></span>
-                    <span id="view-user-status-text">Offline</span>
+
+                <div id="uv-other-bio-card" class="uv-elevated-bio-card">
+                    <span class="uv-bio-card-label">About</span>
+                    <p class="uv-bio" id="view-user-desc">No bio yet.</p>
                 </div>
-                <div class="uv-type-badge" id="view-user-type">Basic</div>
-                <p class="uv-bio" id="view-user-desc">No bio yet.</p>
+
+                <div id="uv-self-edit-section" class="profile-edit-form" style="display:none;">
+                    <div class="field-group">
+                        <label for="uv-display-name-input">Display Name</label>
+                        <input type="text" id="uv-display-name-input" maxlength="15" placeholder="Your name (max 15 chars)" autocomplete="nickname">
+                    </div>
+                    <div class="field-group">
+                        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom: 6px;">
+                            <label for="uv-bio-input" style="margin: 0;">Bio</label>
+                            <small id="uv-bio-counter" class="profile-char-counter">0 / 180</small>
+                        </div>
+                        <textarea id="uv-bio-input" rows="3" maxlength="180" placeholder="Tell everyone a bit about yourself..." style="resize: none;"></textarea>
+                    </div>
+                    <div class="profile-bottom-actions">
+                        <button type="button" id="uv-customize-nameplate-btn" class="glass-btn-secondary with-svg-icon">
+                            <span class="orion-ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5"></circle><circle cx="17.5" cy="10.5" r=".5"></circle><circle cx="8.5" cy="7.5" r=".5"></circle><circle cx="6.5" cy="12.5" r=".5"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg></span>
+                            <span>Customize Nameplate</span>
+                        </button>
+                        <button type="button" id="uv-save-profile-btn" class="glass-btn-primary sticker-accent-btn">Save Profile</button>
+                    </div>
+                </div>
+
                 <div class="uv-actions" id="user-view-actions"></div>
-                <div class="uv-dismiss-footer">
-                    <button class="uv-dismiss-btn" onclick="closeAnimatedModal(document.getElementById('user-view-modal'))">Dismiss</button>
-                </div>
             </div>
         </div>
     </div>
@@ -637,53 +720,20 @@
     </div>
 
     <div id="premium-panel-modal" class="modal">
-        <div class="glass-card modal-content" style="width: 850px; max-width: 95vw; padding: 0; overflow: hidden;">
+        <div class="glass-card modal-content" style="width: 820px; max-width: 95vw; padding: 0; overflow: hidden;">
             <div class="premium-layout" id="settings-layout">
                 <div class="premium-sidebar">
                     <h3 class="settings-title">Settings</h3>
-                    <div class="premium-nav-item active" data-tab="account">Account & Identity</div>
+                    <div class="premium-nav-item active" data-tab="account">Account &amp; Identity</div>
                     <div class="premium-nav-item" data-tab="notifications">Notifications</div>
                     <div class="premium-nav-item" data-tab="optimisation">Optimisation</div>
-                    <div class="premium-nav-item" data-tab="liquidglass">Liquid Glass</div>
-                    <div class="premium-nav-item" data-tab="appinfo">App Info</div>
-                    <div class="settings-nav-label"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"></path></svg><span>Premium</span></div>
-                    <div class="premium-nav-item" data-tab="themes">Background Themes</div>
-                    <div class="premium-nav-item" data-tab="nameplates">Nameplates</div>
                     <div class="premium-nav-item" data-tab="stickers">Stickers</div>
+                    <div class="premium-nav-item" data-tab="appinfo">App Info</div>
                 </div>
                 <div class="premium-main">
                     <button id="toggle-premium-sidebar" class="premium-sidebar-toggle with-svg-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg><span>Menu</span></button>
                     <div id="premium-tab-account" class="premium-tab-content">
-                        <div id="beta-redesign-card" class="beta-featured-card">
-                            <div class="beta-featured-header">
-                                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                                    <strong style="font-size: 15px;">Orion 2.0 Redesign</strong>
-                                    <span class="beta-pill-badge">BETA</span>
-                                    <span id="beta-lock-badge" class="beta-lock-badge" style="display: none;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"></path></svg><span>Premium Exclusive</span></span>
-                                </div>
-                                <p style="margin: 5px 0 0; font-size: 12.5px; opacity: 0.72; line-height: 1.45;">
-                                    A completely redesigned, calmer, faster Orion experience.
-                                </p>
-                            </div>
-                            <div id="beta-access-unlocked" style="display: none; align-items: center; gap: 10px;">
-                                <label class="switch">
-                                    <input type="checkbox" id="toggle-beta-redesign" aria-label="Enable Orion 2.0 Beta Redesign">
-                                    <span class="switch-slider"></span>
-                                </label>
-                            </div>
-                            <div id="beta-access-locked" style="display: none;">
-                                <button type="button" id="beta-unlock-btn" class="glass-btn-primary" style="padding: 8px 14px; font-size: 12.5px; width: auto; white-space: nowrap;">
-                                    Contact Admin to Unlock
-                                </button>
-                            </div>
-                        </div>
-                        <h4 style="margin-top: 0;">Account & Identity</h4>
-                        <div class="setting-card">
-                            <h5>About Me</h5>
-                            <small>Write a bio or description to share on your profile. Updates automatically.</small>
-                            <textarea id="settings-profile-description" rows="3" placeholder="Tell people about yourself..." style="width: 100%; box-sizing: border-box; background: rgba(0, 0, 0, 0.25); border: 1px solid var(--glass-border); border-radius: 10px; color: var(--text); padding: 10px; font-family: inherit; font-size: 16px; resize: vertical;"></textarea>
-                            <small id="settings-bio-msg" class="settings-msg" style="display: block; margin-top: 4px;"></small>
-                        </div>
+                        <h4 style="margin-top: 0;">Account &amp; Identity</h4>
                         <div class="setting-card">
                             <h5>Email address</h5>
                             <small>Current: <span id="settings-current-email">—</span></small>
@@ -695,10 +745,13 @@
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">1.2.57</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">1.2.58</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
-                            <button type="button" id="account-check-update-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 16px;">Check for Updates</button>
+                            <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+                                <button type="button" id="account-check-update-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 16px;">Check for Updates</button>
+                                <button type="button" id="settings-logout-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 16px; color: #f87171;">Log Out</button>
+                            </div>
                         </div>
                     </div>
 
@@ -760,20 +813,6 @@
                         <small style="opacity: .55; display: block; margin-top: 10px;">Notification preferences are stored per-device and synced to your profile.</small>
                     </div>
 
-                    <div id="premium-tab-themes" class="premium-tab-content" style="display: none;">
-                        <h4 style="margin-top: 0;">Select a Theme</h4>
-                        <div class="theme-grid" id="theme-selection-grid">
-                            <!-- Themes injected by JS -->
-                        </div>
-                    </div>
-                    <!-- New Nameplates Tab Content -->
-                    <div id="premium-tab-nameplates" class="premium-tab-content" style="display: none;">
-                        <h4 style="margin-top: 0; margin-bottom: 10px;">Select a Nameplate</h4>
-                        <div id="nameplate-category-tabs" class="nameplate-filter-bar"></div>
-                        <div class="nameplate-picker-grid" id="nameplate-selection-grid">
-                            <!-- Nameplates injected by JS -->
-                        </div>
-                    </div>
                     <!-- Stickers Tab Content (Restyled Sticker Collections) -->
                     <div id="premium-tab-stickers" class="premium-tab-content sticker-collections-embedded" style="display: none;">
                         <div class="sticker-collections-header">
@@ -783,24 +822,6 @@
                             </button>
                         </div>
                         <div id="settings-sticker-collections-root" class="sticker-collections-root"></div>
-                    </div>
-                    <!-- Liquid Glass (Premium) -->
-                    <div id="premium-tab-liquidglass" class="premium-tab-content" style="display: none;">
-                        <h4 style="margin-top: 0;">Liquid Glass</h4>
-                        <div class="setting-row" id="liquid-glass-row">
-                            <div class="setting-text">
-                                <strong>Turn on liquid glass</strong> <span class="setting-note">(has impact on performance)</span>
-                                <p>Glossy, light-catching glass panels with bright rims. Turn off to switch to the sleek, flat Minimalist Modern theme.</p>
-                            </div>
-                            <label class="switch"><input type="checkbox" id="toggle-liquid-glass" aria-label="Turn on liquid glass"><span class="switch-slider"></span></label>
-                        </div>
-                        <div class="setting-row" id="liquid-glass-anim-row">
-                            <div class="setting-text">
-                                <strong>Liquid glass animations</strong>
-                                <p>Drifting light behind the glass, a soft glow that follows your cursor, springy buttons and a fluid pop-in for windows. Turn off to keep the glass look but make it still.</p>
-                            </div>
-                            <label class="switch"><input type="checkbox" id="toggle-lg-anim" aria-label="Liquid glass animations" checked><span class="switch-slider"></span></label>
-                        </div>
                     </div>
                     <!-- Optimisation (everyone) -->
                     <div id="premium-tab-optimisation" class="premium-tab-content" style="display: none;">
@@ -828,7 +849,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                                 <h5 style="margin: 0; font-size: 16px;">Orion Chat</h5>
-                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">1.0.4</span>
+                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">1.2.57</span>
                             </div>
                             <small style="display: block; margin-bottom: 14px; opacity: 0.75; line-height: 1.45;">
                                 Keep Orion Chat updated with the latest performance enhancements, security fixes, and features over the air.
@@ -842,6 +863,23 @@
                     <button id="close-premium-panel" class="glass-btn-secondary" style="margin-top: 20px; width: 100%;">Close</button>
                 </div>
             </div>
+        </div>
+    </div>
+
+    <!-- Standard Liquid Glass Customization Hub Modal -->
+    <div id="customization-modal" class="modal">
+        <div class="glass-card modal-content customization-modal-shell">
+            <div class="sticker-collections-header">
+                <h3>Customization</h3>
+                <button type="button" id="close-customization-modal" class="sticker-modal-close-btn" aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+            <div class="sticker-collections-tabs" id="customization-modal-tabs">
+                <button type="button" class="sticker-collections-tab active" data-custom-tab="appearance">Appearance &amp; Themes</button>
+                <button type="button" class="sticker-collections-tab" data-custom-tab="nameplates">Nameplates</button>
+            </div>
+            <div id="customization-modal-body" class="o2-customization-body"></div>
         </div>
     </div>
 
