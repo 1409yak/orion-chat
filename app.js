@@ -535,41 +535,115 @@ function applyCustomBadge(badgeId) {
     updateCurrentUserBadgeUI();
 }
 
+// Seasonal & Platform Helpers
+window.isChristmasSeason = function() {
+    const m = new Date().getMonth();
+    return m === 11 || m === 0;
+};
+
+window.isMobilePlatform = function() {
+    return Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ||
+        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+};
+
+function syncPlatformBodyClass() {
+    if (document.body) {
+        document.body.classList.toggle('orion-desktop-platform', !window.isMobilePlatform());
+    }
+}
+if (document.body) syncPlatformBodyClass();
+document.addEventListener('DOMContentLoaded', syncPlatformBodyClass);
+
+const userNameplateCache = new Map();
+const pendingNameplateFetches = new Set();
+
+window.getSantaHatSvgHtml = function(extraClass = '') {
+    const cls = extraClass ? `avatar-santa-hat ${extraClass}` : 'avatar-santa-hat';
+    return `<svg class="${cls}" viewBox="0 0 64 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M12 34 C14 14, 30 6, 48 11 C53 12.5, 57 17, 56 22 C50 18, 43 18, 42 25 L41 34 Z" fill="#dc2626"/>
+        <path d="M16 32 C19 16, 32 9, 46 13" stroke="#f87171" stroke-width="2.5" stroke-linecap="round" opacity="0.55"/>
+        <rect x="8" y="30" width="38" height="10" rx="5" fill="#f8fafc"/>
+        <rect x="8" y="30" width="38" height="10" rx="5" stroke="#e2e8f0" stroke-width="1"/>
+        <circle cx="56" cy="22" r="5.5" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+    </svg>`;
+};
+
+window.userHasSantaHat = function(uid, explicitNameplate = undefined) {
+    if (!window.isChristmasSeason()) return false;
+    const raw = explicitNameplate !== undefined
+        ? explicitNameplate
+        : (uid ? userNameplateCache.get(uid) : null);
+    return resolveNameplateId(raw) === 'seasonal-christmas';
+};
+
+window.syncSantaHatOnAvatarContainer = function(containerEl, hasHat) {
+    if (!containerEl) return;
+    containerEl.classList.add('avatar-wrap');
+    const existing = containerEl.querySelector(':scope > .avatar-santa-hat');
+    if (hasHat) {
+        if (!existing) {
+            containerEl.insertAdjacentHTML('beforeend', window.getSantaHatSvgHtml());
+        }
+    } else if (existing) {
+        existing.remove();
+    }
+};
+
+window.updateMessageSantaHatsForUser = function(targetUid) {
+    if (!targetUid) return;
+    const hasHat = window.userHasSantaHat(targetUid);
+    const cont = document.getElementById('messages-container');
+    if (!cont) return;
+    cont.querySelectorAll(`.msg-wrapper[data-sender-id="${targetUid}"] .msg-avatar-col .avatar-wrap`).forEach(wrap => {
+        window.syncSantaHatOnAvatarContainer(wrap, hasHat);
+    });
+};
+
 const ORION_NAMEPLATES = [
-    // Weather
+    // Weather (6)
     { id: 'weather-rain', name: 'Midnight Rain', category: 'weather', desc: 'Stormy slate with drifting rain' },
     { id: 'weather-snow', name: 'Arctic Snowfall', category: 'weather', desc: 'Frost night with falling snow' },
     { id: 'weather-storm', name: 'Thunderstorm', category: 'weather', desc: 'Charcoal indigo with lightning shimmer' },
     { id: 'weather-aurora', name: 'Northern Lights', category: 'weather', desc: 'Flowing emerald-violet aurora' },
     { id: 'weather-sunset', name: 'Golden Dusk', category: 'weather', desc: 'Twilight violet into warm amber' },
     { id: 'weather-sakura', name: 'Sakura Breeze', category: 'weather', desc: 'Dusk plum with cherry blossom petals' },
-    // Country Flags
-    { id: 'flag-ie', name: 'Ireland', category: 'flags', desc: 'Irish tricolour banner' },
-    { id: 'flag-ua', name: 'Ukraine', category: 'flags', desc: 'Blue and gold banner' },
-    { id: 'flag-us', name: 'United States', category: 'flags', desc: 'Stars and stripes banner' },
-    { id: 'flag-gb', name: 'United Kingdom', category: 'flags', desc: 'Union Jack banner' },
-    { id: 'flag-jp', name: 'Japan', category: 'flags', desc: 'Rising sun banner' },
-    { id: 'flag-de', name: 'Germany', category: 'flags', desc: 'Black, red and gold banner' },
-    { id: 'flag-fr', name: 'France', category: 'flags', desc: 'French tricolour banner' },
-    { id: 'flag-it', name: 'Italy', category: 'flags', desc: 'Italian tricolour banner' },
-    { id: 'flag-es', name: 'Spain', category: 'flags', desc: 'Spanish red and gold banner' },
-    { id: 'flag-pl', name: 'Poland', category: 'flags', desc: 'White and crimson banner' },
-    { id: 'flag-br', name: 'Brazil', category: 'flags', desc: 'Green, gold and blue banner' },
-    { id: 'flag-ca', name: 'Canada', category: 'flags', desc: 'Maple leaf banner' },
-    { id: 'flag-kr', name: 'South Korea', category: 'flags', desc: 'Taegeukgi banner' },
-    { id: 'flag-in', name: 'India', category: 'flags', desc: 'Saffron, white and green banner' },
-    { id: 'flag-tr', name: 'Turkey', category: 'flags', desc: 'Crescent and star banner' },
-    { id: 'flag-ru', name: 'Russia', category: 'flags', desc: 'White, blue and red banner' },
-    // Aesthetic
+    // Animated (8)
+    { id: 'anim-starfield', name: 'Starfield Drift', category: 'animated', desc: 'Deep midnight indigo with drifting starlight' },
+    { id: 'anim-embers', name: 'Volcanic Embers', category: 'animated', desc: 'Obsidian crimson with rising ember sparks' },
+    { id: 'anim-ocean', name: 'Bioluminescent Tide', category: 'animated', desc: 'Abyssal navy with shifting teal caustics' },
+    { id: 'anim-matrix', name: 'Cyber Stream', category: 'animated', desc: 'Dark slate with falling neon data streaks' },
+    { id: 'anim-prism', name: 'Holographic Prism', category: 'animated', desc: 'Obsidian glass with sweeping pastel foil' },
+    { id: 'anim-eclipse', name: 'Solar Eclipse', category: 'animated', desc: 'Cosmic void with pulsing amber corona' },
+    { id: 'anim-plasma', name: 'Nebula Pulse', category: 'animated', desc: 'Flowing violet, magenta & electric-blue clouds' },
+    { id: 'anim-synthgrid', name: 'Neon Horizon', category: 'animated', desc: 'Retro purple-blue with scrolling neon grid' },
+    // Aesthetic (6)
     { id: 'luxe-obsidian', name: 'Obsidian Gold', category: 'aesthetic', desc: 'Matte obsidian with champagne gold' },
     { id: 'luxe-cyber', name: 'Cyber Neon', category: 'aesthetic', desc: 'Electric cyan and magenta grid' },
     { id: 'luxe-crimson', name: 'Crimson Ember', category: 'aesthetic', desc: 'Volcanic black with glowing embers' },
     { id: 'luxe-emerald', name: 'Emerald Velvet', category: 'aesthetic', desc: 'Deep jade with diagonal glass sheen' },
     { id: 'luxe-nebula', name: 'Deep Nebula', category: 'aesthetic', desc: 'Violet space cloud with starlight' },
-    { id: 'luxe-synthwave', name: 'Synthwave', category: 'aesthetic', desc: 'Retro sunset with scanlines' }
+    { id: 'luxe-synthwave', name: 'Synthwave', category: 'aesthetic', desc: 'Retro sunset with scanlines' },
+    // Seasonal (Dec & Jan)
+    { id: 'seasonal-christmas', name: 'Christmas Eve', category: 'seasonal', desc: 'Pine & crimson snowfall + Santa Hat on avatar' }
 ];
 
 const LEGACY_NAMEPLATE_MAP = {
+    'flag-ie': null,
+    'flag-ua': null,
+    'flag-us': null,
+    'flag-gb': null,
+    'flag-jp': null,
+    'flag-de': null,
+    'flag-fr': null,
+    'flag-it': null,
+    'flag-es': null,
+    'flag-pl': null,
+    'flag-br': null,
+    'flag-ca': null,
+    'flag-kr': null,
+    'flag-in': null,
+    'flag-tr': null,
+    'flag-ru': null,
     'gold-elite': 'luxe-obsidian',
     'platinum': 'luxe-obsidian',
     'diamond': 'weather-snow',
@@ -580,45 +654,52 @@ const LEGACY_NAMEPLATE_MAP = {
     'glowing-neon': 'luxe-cyber',
     'rgb-pulse': 'luxe-synthwave',
     'electric-blue': 'luxe-cyber',
-    'flame-border': 'luxe-crimson',
+    'flame-border': 'anim-embers',
     'frozen-ice': 'weather-snow',
-    'galaxy-flow': 'luxe-nebula',
+    'galaxy-flow': 'anim-plasma',
     'lightning-strike': 'weather-storm',
     'sakura-bloom': 'weather-sakura',
     'forest-vine': 'luxe-emerald',
-    'ocean-wave': 'weather-rain',
+    'ocean-wave': 'anim-ocean',
     'autumn-leaves': 'weather-sunset',
     'snowfall': 'weather-snow',
     'emerald-nature': 'luxe-emerald',
     'sunset-glow': 'weather-sunset',
     'cyberpunk-np': 'luxe-cyber',
-    'hacker-matrix': 'luxe-emerald',
-    'pixel-retro': 'luxe-synthwave',
+    'hacker-matrix': 'anim-matrix',
+    'pixel-retro': 'anim-synthgrid',
     'sci-fi-hud': 'luxe-cyber',
     'glitch': 'luxe-cyber',
     'console-gamer': 'luxe-emerald',
-    'space-commander': 'luxe-nebula',
+    'space-commander': 'anim-starfield',
     'pink-hearts': 'weather-sakura',
-    'soft-pastel': 'weather-sakura',
+    'soft-pastel': 'anim-prism',
     'cat-ears': 'weather-sakura',
-    'starry-dream': 'luxe-nebula',
+    'starry-dream': 'anim-starfield',
     'cloud-nine': 'weather-rain',
-    'bubble-pop': 'weather-rain',
+    'bubble-pop': 'anim-ocean',
     'angel-wings': 'weather-snow',
     'founder': 'luxe-crimson',
     'og-member': 'luxe-obsidian',
     'veteran': 'luxe-obsidian',
     'moderator': 'luxe-cyber',
     'vip': 'luxe-obsidian',
-    'legendary': 'weather-sunset',
-    'mythic': 'luxe-nebula',
+    'legendary': 'anim-eclipse',
+    'mythic': 'anim-plasma',
     'elite-member': 'luxe-cyber'
 };
 
 function resolveNameplateId(rawId) {
     if (!rawId || rawId === 'none') return null;
-    const mapped = LEGACY_NAMEPLATE_MAP[rawId] || rawId;
-    return ORION_NAMEPLATES.some(n => n.id === mapped) ? mapped : null;
+    if (String(rawId).startsWith('flag-')) return null;
+    if (Object.prototype.hasOwnProperty.call(LEGACY_NAMEPLATE_MAP, rawId)) {
+        const mapped = LEGACY_NAMEPLATE_MAP[rawId];
+        if (!mapped) return null;
+        if (mapped === 'seasonal-christmas' && !window.isChristmasSeason()) return null;
+        return ORION_NAMEPLATES.some(n => n.id === mapped) ? mapped : null;
+    }
+    if (rawId === 'seasonal-christmas' && !window.isChristmasSeason()) return null;
+    return ORION_NAMEPLATES.some(n => n.id === rawId) ? rawId : null;
 }
 
 function applyNameplateToElement(el, rawId, isEligible = true) {
@@ -629,7 +710,9 @@ function applyNameplateToElement(el, rawId, isEligible = true) {
     });
     el.removeAttribute('data-nameplate');
 
-    const plateId = isEligible ? resolveNameplateId(rawId) : null;
+    const resolved = resolveNameplateId(rawId);
+    const allowSeasonal = resolved === 'seasonal-christmas' && window.isChristmasSeason();
+    const plateId = (isEligible || allowSeasonal) ? resolved : null;
     if (plateId) {
         el.setAttribute('data-nameplate', plateId);
         el.classList.add('has-nameplate', `nameplate-${plateId}`);
@@ -5771,12 +5854,12 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '1.2.62';
+const CURRENT_APP_VERSION = '1.2.63';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 
 async function updateSettingsVersionDisplay() {
     const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.62';
+    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.63';
 
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
@@ -5901,6 +5984,7 @@ window.pruneInactiveOtaBundles = async function() {
 };
 
 window.updateStorageUsageUI = async function() {
+    if (!window.isMobilePlatform || !window.isMobilePlatform()) return;
     const sizeEl = document.getElementById('settings-cache-size');
     if (!sizeEl) return;
 
@@ -6068,7 +6152,7 @@ async function checkForUpdates(isManual = false) {
 
         activeOtaManifest = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.62';
+        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.63';
         try {
             if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
                 const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
@@ -7031,15 +7115,26 @@ function fetchMyProfile(uid) {
         }
 
         // Monetization gating: only apply premium visual personalizations if user has active premium status
+        const isSeasonalChristmasTheme = data.theme === 'christmas' && window.isChristmasSeason();
         if (data.theme) {
-            applyTheme(isPremium ? data.theme : 'default');
+            applyTheme((isPremium || isSeasonalChristmasTheme) ? data.theme : 'default');
+        } else {
+            applyTheme('default');
         }
         if (typeof window.applyChatWallpaper === 'function') {
             window.applyChatWallpaper(data.wallpaper || localStorage.getItem('orion_wallpaper') || 'default');
         }
         applyCustomBadge(isPremium ? data.customBadge : null);
-        applyNameplateToElement(document.getElementById('open-profile-modal'), data.nameplate, isPremium);
+        const myResolvedPlate = resolveNameplateId(data.nameplate);
+        userNameplateCache.set(auth.currentUser.uid, myResolvedPlate);
+        const dockBtnEl = document.getElementById('open-profile-modal');
+        applyNameplateToElement(dockBtnEl, data.nameplate, isPremium);
         applyNameplateToElement(document.getElementById('my-profile-hero-banner'), data.nameplate, isPremium);
+        const iHaveSantaHat = window.userHasSantaHat(auth.currentUser.uid, myResolvedPlate);
+        window.syncSantaHatOnAvatarContainer(document.getElementById('my-dock-avatar-wrap'), iHaveSantaHat);
+        window.syncSantaHatOnAvatarContainer(document.getElementById('my-profile-avatar-wrap'), iHaveSantaHat);
+        if (dockBtnEl) dockBtnEl.classList.toggle('has-santa-hat', iHaveSantaHat);
+        window.updateMessageSantaHatsForUser(auth.currentUser.uid);
     });
 }
 
@@ -7250,7 +7345,10 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
     if (uvStatusText) uvStatusText.innerText = isOnline ? 'Online' : 'Offline';
 
     const uvBannerEl = document.querySelector('#user-view-modal .uv-banner');
+    const resolvedTargetPlate = resolveNameplateId(userData.nameplate);
+    userNameplateCache.set(targetUid, resolvedTargetPlate);
     applyNameplateToElement(uvBannerEl, userData.nameplate, isTargetPremium);
+    window.syncSantaHatOnAvatarContainer(uvAvatarWrap, window.userHasSantaHat(targetUid, resolvedTargetPlate));
 
     const nameElem = document.getElementById('view-user-name');
     const username = getDisplayName(userData);
@@ -8701,6 +8799,10 @@ async function openChat(chatId, title) {
                     if (headerAvatar) {
                         const status = isOnline ? 'online' : '';
                         const partnerPic = window.toDisplayableDriveImageUrl(pData?.profilePic || '');
+                        const partnerPlate = resolveNameplateId(pData?.nameplate);
+                        userNameplateCache.set(partnerId, partnerPlate);
+                        if (partnerPic) currentChatMemberPics.set(partnerId, partnerPic);
+                        window.updateMessageSantaHatsForUser(partnerId);
                         const desiredPicKey = `dm:${partnerId}:${partnerPic}`;
                         if (headerAvatar.dataset.renderedAvatarKey !== desiredPicKey) {
                             headerAvatar.dataset.renderedAvatarKey = desiredPicKey;
@@ -9770,6 +9872,9 @@ function createMessageAvatarNode(senderUid, isSystem = false) {
         avatarCol.innerHTML = `<div class="msg-avatar-fallback system-avatar" style="background: rgba(56, 189, 248, 0.2); color: #38bdf8; display: flex; align-items: center; justify-content: center; border-radius: 50%; width: 28px; height: 28px;">${window.getOrionSvg('shield', 15)}</div>`;
         return avatarCol;
     }
+    const avatarWrap = document.createElement('div');
+    avatarWrap.className = 'avatar-wrap';
+
     const rawPfp = currentChatMemberPics.get(senderUid);
     const pfp = rawPfp ? window.toDisplayableDriveImageUrl(rawPfp) : '';
     if (pfp) {
@@ -9785,13 +9890,33 @@ function createMessageAvatarNode(senderUid, isSystem = false) {
             e.stopPropagation();
             showUserProfile(senderUid, currentChatId, currentChatCreatorId);
         };
-        avatarCol.appendChild(img);
+        avatarWrap.appendChild(img);
     } else {
         const fallback = document.createElement('div');
         fallback.className = 'msg-avatar-fallback';
         fallback.innerHTML = window.getOrionSvg('user', 16);
-        avatarCol.appendChild(fallback);
+        fallback.onclick = (e) => {
+            e.stopPropagation();
+            showUserProfile(senderUid, currentChatId, currentChatCreatorId);
+        };
+        avatarWrap.appendChild(fallback);
     }
+
+    if (window.isChristmasSeason()) {
+        if (userNameplateCache.has(senderUid)) {
+            window.syncSantaHatOnAvatarContainer(avatarWrap, window.userHasSantaHat(senderUid));
+        } else if (senderUid && !pendingNameplateFetches.has(senderUid)) {
+            pendingNameplateFetches.add(senderUid);
+            get(ref(db, `users/${senderUid}/nameplate`)).then(npSnap => {
+                userNameplateCache.set(senderUid, resolveNameplateId(npSnap.val()));
+                window.updateMessageSantaHatsForUser(senderUid);
+            }).catch(() => {}).finally(() => {
+                pendingNameplateFetches.delete(senderUid);
+            });
+        }
+    }
+
+    avatarCol.appendChild(avatarWrap);
     return avatarCol;
 }
 
@@ -11416,7 +11541,11 @@ async function renderMembersList(msnap, groupCreatorId) {
             const uData = uSnap.val() || {};
             const isAdmin = uData.isAdmin === true || String(uData.isAdmin).toLowerCase() === "true";
             const isPremium = isAdmin || uData.type === "Premium";
+            const resolvedPlate = resolveNameplateId(uData.nameplate);
+            userNameplateCache.set(member.uid, resolvedPlate);
             applyNameplateToElement(div, uData.nameplate, isPremium);
+            const hasHat = window.userHasSantaHat(member.uid, resolvedPlate);
+            div.classList.toggle('has-santa-hat', hasHat);
             const memberRole = membersMap[member.uid]?.role || member.role || 'member';
             const isCreator = member.uid === groupCreatorId;
             const displayUsername = (getDisplayName(uData) || "Unknown").substring(0, 15);
@@ -11433,7 +11562,10 @@ async function renderMembersList(msnap, groupCreatorId) {
             div.innerHTML = `
                 <div class="member-item-content">
                     <div class="member-avatar-container">
-                        ${pfp ? `<img src="${escapeHTML(pfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
+                        <div class="avatar-wrap">
+                            ${pfp ? `<img src="${escapeHTML(pfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
+                            ${hasHat ? window.getSantaHatSvgHtml() : ''}
+                        </div>
                         <span class="status-dot ${status === 'online' ? 'online' : ''}"></span>
                     </div>
                     <div style="flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden;">
@@ -11448,6 +11580,7 @@ async function renderMembersList(msnap, groupCreatorId) {
             currentChatMemberPics.set(member.uid, pfp);
             currentChatMemberBadges.set(member.uid, memberRole);
             updateMessageAvatarsForUser(member.uid, pfp); // Update avatars in existing messages
+            window.updateMessageSantaHatsForUser(member.uid);
             updateMessageBadgesForUser(member.uid, memberRole); // Update badges in existing messages
         });
         activeMemberStatusOffs.set(member.uid, userOff);
@@ -11471,6 +11604,7 @@ function updateMessageAvatarsForUser(targetUid, newPfp) {
         if (messageElement.dataset.senderId === targetUid) {
             const msgHeader = messageElement.querySelector('.msg-avatar-col') || messageElement.querySelector('.msg-header');
             if (msgHeader) { // Only update if the message actually displays an avatar
+                const avatarWrap = msgHeader.querySelector('.avatar-wrap');
                 const existingAvatar = msgHeader.querySelector('.msg-avatar-img, .msg-avatar-fallback');
                 if (existingAvatar) {
                     if (resolvedPfp) {
@@ -11500,6 +11634,9 @@ function updateMessageAvatarsForUser(targetUid, newPfp) {
                             newFallback.onclick = () => showUserProfile(targetUid, currentChatId, currentChatCreatorId);
                             existingAvatar.replaceWith(newFallback);
                         }
+                    }
+                    if (avatarWrap) {
+                        window.syncSantaHatOnAvatarContainer(avatarWrap, window.userHasSantaHat(targetUid));
                     }
                 }
             }
@@ -11663,7 +11800,10 @@ async function sendMessage() {
     }
 
     // 2. Immediately clear input, reply bar, pickers, and scroll to bottom
-    if (input) input.value = '';
+    if (input) {
+        input.value = '';
+        if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+    }
     updateInputButtons();
     exitReplyMode();
     const emojiPickerEl = document.getElementById('emoji-picker');
@@ -12129,6 +12269,20 @@ window.handleChatPastedImage = window.uploadPastedChatImage;
 
 const messageInput = document.getElementById('message-input');
 
+function autoResizeMessageInput() {
+    if (!messageInput) return;
+    const minH = document.body.classList.contains('orion-beta') ? 38 : 42;
+    messageInput.style.height = 'auto';
+    if (!messageInput.value) {
+        messageInput.style.height = minH + 'px';
+        messageInput.style.overflowY = 'hidden';
+        return;
+    }
+    const nextH = Math.min(Math.max(messageInput.scrollHeight, minH), 120);
+    messageInput.style.height = nextH + 'px';
+    messageInput.style.overflowY = messageInput.scrollHeight > 120 ? 'auto' : 'hidden';
+}
+
 messageInput.onkeydown = (e) => {
     if (e.key === 'Escape') {
         exitEditMode();
@@ -12152,7 +12306,8 @@ messageInput.onkeydown = (e) => {
                 items[mentionSelectedIndex].click();
             }
         }
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
         sendMessage();
     }
 };
@@ -12239,6 +12394,7 @@ messageInput.oninput = (e) => {
         updateTypingStatus(false);
     }
     updateInputButtons();
+    autoResizeMessageInput();
 };
 
 window.addEventListener('paste', (event) => {
@@ -12267,6 +12423,33 @@ document.addEventListener('beforeinput', (event) => {
     }
 }, true);
 
+function showUploadProgressBubble(isVideo = false) {
+    const feed = document.getElementById('messages-container');
+    if (!feed) return null;
+    if (typeof clearChatEmptyState === 'function') clearChatEmptyState(feed);
+
+    const tempEl = document.createElement('div');
+    tempEl.className = 'msg-wrapper sent own upload-progress-wrapper';
+    tempEl.dataset.uploadTempId = `up_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    tempEl.innerHTML = `
+        <div class="msg-content-col">
+            <div class="msg-bubble upload-progress-bubble">
+                <span class="upload-ring-spinner" aria-hidden="true"></span>
+                <span class="upload-progress-text">Uploading ${isVideo ? 'video' : 'photo'}...</span>
+            </div>
+        </div>
+    `;
+    feed.appendChild(tempEl);
+    feed.scrollTop = feed.scrollHeight;
+    return tempEl;
+}
+
+function removeUploadProgressBubble(tempEl) {
+    if (tempEl && tempEl.parentNode) {
+        tempEl.remove();
+    }
+}
+
 // Reusable media file upload handler
 async function handleMediaUpload(file, sourceLabel = 'File') {
     if (!file) return;
@@ -12283,21 +12466,23 @@ async function handleMediaUpload(file, sourceLabel = 'File') {
 
     console.log(`[UPLOAD] ${sourceLabel} selected: ${file.name}, Size: ${(file.size / 1024 / 1024).toFixed(2)} MB`);
 
-    let selectedFile = file;
-    if (file.type && file.type.startsWith('image/')) {
-        try {
-            await new Promise(r => setTimeout(r, 0));
-            const quality = isCurrentUserPremium ? 0.9 : 0.8;
-            selectedFile = await compressImageAsync(file, 1280, quality);
-            console.log(`[UPLOAD] Compressed file for Drive: ${selectedFile.name}`);
-        } catch (compErr) {
-            console.warn('[UPLOAD] Image compression skipped or failed:', compErr);
-            selectedFile = file;
-        }
-    }
+    const isInitiallyVideo = Boolean(file.type && file.type.startsWith('video/')) || /\.(mp4|mov|webm|mkv|avi|m4v)$/i.test(file.name || '');
+    const uploadBubbleEl = showUploadProgressBubble(isInitiallyVideo);
 
+    let selectedFile = file;
     try {
-        showNotification("Uploading to secure cloud...", "info");
+        if (file.type && file.type.startsWith('image/')) {
+            try {
+                await new Promise(r => setTimeout(r, 0));
+                const quality = isCurrentUserPremium ? 0.9 : 0.8;
+                selectedFile = await compressImageAsync(file, 1280, quality);
+                console.log(`[UPLOAD] Compressed file for Drive: ${selectedFile.name}`);
+            } catch (compErr) {
+                console.warn('[UPLOAD] Image compression skipped or failed:', compErr);
+                selectedFile = file;
+            }
+        }
+
         const driveUrl = await uploadMediaToDrive(selectedFile, 'chat');
 
         const destChatId = currentChatId;
@@ -12314,8 +12499,8 @@ async function handleMediaUpload(file, sourceLabel = 'File') {
             console.warn('[UPLOAD] Could not fetch chat title for identity:', e);
         }
 
-        const isImage = selectedFile.type ? selectedFile.type.startsWith('image/') : true;
-        const isVideo = selectedFile.type ? selectedFile.type.startsWith('video/') : false;
+        const isImage = selectedFile.type ? selectedFile.type.startsWith('image/') : !isInitiallyVideo;
+        const isVideo = selectedFile.type ? selectedFile.type.startsWith('video/') : isInitiallyVideo;
 
         await update(msgRef, {
             sender: auth.currentUser.uid,
@@ -12367,7 +12552,27 @@ async function handleMediaUpload(file, sourceLabel = 'File') {
     } catch (error) {
         console.error("Upload failed:", error);
         showNotification("Media upload failed", "error");
+    } finally {
+        removeUploadProgressBubble(uploadBubbleEl);
     }
+}
+
+const chatContainerDropTarget = document.getElementById('chat-container');
+if (chatContainerDropTarget) {
+    chatContainerDropTarget.addEventListener('dragover', (e) => {
+        if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+            e.preventDefault();
+        }
+    });
+    chatContainerDropTarget.addEventListener('drop', async (e) => {
+        const files = e.dataTransfer?.files;
+        if (!files || files.length === 0) return;
+        const mediaFile = Array.from(files).find(f => f.type && (f.type.startsWith('image/') || f.type.startsWith('video/')));
+        if (mediaFile) {
+            e.preventDefault();
+            await handleMediaUpload(mediaFile, 'Drag & Drop');
+        }
+    });
 }
 
 const fileUploadInput = document.getElementById('file-upload-input');
@@ -13149,6 +13354,11 @@ if (closeAdminPanelBtn) {
 }
 
 function closeSettings() {
+    const pwInput = document.getElementById('settings-email-password');
+    if (pwInput) {
+        pwInput.value = '';
+        pwInput.disabled = true;
+    }
     const settingsModal = document.getElementById('settings-modal') || document.getElementById('premium-panel-modal') || document.querySelector('.settings-container');
     if (settingsModal) {
         if (typeof closeAnimatedModal === 'function') {
@@ -13218,6 +13428,9 @@ document.addEventListener('click', (e) => {
                 window.openCustomizationHub(tabId === 'nameplates' ? 'nameplates' : 'appearance');
                 return;
             }
+            tabId = 'account';
+        }
+        if (tabId === 'storage' && (!window.isMobilePlatform || !window.isMobilePlatform())) {
             tabId = 'account';
         }
         document.querySelectorAll('#premium-panel-modal .premium-nav-item').forEach(item => {
@@ -13324,6 +13537,11 @@ document.addEventListener('click', (e) => {
             initialTab = 'account';
         }
         updateSettingsVersionDisplay();
+        const pwInput = document.getElementById('settings-email-password');
+        if (pwInput) {
+            pwInput.disabled = false;
+            pwInput.value = '';
+        }
         const profileModal = document.getElementById('profile-modal');
         if (profileModal) closeAnimatedModal(profileModal);
         
@@ -13383,11 +13601,16 @@ document.addEventListener('click', (e) => {
 
         document.getElementById('settings-current-email').innerText = u.email || '\u{2014}';
         document.getElementById('settings-new-email').value = '';
-        document.getElementById('settings-email-password').value = '';
+        const pwInput = document.getElementById('settings-email-password');
+        if (pwInput) {
+            pwInput.disabled = false;
+            pwInput.value = '';
+        }
         setEmailMsg('');
         const accVer = document.getElementById('account-tab-app-version');
         if (accVer) accVer.textContent = CURRENT_VERSION;
         updateSettingsVersionDisplay();
+        if (typeof window.syncBetaRedesignCard === 'function') window.syncBetaRedesignCard();
     }
     function setEmailMsg(text, isError) {
         const m = document.getElementById('settings-email-msg');
@@ -13480,9 +13703,10 @@ document.addEventListener('click', (e) => {
             const isActive = activeWp === wp.id;
             const card = document.createElement('button');
             card.type = 'button';
-            card.className = `wallpaper-card ${isActive ? 'active' : ''}`;
+            card.className = `wallpaper-card wallpaper-preview-btn ${isActive ? 'active' : ''}`;
+            card.setAttribute('data-wallpaper', wp.id);
             card.innerHTML = `
-                <div class="wallpaper-swatch" style="background: ${wp.swatch}; background-size: ${wp.id === 'minimal-dots' ? '12px 12px' : 'cover'};"></div>
+                <div class="wallpaper-swatch"></div>
                 <span class="wallpaper-name">${escapeHTML(wp.name)}</span>
             `;
             card.onclick = async () => {
@@ -13559,6 +13783,130 @@ document.addEventListener('click', (e) => {
         };
     }
 
+    async function renderSeasonalCustomizationSection(containerEl, targetBodyEl) {
+        if (!containerEl) return;
+        const isXmas = window.isChristmasSeason();
+
+        if (!isXmas) {
+            containerEl.innerHTML = `
+                <div class="seasonal-section-header">
+                    <h4 style="margin: 0;">Seasonal</h4>
+                </div>
+                <div class="seasonal-empty-note">No active seasonal items right now. Check back during upcoming holiday drops!</div>
+            `;
+            return;
+        }
+
+        const uid = auth.currentUser?.uid;
+        let currentTheme = document.body.className.match(/\btheme-(\S+)/)?.[1] || 'default';
+        let currentPlate = uid ? userNameplateCache.get(uid) : null;
+        if (uid) {
+            try {
+                const uSnap = await get(ref(db, `users/${uid}`));
+                const uVal = uSnap.val() || {};
+                currentTheme = uVal.theme || currentTheme || 'default';
+                currentPlate = resolveNameplateId(uVal.nameplate);
+            } catch (_) {}
+        }
+
+        const isXmasThemeActive = currentTheme === 'christmas';
+        const isXmasPlateActive = currentPlate === 'seasonal-christmas';
+        const myName = (window.currentUsername || getDisplayName(window.currentUserData || {}) || 'You').substring(0, 15);
+        const myPfpRaw = window.currentUserData?.profilePic;
+        const myPfp = myPfpRaw ? window.toDisplayableDriveImageUrl(myPfpRaw) : '';
+
+        containerEl.innerHTML = `
+            <div class="seasonal-section-header">
+                <h4 style="margin: 0;">Seasonal</h4>
+                <span class="seasonal-limited-pill">Dec &amp; Jan · Holiday Event</span>
+            </div>
+            <div class="seasonal-event-card seasonal-christmas-card">
+                <div class="seasonal-card-top">
+                    <div>
+                        <h5 class="seasonal-card-title">
+                            <span class="orion-ui-icon">${window.getOrionSvg('snowflake', 17)}</span>
+                            <span>Winter / Christmas Event</span>
+                        </h5>
+                        <p class="seasonal-card-sub">Festive dark holiday palette, animated banner, and Santa hat avatar overlay.</p>
+                    </div>
+                </div>
+                <div class="seasonal-items-grid">
+                    <button type="button" id="seasonal-christmas-theme-btn" class="seasonal-item-card ${isXmasThemeActive ? 'active' : ''}">
+                        <div>
+                            <div class="seasonal-item-head">
+                                <strong>Christmas Theme</strong>
+                                <span class="seasonal-item-status">${isXmasThemeActive ? 'Active' : '1-Click Apply'}</span>
+                            </div>
+                            <p style="margin: 6px 0 0; font-size: 12px; opacity: 0.76; line-height: 1.4;">Deep pine-obsidian surfaces, crimson &amp; gold accents, and gentle snowfall.</p>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:6px; font-size:11.5px; opacity:0.86;">
+                            <span style="width:14px;height:14px;border-radius:50%;background:linear-gradient(135deg,#0d281f,#e11d48,#fbbf24);display:inline-block;border:1px solid rgba(255,255,255,0.28);"></span>
+                            <span>${isXmasThemeActive ? 'Click to switch back to Default' : 'Works in Orion 2.0 Beta & Standard'}</span>
+                        </div>
+                    </button>
+
+                    <button type="button" id="seasonal-christmas-nameplate-btn" class="seasonal-item-card ${isXmasPlateActive ? 'active' : ''}">
+                        <div>
+                            <div class="seasonal-item-head">
+                                <strong>Christmas Nameplate</strong>
+                                <span class="seasonal-item-badge">Includes Santa Hat on Avatar</span>
+                            </div>
+                            <div class="member-row has-nameplate nameplate-seasonal-christmas nameplate-live-preview" style="margin-top: 8px !important;">
+                                <div class="member-item-content">
+                                    <div class="member-avatar-container">
+                                        <div class="avatar-wrap">
+                                            ${myPfp ? `<img src="${escapeHTML(myPfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
+                                            ${window.getSantaHatSvgHtml()}
+                                        </div>
+                                        <span class="status-dot online"></span>
+                                    </div>
+                                    <div style="flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden;">
+                                        <span class="member-name" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(myName)}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <span class="seasonal-item-status">${isXmasPlateActive ? 'Equipped · Click to Unequip' : 'Click to Equip'}</span>
+                    </button>
+                </div>
+            </div>
+        `;
+
+        const themeBtn = containerEl.querySelector('#seasonal-christmas-theme-btn');
+        if (themeBtn) {
+            themeBtn.onclick = async () => {
+                const nextTheme = isXmasThemeActive ? 'default' : 'christmas';
+                applyTheme(nextTheme);
+                if (auth.currentUser) {
+                    try {
+                        await update(ref(db, `users/${auth.currentUser.uid}`), { theme: nextTheme });
+                    } catch (_) {}
+                }
+                renderSeasonalCustomizationSection(containerEl, targetBodyEl);
+                renderThemeOptions();
+                if (typeof showNotification === 'function') {
+                    showNotification(nextTheme === 'christmas' ? 'Christmas Theme enabled!' : 'Switched back to Default Theme.', 'success');
+                }
+            };
+        }
+
+        const plateBtn = containerEl.querySelector('#seasonal-christmas-nameplate-btn');
+        if (plateBtn) {
+            plateBtn.onclick = async () => {
+                const nextPlate = isXmasPlateActive ? null : 'seasonal-christmas';
+                if (auth.currentUser) {
+                    try {
+                        await update(ref(db, `users/${auth.currentUser.uid}`), { nameplate: nextPlate });
+                    } catch (_) {}
+                }
+                renderSeasonalCustomizationSection(containerEl, targetBodyEl);
+                if (typeof showNotification === 'function') {
+                    showNotification(nextPlate ? 'Christmas Nameplate & Santa Hat equipped!' : 'Christmas Nameplate removed.', 'success');
+                }
+            };
+        }
+    }
+
     let activeCustomizationSubTab = 'appearance';
 
     function renderCustomizationHub(targetBodyEl, subTab = activeCustomizationSubTab) {
@@ -13577,11 +13925,13 @@ document.addEventListener('click', (e) => {
 
         if (activeCustomizationSubTab === 'nameplates') {
             targetBodyEl.innerHTML = `
+                <div id="seasonal-customization-section" class="seasonal-customization-section"></div>
                 <h4 style="margin-top: 0; margin-bottom: 4px;">Profile Nameplate</h4>
                 <small style="opacity: 0.72; display: block; margin-bottom: 12px;">Full-row animated banners for Members list, Profile, and dock.</small>
                 <div id="nameplate-category-tabs" class="nameplate-category-tabs"></div>
                 <div id="nameplate-selection-grid" class="nameplate-grid"></div>
             `;
+            renderSeasonalCustomizationSection(document.getElementById('seasonal-customization-section'), targetBodyEl);
             renderNameplateOptions();
             return;
         }
@@ -13589,6 +13939,8 @@ document.addEventListener('click', (e) => {
         const isBetaActive = document.body.classList.contains('orion-beta');
 
         targetBodyEl.innerHTML = `
+            <div id="seasonal-customization-section" class="seasonal-customization-section"></div>
+
             <div id="lg-customization-section" class="customization-section orion-lg-setting-row" style="${isBetaActive ? 'display: none;' : ''} margin-bottom: 22px;">
                 <h4 style="margin-top: 0; margin-bottom: 12px;">Interface &amp; Effects</h4>
                 <div id="lg-theme-row" class="setting-row orion-lg-setting-row">
@@ -13627,6 +13979,7 @@ document.addEventListener('click', (e) => {
             </div>
         `;
 
+        renderSeasonalCustomizationSection(document.getElementById('seasonal-customization-section'), targetBodyEl);
         bindAppearanceCustomizationHandlers();
         syncUiPrefToggles();
         if (typeof window.syncBetaRedesignCard === 'function') window.syncBetaRedesignCard();
@@ -13696,12 +14049,17 @@ document.addEventListener('click', (e) => {
             ? `<img src="${escapeHTML(myPfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">`
             : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`;
 
+        const isXmas = window.isChristmasSeason();
         const filterDefs = [
             { id: 'all', label: 'All' },
+            ...(isXmas ? [{ id: 'seasonal', label: 'Seasonal' }] : []),
             { id: 'weather', label: 'Weather' },
-            { id: 'flags', label: 'Flags' },
+            { id: 'animated', label: 'Animated' },
             { id: 'aesthetic', label: 'Aesthetic' }
         ];
+        if (!filterDefs.some(f => f.id === activeNameplateFilter)) {
+            activeNameplateFilter = 'all';
+        }
 
         if (tabsEl) {
             tabsEl.innerHTML = '';
@@ -13724,6 +14082,8 @@ document.addEventListener('click', (e) => {
             clearBtn.onclick = async () => {
                 await update(ref(db, `users/${auth.currentUser.uid}`), { nameplate: null });
                 renderNameplateOptions();
+                const secEl = document.getElementById('seasonal-customization-section');
+                if (secEl) renderSeasonalCustomizationSection(secEl);
                 if (typeof showNotification === 'function') showNotification('Nameplate cleared', 'info');
             };
             tabsEl.appendChild(clearBtn);
@@ -13731,12 +14091,14 @@ document.addEventListener('click', (e) => {
 
         grid.innerHTML = '';
 
-        const catLabels = { weather: 'Weather', flags: 'Country Flags', aesthetic: 'Aesthetic' };
+        const catLabels = { seasonal: 'Seasonal', weather: 'Weather', animated: 'Animated', aesthetic: 'Aesthetic' };
+        const defaultCatOrder = isXmas ? ['seasonal', 'weather', 'animated', 'aesthetic'] : ['weather', 'animated', 'aesthetic'];
         const categoriesToShow = activeNameplateFilter === 'all'
-            ? ['weather', 'flags', 'aesthetic']
+            ? defaultCatOrder
             : [activeNameplateFilter];
 
         categoriesToShow.forEach(catKey => {
+            if (catKey === 'seasonal' && !isXmas) return;
             const items = ORION_NAMEPLATES.filter(n => n.category === catKey);
             if (!items.length) return;
 
@@ -13749,7 +14111,9 @@ document.addEventListener('click', (e) => {
 
             items.forEach(plate => {
                 const isActive = currentNameplate === plate.id;
-                const isLocked = !isCurrentUserPremium;
+                const isSeasonalFree = plate.id === 'seasonal-christmas' && isXmas;
+                const isLocked = !isCurrentUserPremium && !isSeasonalFree;
+                const showHatPreview = plate.id === 'seasonal-christmas';
 
                 const card = document.createElement('div');
                 card.className = `nameplate-card nameplate-picker-card ${isActive ? 'active' : ''} ${isLocked ? 'is-locked' : ''}`;
@@ -13764,10 +14128,13 @@ document.addEventListener('click', (e) => {
                 card.innerHTML = `
                     ${lockHtml}
                     ${checkHtml}
-                    <div class="member-row has-nameplate nameplate-${plate.id} nameplate-live-preview" data-nameplate="${plate.id}">
+                    <div class="member-row has-nameplate nameplate-${plate.id} ${showHatPreview ? 'has-santa-hat' : ''} nameplate-live-preview" data-nameplate="${plate.id}">
                         <div class="member-item-content">
                             <div class="member-avatar-container">
-                                ${myAvatarHtml}
+                                <div class="avatar-wrap">
+                                    ${myAvatarHtml}
+                                    ${showHatPreview ? window.getSantaHatSvgHtml() : ''}
+                                </div>
                                 <span class="status-dot online"></span>
                             </div>
                             <div style="flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden;">
@@ -13777,6 +14144,7 @@ document.addEventListener('click', (e) => {
                     </div>
                     <div class="nameplate-card-meta">
                         <span class="nameplate-card-title">${escapeHTML(plate.name)}</span>
+                        ${showHatPreview ? '<span class="seasonal-item-badge">Includes Santa Hat</span>' : ''}
                         ${isActive ? '<span class="nameplate-equipped-tag">Equipped</span>' : ''}
                     </div>
                 `;
@@ -13789,6 +14157,8 @@ document.addEventListener('click', (e) => {
                     }
                     await update(ref(db, `users/${auth.currentUser.uid}`), { nameplate: plate.id });
                     renderNameplateOptions();
+                    const secEl = document.getElementById('seasonal-customization-section');
+                    if (secEl) renderSeasonalCustomizationSection(secEl);
                 };
 
                 grid.appendChild(card);
@@ -13882,6 +14252,8 @@ document.addEventListener('click', (e) => {
                     await update(ref(db, `users/${auth.currentUser.uid}`), { theme: theme.id });
                     applyTheme(theme.id);
                     renderThemeOptions();
+                    const secEl = document.getElementById('seasonal-customization-section');
+                    if (secEl) renderSeasonalCustomizationSection(secEl);
                 };
                 grid.appendChild(card);
             });
@@ -14296,7 +14668,7 @@ document.addEventListener('click', (e) => {
         overlay.innerHTML = '';
 
         // Map themes to specific animation types
-        const particleThemes = ['winter', 'rainy-night', 'forest', 'autumn', 'spring', 'ocean', 'frutiger', 'desert', 'hacker'];
+        const particleThemes = ['winter', 'christmas', 'rainy-night', 'forest', 'autumn', 'spring', 'ocean', 'frutiger', 'desert', 'hacker'];
         const starThemes = ['default', 'space', 'aurora', 'sci-fi', 'synthwave', 'cyberpunk'];
 
         if (particleThemes.includes(themeId)) {
@@ -14332,6 +14704,21 @@ document.addEventListener('click', (e) => {
         const p = document.createElement('div');
         let char = '';
         if (themeId === 'winter') { char = '\u{2744}\u{FE0F}'; p.className = 'particle'; }
+        else if (themeId === 'christmas') {
+            p.className = 'particle';
+            const size = (2.5 + Math.random() * 3.5).toFixed(1);
+            p.style.width = `${size}px`;
+            p.style.height = `${size}px`;
+            p.style.borderRadius = '50%';
+            p.style.background = 'rgba(255, 255, 255, 0.85)';
+            p.style.opacity = (0.3 + Math.random() * 0.45).toFixed(2);
+            p.style.left = Math.random() * 100 + '%';
+            p.style.animationDuration = (7 + Math.random() * 9) + 's';
+            p.style.animationDelay = (Math.random() * 3) + 's';
+            container.appendChild(p);
+            p.onanimationend = () => { p.remove(); createParticle(container, themeId); };
+            return;
+        }
         else if (themeId === 'autumn') { char = '\u{1F341}'; p.className = 'particle'; }
         else if (themeId === 'spring') { char = '\u{1F338}'; p.className = 'particle'; }
         else if (themeId === 'ocean' || themeId === 'frutiger') { char = '\u{1FAE7}'; p.className = 'bubble'; }
@@ -14810,11 +15197,18 @@ async function openGroupInfoModal(chatId, chatData) {
             const badgeHtml = (roleInfo && roleInfo.badge) ? `<span class="custom-user-badge" style="border-color: ${roleInfo.color}55; color: ${roleInfo.color};">${formatRoleBadgeHtml(roleInfo, 11)}</span>` : '';
             const row = document.createElement('div');
             row.className = 'member-item group-info-member-row';
+            const resolvedMemberPlate = resolveNameplateId(m.nameplate);
+            userNameplateCache.set(m.uid, resolvedMemberPlate);
             applyNameplateToElement(row, m.nameplate, m.isPremium);
+            const hasHat = window.userHasSantaHat(m.uid, resolvedMemberPlate);
+            row.classList.toggle('has-santa-hat', hasHat);
             const memberPic = m.profilePic ? window.toDisplayableDriveImageUrl(m.profilePic) : '';
             row.innerHTML = `
                 <div class="member-avatar-container" style="position: relative; width: 36px; height: 36px; flex-shrink: 0;">
-                    ${memberPic ? `<img src="${escapeHTML(memberPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;" loading="lazy">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
+                    <div class="avatar-wrap" style="width: 36px; height: 36px;">
+                        ${memberPic ? `<img src="${escapeHTML(memberPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;" loading="lazy">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
+                        ${hasHat ? window.getSantaHatSvgHtml() : ''}
+                    </div>
                     <span class="status-dot ${m.status === 'online' ? 'online' : ''}"></span>
                 </div>
                 <div style="flex: 1; min-width: 0; display: flex; flex-direction: column;">

@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Seasonal Christmas Drop (Santa Hat), Animated Nameplates, UI & Autofill Fixes (v1.2.63):* Fixed Profile close button alignment on nameplate banners, fixed blank white Chat Wallpaper previews, removed flag banners and added 8 new subtle animated nameplates, added a top-level Seasonal section in Customization with a Dec/Jan Christmas theme, animated Christmas nameplate, and unclipped Santa hat on circular avatars across chat/members/profile, restricted Clear Cache to mobile only, pinned Orion 2.0 Beta to the Settings front page, eliminated browser password autofill on the message composer, and added an 'Uploading...' spinner bubble for photo/video uploads.
+
 - *Subtle Weather Nameplates, Beta Settings Cleanup & Styled Hide Menu Button (v1.2.62):* Toned down Midnight Rain and weather nameplate animation speed/opacity. Hid Liquid Glass and Animate Glass Highlights toggles while Orion 2.0 Beta is active. Moved the Orion 2.0 Beta toggle back into Settings. Hid the unstyled `< Hide Menu` button on desktop and restyled it cleanly for mobile.
 
 - *Settings Storage Category & Safe Cache Cleanup (v1.2.61):* Added a Storage section to Settings showing estimated cache usage, a clear notice that clearing cache does not impact the app, and a safe Clear Cache button that removes inactive OTA update bundles, Cache Storage entries, and inactive in-memory caches while preserving login, messages, settings, and the active app version. Added automatic background pruning of old OTA bundles on boot.

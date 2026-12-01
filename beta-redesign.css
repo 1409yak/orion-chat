@@ -38,6 +38,22 @@ body.orion-beta.theme-pastel {
     --o2-text-muted: rgba(21, 24, 34, 0.5);
 }
 
+body.orion-beta.theme-christmas {
+    --o2-accent: #e11d48;
+    --o2-bg-rail: #07130f;
+    --o2-bg-sidebar: #0b1b15;
+    --o2-bg-stage: #0e211a;
+    --o2-bg-elevated: #142b22;
+    --o2-bg-hover: rgba(255, 255, 255, 0.055);
+    --o2-bg-active: rgba(225, 29, 72, 0.18);
+    --o2-border: rgba(245, 196, 81, 0.12);
+    --o2-border-strong: rgba(245, 196, 81, 0.24);
+}
+body.orion-beta.theme-christmas #theme-overlay {
+    z-index: 2;
+    opacity: 0.36;
+}
+
 body.orion-beta .bg-blobs,
 body.orion-beta #lg-orbs,
 body.orion-beta #lg-cursor-light {
@@ -1482,6 +1498,14 @@ body.orion-beta #message-input {
     color: var(--o2-text);
     font-size: 14.5px;
     padding: 8px 4px;
+    height: 38px;
+    min-height: 38px;
+    max-height: 120px;
+    line-height: 22px;
+    resize: none;
+    overflow-y: hidden;
+    font-family: inherit;
+    box-sizing: border-box;
 }
 
 body.orion-beta #message-input::placeholder {
@@ -2156,4 +2180,39 @@ body.orion-beta .orion-lg-setting-row {
         border: 1px solid var(--o2-border-strong);
         color: var(--o2-text);
     }
+}
+
+/* Profile Close Button & Wallpaper / Seasonal / Upload Overrides in Beta */
+body.orion-beta #profile-modal .profile-close-btn,
+body.orion-beta #profile-modal #close-profile-btn,
+body.orion-beta #profile-modal #close-profile-modal,
+body.orion-beta #profile-modal .profile-hero-close-btn,
+body.orion-beta #profile-modal .modal-close-btn,
+body.orion-beta #user-view-modal .profile-hero-close-btn,
+body.orion-beta #user-view-modal .uv-x-close {
+    position: absolute !important;
+    top: 12px !important;
+    right: 12px !important;
+    left: auto !important;
+    z-index: 10 !important;
+}
+body.orion-beta .wallpaper-card,
+body.orion-beta .wallpaper-preview-btn {
+    background-color: #0e1017 !important;
+    appearance: none;
+    -webkit-appearance: none;
+    border-color: var(--o2-border-strong);
+}
+body.orion-beta .member-item.has-nameplate.nameplate-seasonal-christmas {
+    padding-top: 10px;
+}
+body.orion-beta .sidebar-top-bar .user-profile-btn.has-nameplate.nameplate-seasonal-christmas {
+    padding-top: 12px;
+}
+body.orion-beta .upload-progress-bubble {
+    background: var(--o2-bg-elevated);
+    border-color: var(--o2-border-strong);
+}
+body.orion-beta .upload-ring-spinner {
+    border-top-color: var(--o2-accent);
 }
