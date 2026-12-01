@@ -1,6 +1,6 @@
 {
-  "version": "1.2.61",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.61/bundle.zip",
-  "checksum": "854252b0e13e7e15fca0d8269ea5d3fd1b6150d5dabf7a6cce56418c898c9eb8",
-  "notes": "Added a Storage section in Settings to safely clear old update files and app cache!"
+  "version": "1.2.62",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.62/bundle.zip",
+  "checksum": "3494cb64132c2c7a52a4d6287d76fc5ef37c2d95d0681073fe8ea18cc6d7fe15",
+  "notes": "Toned down weather nameplate animations, hid Liquid Glass toggles in Beta, moved Orion 2.0 Beta back to Settings, and fixed the unstyled Settings menu button!"
 }
