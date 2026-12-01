@@ -1,6 +1,6 @@
 {
-  "notes": "Bigger polls & game windows, leave-game confirmation, sticker reactions, fixed pinned message jumps, and permanent Drive storage for stickers & avatars!",
-  "version": "1.2.53",
-  "checksum": "1e94d838af622ba09b77a16f41694dd6dc74aaa4c3603ac767f543de781e85e2",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.53/bundle.zip"
+  "notes": "Fixed saving and displaying group pictures, profile pictures, and stickers from Google Drive.",
+  "version": "1.2.54",
+  "checksum": "058230972aeeb3297abe781c170845f629e4592af716dce7c5fcfd06a0bf247c",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.54/bundle.zip"
 }
