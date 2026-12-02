@@ -1,6 +1,6 @@
 {
-  "version": "1.2.66",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.66/bundle.zip",
-  "checksum": "b0451dd8dae2ebac5e5ff16aa16892883584eebd4f4af18f36e3ac75b4d07764",
-  "notes": "Removed Manage Pack and Delete Sticker from other users' sticker packs, and added 'New Message!' browser tab alerts for unread messages!"
+  "version": "1.2.67",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.67/bundle.zip",
+  "checksum": "20d993a2dacf39edd1714f0baeedb014a92cd07d707cbe6bc9619b735ca13ffb",
+  "notes": "Instant video playback right after upload (no more Drive processing wait) and full-quality chat photos!"
 }
