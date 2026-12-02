@@ -1,6 +1,6 @@
 {
   "version": "1.2.64",
   "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.64/bundle.zip",
-  "checksum": "33c6c353b6c44ea9b7b5e9c12fe44f9e31474c3c7becdc3fc80a830fa31303c6",
+  "checksum": "3731068ec75f5e75590297735e282c83cdc15bf0afe18d9a5140662680553995",
   "notes": "Faster sticker loading with multi-format uploads, Stickers moved to the main sidebar with a cleaner mobile layout, and fixed mini-game podiums when players leave early!"
 }
