@@ -1,6 +1,6 @@
 {
   "version": "1.2.67",
   "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.67/bundle.zip",
-  "checksum": "20d993a2dacf39edd1714f0baeedb014a92cd07d707cbe6bc9619b735ca13ffb",
+  "checksum": "d0abdefb57fb850f3039e6a1cf6f04ca036ea418ad60f832d3f51d6ddf51a2ed",
   "notes": "Instant video playback right after upload (no more Drive processing wait) and full-quality chat photos!"
 }
