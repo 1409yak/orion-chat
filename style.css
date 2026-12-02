@@ -5729,6 +5729,8 @@ body.theme-liquid-glass .ota-update-banner {
 .o2-sidebar-header,
 .o2-popover-menu,
 .o2-friends-view,
+.o2-customization-view,
+.o2-stickers-view,
 .o2-header-icon-btn,
 .o2-composer-actions,
 .o2-settings-gear-btn,
@@ -7574,6 +7576,271 @@ body:not(.theme-retro):not(.theme-amoled):not(.theme-hacker):not(.liquid-glass):
     color: #fff !important;
 }
 
+/* Shimmer Placeholder & Smooth Fade-In for Lazy Sticker Thumbnails */
+@keyframes stickerTileShimmer {
+    0% { background-position: -180% 0; }
+    100% { background-position: 180% 0; }
+}
+
+.sticker-preview-tile,
+.sticker-editor-item,
+.sticker-strip-thumb,
+.emoji-picker-panel .sticker-card,
+#sticker-picker-modal .sticker-card {
+    position: relative;
+    aspect-ratio: 1 / 1;
+    background: rgba(255, 255, 255, 0.04);
+    overflow: hidden;
+}
+
+.sticker-preview-tile:not(.is-loaded)::before,
+.sticker-editor-item:not(.is-loaded)::before,
+.sticker-strip-thumb:not(.is-loaded)::before,
+.emoji-picker-panel .sticker-card:not(.is-loaded)::before,
+#sticker-picker-modal .sticker-card:not(.is-loaded)::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(110deg, rgba(255, 255, 255, 0.02) 25%, rgba(255, 255, 255, 0.09) 45%, rgba(255, 255, 255, 0.02) 65%);
+    background-size: 220% 100%;
+    animation: stickerTileShimmer 1.3s ease-in-out infinite;
+    pointer-events: none;
+    transition: opacity 0.18s ease;
+}
+
+.sticker-preview-tile.is-loaded::before,
+.sticker-editor-item.is-loaded::before,
+.sticker-strip-thumb.is-loaded::before,
+.emoji-picker-panel .sticker-card.is-loaded::before,
+#sticker-picker-modal .sticker-card.is-loaded::before {
+    opacity: 0;
+    animation: none;
+}
+
+img.stk-lazy-img {
+    opacity: 0;
+    transition: opacity 0.18s ease;
+}
+
+img.stk-lazy-img.is-loaded {
+    opacity: 1;
+}
+
+/* Sticker Batch Upload Progress Indicator */
+.sticker-upload-progress {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--stk-accent, #7000ff) 14%, rgba(255, 255, 255, 0.05));
+    border: 1px solid color-mix(in srgb, var(--stk-accent, #7000ff) 36%, rgba(255, 255, 255, 0.12));
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.sticker-upload-progress-bar {
+    flex: 1;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+}
+
+.sticker-upload-progress-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: var(--stk-accent, #7000ff);
+    transition: width 0.2s ease;
+}
+
+/* Mobile Stickers Hub & Preview Overhaul */
+@media (max-width: 768px) {
+    #sticker-collections-modal,
+    #sticker-pack-preview-modal {
+        padding: 0 !important;
+        align-items: stretch !important;
+        justify-content: stretch !important;
+    }
+
+    #sticker-collections-modal .sticker-collections-shell,
+    #sticker-pack-preview-modal .sticker-pack-preview-shell {
+        width: 100% !important;
+        height: 100dvh !important;
+        max-width: none !important;
+        max-height: none !important;
+        border-radius: 0 !important;
+        border: none !important;
+        margin: 0 !important;
+    }
+
+    .sticker-collections-header,
+    .o2-stickers-topbar {
+        position: sticky;
+        top: 0;
+        z-index: 6;
+        padding: 14px 16px !important;
+        min-height: 58px;
+        background: inherit;
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+    }
+
+    .sticker-modal-close-btn {
+        width: 40px !important;
+        height: 40px !important;
+        min-width: 40px !important;
+    }
+
+    .sticker-collections-tabs {
+        display: grid !important;
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+        gap: 6px !important;
+        padding: 8px 14px 0 !important;
+        overflow-x: visible !important;
+    }
+
+    .sticker-collections-tab {
+        min-height: 42px;
+        padding: 10px 6px !important;
+        font-size: 13.5px !important;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        white-space: nowrap;
+    }
+
+    .sticker-collections-tab.active::after {
+        left: 12px;
+        right: 12px;
+    }
+
+    .sticker-collections-body,
+    .sticker-pack-preview-body {
+        -webkit-overflow-scrolling: touch;
+        padding: 14px 16px 24px !important;
+    }
+
+    .sticker-pack-preview-body {
+        padding: 0 0 18px !important;
+    }
+
+    #sticker-preview-stats {
+        padding: 12px 16px 4px !important;
+    }
+
+    .sticker-pack-card {
+        padding: 14px !important;
+        gap: 12px !important;
+    }
+
+    .sticker-pack-card-top {
+        display: contents !important;
+    }
+
+    .sticker-pack-card-info {
+        order: 1;
+    }
+
+    .sticker-pack-strip,
+    .sticker-pack-card > small {
+        order: 2;
+    }
+
+    .sticker-pack-card .pack-card-lib-btn,
+    .sticker-pack-card .pack-card-edit-btn {
+        order: 3;
+        width: 100% !important;
+        min-height: 40px !important;
+        padding: 10px 14px !important;
+        font-size: 13.5px !important;
+        justify-content: center;
+    }
+
+    .sticker-pack-strip {
+        gap: 10px;
+        overflow-x: auto;
+        padding-bottom: 2px;
+    }
+
+    .sticker-strip-thumb {
+        width: 54px;
+        height: 54px;
+        padding: 6px;
+        border-radius: 12px;
+    }
+
+    .sticker-editor-header {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+    }
+
+    .sticker-editor-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .sticker-editor-actions > button {
+        flex: 1 1 auto;
+        min-height: 40px !important;
+        font-size: 13px !important;
+    }
+
+    .sticker-preview-tile,
+    .sticker-editor-item {
+        aspect-ratio: 1 / 1 !important;
+        padding: 8px !important;
+        border-radius: 14px !important;
+        background: rgba(255, 255, 255, 0.04) !important;
+    }
+
+    .sticker-pack-preview-footer {
+        padding: 12px 16px 18px !important;
+    }
+
+    .sticker-pack-preview-footer > button {
+        min-height: 42px !important;
+    }
+}
+
+@media (max-width: 420px) {
+    .sticker-preview-grid,
+    .sticker-editor-grid {
+        display: grid !important;
+        grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+        gap: 12px !important;
+        padding: 14px 16px !important;
+    }
+}
+
+@media (min-width: 421px) and (max-width: 768px) {
+    .sticker-preview-grid,
+    .sticker-editor-grid {
+        display: grid !important;
+        grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+        gap: 12px !important;
+        padding: 14px 16px !important;
+    }
+}
+
+/* Live & Final Podium Status Pill */
+.podium-playing-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    background: rgba(255, 215, 0, 0.14);
+    border: 1px solid rgba(255, 215, 0, 0.35);
+    color: #fde68a;
+}
+
 /* =====================================================================
    CUSTOMIZATION HUB, CHAT WALLPAPERS & ENLARGED 600px PROFILE MODAL
    ===================================================================== */
@@ -7977,15 +8244,17 @@ body[data-wallpaper="minimal-dots"] #messages-container {
     word-break: break-word;
 }
 
-.standard-custom-nav-btn {
-    margin-top: 6px;
+.standard-custom-nav-btn,
+.standard-stickers-nav-btn {
+    margin-top: 0;
     width: 100%;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 7px;
 }
-body.orion-beta .standard-custom-nav-btn {
+body.orion-beta .standard-custom-nav-btn,
+body.orion-beta .standard-stickers-nav-btn {
     display: none !important;
 }
 

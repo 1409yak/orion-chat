@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Sticker Format/Speed Optimization, Primary Nav Stickers Hub, Mobile Polish & Game Lobby Roster Lock (v1.2.64):* Added multi-format/batch sticker uploads with client-side 320px WebP compression (preserving GIF/animated WebP) and Google CDN `=w220` thumbnail resizing with lazy loading for fast 30-sticker packs. Moved Stickers out of Settings into the primary navigation rail (`#o2-rail-stickers-btn` / sidebar) and redesigned the mobile Stickers UI for generous spacing. Locked mini-game rosters (`lockedPlayers`) on game start so players who finish and leave early remain on the Podium, and made clicking a finished or already-completed lobby open the match Podium directly.
+
 - *Seasonal Christmas Drop (Santa Hat), Animated Nameplates, UI & Autofill Fixes (v1.2.63):* Fixed Profile close button alignment on nameplate banners, fixed blank white Chat Wallpaper previews, removed flag banners and added 8 new subtle animated nameplates, added a top-level Seasonal section in Customization with a Dec/Jan Christmas theme, animated Christmas nameplate, and unclipped Santa hat on circular avatars across chat/members/profile, restricted Clear Cache to mobile only, pinned Orion 2.0 Beta to the Settings front page, eliminated browser password autofill on the message composer, and added an 'Uploading...' spinner bubble for photo/video uploads.
 
 - *Subtle Weather Nameplates, Beta Settings Cleanup & Styled Hide Menu Button (v1.2.62):* Toned down Midnight Rain and weather nameplate animation speed/opacity. Hid Liquid Glass and Animate Glass Highlights toggles while Orion 2.0 Beta is active. Moved the Orion 2.0 Beta toggle back into Settings. Hid the unstyled `< Hide Menu` button on desktop and restyled it cleanly for mobile.

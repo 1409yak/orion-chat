@@ -541,13 +541,15 @@ body.orion-beta.theme-pastel .glass-main {
     background: rgba(247, 248, 252, 0.84);
 }
 
-/* Dedicated Friends & Customization Hub Views */
+/* Dedicated Friends, Stickers & Customization Hub Views */
 body.orion-beta.o2-view-friends #o2-friends-view,
-body.orion-beta.o2-view-customization #o2-customization-view {
+body.orion-beta.o2-view-customization #o2-customization-view,
+body.orion-beta.o2-view-stickers #o2-stickers-view {
     display: flex !important;
     flex-direction: column;
     flex: 1;
     min-height: 0;
+    overflow: hidden;
 }
 
 body.orion-beta.o2-view-friends #chat-header,
@@ -567,7 +569,16 @@ body.orion-beta.o2-view-customization #edit-preview-bar,
 body.orion-beta.o2-view-customization #reply-preview-bar,
 body.orion-beta.o2-view-customization #jump-to-bottom-btn,
 body.orion-beta.o2-view-customization #typing-indicator,
-body.orion-beta.o2-view-customization .glass-input-area {
+body.orion-beta.o2-view-customization .glass-input-area,
+body.orion-beta.o2-view-stickers #chat-header,
+body.orion-beta.o2-view-stickers #pinned-message-banner,
+body.orion-beta.o2-view-stickers #active-lobby-banner,
+body.orion-beta.o2-view-stickers .chat-body-wrapper,
+body.orion-beta.o2-view-stickers #edit-preview-bar,
+body.orion-beta.o2-view-stickers #reply-preview-bar,
+body.orion-beta.o2-view-stickers #jump-to-bottom-btn,
+body.orion-beta.o2-view-stickers #typing-indicator,
+body.orion-beta.o2-view-stickers .glass-input-area {
     display: none !important;
 }
 
@@ -1823,7 +1834,17 @@ body.orion-beta .o2-command-footer {
     body.orion-beta .o2-rail-top,
     body.orion-beta .o2-rail-bottom {
         flex-direction: row;
-        gap: 6px;
+        gap: 4px;
+    }
+
+    body.orion-beta .o2-rail-btn {
+        width: 38px;
+        height: 38px;
+    }
+
+    body.orion-beta .o2-stickers-topbar {
+        background: var(--o2-bg-stage);
+        border-bottom: 1px solid var(--o2-border);
     }
 
     body.orion-beta .o2-rail-btn.active::before {
@@ -2073,6 +2094,10 @@ body.orion-beta .user-profile-btn.has-nameplate .o2-settings-gear-btn {
 body.orion-beta .nameplate-filter-pill.active {
     background: color-mix(in srgb, var(--o2-accent) 32%, rgba(255, 255, 255, 0.12));
     border-color: var(--o2-accent);
+}
+
+body.orion-beta .o2-stickers-view {
+    --stk-accent: var(--o2-accent);
 }
 
 body.orion-beta .sticker-collections-shell,

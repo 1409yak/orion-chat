@@ -1169,6 +1169,121 @@ function cleanupDoodleListeners() {
     }
 }
 
+let podiumLiveUnsub = null;
+
+function cleanupPodiumLiveListener() {
+    if (podiumLiveUnsub) {
+        podiumLiveUnsub();
+        podiumLiveUnsub = null;
+    }
+}
+
+function isGameInProgressStatus(status) {
+    return ['playing', 'active', 'choosing', 'reveal', 'clues', 'voting', 'spy_guess'].includes(status);
+}
+
+function buildLockedPlayersSnapshot(playersObj = {}) {
+    const snapshot = {};
+    Object.entries(playersObj || {}).forEach(([uid, p]) => {
+        if (!p || typeof p !== 'object') return;
+        const uname = getPlayerDisplayName(p);
+        snapshot[uid] = {
+            uid,
+            username: uname,
+            name: uname,
+            avatar: p.avatar || '',
+            nameplate: p.nameplate || null,
+            joinedAt: p.joinedAt || Date.now(),
+            leftLobby: false,
+            active: true
+        };
+    });
+    return snapshot;
+}
+
+function getMergedGameRoster(gameData) {
+    if (!gameData || typeof gameData !== 'object') return [];
+    const locked = gameData.lockedPlayers || {};
+    const players = gameData.players || {};
+    const results = gameData.results || {};
+    const scores = gameData.scores || {};
+    const uidSet = new Set([
+        ...Object.keys(locked),
+        ...Object.keys(results),
+        ...Object.keys(players)
+    ]);
+    return Array.from(uidSet).map(uid => {
+        const l = (locked[uid] && typeof locked[uid] === 'object') ? locked[uid] : {};
+        const p = (players[uid] && typeof players[uid] === 'object') ? players[uid] : {};
+        const r = (results[uid] && typeof results[uid] === 'object') ? results[uid] : {};
+        const goldVal = r.gold ?? p.gold ?? scores[uid] ?? l.gold ?? 0;
+        const scoreVal = r.score ?? p.score ?? scores[uid] ?? l.score ?? 0;
+        const attemptsVal = r.attempts ?? p.attempts ?? r.guesses ?? p.guesses ?? 0;
+        const wonVal = Boolean(r.won ?? p.won ?? r.solved ?? p.solved);
+        const finishedAtVal = r.finishedAt ?? p.finishedAt ?? null;
+        const finishedVal = Boolean(r.finished ?? p.finished ?? finishedAtVal);
+        const leftLobbyVal = Boolean(p.leftLobby ?? l.leftLobby ?? r.leftLobby);
+        return {
+            uid,
+            name: l.username || l.name || p.username || p.name || r.username || r.name || 'Player',
+            avatar: l.avatar || p.avatar || r.avatar || '',
+            nameplate: l.nameplate || p.nameplate || r.nameplate || null,
+            joinedAt: l.joinedAt || p.joinedAt || 0,
+            gold: Number(goldVal || 0),
+            score: Number(scoreVal || 0),
+            attempts: Number(attemptsVal || 0),
+            guesses: Number(attemptsVal || 0),
+            won: wonVal,
+            solved: wonVal,
+            finished: finishedVal,
+            finishedAt: finishedAtVal,
+            leftLobby: leftLobbyVal,
+            active: !leftLobbyVal
+        };
+    });
+}
+
+function rankWordRushRoster(roster) {
+    return [...roster].sort((a, b) => {
+        if (a.won !== b.won) return a.won ? -1 : 1;
+        if (a.won && b.won) {
+            if (a.attempts !== b.attempts) return a.attempts - b.attempts;
+            return (a.finishedAt || Infinity) - (b.finishedAt || Infinity);
+        }
+        if (a.finished !== b.finished) return a.finished ? -1 : 1;
+        if (a.finished && b.finished) {
+            return (a.finishedAt || Infinity) - (b.finishedAt || Infinity);
+        }
+        if (a.leftLobby !== b.leftLobby) return a.leftLobby ? 1 : -1;
+        return (a.joinedAt || 0) - (b.joinedAt || 0);
+    });
+}
+
+async function checkAndFinalizeWordleIfComplete(chatId, gameId, gameData) {
+    if (!chatId || !gameId || !gameData) return false;
+    if (gameData.status === 'finished') return true;
+    const roster = getMergedGameRoster(gameData);
+    const timerExpired = Boolean(gameData.endTime && window.getServerTime() >= gameData.endTime);
+    const allResolved = roster.length > 0 && roster.every(p => p.finished || p.leftLobby);
+    if (!allResolved && !timerExpired) return false;
+
+    const gameRef = ref(db, `games/${chatId}/${gameId}`);
+    try {
+        await runTransaction(gameRef, (current) => {
+            if (!current || current.status === 'finished') return current;
+            current.status = 'finished';
+            current.finishedAt = window.getServerTime();
+            return current;
+        });
+        if (gameData.inviteMsgId) {
+            update(ref(db, `messages/${chatId}/${gameData.inviteMsgId}`), { expired: true }).catch(() => {});
+        }
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
 // --- GAME LOGIC ---
 async function startGame(gameId, chatId = activeGameChatId || currentChatId) {
     if (!chatId || !gameId) {
@@ -1200,6 +1315,7 @@ async function startGame(gameId, chatId = activeGameChatId || currentChatId) {
         }
 
         const now = window.getServerTime();
+        const lockedPlayers = buildLockedPlayersSnapshot(gData.players || {});
 
         if (lobbyType === 'doodle') {
             let rounds = 3;
@@ -1219,6 +1335,8 @@ async function startGame(gameId, chatId = activeGameChatId || currentChatId) {
                 status: 'choosing',
                 type: 'doodle',
                 gameType: 'Doodle Dash',
+                rosterLocked: true,
+                lockedPlayers,
                 startTime: now,
                 startedAt: now,
                 endTime: now + durationMs,
@@ -1242,6 +1360,8 @@ async function startGame(gameId, chatId = activeGameChatId || currentChatId) {
                 status: 'playing',
                 type: 'wordle',
                 gameType: 'Word Rush',
+                rosterLocked: true,
+                lockedPlayers,
                 targetWord: targetWord,
                 startTime: now,
                 startedAt: now,
@@ -1255,6 +1375,8 @@ async function startGame(gameId, chatId = activeGameChatId || currentChatId) {
                 status: 'playing',
                 type: 'flags',
                 gameType: 'World Flags',
+                rosterLocked: true,
+                lockedPlayers,
                 duration: duration,
                 startTime: now,
                 startedAt: now,
@@ -1282,6 +1404,7 @@ async function setupGameLobby(gameType = 'flags', existingGameId = null) {
         clearTimeout(podiumCloseTimeout);
         podiumCloseTimeout = null;
     }
+    cleanupPodiumLiveListener();
     if (lobbyGameUnsub) {
         lobbyGameUnsub();
         lobbyGameUnsub = null;
@@ -1340,11 +1463,33 @@ async function setupGameLobby(gameType = 'flags', existingGameId = null) {
             }
 
             if (gameData && gameData.status === 'finished') {
-                showNotification("This game has already finished!", "info");
+                openMatchPodiumView(gameId, chatId, gameData);
                 return;
             }
 
-            if (gameData && gameData.status !== 'lobby') {
+            if (gameData && (gameData.rosterLocked || gameData.status !== 'lobby')) {
+                const lockedMap = gameData.lockedPlayers || gameData.players || {};
+                const myLocked = lockedMap[myUid];
+                const myPlayer = gameData.players?.[myUid];
+                const myResult = gameData.results?.[myUid];
+                const isInLocked = Boolean(myLocked || myPlayer || myResult);
+
+                if (!isInLocked) {
+                    showNotification("This game has already started and the roster is locked.", "error");
+                    return;
+                }
+
+                const hasFinished = Boolean(myResult?.finished || myPlayer?.finished || myPlayer?.finishedAt || myLocked?.finished);
+                if (hasFinished) {
+                    openMatchPodiumView(gameId, chatId, gameData);
+                    return;
+                }
+
+                if (myPlayer?.leftLobby || myLocked?.leftLobby) {
+                    showNotification("You already left this match.", "info");
+                    return;
+                }
+
                 showNotification("This game is already in progress!", "error");
                 return;
             }
@@ -1373,6 +1518,8 @@ async function setupGameLobby(gameType = 'flags', existingGameId = null) {
         if (fgm) openAnimatedModal(fgm);
 
         // If creator, setup initial game state under games/${chatId}/${gameId} and send invite message
+        const myAvatar = window.currentUserData?.profilePic || '';
+        const myNameplate = window.currentUserData?.nameplate || null;
         if (isCreator) {
             await set(gameRef, {
                 gameId: gameId,
@@ -1382,12 +1529,19 @@ async function setupGameLobby(gameType = 'flags', existingGameId = null) {
                 hostId: myUid,
                 creator: myUid,
                 status: 'lobby',
+                rosterLocked: false,
                 players: {
                     [myUid]: {
+                        uid: myUid,
+                        username: myName,
                         name: myName,
+                        avatar: myAvatar,
+                        nameplate: myNameplate,
                         gold: 0,
                         score: 0,
-                        joinedAt: serverTimestamp()
+                        joinedAt: serverTimestamp(),
+                        leftLobby: false,
+                        active: true
                     }
                 },
                 createdAt: Date.now()
@@ -1422,10 +1576,16 @@ async function setupGameLobby(gameType = 'flags', existingGameId = null) {
         const playerRef = ref(db, `games/${chatId}/${gameId}/players/${myUid}`);
         activeLobbyPlayerRef = playerRef;
         await update(playerRef, {
+            uid: myUid,
+            username: myName,
             name: myName,
+            avatar: myAvatar,
+            nameplate: myNameplate,
             gold: 0,
             score: 0,
-            joinedAt: serverTimestamp()
+            joinedAt: serverTimestamp(),
+            leftLobby: false,
+            active: true
         });
         await update(gameRef, { emptySince: null });
         onDisconnect(playerRef).remove();
@@ -1445,6 +1605,8 @@ async function setupGameLobby(gameType = 'flags', existingGameId = null) {
                 gameStartedLocally = true;
                 activeGameId = gameId;
                 activeGameChatId = chatId;
+                try { await onDisconnect(playerRef).cancel(); } catch (_) {}
+                if (activeLobbyPlayerRef === playerRef) activeLobbyPlayerRef = null;
                 if (lobbyGameUnsub) {
                     lobbyGameUnsub();
                     lobbyGameUnsub = null;
@@ -1622,12 +1784,30 @@ window.closeFlagsGame = function(force = false) {
     window.confirmCloseActiveGame(isActive, async () => {
         const chatId = activeGameChatId;
         const gameId = activeGameId;
+        cleanupPodiumLiveListener();
         performCloseFlagsGame();
         if (isActive && chatId && gameId && auth.currentUser) {
+            const myUid = auth.currentUser.uid;
             try {
-                const pRef = ref(db, `games/${chatId}/${gameId}/players/${auth.currentUser.uid}`);
+                const pRef = ref(db, `games/${chatId}/${gameId}/players/${myUid}`);
                 await onDisconnect(pRef).cancel().catch(() => {});
-                await remove(pRef);
+                const leaveUpdates = {};
+                leaveUpdates[`games/${chatId}/${gameId}/players/${myUid}/leftLobby`] = true;
+                leaveUpdates[`games/${chatId}/${gameId}/players/${myUid}/active`] = false;
+                leaveUpdates[`games/${chatId}/${gameId}/lockedPlayers/${myUid}/leftLobby`] = true;
+                leaveUpdates[`games/${chatId}/${gameId}/lockedPlayers/${myUid}/active`] = false;
+                await update(ref(db), leaveUpdates);
+                const gSnap = await get(ref(db, `games/${chatId}/${gameId}`));
+                const gVal = gSnap.val();
+                if (gVal && gVal.status !== 'finished') {
+                    const roster = getMergedGameRoster(gVal);
+                    if (roster.length > 0 && roster.every(p => p.leftLobby)) {
+                        await update(ref(db, `games/${chatId}/${gameId}`), { status: 'finished', finishedAt: window.getServerTime() });
+                        if (gVal.inviteMsgId) {
+                            update(ref(db, `messages/${chatId}/${gVal.inviteMsgId}`), { expired: true }).catch(() => {});
+                        }
+                    }
+                }
             } catch (_) {}
         }
     });
@@ -1713,8 +1893,7 @@ function startLocalGameUI(gameData, gameId = activeGameId, chatId = activeGameCh
             const flagsUi = document.getElementById('flags-game-ui');
             if (flagsUi) flagsUi.style.pointerEvents = 'none'; // Lock inputs instantly
             gameStartedLocally = false;
-            showPodium(null, gameId, chatId);
-            renderFlagsEndStats(currentData);
+            openMatchPodiumView(gameId, chatId, currentData);
             schedulePodiumCleanup(gameId, chatId);
             return; // Halt further game logic
         }
@@ -1738,11 +1917,11 @@ function startLocalGameUI(gameData, gameId = activeGameId, chatId = activeGameCh
 
         document.getElementById('flags-score-display').innerText = `$${formatMoney(currentScore)}`;
 
-        // Update leaderboard
-        const players = currentData.players || {};
+        // Update leaderboard using merged locked roster
+        const mergedRoster = getMergedGameRoster(currentData);
         const leader = document.getElementById('leaderboard-content');
         if (leader) {
-            leader.innerHTML = Object.values(players)
+            leader.innerHTML = mergedRoster
                 .sort((a, b) => (b.gold || 0) - (a.gold || 0))
                 .map(p => `<div><strong>${escapeHTML(getPlayerDisplayName(p))}</strong>: $${formatMoney(p.gold || 0)}</div>`)
                 .join('');
@@ -1756,32 +1935,211 @@ function schedulePodiumCleanup(gameId = activeGameId, chatId = activeGameChatId 
         podiumCloseTimeout = null;
         const screen = document.getElementById('flag-game-screen');
         if (screen && screen.style.display !== 'none') {
+            cleanupPodiumLiveListener();
             closeAnimatedModal(screen);
-        }
-        if (chatId && gameId) {
-            get(ref(db, `games/${chatId}/${gameId}`)).then(snap => {
-                if (snap.exists() && snap.val().status === 'finished') {
-                    remove(ref(db, `games/${chatId}/${gameId}`));
-                }
-            });
         }
     }, 5 * 60 * 1000); // 5 minutes
 }
 
+function renderPodiumFromGameData(gameData, gameId, chatId) {
+    const podiumArea = document.getElementById('podium-area');
+    const podiumList = document.getElementById('podium-list');
+    const titleTextEl = document.getElementById('podium-title-text');
+    const subtitleEl = document.getElementById('podium-subtitle');
+    const endScreen = document.getElementById('flags-end-screen');
+    if (!podiumArea || !podiumList || !gameData) return;
+
+    const gType = normalizeGameTypeKey(gameData.type || gameData.gameType);
+    const isFinished = gameData.status === 'finished';
+
+    if (titleTextEl) {
+        titleTextEl.innerText = isFinished ? 'FINAL STANDINGS' : 'LIVE STANDINGS';
+    }
+    if (subtitleEl) {
+        if (isFinished) {
+            subtitleEl.style.display = 'none';
+            subtitleEl.innerText = '';
+        } else {
+            subtitleEl.style.display = 'block';
+            subtitleEl.innerText = 'Waiting for other players to finish...';
+        }
+    }
+
+    const roster = getMergedGameRoster(gameData);
+    let sorted = [];
+    if (gType === 'wordle') {
+        sorted = rankWordRushRoster(roster);
+    } else if (gType === 'doodle') {
+        sorted = [...roster].sort((a, b) => (b.score || 0) - (a.score || 0));
+    } else {
+        sorted = [...roster].sort((a, b) => (b.gold || 0) - (a.gold || 0));
+    }
+
+    podiumList.innerHTML = sorted.map((p, i) => {
+        let medal = '';
+        if (i === 0) medal = "\u{1F947}";
+        else if (i === 1) medal = "\u{1F948}";
+        else if (i === 2) medal = "\u{1F949}";
+        else medal = `${i + 1}th`;
+
+        let scoreHtml = '';
+        if (gType === 'wordle') {
+            if (p.won) {
+                scoreHtml = `${p.attempts || 0}/6 \u{2B50}`;
+            } else if (p.finished) {
+                scoreHtml = 'X/6';
+            } else if (p.leftLobby) {
+                scoreHtml = 'Left';
+            } else {
+                scoreHtml = '<span class="podium-playing-badge">Playing...</span>';
+            }
+        } else if (gType === 'doodle') {
+            const pts = `${p.score || 0} Pts${(isFinished && i === 0 && (p.score || 0) > 0) ? ' \u{1F3C6}' : ''}`;
+            scoreHtml = (!isFinished && !p.leftLobby)
+                ? `${pts} <span class="podium-playing-badge">Playing...</span>`
+                : pts;
+        } else {
+            const goldStr = `$${formatMoney(p.gold || 0)}`;
+            scoreHtml = (!isFinished && !p.leftLobby)
+                ? `${goldStr} <span class="podium-playing-badge">Playing...</span>`
+                : goldStr;
+        }
+
+        return `
+            <div class="podium-card ${i < 3 ? 'top-three' : ''}">
+                <span style="font-weight: 800; font-size: 18px;">${medal} ${escapeHTML(getPlayerDisplayName(p))}</span>
+                <span class="podium-gold">${scoreHtml}</span>
+            </div>
+        `;
+    }).join('');
+
+    if (endScreen) {
+        endScreen.innerHTML = '';
+        if (gType === 'flags' && isFinished) {
+            endScreen.style.display = 'block';
+            renderFlagsEndStats(gameData);
+        } else {
+            endScreen.style.display = 'none';
+        }
+    }
+
+    if (window.twemoji) twemoji.parse(podiumList);
+}
+
+async function openMatchPodiumView(gameId, chatId = activeGameChatId || currentChatId, initialGameData = null) {
+    if (!chatId || !gameId) return;
+
+    let initial = initialGameData;
+    if (!initial) {
+        try {
+            const snap = await get(ref(db, `games/${chatId}/${gameId}`));
+            initial = snap.val();
+        } catch (_) {}
+    }
+    if (!initial) {
+        showNotification("Match results are no longer available.", "info");
+        return;
+    }
+
+    const gType = normalizeGameTypeKey(initial.type || initial.gameType);
+    if (gType === 'spy' && initial.status === 'finished') {
+        if (typeof window.openSpyGame === 'function') {
+            window.openSpyGame(gameId, chatId);
+        }
+        return;
+    }
+
+    closeAnimatedModal(document.getElementById('flag-game-lobby-modal'));
+    closeAnimatedModal(document.getElementById('wordle-game-screen'));
+    closeAnimatedModal(document.getElementById('doodle-game-screen'));
+    cleanupPodiumLiveListener();
+
+    activeGameId = gameId;
+    activeGameChatId = chatId;
+    activeFlagGameStatus = initial.status || 'finished';
+    gameStartedLocally = false;
+
+    const screen = document.getElementById('flag-game-screen');
+    const flagsUi = document.getElementById('flags-game-ui');
+    if (flagsUi) {
+        flagsUi.style.display = 'flex';
+        flagsUi.style.pointerEvents = 'auto';
+    }
+    if (screen && (screen.style.display === 'none' || !screen.style.display)) {
+        openAnimatedModal(screen);
+    }
+
+    const timerEl = document.getElementById('game-timer');
+    if (timerEl) timerEl.style.display = 'none';
+    const flagsTimerEl = document.getElementById('flags-timer');
+    if (flagsTimerEl) flagsTimerEl.style.display = 'none';
+    const qArea = document.getElementById('question-area');
+    if (qArea) qArea.style.display = 'none';
+    const cArea = document.getElementById('chest-area');
+    if (cArea) cArea.style.display = 'none';
+    const lbArea = document.getElementById('game-leaderboard');
+    if (lbArea) lbArea.style.display = 'none';
+    const podiumArea = document.getElementById('podium-area');
+    if (podiumArea) podiumArea.style.display = 'flex';
+
+    renderPodiumFromGameData(initial, gameId, chatId);
+
+    const closeHandler = () => {
+        if (podiumCloseTimeout) {
+            clearTimeout(podiumCloseTimeout);
+            podiumCloseTimeout = null;
+        }
+        cleanupPodiumLiveListener();
+        if (flagsGameUnsub) {
+            flagsGameUnsub();
+            flagsGameUnsub = null;
+        }
+        if (window.flagsGameInterval) {
+            clearInterval(window.flagsGameInterval);
+            window.flagsGameInterval = null;
+        }
+        if (flagsUi) flagsUi.style.pointerEvents = 'auto';
+        closeAnimatedModal(document.getElementById('flag-game-screen'));
+    };
+
+    const closePodiumBtn = document.getElementById('close-podium-btn');
+    if (closePodiumBtn) closePodiumBtn.onclick = closeHandler;
+
+    podiumLiveUnsub = onValue(ref(db, `games/${chatId}/${gameId}`), (snap) => {
+        const fresh = snap.val();
+        if (!fresh) return;
+        activeFlagGameStatus = fresh.status;
+        renderPodiumFromGameData(fresh, gameId, chatId);
+        if (fresh.status === 'finished') {
+            schedulePodiumCleanup(gameId, chatId);
+        }
+    });
+}
+window.openMatchPodiumView = openMatchPodiumView;
+
 async function showPodium(customPlayers = null, gameId = activeGameId, chatId = activeGameChatId || currentChatId) {
     const screen = document.getElementById('flag-game-screen');
+    const flagsUi = document.getElementById('flags-game-ui');
+    if (flagsUi) {
+        flagsUi.style.display = 'flex';
+        flagsUi.style.pointerEvents = 'auto';
+    }
     if (screen && (screen.style.display === 'none' || !screen.style.display)) {
         openAnimatedModal(screen);
     }
     const timerEl = document.getElementById('game-timer');
     if (timerEl) timerEl.style.display = 'none';
     const flagsTimerEl = document.getElementById('flags-timer');
-    if (flagsTimerEl) flagsTimerEl.style.display = customPlayers ? 'none' : 'block';
+    if (flagsTimerEl) flagsTimerEl.style.display = 'none';
     document.getElementById('question-area').style.display = 'none';
     document.getElementById('chest-area').style.display = 'none';
     document.getElementById('game-leaderboard').style.display = 'none';
     const podiumArea = document.getElementById('podium-area');
     const podiumList = document.getElementById('podium-list');
+    const titleTextEl = document.getElementById('podium-title-text');
+    const subtitleEl = document.getElementById('podium-subtitle');
+    if (titleTextEl) titleTextEl.innerText = 'FINAL STANDINGS';
+    if (subtitleEl) subtitleEl.style.display = 'none';
     podiumArea.style.display = 'flex';
 
     let sorted;
@@ -1791,8 +2149,7 @@ async function showPodium(customPlayers = null, gameId = activeGameId, chatId = 
     } else if (chatId && gameId) {
         const snap = await get(ref(db, `games/${chatId}/${gameId}`));
         const gameData = snap.val() || {};
-        const players = gameData.players || {};
-        sorted = Object.values(players).sort((a, b) => (b.gold || 0) - (a.gold || 0));
+        sorted = getMergedGameRoster(gameData).sort((a, b) => (b.gold || 0) - (a.gold || 0));
         renderFlagsEndStats(gameData);
     } else {
         sorted = [];
@@ -1806,7 +2163,7 @@ async function showPodium(customPlayers = null, gameId = activeGameId, chatId = 
         else medal = `${i + 1}th`;
 
         const scoreLabel = isWordle
-            ? (p.scoreLabel || (p.won ? `${p.attempts || 0}/6 \u{2B50}` : 'X/6'))
+            ? (p.scoreLabel || (p.won ? `${p.attempts || 0}/6 \u{2B50}` : (p.finished ? 'X/6' : 'Left')))
             : `$${formatMoney(p.gold || 0)}`;
 
         return `
@@ -1824,6 +2181,7 @@ async function showPodium(customPlayers = null, gameId = activeGameId, chatId = 
                 clearTimeout(podiumCloseTimeout);
                 podiumCloseTimeout = null;
             }
+            cleanupPodiumLiveListener();
             if (flagsGameUnsub) {
                 flagsGameUnsub();
                 flagsGameUnsub = null;
@@ -1832,7 +2190,6 @@ async function showPodium(customPlayers = null, gameId = activeGameId, chatId = 
                 clearInterval(window.flagsGameInterval);
                 window.flagsGameInterval = null;
             }
-            const flagsUi = document.getElementById('flags-game-ui');
             if (flagsUi) flagsUi.style.pointerEvents = 'auto';
             closeAnimatedModal(document.getElementById('flag-game-screen'));
         };
@@ -2030,7 +2387,8 @@ function startWordleGame(gameData, gameId = activeGameId, chatId = activeGameCha
     const closeBtn = document.getElementById('close-wordle-btn');
     if (closeBtn) {
         closeBtn.onclick = () => {
-            const isActive = Boolean(!wordleFinished && gameStartedLocally);
+            const wasFinished = wordleFinished;
+            const isActive = Boolean(!wasFinished && gameStartedLocally);
             window.confirmCloseActiveGame(isActive, async () => {
                 if (wordleGameUnsub) {
                     wordleGameUnsub();
@@ -2043,11 +2401,23 @@ function startWordleGame(gameData, gameId = activeGameId, chatId = activeGameCha
                     const myUid = auth.currentUser.uid;
                     const pRef = ref(db, `games/${chatId}/${gameId}/players/${myUid}`);
                     try { await onDisconnect(pRef).cancel(); } catch (_) {}
-                    await remove(pRef);
-                    const pSnap = await get(ref(db, `games/${chatId}/${gameId}/players`));
-                    if (!pSnap.exists() || Object.keys(pSnap.val()).length === 0) {
-                        await update(ref(db, `games/${chatId}/${gameId}`), { emptySince: serverTimestamp() });
-                    }
+                    try {
+                        const leaveUpdates = {};
+                        leaveUpdates[`games/${chatId}/${gameId}/players/${myUid}/leftLobby`] = true;
+                        leaveUpdates[`games/${chatId}/${gameId}/players/${myUid}/active`] = false;
+                        leaveUpdates[`games/${chatId}/${gameId}/lockedPlayers/${myUid}/leftLobby`] = true;
+                        leaveUpdates[`games/${chatId}/${gameId}/lockedPlayers/${myUid}/active`] = false;
+                        if (wasFinished) {
+                            leaveUpdates[`games/${chatId}/${gameId}/results/${myUid}/leftLobby`] = true;
+                        }
+                        await update(ref(db), leaveUpdates);
+                        if (!wasFinished) {
+                            const freshSnap = await get(ref(db, `games/${chatId}/${gameId}`));
+                            if (freshSnap.exists()) {
+                                await checkAndFinalizeWordleIfComplete(chatId, gameId, freshSnap.val());
+                            }
+                        }
+                    } catch (_) {}
                 }
             });
         };
@@ -2132,19 +2502,40 @@ async function submitWordleGuess() {
 
         const won = correctCount === 5;
         const lost = guessHistory.length === 6;
-        if (won || lost) {
+        const finished = won || lost;
+        if (finished) {
             wordleFinished = true;
         }
 
-        // Sync progress
+        // Sync progress across players, lockedPlayers & results so leaving never erases match results
         const targetChatId = activeGameChatId || currentChatId;
         if (targetChatId && activeGameId && auth.currentUser) {
-            const myRef = ref(db, `games/${targetChatId}/${activeGameId}/players/${auth.currentUser.uid}`);
-            await update(myRef, {
+            const myUid = auth.currentUser.uid;
+            const nowTs = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+            const scoreVal = won ? (7 - guessHistory.length) * 100 : 0;
+            const syncUpdates = {};
+            const basePath = `games/${targetChatId}/${activeGameId}`;
+            const writeFields = {
                 attempts: guessHistory.length,
+                guesses: guessHistory.length,
                 won: won,
-                finishedAt: (won || lost) ? Date.now() : null
+                solved: won,
+                finished: finished,
+                finishedAt: finished ? nowTs : null,
+                score: scoreVal
+            };
+            Object.entries(writeFields).forEach(([k, v]) => {
+                syncUpdates[`${basePath}/players/${myUid}/${k}`] = v;
+                syncUpdates[`${basePath}/lockedPlayers/${myUid}/${k}`] = v;
+                if (finished) {
+                    syncUpdates[`${basePath}/results/${myUid}/${k}`] = v;
+                }
             });
+            if (finished) {
+                syncUpdates[`${basePath}/results/${myUid}/uid`] = myUid;
+                syncUpdates[`${basePath}/results/${myUid}/username`] = getPlayerDisplayName(window.currentUserData || { name: window.currentUsername });
+            }
+            await update(ref(db), syncUpdates);
         }
 
         if (won) showNotification("You guessed it! Waiting for others...", "success");
@@ -2171,42 +2562,36 @@ function listenToWordleProgress(gameId = activeGameId, chatId = activeGameChatId
         wordleGameUnsub = null;
     }
     const gameRef = ref(db, `games/${chatId}/${gameId}`);
-    wordleGameUnsub = onValue(gameRef, (snap) => {
+    wordleGameUnsub = onValue(gameRef, async (snap) => {
         const data = snap.val();
-        if (!data || data.status === 'finished') return;
+        if (!data) return;
 
-        const players = Object.values(data.players || {});
+        const roster = getMergedGameRoster(data);
         const statusDiv = document.getElementById('wordle-opponent-status');
         if (statusDiv) {
-            statusDiv.innerHTML = players.map(p =>
-                `<div style="font-size:12px; padding:4px 8px; border-radius:12px; background:${p.finishedAt ? (p.won ? '#4caf50' : '#f44336') : 'rgba(255,255,255,0.1)'}">
-                    ${escapeHTML(getPlayerDisplayName(p).split(' ')[0])}: ${p.attempts || 0}/6
+            statusDiv.innerHTML = roster.map(p =>
+                `<div style="font-size:12px; padding:4px 8px; border-radius:12px; background:${p.finished ? (p.won ? '#4caf50' : '#f44336') : (p.leftLobby ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.1)')}">
+                    ${escapeHTML(getPlayerDisplayName(p).split(' ')[0])}: ${p.finished ? `${p.attempts || 0}/6` : (p.leftLobby ? 'Left' : `${p.attempts || 0}/6`)}
                 </div>`
             ).join('');
         }
 
-        // Check if ALL active players have finished
-        const allFinished = players.length > 0 && players.every(p => p.finishedAt);
-        if (allFinished && data.status !== 'finished') {
+        if (data.status === 'finished') {
             if (wordleGameUnsub) {
                 wordleGameUnsub();
                 wordleGameUnsub = null;
             }
             gameStartedLocally = false;
-            // Rank: Winners first (sorted by fewest attempts, then fastest time), then losers
-            players.sort((a, b) => {
-                if (a.won !== b.won) return a.won ? -1 : 1;
-                if (a.attempts !== b.attempts) return a.attempts - b.attempts;
-                return a.finishedAt - b.finishedAt;
-            });
-
-            update(gameRef, { status: 'finished' });
-            if (data.inviteMsgId) {
-                update(ref(db, `messages/${chatId}/${data.inviteMsgId}`), { expired: true });
-            }
             closeAnimatedModal(document.getElementById('wordle-game-screen'));
-            showPodium(players, gameId, chatId); // Hook into existing podium UI
+            openMatchPodiumView(gameId, chatId, data);
             schedulePodiumCleanup(gameId, chatId);
+            return;
+        }
+
+        // Check if ALL locked players have finished or left without finishing
+        const allResolved = roster.length > 0 && roster.every(p => p.finished || p.leftLobby);
+        if (allResolved && data.status !== 'finished') {
+            await checkAndFinalizeWordleIfComplete(chatId, gameId, data);
         }
     });
 }
@@ -2640,11 +3025,28 @@ function startDoodleGame(gameData, gameId = activeGameId, chatId = activeGameCha
                 if (chatId && gameId && auth.currentUser) {
                     const pRef = ref(db, `games/${chatId}/${gameId}/players/${myUid}`);
                     try { await onDisconnect(pRef).cancel(); } catch (_) {}
-                    await remove(pRef);
-                    const pSnap = await get(ref(db, `games/${chatId}/${gameId}/players`));
-                    if (!pSnap.exists() || Object.keys(pSnap.val()).length === 0) {
-                        await update(ref(db, `games/${chatId}/${gameId}`), { emptySince: serverTimestamp() });
-                    }
+                    try {
+                        const leaveUpdates = {};
+                        leaveUpdates[`games/${chatId}/${gameId}/players/${myUid}/leftLobby`] = true;
+                        leaveUpdates[`games/${chatId}/${gameId}/players/${myUid}/active`] = false;
+                        leaveUpdates[`games/${chatId}/${gameId}/lockedPlayers/${myUid}/leftLobby`] = true;
+                        leaveUpdates[`games/${chatId}/${gameId}/lockedPlayers/${myUid}/active`] = false;
+                        await update(ref(db), leaveUpdates);
+                        const freshSnap = await get(ref(db, `games/${chatId}/${gameId}`));
+                        const fresh = freshSnap.val();
+                        if (fresh && fresh.status !== 'finished') {
+                            const activeRoster = getMergedGameRoster(fresh).filter(p => !p.leftLobby);
+                            const currentDrawerUid = fresh.drawer || fresh.drawerUid;
+                            if (activeRoster.length < 2) {
+                                await update(ref(db, `games/${chatId}/${gameId}`), {
+                                    status: 'finished',
+                                    finishedAt: window.getServerTime()
+                                });
+                            } else if (currentDrawerUid === myUid) {
+                                await window.advanceDoodleTurn(fresh.currentTurnIndex, { reason: 'drawer_left' });
+                            }
+                        }
+                    } catch (_) {}
                 }
             });
         };
@@ -2745,14 +3147,7 @@ function startDoodleGame(gameData, gameId = activeGameId, chatId = activeGameCha
                 await update(ref(db, `messages/${chatId}/${freshData.inviteMsgId}`), { expired: true });
             }
 
-            const players = Object.values(freshData.players || {}).map(p => (typeof p === 'object' ? { ...p } : { name: String(p), score: 0 }));
-            players.sort((a, b) => (b.score || 0) - (a.score || 0));
-            players.forEach((p, i) => {
-                p.won = (i === 0 && (p.score || 0) > 0);
-                p.attempts = `${p.score || 0} Pts`;
-                p.scoreLabel = `${p.score || 0} Pts${p.won ? ' \u{1F3C6}' : ''}`;
-            });
-            showPodium(players, gameId, chatId);
+            openMatchPodiumView(gameId, chatId, freshData);
             schedulePodiumCleanup(gameId, chatId);
         } else if (freshData.status !== currentDoodleStatus || freshData.currentTurnIndex !== currentDoodleTurn) {
             startDoodleGame(freshData, gameId, chatId);
@@ -2818,20 +3213,44 @@ window.advanceDoodleTurn = async (arg1 = null, options = {}) => {
         let nextIdx = (g.currentTurnIndex ?? 0) + 1;
         let nextRound = g.currentRound || 1;
         const order = g.turnOrder || [];
-
-        // Check if everyone has drawn this round
-        if (nextIdx >= order.length) {
-            nextIdx = 0;
-            nextRound++;
-        }
+        const isUidActive = (uid) => {
+            if (!uid) return false;
+            if (g.players?.[uid]?.leftLobby || g.lockedPlayers?.[uid]?.leftLobby) return false;
+            return Boolean(g.players?.[uid] || g.lockedPlayers?.[uid]);
+        };
+        const activeCount = order.filter(isUidActive).length;
 
         const advanceAt = Date.now();
         const advanceReason = options.reason || null;
+
+        if (activeCount < 2) {
+            await update(gameRef, {
+                status: 'finished',
+                finishedAt: window.getServerTime(),
+                guessedPlayers: null,
+                lastAdvanceReason: advanceReason,
+                lastAdvanceAt: advanceAt
+            });
+            return;
+        }
+
+        let safety = 0;
+        while (safety < order.length * 2) {
+            if (nextIdx >= order.length) {
+                nextIdx = 0;
+                nextRound++;
+            }
+            if (nextRound > (g.maxRounds || 1)) break;
+            if (isUidActive(order[nextIdx])) break;
+            nextIdx++;
+            safety++;
+        }
 
         // Check Game Over
         if (nextRound > (g.maxRounds || 1)) {
             await update(gameRef, {
                 status: 'finished',
+                finishedAt: window.getServerTime(),
                 guessedPlayers: null,
                 lastAdvanceReason: advanceReason,
                 lastAdvanceAt: advanceAt
@@ -2931,7 +3350,7 @@ window.submitDoodleGuess = async () => {
             const freshGameData = freshSnap.val();
             if (!freshGameData) return;
 
-            const allPlayers = Object.keys(freshGameData.players || {});
+            const allPlayers = Object.keys(freshGameData.players || {}).filter(uid => !freshGameData.players?.[uid]?.leftLobby && !freshGameData.lockedPlayers?.[uid]?.leftLobby);
             const activeDrawerId = freshGameData.drawer || freshGameData.drawerUid || drawerId;
             const nonDrawers = allPlayers.filter(uid => uid !== activeDrawerId);
             const guessedUids = Object.keys(freshGameData.guessedPlayers || {});
@@ -3080,11 +3499,14 @@ window.startSpyGame = async function(chatId, gameId) {
     const spyUid = playerUids[Math.floor(Math.random() * playerUids.length)];
     const picked = SPY_WORDS[Math.floor(Math.random() * SPY_WORDS.length)];
     const turnOrder = shuffleSpyArray(playerUids);
+    const lockedPlayers = buildLockedPlayersSnapshot(players);
 
     await update(gameRef, {
         status: 'reveal',
         type: 'spy',
         gameType: 'Spy',
+        rosterLocked: true,
+        lockedPlayers: lockedPlayers,
         spyUid: spyUid,
         secretCategory: picked.category,
         secretWord: picked.word,
@@ -3227,7 +3649,7 @@ function renderSpyStage(gameData) {
         }
     } else if (status === 'voting') {
         const myVote = votes[myUid] || null;
-        const activePlayers = turnOrder.filter(uid => Boolean(players[uid]));
+        const activePlayers = turnOrder.filter(uid => Boolean(players[uid] && !players[uid].leftLobby && !gameData.lockedPlayers?.[uid]?.leftLobby));
         const voterCount = activePlayers.filter(uid => Boolean(votes[uid])).length;
         const totalVoters = activePlayers.length || turnOrder.length;
 
@@ -3557,7 +3979,12 @@ window.requestCloseSpyGame = function() {
             try {
                 const pRef = ref(db, `games/${chatId}/${gameId}/players/${myUid}`);
                 await onDisconnect(pRef).cancel().catch(() => {});
-                await remove(pRef);
+                const leaveUpdates = {};
+                leaveUpdates[`games/${chatId}/${gameId}/players/${myUid}/leftLobby`] = true;
+                leaveUpdates[`games/${chatId}/${gameId}/players/${myUid}/active`] = false;
+                leaveUpdates[`games/${chatId}/${gameId}/lockedPlayers/${myUid}/leftLobby`] = true;
+                leaveUpdates[`games/${chatId}/${gameId}/lockedPlayers/${myUid}/active`] = false;
+                await update(ref(db), leaveUpdates);
             } catch (_) {}
         }
     });
@@ -3684,7 +4111,7 @@ window.submitSpyVote = async function(targetUid) {
 
         const players = fresh.players || {};
         const order = normalizeSpyList(fresh.turnOrder);
-        const activeVoters = order.filter(uid => Boolean(players[uid]));
+        const activeVoters = order.filter(uid => Boolean(players[uid] && !players[uid].leftLobby && !fresh.lockedPlayers?.[uid]?.leftLobby));
         const requiredVoters = activeVoters.length > 0 ? activeVoters : order;
         const votes = fresh.votes || {};
 
@@ -5196,6 +5623,9 @@ async function applyMute(chatId, targetUid, durationMinutes, reason, currentMemb
 }
 
 // --- Telegram-Style Sticker Collections System (up to 30 stickers per pack) ---
+window.stickerPackPreviewCache = window.stickerPackPreviewCache || new Map();
+let activeStickerUploadProgress = null; // { packId, current, total }
+
 function extractDriveFileIdFromUrl(url) {
     if (!url) return '';
     const s = String(url);
@@ -5211,10 +5641,16 @@ function normalizeStickerPackObj(packId, raw) {
         Object.entries(raw.stickers).forEach(([sid, s]) => {
             if (!s || typeof s !== 'object' || !s.url) return;
             const normUrl = window.toDisplayableDriveImageUrl(s.url);
+            const thumbUrl = window.toDisplayableDriveImageUrl(s.url, 220);
+            const isGif = Boolean(s.isGif || /\.gif(?:[?#]|$)/i.test(s.url));
+            const isAnimated = Boolean(s.isAnimated || isGif);
             stickersMap[sid] = {
                 id: s.id || sid,
                 url: normUrl,
+                thumbUrl,
                 fileId: s.fileId || extractDriveFileIdFromUrl(s.url),
+                isGif,
+                isAnimated,
                 addedAt: Number(s.addedAt || 0),
                 usageCount: Number(s.usageCount || 0)
             };
@@ -5230,6 +5666,16 @@ function normalizeStickerPackObj(packId, raw) {
         usageCount: Math.max(0, Number(raw.usageCount || 0)),
         stickers: stickersMap
     };
+}
+
+function hydrateLazyStickerImages(containerEl) {
+    if (!containerEl) return;
+    containerEl.querySelectorAll('img.stk-lazy-img').forEach(img => {
+        if (img.complete && img.naturalWidth > 0) {
+            img.classList.add('is-loaded');
+            img.parentElement?.classList.add('is-loaded');
+        }
+    });
 }
 
 function getPackStickersList(pack) {
@@ -5251,13 +5697,12 @@ function findPackByStickerId(stickerId) {
 
 function refreshAllOpenStickerViews() {
     if (typeof window.renderStickerCollectionsUI === 'function') {
+        if (document.body.classList.contains('o2-view-stickers')) {
+            window.renderStickerCollectionsUI(document.getElementById('o2-stickers-root'));
+        }
         const colModal = document.getElementById('sticker-collections-modal');
         if (colModal && (colModal.classList.contains('modal-visible') || colModal.style.display === 'flex')) {
             window.renderStickerCollectionsUI(document.getElementById('modal-sticker-collections-root'));
-        }
-        const settingsStickersTab = document.getElementById('premium-tab-stickers');
-        if (settingsStickersTab && settingsStickersTab.style.display !== 'none') {
-            window.renderStickerCollectionsUI(document.getElementById('settings-sticker-collections-root'));
         }
     }
     if (activePickerTab === 'stickers' && document.getElementById('emoji-picker')?.style.display !== 'none') {
@@ -5348,6 +5793,132 @@ async function removePackFromCollection(packId) {
     }
 }
 
+async function isAnimatedWebPFile(file) {
+    if (!file) return false;
+    const isWebp = file.type === 'image/webp' || /\.webp$/i.test(file.name || '');
+    if (!isWebp) return false;
+    try {
+        const buf = new Uint8Array(await file.slice(0, 65536).arrayBuffer());
+        if (buf.length < 16) return false;
+        // Verify RIFF....WEBP header
+        const isRiff = buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46;
+        const isWebpSig = buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50;
+        if (!isRiff || !isWebpSig) return false;
+        // Scan chunks for 'ANIM' (0x41 0x4E 0x49 0x4D)
+        for (let i = 12; i <= buf.length - 4; i++) {
+            if (buf[i] === 0x41 && buf[i + 1] === 0x4E && buf[i + 2] === 0x49 && buf[i + 3] === 0x4D) {
+                return true;
+            }
+        }
+    } catch (_) {}
+    return false;
+}
+
+async function optimizeStickerFileForUpload(file) {
+    if (!file) throw new Error('No file selected.');
+    const fileName = String(file.name || 'sticker');
+    const isGif = file.type === 'image/gif' || /\.gif$/i.test(fileName);
+    const isAnimWebp = !isGif && await isAnimatedWebPFile(file);
+
+    // Keep animated GIF & animated WebP intact so <canvas> never flattens animation
+    if (isGif || isAnimWebp) {
+        if (file.size > 4 * 1024 * 1024) {
+            throw new Error('Animated sticker exceeds 4MB limit.');
+        }
+        return { file, isAnimated: true, isGif };
+    }
+
+    let sourceFile = file;
+    if (fileName.toLowerCase().endsWith('.heic') || fileName.toLowerCase().endsWith('.heif') || file.type === 'image/heic' || file.type === 'image/heif') {
+        if (typeof heic2any === 'function') {
+            const convertedBlob = await heic2any({ blob: file, toType: 'image/png' });
+            const singleBlob = Array.isArray(convertedBlob) ? convertedBlob[0] : convertedBlob;
+            sourceFile = new File([singleBlob], fileName.replace(/\.(heic|heif)$/i, '.png'), { type: 'image/png' });
+        }
+    }
+
+    // Decode image source (preserving transparency & aspect ratio)
+    let imgSource = null;
+    let srcWidth = 0;
+    let srcHeight = 0;
+    let objectUrl = null;
+    try {
+        if (typeof createImageBitmap === 'function') {
+            imgSource = await createImageBitmap(sourceFile);
+            srcWidth = imgSource.width;
+            srcHeight = imgSource.height;
+        } else {
+            objectUrl = URL.createObjectURL(sourceFile);
+            imgSource = await new Promise((resolve, reject) => {
+                const img = new Image();
+                img.onload = () => resolve(img);
+                img.onerror = () => reject(new Error('Could not decode image'));
+                img.src = objectUrl;
+            });
+            srcWidth = imgSource.naturalWidth || imgSource.width;
+            srcHeight = imgSource.naturalHeight || imgSource.height;
+        }
+
+        if (!srcWidth || !srcHeight) {
+            throw new Error('Invalid image dimensions');
+        }
+
+        const MAX_DIM = 320;
+        const scale = Math.min(1, MAX_DIM / Math.max(srcWidth, srcHeight));
+        const targetW = Math.max(1, Math.round(srcWidth * scale));
+        const targetH = Math.max(1, Math.round(srcHeight * scale));
+
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d', { alpha: true });
+        ctx.clearRect(0, 0, targetW, targetH);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(imgSource, 0, 0, targetW, targetH);
+
+        const toBlobPromise = (mime, quality) => new Promise((resolve) => {
+            canvas.toBlob((b) => resolve(b), mime, quality);
+        });
+
+        let outBlob = await toBlobPromise('image/webp', 0.82);
+        let outMime = 'image/webp';
+        let outExt = '.webp';
+        if (!outBlob || outBlob.type !== 'image/webp') {
+            outBlob = await toBlobPromise('image/png');
+            outMime = 'image/png';
+            outExt = '.png';
+        }
+        if (!outBlob) {
+            throw new Error('Image encoding failed');
+        }
+
+        const baseName = fileName.replace(/\.[^.]+$/, '') || 'sticker';
+        const optimizedFile = new File([outBlob], `${baseName}${outExt}`, {
+            type: outMime,
+            lastModified: Date.now()
+        });
+        return { file: optimizedFile, isAnimated: false, isGif: false };
+    } finally {
+        if (imgSource && typeof imgSource.close === 'function') {
+            try { imgSource.close(); } catch (_) {}
+        }
+        if (objectUrl) {
+            try { URL.revokeObjectURL(objectUrl); } catch (_) {}
+        }
+    }
+}
+
+function updateStickerUploadProgressUI(current, total) {
+    document.querySelectorAll('.sticker-upload-progress-text').forEach(el => {
+        el.textContent = `Uploading ${current} / ${total}...`;
+    });
+    const pct = total > 0 ? Math.min(100, Math.round((current / total) * 100)) : 0;
+    document.querySelectorAll('.sticker-upload-progress-fill').forEach(el => {
+        el.style.width = `${pct}%`;
+    });
+}
+
 async function uploadStickersToPack(packId, fileList) {
     if (!auth.currentUser) {
         showNotification("You must be logged in to upload stickers.", "error");
@@ -5379,43 +5950,57 @@ async function uploadStickersToPack(packId, fileList) {
         showNotification(`Only ${remaining} slot${remaining === 1 ? '' : 's'} left in this collection — uploading first ${remaining}.`, "info");
     }
 
-    const allowedTypes = ['image/png', 'image/webp', 'image/gif'];
     let uploadedCount = 0;
-    showNotification(batch.length > 1 ? `Uploading ${batch.length} stickers...` : "Uploading sticker...", "info");
+    activeStickerUploadProgress = { packId, current: 0, total: batch.length };
+    refreshAllOpenStickerViews();
 
-    for (const file of batch) {
-        if (!allowedTypes.includes(file.type)) {
-            showNotification(`${file.name}: Only PNG, WEBP, and GIF are allowed.`, "error");
-            continue;
+    try {
+        for (let idx = 0; idx < batch.length; idx++) {
+            const rawFile = batch[idx];
+            activeStickerUploadProgress = { packId, current: idx + 1, total: batch.length };
+            updateStickerUploadProgressUI(idx + 1, batch.length);
+
+            const isImageCandidate = Boolean(
+                (rawFile.type && rawFile.type.startsWith('image/')) ||
+                /\.(png|jpe?g|webp|gif|avif|bmp|heic|heif|svg)$/i.test(rawFile.name || '')
+            );
+            if (!isImageCandidate) {
+                showNotification(`${rawFile.name}: Unsupported file format.`, "error");
+                continue;
+            }
+
+            try {
+                const { file: optimizedFile, isAnimated, isGif } = await optimizeStickerFileForUpload(rawFile);
+                const driveUrl = await uploadMediaToDrive(optimizedFile, 'stickers');
+                const displayUrl = window.toDisplayableDriveImageUrl(driveUrl);
+                const fileId = extractDriveFileIdFromUrl(driveUrl);
+                const rawKey = push(ref(db, `sticker_packs/${packId}/stickers`)).key;
+                const stickerId = `stk_${String(rawKey).replace(/^-/, '')}`;
+                const stickerObj = {
+                    id: stickerId,
+                    url: displayUrl,
+                    fileId: fileId || '',
+                    isAnimated: Boolean(isAnimated),
+                    isGif: Boolean(isGif),
+                    addedAt: serverTimestamp(),
+                    usageCount: 0
+                };
+                await set(ref(db, `sticker_packs/${packId}/stickers/${stickerId}`), stickerObj);
+                uploadedCount++;
+                // Update progress bar & live grid smoothly after each upload
+                updateStickerUploadProgressUI(idx + 1, batch.length);
+            } catch (err) {
+                console.error("Failed to upload sticker to pack:", err);
+                showNotification(`${rawFile.name}: ${err?.message || 'Upload failed.'}`, "error");
+            }
         }
-        if (file.size > 1 * 1024 * 1024) {
-            showNotification(`${file.name}: Max file size is 1MB.`, "error");
-            continue;
-        }
-        try {
-            const driveUrl = await uploadMediaToDrive(file, 'stickers');
-            const displayUrl = window.toDisplayableDriveImageUrl(driveUrl);
-            const fileId = extractDriveFileIdFromUrl(driveUrl);
-            const rawKey = push(ref(db, `sticker_packs/${packId}/stickers`)).key;
-            const stickerId = `stk_${String(rawKey).replace(/^-/, '')}`;
-            const stickerObj = {
-                id: stickerId,
-                url: displayUrl,
-                fileId: fileId || '',
-                addedAt: serverTimestamp(),
-                usageCount: 0
-            };
-            await set(ref(db, `sticker_packs/${packId}/stickers/${stickerId}`), stickerObj);
-            uploadedCount++;
-        } catch (err) {
-            console.error("Failed to upload sticker to pack:", err);
-            showNotification(`Failed to upload ${file.name}.`, "error");
-        }
+    } finally {
+        activeStickerUploadProgress = null;
+        refreshAllOpenStickerViews();
     }
 
     if (uploadedCount > 0) {
         showNotification(`Added ${uploadedCount} sticker${uploadedCount === 1 ? '' : 's'} to "${pack.name}"!`, "success");
-        refreshAllOpenStickerViews();
     }
 }
 
@@ -5479,7 +6064,7 @@ function triggerStickerUploadToPackFlow(packId) {
     }
     const input = document.createElement('input');
     input.type = 'file';
-    input.accept = 'image/png, image/webp, image/gif';
+    input.accept = 'image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp,image/*';
     input.multiple = true;
     input.onchange = async (e) => {
         if (e.target.files?.length) {
@@ -5540,22 +6125,40 @@ async function openStickerPackPreview(stickerId, explicitPackId = null, fallback
         if (stickers.length === 0) {
             gridElem.innerHTML = '<p style="grid-column:1/-1; text-align:center; opacity:0.65; margin:20px 0;">This collection has no stickers yet.</p>';
         } else {
-            stickers.forEach(s => {
-                const tile = document.createElement('div');
-                tile.className = `sticker-preview-tile ${stickerId && s.id === stickerId ? 'highlighted' : ''}`;
-                tile.innerHTML = `<img src="${escapeHTML(s.url)}" alt="Sticker" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this, '${escapeHTML(s.url)}')">`;
-                tile.onclick = () => {
-                    if (currentChatId && currentChatId !== 'channel_orion_updates') {
-                        currentStickerPickerMessageId = s.id;
-                        currentStickerPickerPackId = pack.id;
-                        currentStickerPickerUrl = s.url;
-                        closeAnimatedModal(modal);
-                        currentPackPreviewId = null;
-                        sendMessage();
-                    }
-                };
-                gridElem.appendChild(tile);
+            const sig = stickers.map(s => `${s.id}:${s.thumbUrl || s.url}`).join('|');
+            const cachedPreview = window.stickerPackPreviewCache.get(pack.id);
+            let tiles = null;
+            if (cachedPreview && cachedPreview.sig === sig) {
+                tiles = cachedPreview.tiles;
+            } else {
+                tiles = stickers.map(s => {
+                    const thumbSrc = s.thumbUrl || window.toDisplayableDriveImageUrl(s.url, 220);
+                    const tile = document.createElement('div');
+                    tile.className = 'sticker-preview-tile';
+                    tile.dataset.stickerId = s.id;
+                    tile.innerHTML = `<img class="stk-lazy-img" src="${escapeHTML(thumbSrc)}" alt="Sticker" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.classList.add('is-loaded');this.parentElement&&this.parentElement.classList.add('is-loaded')" onerror="window.handleDriveImgError(this, '${escapeHTML(s.url)}', 220)">`;
+                    tile.onclick = () => {
+                        if (currentChatId && currentChatId !== 'channel_orion_updates') {
+                            currentStickerPickerMessageId = s.id;
+                            currentStickerPickerPackId = pack.id;
+                            currentStickerPickerUrl = s.url;
+                            closeAnimatedModal(modal);
+                            currentPackPreviewId = null;
+                            sendMessage();
+                        }
+                    };
+                    return tile;
+                });
+                window.stickerPackPreviewCache.set(pack.id, { sig, tiles });
+            }
+
+            const frag = document.createDocumentFragment();
+            tiles.forEach(tile => {
+                tile.classList.toggle('highlighted', Boolean(stickerId && tile.dataset.stickerId === stickerId));
+                frag.appendChild(tile);
             });
+            gridElem.appendChild(frag);
+            hydrateLazyStickerImages(gridElem);
         }
 
         const isInLibrary = window.myStickerPackIds.has(pack.id);
@@ -5854,12 +6457,12 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '1.2.63';
+const CURRENT_APP_VERSION = '1.2.64';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 
 async function updateSettingsVersionDisplay() {
     const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.63';
+    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.64';
 
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
@@ -6152,7 +6755,7 @@ async function checkForUpdates(isManual = false) {
 
         activeOtaManifest = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.63';
+        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.64';
         try {
             if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
                 const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
@@ -7748,9 +8351,12 @@ function startStickersCacheSync(myUid) {
                             stickerId: s.id,
                             packId: pack.id,
                             url: s.url,
+                            thumbUrl: s.thumbUrl || window.toDisplayableDriveImageUrl(s.url, 220),
                             storagePath: s.url,
-                            thumbnailStoragePath: s.url,
+                            thumbnailStoragePath: s.thumbUrl || window.toDisplayableDriveImageUrl(s.url, 220),
                             fileId: s.fileId,
+                            isGif: Boolean(s.isGif),
+                            isAnimated: Boolean(s.isAnimated),
                             addedAt: s.addedAt,
                             usageCount: s.usageCount,
                             originalFileName: pack.name
@@ -8437,6 +9043,7 @@ async function openChat(chatId, title) {
         document.body.classList.add('chat-open');
         document.body.classList.remove('o2-view-friends');
         document.body.classList.remove('o2-view-customization');
+        document.body.classList.remove('o2-view-stickers');
         if (typeof window.setO2RailActive === 'function') window.setO2RailActive('chats');
         closeSidebarDrawer();
         return;
@@ -8481,6 +9088,7 @@ async function openChat(chatId, title) {
     document.body.classList.add('chat-open');
     document.body.classList.remove('o2-view-friends');
     document.body.classList.remove('o2-view-customization');
+    document.body.classList.remove('o2-view-stickers');
     document.body.classList.remove('o2-pins-hidden');
     if (typeof window.setO2RailActive === 'function') window.setO2RailActive('chats');
     // Close members panel if open when switching chats
@@ -8536,6 +9144,7 @@ async function openChat(chatId, title) {
     if (activeGroupMuteOff) { activeGroupMuteOff(); activeGroupMuteOff = null; }
     if (activeGamesListOff) { activeGamesListOff(); activeGamesListOff = null; }
     cleanupLobbyCardListeners();
+    cleanupPodiumLiveListener();
 
     const initialMuteBanner = document.getElementById('group-muted-banner');
     if (initialMuteBanner) initialMuteBanner.style.display = 'none';
@@ -8956,36 +9565,80 @@ async function openChat(chatId, title) {
             }
 
             const now = Date.now();
+            const myUid = auth.currentUser?.uid;
             const openLobbies = [];
+            const liveFinishedMatches = [];
+            const recentFinishedMatches = [];
+
             Object.entries(allGames).forEach(([gId, gData]) => {
                 if (!gData || typeof gData !== 'object') return;
-                if (gData.status !== 'lobby') return;
-                if (gData.emptySince && (now - gData.emptySince > 5 * 60 * 1000)) return;
-                openLobbies.push({ gameId: gId, ...gData });
+                if (gData.status === 'lobby') {
+                    if (gData.emptySince && (now - gData.emptySince > 5 * 60 * 1000)) return;
+                    openLobbies.push({ gameId: gId, ...gData });
+                    return;
+                }
+                const lockedMap = gData.lockedPlayers || gData.players || {};
+                const isInLocked = Boolean(myUid && (lockedMap[myUid] || gData.players?.[myUid] || gData.results?.[myUid]));
+                if (isGameInProgressStatus(gData.status) && isInLocked) {
+                    const myFinished = Boolean(gData.results?.[myUid]?.finished || gData.players?.[myUid]?.finished || gData.players?.[myUid]?.finishedAt || lockedMap[myUid]?.finished);
+                    if (myFinished) {
+                        liveFinishedMatches.push({ gameId: gId, ...gData });
+                    }
+                    return;
+                }
+                if (gData.status === 'finished' && isInLocked) {
+                    const fAt = gData.finishedAt || gData.startedAt || gData.createdAt || 0;
+                    if (!fAt || (now - fAt <= 15 * 60 * 1000)) {
+                        recentFinishedMatches.push({ gameId: gId, ...gData });
+                    }
+                }
             });
 
-            if (openLobbies.length === 0) {
-                banner.style.display = 'none';
-                joinBtn.onclick = null;
-                return;
-            }
-
-            openLobbies.sort((a, b) => {
+            const sortNewest = (a, b) => {
                 const timeDiff = (b.createdAt || 0) - (a.createdAt || 0);
                 if (timeDiff !== 0) return timeDiff;
                 return String(b.gameId).localeCompare(String(a.gameId));
-            });
-
-            const latestLobby = openLobbies[0];
-            const lobbyName = latestLobby.gameType || getGameDisplayTitle(latestLobby.type);
-            const playerCount = Object.keys(latestLobby.players || {}).length;
-
-            textEl.innerText = `ACTIVE LOBBY: ${lobbyName} (${playerCount} in lobby)`;
-            if (window.twemoji) twemoji.parse(textEl);
-            banner.style.display = 'flex';
-            joinBtn.onclick = () => {
-                setupGameLobby(normalizeGameTypeKey(latestLobby.type || lobbyName), latestLobby.gameId);
             };
+
+            if (openLobbies.length > 0) {
+                openLobbies.sort(sortNewest);
+                const latestLobby = openLobbies[0];
+                const lobbyName = latestLobby.gameType || getGameDisplayTitle(latestLobby.type);
+                const playerCount = Object.keys(latestLobby.players || {}).length;
+
+                textEl.innerText = `ACTIVE LOBBY: ${lobbyName} (${playerCount} in lobby)`;
+                if (window.twemoji) twemoji.parse(textEl);
+                joinBtn.innerText = 'Join';
+                banner.style.display = 'flex';
+                joinBtn.onclick = () => {
+                    setupGameLobby(normalizeGameTypeKey(latestLobby.type || lobbyName), latestLobby.gameId);
+                };
+            } else if (liveFinishedMatches.length > 0) {
+                liveFinishedMatches.sort(sortNewest);
+                const match = liveFinishedMatches[0];
+                const lobbyName = match.gameType || getGameDisplayTitle(match.type);
+                textEl.innerText = `LIVE MATCH: ${lobbyName} (You finished!)`;
+                if (window.twemoji) twemoji.parse(textEl);
+                joinBtn.innerText = 'View Podium';
+                banner.style.display = 'flex';
+                joinBtn.onclick = () => {
+                    openMatchPodiumView(match.gameId, chatId, match);
+                };
+            } else if (recentFinishedMatches.length > 0) {
+                recentFinishedMatches.sort(sortNewest);
+                const match = recentFinishedMatches[0];
+                const lobbyName = match.gameType || getGameDisplayTitle(match.type);
+                textEl.innerText = `MATCH FINISHED: ${lobbyName}`;
+                if (window.twemoji) twemoji.parse(textEl);
+                joinBtn.innerText = 'View Podium';
+                banner.style.display = 'flex';
+                joinBtn.onclick = () => {
+                    openMatchPodiumView(match.gameId, chatId, match);
+                };
+            } else {
+                banner.style.display = 'none';
+                joinBtn.onclick = null;
+            }
         }, (err) => {
             console.warn('[Game] Active lobby listener error:', err);
         });
@@ -9501,33 +10154,57 @@ function attachLobbyCardListener(chatId, messageId, gameId, countBadge, joinBtn,
         if (!gameData) {
             countBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('check', 13)}</span><span>Finished</span>`;
             countBadge.dataset.status = 'finished';
+            countBadge.dataset.hasGameNode = '0';
             if (inviteText) inviteText.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('flag', 14)}</span><span>GAME CLOSED</span>`;
             if (joinBtn) {
                 joinBtn.disabled = true;
                 joinBtn.innerText = 'Closed';
                 joinBtn.className = 'glass-btn-secondary';
+                joinBtn.onclick = null;
             }
             return;
         }
 
+        countBadge.dataset.hasGameNode = '1';
         const status = gameData.status || 'lobby';
+        const myUid = auth.currentUser?.uid;
+        const inviteType = normalizeGameTypeKey(gameData.type || gameData.gameType);
+
         if (status === 'finished') {
             countBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('check', 13)}</span><span>Finished</span>`;
             countBadge.dataset.status = 'finished';
             if (inviteText) inviteText.innerHTML = lobbyHeaderText;
             if (joinBtn) {
-                joinBtn.disabled = true;
-                joinBtn.innerText = 'Finished';
+                joinBtn.disabled = false;
+                joinBtn.innerText = 'View Podium';
                 joinBtn.className = 'glass-btn-secondary';
+                joinBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    openMatchPodiumView(gameId, chatId, gameData);
+                };
             }
-        } else if (status === 'playing' || status === 'choosing' || status === 'active' || status === 'reveal' || status === 'clues' || status === 'voting' || status === 'spy_guess') {
+        } else if (isGameInProgressStatus(status)) {
+            const lockedMap = gameData.lockedPlayers || gameData.players || {};
+            const isInLocked = Boolean(myUid && (lockedMap[myUid] || gameData.players?.[myUid] || gameData.results?.[myUid]));
+            const myFinished = Boolean(myUid && (gameData.results?.[myUid]?.finished || gameData.players?.[myUid]?.finished || gameData.players?.[myUid]?.finishedAt || lockedMap[myUid]?.finished));
             countBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('gamepad', 13)}</span><span>In Progress</span>`;
             countBadge.dataset.status = 'playing';
             if (inviteText) inviteText.innerHTML = lobbyHeaderText;
             if (joinBtn) {
-                joinBtn.disabled = true;
-                joinBtn.innerText = 'In Progress';
-                joinBtn.className = 'glass-btn-secondary';
+                if (isInLocked && myFinished) {
+                    joinBtn.disabled = false;
+                    joinBtn.innerText = 'View Live Podium';
+                    joinBtn.className = 'glass-btn-primary';
+                    joinBtn.onclick = (e) => {
+                        e.stopPropagation();
+                        openMatchPodiumView(gameId, chatId, gameData);
+                    };
+                } else {
+                    joinBtn.disabled = true;
+                    joinBtn.innerText = 'In Progress';
+                    joinBtn.className = 'glass-btn-secondary';
+                    joinBtn.onclick = null;
+                }
             }
         } else {
             const playerCount = Object.keys(gameData.players || {}).length;
@@ -9538,6 +10215,9 @@ function attachLobbyCardListener(chatId, messageId, gameId, countBadge, joinBtn,
                 joinBtn.disabled = false;
                 joinBtn.innerText = 'Join Game';
                 joinBtn.className = 'glass-btn-primary';
+                joinBtn.onclick = () => {
+                    setupGameLobby(inviteType, gameId);
+                };
             }
         }
     }, (err) => {
@@ -10050,6 +10730,13 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
 
         if (msgGameId && currentChatId && currentChatId !== 'channel_orion_updates' && countBadge) {
             attachLobbyCardListener(currentChatId, messageId, msgGameId, countBadge, joinBtn, inviteText, lobbyHeaderText);
+            bubble.style.cursor = 'pointer';
+            bubble.onclick = (e) => {
+                if (e.target && e.target.closest && e.target.closest('button')) return;
+                if (joinBtn && !joinBtn.disabled && typeof joinBtn.onclick === 'function') {
+                    joinBtn.onclick(e);
+                }
+            };
         }
     }
 
@@ -10339,15 +11026,17 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
     }
 
     if (msg.expired && (msg.gameInvite || msg.isGameInvite)) {
-        const titleEl = wrap.querySelector('.lobby-invite-title');
-        if (titleEl) titleEl.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('flag', 14)}</span><span>GAME CLOSED</span>`;
         const countBadge = wrap.querySelector('.lobby-player-count');
-        if (countBadge) countBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('check', 13)}</span><span>Finished</span>`;
-        const joinBtn = wrap.querySelector('button');
-        if (joinBtn) {
-            joinBtn.disabled = true;
-            joinBtn.innerText = 'Closed';
-            joinBtn.className = 'glass-btn-secondary';
+        if (countBadge?.dataset.hasGameNode !== '1') {
+            const titleEl = wrap.querySelector('.lobby-invite-title');
+            if (titleEl) titleEl.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('flag', 14)}</span><span>GAME CLOSED</span>`;
+            if (countBadge) countBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('check', 13)}</span><span>Finished</span>`;
+            const joinBtn = wrap.querySelector('button');
+            if (joinBtn) {
+                joinBtn.disabled = true;
+                joinBtn.innerText = 'Closed';
+                joinBtn.className = 'glass-btn-secondary';
+            }
         }
     }
 }
@@ -10765,7 +11454,14 @@ function populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe
     const renderStickerContent = (stickerMeta) => {
         const resolvedRaw = msg.stickerUrl || stickerMeta?.url || stickerMeta?.storagePath || '';
         if (resolvedRaw) {
-            const stickerUrl = window.toDisplayableDriveImageUrl(resolvedRaw);
+            const isAnimatedGif = Boolean(
+                msg.stickerIsGif ||
+                stickerMeta?.isGif ||
+                /\.gif(?:[?#]|$)/i.test(resolvedRaw)
+            );
+            const stickerUrl = isAnimatedGif
+                ? window.toDisplayableDriveImageUrl(resolvedRaw)
+                : window.toDisplayableDriveImageUrl(resolvedRaw, 420);
             const stickerImg = document.createElement('img');
             stickerImg.src = stickerUrl;
             stickerImg.alt = getStickerDisplayName(stickerMeta);
@@ -10774,7 +11470,7 @@ function populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe
             stickerImg.decoding = 'async';
             stickerImg.referrerPolicy = 'no-referrer';
             stickerImg.setAttribute('referrerpolicy', 'no-referrer');
-            stickerImg.onerror = () => window.handleDriveImgError(stickerImg, resolvedRaw);
+            stickerImg.onerror = () => window.handleDriveImgError(stickerImg, resolvedRaw, isAnimatedGif ? null : 420);
             stickerImg.onload = () => {
                 if (cont && (userPinnedToBottom || window.isUserNearBottom())) {
                     cont.scrollTop = cont.scrollHeight;
@@ -10782,7 +11478,7 @@ function populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe
             };
             stickerImg.onclick = (e) => {
                 e.stopPropagation();
-                openStickerPackPreview(msg.stickerId, msg.packId || stickerMeta?.packId || null, stickerUrl);
+                openStickerPackPreview(msg.stickerId, msg.packId || stickerMeta?.packId || null, resolvedRaw);
             };
             bubble.insertBefore(stickerImg, bubble.firstChild);
         } else {
@@ -11194,30 +11890,78 @@ window.extractDriveFileId = function(url) {
     return null;
 };
 
-window.toDisplayableDriveImageUrl = function(url) {
+window.toDisplayableDriveImageUrl = function(url, size = null) {
     if (!url || typeof url !== 'string') return url || '';
     const trimmed = url.trim();
     if (!trimmed) return '';
     if (trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return trimmed;
-    if (/^https?:\/\/lh\d+\.googleusercontent\.com\/d\//i.test(trimmed)) return trimmed;
+
+    const normalizeSizeToken = (sz) => {
+        if (sz === null || sz === undefined || sz === '') return '';
+        if (typeof sz === 'number' && Number.isFinite(sz) && sz > 0) return `w${Math.round(sz)}`;
+        const clean = String(sz).trim().replace(/^=/, '');
+        return /^[ws]\d+$/i.test(clean) ? clean : '';
+    };
+    const sizeToken = normalizeSizeToken(size);
+
+    const lhMatch = trimmed.match(/^https?:\/\/lh\d+\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]{15,})(?:=[a-zA-Z0-9_-]+)?/i);
+    if (lhMatch) {
+        const fid = lhMatch[1];
+        return sizeToken ? `https://lh3.googleusercontent.com/d/${fid}=${sizeToken}` : `https://lh3.googleusercontent.com/d/${fid}`;
+    }
+
     if (/drive\.google\.com/i.test(trimmed) && !/\/preview(?:[?#]|$)/i.test(trimmed)) {
         const isDriveAsset = /\/uc\?|\/thumbnail\?|\/open\?|\/file\/d\/[^/]+\/view/i.test(trimmed);
         if (isDriveAsset) {
             const fid = window.extractDriveFileId(trimmed);
-            if (fid) return `https://lh3.googleusercontent.com/d/${fid}`;
+            if (fid) {
+                return sizeToken ? `https://lh3.googleusercontent.com/d/${fid}=${sizeToken}` : `https://lh3.googleusercontent.com/d/${fid}`;
+            }
         }
     }
     return trimmed;
 };
 
-window.handleDriveImgError = function(imgEl, originalUrl = '') {
-    if (!imgEl || imgEl.dataset.driveFallbackTried === '1') return;
-    const fid = window.extractDriveFileId(originalUrl || imgEl.getAttribute('src') || imgEl.src);
-    if (!fid) return;
-    imgEl.dataset.driveFallbackTried = '1';
+window.handleDriveImgError = function(imgEl, originalUrl = '', size = null) {
+    if (!imgEl) return;
+    const step = imgEl.dataset.driveFallbackStep || imgEl.dataset.driveFallbackTried || '';
+    const currentSrc = imgEl.getAttribute('src') || imgEl.src || '';
+    const fid = window.extractDriveFileId(originalUrl || currentSrc);
+    if (!fid) {
+        imgEl.classList.add('is-loaded');
+        imgEl.parentElement?.classList.add('is-loaded');
+        return;
+    }
+
+    const sizeFromSrcMatch = currentSrc.match(/=w(\d+)/i);
+    const thumbWidth = (typeof size === 'number' && size > 0)
+        ? Math.round(size)
+        : (typeof size === 'string' && /^\d+$/.test(size)
+            ? Number(size)
+            : (sizeFromSrcMatch ? Number(sizeFromSrcMatch[1]) : 1000));
+
     imgEl.referrerPolicy = 'no-referrer';
     imgEl.setAttribute('referrerpolicy', 'no-referrer');
-    imgEl.src = `https://drive.google.com/thumbnail?id=${fid}&sz=w1000`;
+
+    if (!step) {
+        imgEl.dataset.driveFallbackStep = '1';
+        imgEl.dataset.driveFallbackTried = '1';
+        imgEl.src = `https://drive.google.com/thumbnail?id=${fid}&sz=w${thumbWidth}`;
+        return;
+    }
+
+    if (step === '1') {
+        imgEl.dataset.driveFallbackStep = '2';
+        const fullUrl = window.toDisplayableDriveImageUrl(originalUrl || currentSrc);
+        if (fullUrl && fullUrl !== currentSrc) {
+            imgEl.src = fullUrl;
+            return;
+        }
+    }
+
+    imgEl.dataset.driveFallbackStep = '3';
+    imgEl.classList.add('is-loaded');
+    imgEl.parentElement?.classList.add('is-loaded');
 };
 
 function stripUndefinedProps(obj) {
@@ -11776,7 +12520,14 @@ async function sendMessage() {
     if (stickerToSend) {
         payload.stickerId = stickerToSend;
         if (stickerPackIdToSend) payload.packId = stickerPackIdToSend;
-        if (stickerUrlToSend) payload.stickerUrl = stickerUrlToSend;
+        if (stickerUrlToSend) {
+            payload.stickerUrl = window.toDisplayableDriveImageUrl(stickerUrlToSend);
+        }
+        const cachedMeta = window.stickersCache.get(stickerToSend);
+        const packSticker = (stickerPackIdToSend && window.stickerPacksCache.get(stickerPackIdToSend)?.stickers?.[stickerToSend]) || null;
+        if (packSticker?.isGif || cachedMeta?.isGif || /\.gif(?:[?#]|$)/i.test(stickerUrlToSend || '')) {
+            payload.stickerIsGif = true;
+        }
         payload.text = "[Sticker]";
     }
 
@@ -11979,12 +12730,16 @@ function setupInputAreaListeners() {
                 } else {
                     try { await onDisconnect(pRef).cancel(); } catch (_) {}
                 }
-                await remove(pRef);
+                const gSnap = await get(ref(db, `games/${targetChatId}/${targetGameId}`));
+                const gVal = gSnap.val();
+                if (gVal && gVal.status === 'lobby' && !gVal.rosterLocked) {
+                    await remove(pRef);
 
-                // Track empty lobbies for 5-min closure
-                const pSnap = await get(ref(db, `games/${targetChatId}/${targetGameId}/players`));
-                if (!pSnap.exists() || Object.keys(pSnap.val()).length === 0) {
-                    await update(ref(db, `games/${targetChatId}/${targetGameId}`), { emptySince: serverTimestamp() });
+                    // Track empty lobbies for 5-min closure
+                    const pSnap = await get(ref(db, `games/${targetChatId}/${targetGameId}/players`));
+                    if (!pSnap.exists() || Object.keys(pSnap.val()).length === 0) {
+                        await update(ref(db, `games/${targetChatId}/${targetGameId}`), { emptySince: serverTimestamp() });
+                    }
                 }
             }
         };
@@ -13430,6 +14185,14 @@ document.addEventListener('click', (e) => {
             }
             tabId = 'account';
         }
+        if (tabId === 'stickers') {
+            if (typeof window.openStickersHub === 'function') {
+                closeAnimatedModal(document.getElementById('premium-panel-modal'));
+                window.openStickersHub('library');
+                return;
+            }
+            tabId = 'account';
+        }
         if (tabId === 'storage' && (!window.isMobilePlatform || !window.isMobilePlatform())) {
             tabId = 'account';
         }
@@ -13444,17 +14207,11 @@ document.addEventListener('click', (e) => {
         if (navItem) navItem.classList.add('active');
         const targetTab = document.getElementById(`premium-tab-${tabId}`);
         if (targetTab) {
-            targetTab.style.display = tabId === 'stickers' ? 'flex' : 'block';
-        }
-        const premiumMainEl = document.querySelector('#premium-panel-modal .premium-main');
-        if (premiumMainEl) {
-            premiumMainEl.classList.toggle('stickers-tab-active', tabId === 'stickers');
+            targetTab.style.display = 'block';
         }
 
         if (tabId === 'notifications') {
             renderNotificationSettingsTab();
-        } else if (tabId === 'stickers') {
-            renderStickerOptions();
         } else if (tabId === 'optimisation') {
             syncUiPrefToggles();
             if (typeof window.syncBetaRedesignCard === 'function') window.syncBetaRedesignCard();
@@ -13992,6 +14749,7 @@ document.addEventListener('click', (e) => {
         if (typeof closeSidebarDrawer === 'function') closeSidebarDrawer();
         if (document.body.classList.contains('orion-beta')) {
             document.body.classList.remove('o2-view-friends');
+            document.body.classList.remove('o2-view-stickers');
             document.body.classList.add('o2-view-customization');
             if (typeof window.setO2RailActive === 'function') window.setO2RailActive('customization');
             renderCustomizationHub(document.getElementById('o2-customization-body'), activeCustomizationSubTab);
@@ -14323,9 +15081,10 @@ document.addEventListener('click', (e) => {
         const card = document.createElement('div');
         card.className = 'sticker-pack-card';
 
-        const stripThumbs = stickers.slice(0, 5).map(s =>
-            `<div class="sticker-strip-thumb"><img src="${escapeHTML(s.url)}" alt="Sticker" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this, '${escapeHTML(s.url)}')"></div>`
-        ).join('');
+        const stripThumbs = stickers.slice(0, 5).map(s => {
+            const thumbSrc = s.thumbUrl || window.toDisplayableDriveImageUrl(s.url, 220);
+            return `<div class="sticker-strip-thumb"><img class="stk-lazy-img" src="${escapeHTML(thumbSrc)}" alt="Sticker" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.classList.add('is-loaded');this.parentElement&&this.parentElement.classList.add('is-loaded')" onerror="window.handleDriveImgError(this, '${escapeHTML(s.url)}', 220)"></div>`;
+        }).join('');
 
         let rightBtnHtml = '';
         if (options.mode === 'packs') {
@@ -14465,6 +15224,7 @@ document.addEventListener('click', (e) => {
                 const canEdit = pack.creatorId === myUid || window.isGlobalModOrAdmin();
                 const isFull = stickers.length >= STICKERS_PER_PACK_LIMIT;
 
+                const isUploadingToThisPack = Boolean(activeStickerUploadProgress && activeStickerUploadProgress.packId === pack.id);
                 const edHeader = document.createElement('div');
                 edHeader.className = 'sticker-editor-header';
                 edHeader.innerHTML = `
@@ -14475,13 +15235,26 @@ document.addEventListener('click', (e) => {
                             <small style="opacity:0.68;">${stickers.length} / ${STICKERS_PER_PACK_LIMIT} stickers</small>
                         </div>
                     </div>
-                    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                    <div class="sticker-editor-actions" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                         ${canEdit ? `<button type="button" class="glass-btn-secondary" id="stk-ed-rename" style="padding:6px 11px; font-size:12px; width:auto;">Rename</button>` : ''}
-                        ${canEdit ? `<button type="button" class="glass-btn-primary sticker-accent-btn" id="stk-ed-add" style="padding:7px 13px; font-size:12px; width:auto;" ${isFull ? 'disabled' : ''}>${isFull ? '30/30 Full' : '+ Add Stickers'}</button>` : ''}
+                        ${canEdit ? `<button type="button" class="glass-btn-primary sticker-accent-btn" id="stk-ed-add" style="padding:7px 13px; font-size:12px; width:auto;" ${(isFull || isUploadingToThisPack) ? 'disabled' : ''}>${isFull ? '30/30 Full' : (isUploadingToThisPack ? `Uploading ${activeStickerUploadProgress.current} / ${activeStickerUploadProgress.total}...` : '+ Add Stickers')}</button>` : ''}
                         ${canEdit ? `<button type="button" class="glass-btn-secondary" id="stk-ed-delete" style="padding:6px 11px; font-size:12px; width:auto; color:#f87171;">Delete Pack</button>` : ''}
                     </div>
                 `;
                 body.appendChild(edHeader);
+
+                if (isUploadingToThisPack) {
+                    const progPct = activeStickerUploadProgress.total > 0
+                        ? Math.min(100, Math.round((activeStickerUploadProgress.current / activeStickerUploadProgress.total) * 100))
+                        : 0;
+                    const progBanner = document.createElement('div');
+                    progBanner.className = 'sticker-upload-progress';
+                    progBanner.innerHTML = `
+                        <span class="sticker-upload-progress-text">Uploading ${activeStickerUploadProgress.current} / ${activeStickerUploadProgress.total}...</span>
+                        <div class="sticker-upload-progress-bar"><div class="sticker-upload-progress-fill" style="width:${progPct}%"></div></div>
+                    `;
+                    body.appendChild(progBanner);
+                }
 
                 edHeader.querySelector('#stk-ed-back').onclick = () => {
                     stickerEditingPackId = null;
@@ -14514,16 +15287,17 @@ document.addEventListener('click', (e) => {
                 if (stickers.length === 0) {
                     const empty = document.createElement('div');
                     empty.style.cssText = 'text-align:center; padding:30px 16px; opacity:0.7;';
-                    empty.innerHTML = `<p style="margin:0 0 12px; font-size:13.5px;">This collection has 0 stickers.</p><p style="margin:0; font-size:12px; opacity:0.75;">Tap "+ Add Stickers" above to upload PNG, WEBP, or GIF stickers (up to 30).</p>`;
+                    empty.innerHTML = `<p style="margin:0 0 12px; font-size:13.5px;">This collection has 0 stickers.</p><p style="margin:0; font-size:12px; opacity:0.75;">Tap "+ Add Stickers" above to upload PNG, JPG, WEBP, GIF, AVIF, or BMP stickers (up to 30).</p>`;
                     body.appendChild(empty);
                 } else {
                     const grid = document.createElement('div');
                     grid.className = 'sticker-editor-grid';
                     stickers.forEach(s => {
+                        const thumbSrc = s.thumbUrl || window.toDisplayableDriveImageUrl(s.url, 220);
                         const item = document.createElement('div');
                         item.className = 'sticker-editor-item';
                         item.innerHTML = `
-                            <img src="${escapeHTML(s.url)}" alt="Sticker" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this, '${escapeHTML(s.url)}')">
+                            <img class="stk-lazy-img" src="${escapeHTML(thumbSrc)}" alt="Sticker" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.classList.add('is-loaded');this.parentElement&&this.parentElement.classList.add('is-loaded')" onerror="window.handleDriveImgError(this, '${escapeHTML(s.url)}', 220)">
                             ${canEdit ? `<button type="button" class="sticker-editor-remove-btn" title="Remove sticker" aria-label="Remove sticker">${window.getOrionSvg('close', 11)}</button>` : ''}
                         `;
                         const remBtn = item.querySelector('.sticker-editor-remove-btn');
@@ -14634,30 +15408,49 @@ document.addEventListener('click', (e) => {
             }
         }
         if (window.twemoji) twemoji.parse(rootEl);
+        hydrateLazyStickerImages(rootEl);
     }
     window.renderStickerCollectionsUI = renderStickerCollectionsUI;
 
-    window.openStickerCollectionsModal = function(tab = 'explore', editPackId = null) {
+    window.openStickersHub = function(tab = 'library', editPackId = null) {
         if (tab) stickerCollectionsTab = tab;
         stickerEditingPackId = editPackId || null;
-        const modal = document.getElementById('sticker-collections-modal');
-        const rootEl = document.getElementById('modal-sticker-collections-root');
-        if (rootEl) renderStickerCollectionsUI(rootEl);
-        if (modal) openAnimatedModal(modal);
+        if (typeof closeSidebarDrawer === 'function') closeSidebarDrawer();
+        if (document.body.classList.contains('orion-beta')) {
+            document.body.classList.remove('o2-view-friends');
+            document.body.classList.remove('o2-view-customization');
+            document.body.classList.add('o2-view-stickers');
+            if (typeof window.setO2RailActive === 'function') window.setO2RailActive('stickers');
+            const modal = document.getElementById('sticker-collections-modal');
+            if (modal && (modal.classList.contains('modal-visible') || modal.style.display === 'flex')) {
+                closeAnimatedModal(modal);
+            }
+            const o2Root = document.getElementById('o2-stickers-root');
+            const modalRoot = document.getElementById('modal-sticker-collections-root');
+            if (modalRoot) modalRoot.innerHTML = '';
+            if (o2Root) renderStickerCollectionsUI(o2Root);
+        } else {
+            const modal = document.getElementById('sticker-collections-modal');
+            const rootEl = document.getElementById('modal-sticker-collections-root');
+            const o2Root = document.getElementById('o2-stickers-root');
+            if (o2Root) o2Root.innerHTML = '';
+            if (rootEl) renderStickerCollectionsUI(rootEl);
+            if (modal) openAnimatedModal(modal);
+        }
     };
 
-    const closeStickersSettingsBtn = document.getElementById('close-stickers-tab-modal');
-    if (closeStickersSettingsBtn) {
-        closeStickersSettingsBtn.onclick = () => closeAnimatedModal(document.getElementById('premium-panel-modal'));
+    window.openStickerCollectionsModal = function(tab = 'explore', editPackId = null) {
+        window.openStickersHub(tab || 'explore', editPackId || null);
+    };
+
+    const standardStickersBtn = document.getElementById('standard-stickers-btn');
+    if (standardStickersBtn) {
+        standardStickersBtn.onclick = () => window.openStickersHub('library');
     }
+
     const closeCollectionsModalBtn = document.getElementById('close-sticker-collections-modal');
     if (closeCollectionsModalBtn) {
         closeCollectionsModalBtn.onclick = () => closeAnimatedModal(document.getElementById('sticker-collections-modal'));
-    }
-
-    async function renderStickerOptions() {
-        const rootEl = document.getElementById('settings-sticker-collections-root');
-        if (rootEl) renderStickerCollectionsUI(rootEl);
     }
 
     function applyTheme(themeId) {
@@ -15863,7 +16656,8 @@ async function openStickerPicker() {
 function buildPackStickerSendCard(sticker, pack) {
     const card = document.createElement('div');
     card.className = 'sticker-card';
-    card.innerHTML = `<img src="${escapeHTML(sticker.url)}" alt="${escapeHTML(pack.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this, '${escapeHTML(sticker.url)}')">`;
+    const thumbSrc = sticker.thumbUrl || window.toDisplayableDriveImageUrl(sticker.url, 220);
+    card.innerHTML = `<img class="stk-lazy-img" src="${escapeHTML(thumbSrc)}" alt="${escapeHTML(pack.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.classList.add('is-loaded');this.parentElement&&this.parentElement.classList.add('is-loaded')" onerror="window.handleDriveImgError(this, '${escapeHTML(sticker.url)}', 220)">`;
     card.title = `${pack.name} • ${formatMoney(sticker.usageCount || 0)} uses`;
     card.onclick = (e) => {
         e.stopPropagation();
@@ -15919,6 +16713,10 @@ async function renderStickerPicker() {
             });
         });
     }
+    if (window.twemoji) twemoji.parse(myStickersGrid);
+    if (window.twemoji) twemoji.parse(communityGrid);
+    hydrateLazyStickerImages(myStickersGrid);
+    hydrateLazyStickerImages(communityGrid);
 }
 
 function createStickerCard(stickerId, stickerMeta, usageCount = 0, ownerCount = 0) {
@@ -16040,6 +16838,7 @@ function exitChat() {
     if (activeGroupMuteOff) { activeGroupMuteOff(); activeGroupMuteOff = null; }
     if (activeGamesListOff) { activeGamesListOff(); activeGamesListOff = null; }
     cleanupLobbyCardListeners();
+    cleanupPodiumLiveListener();
     
     activeMemberStatusOffs.forEach(offFunc => offFunc());
     activeMemberStatusOffs.clear();
@@ -16620,7 +17419,7 @@ async function renderPickerStickers() {
         btn.className = `picker-pack-thumb-btn ${idx === 0 ? 'active' : ''}`;
         btn.title = pack.name;
         btn.innerHTML = cover
-            ? `<img src="${escapeHTML(cover.url)}" alt="${escapeHTML(pack.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`
+            ? `<img src="${escapeHTML(cover.thumbUrl || window.toDisplayableDriveImageUrl(cover.url, 220))}" alt="${escapeHTML(pack.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this, '${escapeHTML(cover.url)}', 220)">`
             : window.getOrionSvg('bookmark', 15);
         btn.onclick = (e) => {
             e.stopPropagation();
@@ -16691,6 +17490,7 @@ async function renderPickerStickers() {
     }
 
     if (window.twemoji) twemoji.parse(container);
+    hydrateLazyStickerImages(container);
 }
 
 if (emojiBtn && emojiPicker) {
@@ -16961,6 +17761,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
     function openO2FriendsView(initialTab = 'online') {
         if (!document.body.classList.contains('orion-beta')) return;
         document.body.classList.remove('o2-view-customization');
+        document.body.classList.remove('o2-view-stickers');
         document.body.classList.add('o2-view-friends');
         setO2RailActive('friends');
         setO2FriendsTab(initialTab);
@@ -16974,15 +17775,21 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         if (active) {
             const collapsed = localStorage.getItem('orion_beta_members_collapsed') === '1';
             document.body.classList.toggle('orion-beta-members-collapsed', collapsed);
-            const railKey = document.body.classList.contains('o2-view-customization')
-                ? 'customization'
-                : (document.body.classList.contains('o2-view-friends') ? 'friends' : 'chats');
+            const railKey = document.body.classList.contains('o2-view-stickers')
+                ? 'stickers'
+                : (document.body.classList.contains('o2-view-customization')
+                    ? 'customization'
+                    : (document.body.classList.contains('o2-view-friends') ? 'friends' : 'chats'));
             setO2RailActive(railKey);
             renderO2FriendsView();
+            if (railKey === 'stickers' && typeof window.renderStickerCollectionsUI === 'function') {
+                window.renderStickerCollectionsUI(document.getElementById('o2-stickers-root'));
+            }
         } else {
             document.body.classList.remove('orion-beta-members-collapsed');
             document.body.classList.remove('o2-view-friends');
             document.body.classList.remove('o2-view-customization');
+            document.body.classList.remove('o2-view-stickers');
             document.body.classList.remove('o2-pins-hidden');
             const chatContainer = document.getElementById('chat-container');
             if (chatContainer) chatContainer.classList.remove('o2-has-docked-preview');
@@ -17006,10 +17813,12 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         railChats.onclick = () => {
             const wasFriends = document.body.classList.contains('o2-view-friends');
             const wasCustom = document.body.classList.contains('o2-view-customization');
+            const wasStickers = document.body.classList.contains('o2-view-stickers');
             document.body.classList.remove('o2-view-friends');
             document.body.classList.remove('o2-view-customization');
+            document.body.classList.remove('o2-view-stickers');
             setO2RailActive('chats');
-            if (!wasFriends && !wasCustom && window.innerWidth <= 768 && typeof toggleSidebarDrawer === 'function') {
+            if (!wasFriends && !wasCustom && !wasStickers && window.innerWidth <= 768 && typeof toggleSidebarDrawer === 'function') {
                 toggleSidebarDrawer();
             }
         };
@@ -17017,6 +17826,14 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
     const railFriends = document.getElementById('o2-rail-friends');
     if (railFriends) {
         railFriends.onclick = () => openO2FriendsView(o2FriendsFilter);
+    }
+    const railStickers = document.getElementById('o2-rail-stickers-btn');
+    if (railStickers) {
+        railStickers.onclick = () => {
+            if (typeof window.openStickersHub === 'function') {
+                window.openStickersHub();
+            }
+        };
     }
     const railCustomization = document.getElementById('o2-rail-customization-btn');
     if (railCustomization) {
@@ -17264,6 +18081,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         }
         actions.push(
             { section: 'Actions', title: 'Open Friends Hub', meta: 'Social', icon: window.getOrionSvg('users', 15), run: () => openO2FriendsView('online') },
+            { section: 'Actions', title: 'Open Stickers', meta: 'Packs & Explore', icon: window.getOrionSvg('sparkles', 15), run: () => { if (typeof window.openStickersHub === 'function') window.openStickersHub('library'); } },
             { section: 'Actions', title: 'Open Customization', meta: 'Themes & Nameplates', icon: window.getOrionSvg('palette', 15), run: () => { if (typeof window.openCustomizationHub === 'function') window.openCustomizationHub('appearance'); } },
             { section: 'Actions', title: 'Open Settings', meta: 'Preferences', icon: window.getOrionSvg('gear', 15), run: () => openPremiumPanelModal('account') }
         );
