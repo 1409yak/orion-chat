@@ -1,6 +1,6 @@
 {
-  "version": "1.2.62",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.62/bundle.zip",
-  "checksum": "3494cb64132c2c7a52a4d6287d76fc5ef37c2d95d0681073fe8ea18cc6d7fe15",
-  "notes": "Toned down weather nameplate animations, hid Liquid Glass toggles in Beta, moved Orion 2.0 Beta back to Settings, and fixed the unstyled Settings menu button!"
+  "version": "1.2.64",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.64/bundle.zip",
+  "checksum": "33c6c353b6c44ea9b7b5e9c12fe44f9e31474c3c7becdc3fc80a830fa31303c6",
+  "notes": "Faster sticker loading with multi-format uploads, Stickers moved to the main sidebar with a cleaner mobile layout, and fixed mini-game podiums when players leave early!"
 }
