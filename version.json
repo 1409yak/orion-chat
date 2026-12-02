@@ -1,6 +1,6 @@
 {
-  "version": "1.2.64",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.64/bundle.zip",
-  "checksum": "3731068ec75f5e75590297735e282c83cdc15bf0afe18d9a5140662680553995",
-  "notes": "Faster sticker loading with multi-format uploads, Stickers moved to the main sidebar with a cleaner mobile layout, and fixed mini-game podiums when players leave early!"
+  "version": "1.2.65",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.65/bundle.zip",
+  "checksum": "a97049ecc55c298837439702ec7c218f4d3c215bf02a6365d8febc4c61d133ae",
+  "notes": "Locked sticker pack editing and shuffling strictly to pack creators, and made the Christmas Santa hat fit cleanly across the top of profile pictures!"
 }
