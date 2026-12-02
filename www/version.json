@@ -1,6 +1,6 @@
 {
-  "version": "1.2.65",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.65/bundle.zip",
-  "checksum": "a97049ecc55c298837439702ec7c218f4d3c215bf02a6365d8febc4c61d133ae",
-  "notes": "Locked sticker pack editing and shuffling strictly to pack creators, and made the Christmas Santa hat fit cleanly across the top of profile pictures!"
+  "version": "1.2.66",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.66/bundle.zip",
+  "checksum": "b0451dd8dae2ebac5e5ff16aa16892883584eebd4f4af18f36e3ac75b4d07764",
+  "notes": "Removed Manage Pack and Delete Sticker from other users' sticker packs, and added 'New Message!' browser tab alerts for unread messages!"
 }
