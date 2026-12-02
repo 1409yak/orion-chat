@@ -5633,6 +5633,12 @@ function extractDriveFileIdFromUrl(url) {
     return m ? m[1] : '';
 }
 
+function isPackCreator(pack) {
+    const uid = auth.currentUser?.uid;
+    return Boolean(uid && pack && pack.creatorId === uid);
+}
+window.isPackCreator = isPackCreator;
+
 function normalizeStickerPackObj(packId, raw) {
     if (!raw || typeof raw !== 'object') return null;
     const id = raw.id || raw.packId || packId;
@@ -5644,6 +5650,9 @@ function normalizeStickerPackObj(packId, raw) {
             const thumbUrl = window.toDisplayableDriveImageUrl(s.url, 220);
             const isGif = Boolean(s.isGif || /\.gif(?:[?#]|$)/i.test(s.url));
             const isAnimated = Boolean(s.isAnimated || isGif);
+            const parsedOrder = (s.order !== undefined && s.order !== null && Number.isFinite(Number(s.order)))
+                ? Number(s.order)
+                : null;
             stickersMap[sid] = {
                 id: s.id || sid,
                 url: normUrl,
@@ -5652,6 +5661,7 @@ function normalizeStickerPackObj(packId, raw) {
                 isGif,
                 isAnimated,
                 addedAt: Number(s.addedAt || 0),
+                order: parsedOrder,
                 usageCount: Number(s.usageCount || 0)
             };
         });
@@ -5680,7 +5690,12 @@ function hydrateLazyStickerImages(containerEl) {
 
 function getPackStickersList(pack) {
     if (!pack || !pack.stickers) return [];
-    return Object.values(pack.stickers).sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
+    return Object.values(pack.stickers).sort((a, b) => {
+        const orderA = (a.order !== undefined && a.order !== null) ? a.order : (a.addedAt || 0);
+        const orderB = (b.order !== undefined && b.order !== null) ? b.order : (b.addedAt || 0);
+        if (orderA !== orderB) return orderA - orderB;
+        return (a.addedAt || 0) - (b.addedAt || 0);
+    });
 }
 
 function findPackByStickerId(stickerId) {
@@ -5919,6 +5934,19 @@ function updateStickerUploadProgressUI(current, total) {
     });
 }
 
+async function resolveStickerPackForOwnerAction(packId) {
+    if (!packId) return null;
+    let pack = window.stickerPacksCache.get(packId) || null;
+    if (!pack) {
+        const pSnap = await safeGet(ref(db, `sticker_packs/${packId}`));
+        if (pSnap?.exists()) {
+            pack = normalizeStickerPackObj(packId, pSnap.val());
+            if (pack) window.stickerPacksCache.set(packId, pack);
+        }
+    }
+    return pack;
+}
+
 async function uploadStickersToPack(packId, fileList) {
     if (!auth.currentUser) {
         showNotification("You must be logged in to upload stickers.", "error");
@@ -5928,21 +5956,24 @@ async function uploadStickersToPack(packId, fileList) {
     const files = Array.from(fileList || []);
     if (files.length === 0) return;
 
-    let pack = window.stickerPacksCache.get(packId);
-    if (!pack) {
-        const pSnap = await safeGet(ref(db, `sticker_packs/${packId}`));
-        if (pSnap?.exists()) pack = normalizeStickerPackObj(packId, pSnap.val());
-    }
+    const pack = await resolveStickerPackForOwnerAction(packId);
     if (!pack) {
         showNotification("Collection not found.", "error");
         return;
     }
+    if (!isPackCreator(pack)) return;
 
-    const existingCount = Object.keys(pack.stickers || {}).length;
+    const existingList = getPackStickersList(pack);
+    const existingCount = existingList.length;
     if (existingCount >= STICKERS_PER_PACK_LIMIT) {
         showNotification(`Collection is full (${STICKERS_PER_PACK_LIMIT}/${STICKERS_PER_PACK_LIMIT} stickers max).`, "error");
         return;
     }
+
+    const existingOrders = existingList
+        .map(s => s.order)
+        .filter(o => o !== null && o !== undefined && Number.isFinite(o));
+    let nextOrder = existingOrders.length > 0 ? Math.max(...existingOrders) + 1 : null;
 
     const remaining = STICKERS_PER_PACK_LIMIT - existingCount;
     const batch = files.slice(0, remaining);
@@ -5985,6 +6016,9 @@ async function uploadStickersToPack(packId, fileList) {
                     addedAt: serverTimestamp(),
                     usageCount: 0
                 };
+                if (nextOrder !== null) {
+                    stickerObj.order = nextOrder++;
+                }
                 await set(ref(db, `sticker_packs/${packId}/stickers/${stickerId}`), stickerObj);
                 uploadedCount++;
                 // Update progress bar & live grid smoothly after each upload
@@ -6006,6 +6040,8 @@ async function uploadStickersToPack(packId, fileList) {
 
 async function removeStickerFromPack(packId, stickerId) {
     if (!packId || !stickerId) return;
+    const pack = await resolveStickerPackForOwnerAction(packId);
+    if (!isPackCreator(pack)) return;
     try {
         await remove(ref(db, `sticker_packs/${packId}/stickers/${stickerId}`));
         stickerMetadataCache.delete(stickerId);
@@ -6020,6 +6056,8 @@ async function removeStickerFromPack(packId, stickerId) {
 async function renameStickerPack(packId, newName) {
     const clean = String(newName || '').trim().substring(0, 28);
     if (!packId || !clean) return false;
+    const pack = await resolveStickerPackForOwnerAction(packId);
+    if (!isPackCreator(pack)) return false;
     try {
         await update(ref(db, `sticker_packs/${packId}`), { name: clean });
         showNotification("Collection renamed.", "success");
@@ -6035,7 +6073,8 @@ async function renameStickerPack(packId, newName) {
 async function deleteStickerPack(packId) {
     if (!packId) return false;
     const myUid = auth.currentUser?.uid;
-    const pack = window.stickerPacksCache.get(packId);
+    const pack = await resolveStickerPackForOwnerAction(packId);
+    if (!isPackCreator(pack)) return false;
     const ok = await showConfirm("Delete Collection", `Delete "${pack?.name || 'this collection'}" permanently?`);
     if (!ok) return false;
     try {
@@ -6055,13 +6094,65 @@ async function deleteStickerPack(packId) {
     }
 }
 
+async function reorderStickerPack(packId, orderedIds) {
+    if (!packId || !Array.isArray(orderedIds) || orderedIds.length === 0) return false;
+    const pack = await resolveStickerPackForOwnerAction(packId);
+    if (!isPackCreator(pack)) return false;
+    try {
+        const updates = {};
+        orderedIds.forEach((sid, index) => {
+            if (sid && pack.stickers && pack.stickers[sid]) {
+                updates[`stickers/${sid}/order`] = index;
+                pack.stickers[sid].order = index;
+            }
+        });
+        if (Object.keys(updates).length === 0) return false;
+        window.stickerPackPreviewCache.delete(packId);
+        await update(ref(db, `sticker_packs/${packId}`), updates);
+        refreshAllOpenStickerViews();
+        return true;
+    } catch (err) {
+        console.error("Failed to reorder sticker pack:", err);
+        showNotification("Couldn't save sticker order.", "error");
+        return false;
+    }
+}
+
+async function shuffleStickerPack(packId) {
+    if (!packId) return false;
+    const pack = await resolveStickerPackForOwnerAction(packId);
+    if (!isPackCreator(pack)) return false;
+    const list = getPackStickersList(pack);
+    if (list.length <= 1) return false;
+    const ids = list.map(s => s.id);
+    // Fisher-Yates shuffle
+    for (let i = ids.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+    const ok = await reorderStickerPack(packId, ids);
+    if (ok) {
+        showNotification("Sticker order shuffled!", "success");
+    }
+    return ok;
+}
+
+window.addStickerToPack = uploadStickersToPack;
+window.deleteStickerFromPack = removeStickerFromPack;
+window.renameStickerPack = renameStickerPack;
+window.deleteStickerPack = deleteStickerPack;
+window.reorderStickerPack = reorderStickerPack;
+window.shuffleStickerPack = shuffleStickerPack;
+
 let communityStickerSortMode = 'popular'; // 'popular' | 'recent'
 
-function triggerStickerUploadToPackFlow(packId) {
+async function triggerStickerUploadToPackFlow(packId) {
     if (!auth.currentUser) {
         showNotification("You must be logged in to upload stickers.", "error");
         return;
     }
+    const pack = await resolveStickerPackForOwnerAction(packId);
+    if (!isPackCreator(pack)) return;
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = 'image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp,image/*';
@@ -6125,7 +6216,7 @@ async function openStickerPackPreview(stickerId, explicitPackId = null, fallback
         if (stickers.length === 0) {
             gridElem.innerHTML = '<p style="grid-column:1/-1; text-align:center; opacity:0.65; margin:20px 0;">This collection has no stickers yet.</p>';
         } else {
-            const sig = stickers.map(s => `${s.id}:${s.thumbUrl || s.url}`).join('|');
+            const sig = stickers.map(s => `${s.id}:${s.order ?? s.addedAt ?? 0}:${s.thumbUrl || s.url}`).join('|');
             const cachedPreview = window.stickerPackPreviewCache.get(pack.id);
             let tiles = null;
             if (cachedPreview && cachedPreview.sig === sig) {
@@ -6164,7 +6255,7 @@ async function openStickerPackPreview(stickerId, explicitPackId = null, fallback
         const isInLibrary = window.myStickerPackIds.has(pack.id);
         updatePackPreviewCollectionButton(isInLibrary);
 
-        const canManage = Boolean(myUid && (pack.creatorId === myUid || window.isGlobalModOrAdmin()));
+        const canManage = isPackCreator(pack);
         if (manageBtn) {
             manageBtn.style.display = canManage ? '' : 'none';
             manageBtn.onclick = canManage ? () => {
@@ -6457,12 +6548,12 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '1.2.64';
+const CURRENT_APP_VERSION = '1.2.65';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 
 async function updateSettingsVersionDisplay() {
     const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.64';
+    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.65';
 
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
@@ -6755,7 +6846,7 @@ async function checkForUpdates(isManual = false) {
 
         activeOtaManifest = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.64';
+        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.65';
         try {
             if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
                 const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
@@ -15218,13 +15309,21 @@ document.addEventListener('click', (e) => {
                 body.appendChild(list);
             }
         } else if (stickerCollectionsTab === 'packs') {
+            const editingCandidate = stickerEditingPackId ? window.stickerPacksCache.get(stickerEditingPackId) : null;
+            if (editingCandidate && !isPackCreator(editingCandidate)) {
+                stickerEditingPackId = null;
+            }
             if (stickerEditingPackId && window.stickerPacksCache.has(stickerEditingPackId)) {
                 const pack = window.stickerPacksCache.get(stickerEditingPackId);
                 const stickers = getPackStickersList(pack);
-                const canEdit = pack.creatorId === myUid || window.isGlobalModOrAdmin();
+                const canEdit = isPackCreator(pack);
                 const isFull = stickers.length >= STICKERS_PER_PACK_LIMIT;
 
                 const isUploadingToThisPack = Boolean(activeStickerUploadProgress && activeStickerUploadProgress.packId === pack.id);
+                const shuffleSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>`;
+                const leftArrowSvg = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>`;
+                const rightArrowSvg = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>`;
+
                 const edHeader = document.createElement('div');
                 edHeader.className = 'sticker-editor-header';
                 edHeader.innerHTML = `
@@ -15237,6 +15336,7 @@ document.addEventListener('click', (e) => {
                     </div>
                     <div class="sticker-editor-actions" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                         ${canEdit ? `<button type="button" class="glass-btn-secondary" id="stk-ed-rename" style="padding:6px 11px; font-size:12px; width:auto;">Rename</button>` : ''}
+                        ${canEdit ? `<button type="button" class="glass-btn-secondary" id="stk-ed-shuffle" title="Shuffle Order" style="padding:6px 11px; font-size:12px; width:auto; display:inline-flex; align-items:center; gap:5px;" ${stickers.length <= 1 ? 'disabled' : ''}>${shuffleSvg}<span>Shuffle Order</span></button>` : ''}
                         ${canEdit ? `<button type="button" class="glass-btn-primary sticker-accent-btn" id="stk-ed-add" style="padding:7px 13px; font-size:12px; width:auto;" ${(isFull || isUploadingToThisPack) ? 'disabled' : ''}>${isFull ? '30/30 Full' : (isUploadingToThisPack ? `Uploading ${activeStickerUploadProgress.current} / ${activeStickerUploadProgress.total}...` : '+ Add Stickers')}</button>` : ''}
                         ${canEdit ? `<button type="button" class="glass-btn-secondary" id="stk-ed-delete" style="padding:6px 11px; font-size:12px; width:auto; color:#f87171;">Delete Pack</button>` : ''}
                     </div>
@@ -15269,6 +15369,13 @@ document.addEventListener('click', (e) => {
                         }
                     };
                 }
+                const shuffleBtn = edHeader.querySelector('#stk-ed-shuffle');
+                if (shuffleBtn) {
+                    shuffleBtn.onclick = async () => {
+                        shuffleBtn.disabled = true;
+                        await shuffleStickerPack(pack.id);
+                    };
+                }
                 const addBtn = edHeader.querySelector('#stk-ed-add');
                 if (addBtn) {
                     addBtn.onclick = () => triggerStickerUploadToPackFlow(pack.id);
@@ -15292,13 +15399,25 @@ document.addEventListener('click', (e) => {
                 } else {
                     const grid = document.createElement('div');
                     grid.className = 'sticker-editor-grid';
-                    stickers.forEach(s => {
+                    let draggedStickerId = null;
+
+                    stickers.forEach((s, idx) => {
                         const thumbSrc = s.thumbUrl || window.toDisplayableDriveImageUrl(s.url, 220);
                         const item = document.createElement('div');
                         item.className = 'sticker-editor-item';
+                        item.dataset.stickerId = s.id;
+                        if (canEdit && stickers.length > 1) {
+                            item.draggable = true;
+                        }
                         item.innerHTML = `
                             <img class="stk-lazy-img" src="${escapeHTML(thumbSrc)}" alt="Sticker" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.classList.add('is-loaded');this.parentElement&&this.parentElement.classList.add('is-loaded')" onerror="window.handleDriveImgError(this, '${escapeHTML(s.url)}', 220)">
                             ${canEdit ? `<button type="button" class="sticker-editor-remove-btn" title="Remove sticker" aria-label="Remove sticker">${window.getOrionSvg('close', 11)}</button>` : ''}
+                            ${(canEdit && stickers.length > 1) ? `
+                                <div class="sticker-editor-move-bar">
+                                    <button type="button" class="sticker-editor-move-btn" data-dir="-1" title="Move left" aria-label="Move sticker left" ${idx === 0 ? 'disabled' : ''}>${leftArrowSvg}</button>
+                                    <button type="button" class="sticker-editor-move-btn" data-dir="1" title="Move right" aria-label="Move sticker right" ${idx === stickers.length - 1 ? 'disabled' : ''}>${rightArrowSvg}</button>
+                                </div>
+                            ` : ''}
                         `;
                         const remBtn = item.querySelector('.sticker-editor-remove-btn');
                         if (remBtn) {
@@ -15307,6 +15426,53 @@ document.addEventListener('click', (e) => {
                                 removeStickerFromPack(pack.id, s.id);
                             };
                         }
+                        item.querySelectorAll('.sticker-editor-move-btn').forEach(mvBtn => {
+                            mvBtn.onclick = (e) => {
+                                e.stopPropagation();
+                                const dir = Number(mvBtn.dataset.dir || 0);
+                                const targetIdx = idx + dir;
+                                if (targetIdx < 0 || targetIdx >= stickers.length) return;
+                                const ids = stickers.map(st => st.id);
+                                [ids[idx], ids[targetIdx]] = [ids[targetIdx], ids[idx]];
+                                reorderStickerPack(pack.id, ids);
+                            };
+                        });
+                        if (canEdit && stickers.length > 1) {
+                            item.addEventListener('dragstart', (e) => {
+                                draggedStickerId = s.id;
+                                item.classList.add('is-dragging');
+                                if (e.dataTransfer) {
+                                    e.dataTransfer.effectAllowed = 'move';
+                                    e.dataTransfer.setData('text/plain', s.id);
+                                }
+                            });
+                            item.addEventListener('dragend', () => {
+                                draggedStickerId = null;
+                                grid.querySelectorAll('.sticker-editor-item').forEach(el => el.classList.remove('is-dragging', 'is-drag-over'));
+                            });
+                            item.addEventListener('dragover', (e) => {
+                                if (!draggedStickerId || draggedStickerId === s.id) return;
+                                e.preventDefault();
+                                if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+                                item.classList.add('is-drag-over');
+                            });
+                            item.addEventListener('dragleave', () => {
+                                item.classList.remove('is-drag-over');
+                            });
+                            item.addEventListener('drop', (e) => {
+                                e.preventDefault();
+                                item.classList.remove('is-drag-over');
+                                const srcId = draggedStickerId || e.dataTransfer?.getData('text/plain');
+                                if (!srcId || srcId === s.id) return;
+                                const ids = stickers.map(st => st.id);
+                                const fromIdx = ids.indexOf(srcId);
+                                const toIdx = ids.indexOf(s.id);
+                                if (fromIdx === -1 || toIdx === -1) return;
+                                ids.splice(fromIdx, 1);
+                                ids.splice(toIdx, 0, srcId);
+                                reorderStickerPack(pack.id, ids);
+                            });
+                        }
                         grid.appendChild(item);
                     });
                     body.appendChild(grid);
@@ -15314,7 +15480,7 @@ document.addEventListener('click', (e) => {
             } else {
                 stickerEditingPackId = null;
                 const myPacks = allPacks
-                    .filter(p => p.creatorId === myUid)
+                    .filter(p => isPackCreator(p))
                     .sort((a, b) => b.createdAt - a.createdAt);
 
                 const toolbar = document.createElement('div');

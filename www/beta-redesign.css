@@ -2229,10 +2229,10 @@ body.orion-beta .wallpaper-preview-btn {
     border-color: var(--o2-border-strong);
 }
 body.orion-beta .member-item.has-nameplate.nameplate-seasonal-christmas {
-    padding-top: 10px;
+    padding-top: 14px;
 }
 body.orion-beta .sidebar-top-bar .user-profile-btn.has-nameplate.nameplate-seasonal-christmas {
-    padding-top: 12px;
+    padding-top: 16px;
 }
 body.orion-beta .upload-progress-bubble {
     background: var(--o2-bg-elevated);
