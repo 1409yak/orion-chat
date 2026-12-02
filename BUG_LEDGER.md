@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Strict Non-Creator Sticker Modal Cleanup & 'New Message!' Tab Title (v1.2.66):* Completely removed Manage Pack and Delete Sticker buttons from the Sticker Pack Preview modal for non-creators. Added visibility- and focus-aware unread detection so messages arriving while the browser tab is backgrounded or unfocused stay unread and switch `document.title` to `New Message!` until read.
+
 - *Creator-Only Sticker Pack Management & Larger Santa Hat (v1.2.65):* Locked all sticker pack editing (add, delete, rename, shuffle/reorder) strictly to the pack's creator in both UI and `database.rules.json`. Added creator-only sticker reordering/shuffling persisted via `order`. Enlarged `.avatar-santa-hat` (`width: 112%`, centered across the upper arc) so it cleanly covers the whole top of circular avatars across chat, members, and profile.
 
 - *Sticker Format/Speed Optimization, Primary Nav Stickers Hub, Mobile Polish & Game Lobby Roster Lock (v1.2.64):* Added multi-format/batch sticker uploads with client-side 320px WebP compression (preserving GIF/animated WebP) and Google CDN `=w220` thumbnail resizing with lazy loading for fast 30-sticker packs. Moved Stickers out of Settings into the primary navigation rail (`#o2-rail-stickers-btn` / sidebar) and redesigned the mobile Stickers UI for generous spacing. Locked mini-game rosters (`lockedPlayers`) on game start so players who finish and leave early remain on the Podium, and made clicking a finished or already-completed lobby open the match Podium directly.

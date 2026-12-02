@@ -294,8 +294,140 @@ const activeChatDataListeners = new Map(); // Stores { chatId: offFunction } for
 const activeUnreadListeners = new Map();    // Stores { chatId: offFunction } for `unread/${myUid}/${chatId}`
 const activeMentionListeners = new Map();   // Stores { chatId: offFunction } for `mentions/${myUid}/${chatId}`
 const activeFriendsListListeners = new Map(); // Stores { friendUid: offFunction } for `users/${friendUid}`
+const ORION_BASE_TITLE = 'Orion Chat';
 const allChatsStore = new Map(); // Stores { [chatId]: chatDataWithUnreadStatus }
 let globalUnreadMap = {}; // Global cache for unread/${myUid}
+const localPendingUnreadChatIds = new Set();
+const pendingViewedMessagesByChat = new Map();
+const chatLinkUiUpdaters = new Map();
+window.unreadChatIds = new Set();
+
+window.isActivelyReadingChat = function(chatId) {
+    if (!chatId || typeof currentChatId === 'undefined' || chatId !== currentChatId) return false;
+    if (typeof document === 'undefined') return false;
+    if (document.visibilityState !== 'visible' || document.hidden) return false;
+    if (typeof document.hasFocus === 'function' && !document.hasFocus()) return false;
+    const body = document.body;
+    if (!body) return false;
+    if (
+        body.classList.contains('o2-view-friends') ||
+        body.classList.contains('o2-view-customization') ||
+        body.classList.contains('o2-view-stickers')
+    ) {
+        return false;
+    }
+    if (typeof window !== 'undefined' && window.innerWidth <= 768 && !body.classList.contains('chat-open')) {
+        return false;
+    }
+    return true;
+};
+
+window.hasAnyUnreadMessages = function() {
+    if (window.unreadChatIds && window.unreadChatIds.size > 0) return true;
+    if (localPendingUnreadChatIds.size > 0) return true;
+    if (globalUnreadMap) {
+        for (const key of Object.keys(globalUnreadMap)) {
+            if (globalUnreadMap[key]) return true;
+        }
+    }
+    for (const chat of allChatsStore.values()) {
+        if (chat && (chat.isUnread || Number(chat.mentionCount || 0) > 0)) return true;
+    }
+    return false;
+};
+
+window.updateBrowserTabTitle = function() {
+    if (typeof document === 'undefined') return;
+    const nextTitle = window.hasAnyUnreadMessages() ? 'New Message!' : ORION_BASE_TITLE;
+    if (document.title !== nextTitle) {
+        document.title = nextTitle;
+    }
+};
+
+window.markChatAsUnreadLocal = function(chatId) {
+    if (!chatId) return;
+    window.unreadChatIds.add(chatId);
+    localPendingUnreadChatIds.add(chatId);
+    globalUnreadMap[chatId] = true;
+    const stored = allChatsStore.get(chatId);
+    if (stored) {
+        stored.isUnread = true;
+    } else {
+        allChatsStore.set(chatId, { id: chatId, isUnread: true, mentionCount: 0 });
+    }
+    const uiUpdater = chatLinkUiUpdaters.get(chatId);
+    if (typeof uiUpdater === 'function') {
+        uiUpdater(true, Number(stored?.mentionCount || 0));
+    }
+    updateCategoryBadges(Array.from(allChatsStore.values()));
+    window.updateBrowserTabTitle();
+};
+
+window.flushPendingViewedMessages = function(chatId) {
+    if (!chatId || chatId === 'channel_orion_updates') return;
+    const myUid = (typeof auth !== 'undefined' && auth?.currentUser?.uid) || null;
+    if (!myUid) return;
+    const pending = pendingViewedMessagesByChat.get(chatId);
+    if (!pending || pending.size === 0) return;
+    pendingViewedMessagesByChat.delete(chatId);
+    pending.forEach(msgId => {
+        if (!viewedMessagesInSession.has(msgId)) {
+            viewedMessagesInSession.add(msgId);
+            update(ref(db, `messages/${chatId}/${msgId}`), {
+                [`viewedBy/${myUid}`]: true
+            }).catch(() => {});
+        }
+    });
+};
+
+window.markChatAsRead = function(chatId) {
+    if (!chatId) return;
+    window.unreadChatIds.delete(chatId);
+    localPendingUnreadChatIds.delete(chatId);
+    if (globalUnreadMap && globalUnreadMap[chatId]) {
+        delete globalUnreadMap[chatId];
+    }
+    const myUid = (typeof auth !== 'undefined' && auth?.currentUser?.uid) || null;
+    if (myUid) {
+        remove(ref(db, `unread/${myUid}/${chatId}`)).catch(() => {});
+        remove(ref(db, `mentions/${myUid}/${chatId}`)).catch(() => {});
+    }
+    const stored = allChatsStore.get(chatId);
+    if (stored) {
+        stored.isUnread = false;
+        stored.mentionCount = 0;
+    }
+    const uiUpdater = chatLinkUiUpdaters.get(chatId);
+    if (typeof uiUpdater === 'function') {
+        uiUpdater(false, 0);
+    }
+    window.flushPendingViewedMessages(chatId);
+    updateCategoryBadges(Array.from(allChatsStore.values()));
+    window.updateBrowserTabTitle();
+};
+
+window.markCurrentChatAsReadIfActive = function() {
+    if (typeof currentChatId === 'undefined' || !currentChatId) {
+        window.updateBrowserTabTitle();
+        return;
+    }
+    if (window.isActivelyReadingChat(currentChatId)) {
+        const hasPendingViewed = Boolean(pendingViewedMessagesByChat.get(currentChatId)?.size);
+        const stored = allChatsStore.get(currentChatId);
+        const isMarkedUnread = Boolean(
+            window.unreadChatIds.has(currentChatId) ||
+            localPendingUnreadChatIds.has(currentChatId) ||
+            globalUnreadMap?.[currentChatId] ||
+            stored?.isUnread ||
+            Number(stored?.mentionCount || 0) > 0
+        );
+        if (isMarkedUnread || hasPendingViewed) {
+            window.markChatAsRead(currentChatId);
+            return;
+        }
+    }
+    window.updateBrowserTabTitle();
+};
 
 // Updates unread notification badges on the category slider (DMs/Chats, Groups, Channels)
 function updateCategoryBadges(allChats) {
@@ -328,7 +460,7 @@ function updateCategoryBadges(allChats) {
         if (!chat) continue;
         const chatId = chat.id || chat.chatId || chat.key;
         if (!chatId) continue;
-        if (typeof currentChatId !== 'undefined' && chatId === currentChatId) continue;
+        if (window.isActivelyReadingChat(chatId)) continue;
 
         let isUnread = false;
         if (chat.isUnread === true || chat.unread === true) {
@@ -339,7 +471,7 @@ function updateCategoryBadges(allChats) {
             isUnread = true;
         } else if (chat.viewedBy && myUid && !chat.viewedBy[myUid]) {
             isUnread = true;
-        } else if (globalUnreadMap && globalUnreadMap[chatId]) {
+        } else if ((globalUnreadMap && globalUnreadMap[chatId]) || localPendingUnreadChatIds.has(chatId) || window.unreadChatIds.has(chatId)) {
             isUnread = true;
         } else if (chat.lastMessageTime && chat.lastReadTime && chat.lastMessageTime > chat.lastReadTime) {
             isUnread = true;
@@ -389,9 +521,13 @@ function updateCategoryBadges(allChats) {
     updateBadge(document.querySelectorAll('#badge-dms, #badge-chats, #badge-direct'), unreadDMs);
     updateBadge(document.querySelectorAll('#badge-groups'), unreadGroups);
     updateBadge(document.querySelectorAll('#badge-channels'), unreadChannels);
+    if (typeof window.updateBrowserTabTitle === 'function') {
+        window.updateBrowserTabTitle();
+    }
 }
 
 window.updateCategoryBadges = updateCategoryBadges;
+window.updateBrowserTabTitle();
 
 // Compatibility alias: if code or test looks for #badge-chats, alias to #badge-dms
 if (typeof document !== 'undefined') {
@@ -964,7 +1100,7 @@ const recentIncomingNotifyMap = new Map();
 function notifyIncomingMessage({ chatId, title, body, fallbackText }) {
     const incomingChatId = chatId || null;
 
-    if (incomingChatId && incomingChatId === currentChatId) {
+    if (incomingChatId && window.isActivelyReadingChat(incomingChatId)) {
         // User is actively looking at this chat: do not show a toast or play sound
         return;
     }
@@ -6167,22 +6303,22 @@ async function triggerStickerUploadToPackFlow(packId) {
 
 async function openStickerPackPreview(stickerId, explicitPackId = null, fallbackUrl = null) {
     if (!stickerId && !explicitPackId) return;
-    const myUid = auth.currentUser?.uid;
     const modal = document.getElementById('sticker-pack-preview-modal');
     const titleElem = document.getElementById('pack-preview-title');
     const authorElem = document.getElementById('pack-preview-author');
     const statsElem = document.getElementById('sticker-preview-stats');
     const gridElem = document.getElementById('pack-preview-stickers-grid');
     const actionBtn = document.getElementById('toggle-pack-collection-btn');
-    const manageBtn = document.getElementById('manage-pack-preview-btn');
-    const deleteBtn = document.getElementById('delete-sticker-preview-btn');
+    const footerElem = modal?.querySelector('.sticker-pack-preview-footer');
     if (!modal || !gridElem) return;
 
     currentPackPreviewId = null;
     if (statsElem) statsElem.innerHTML = '';
     if (actionBtn) actionBtn.style.display = 'none';
-    if (manageBtn) manageBtn.style.display = 'none';
-    if (deleteBtn) deleteBtn.style.display = 'none';
+    if (footerElem) {
+        footerElem.querySelector('#manage-pack-preview-btn')?.remove();
+        footerElem.querySelector('#delete-sticker-preview-btn')?.remove();
+    }
 
     let pack = explicitPackId ? window.stickerPacksCache.get(explicitPackId) : null;
     if (!pack && explicitPackId) {
@@ -6255,16 +6391,21 @@ async function openStickerPackPreview(stickerId, explicitPackId = null, fallback
         const isInLibrary = window.myStickerPackIds.has(pack.id);
         updatePackPreviewCollectionButton(isInLibrary);
 
-        const canManage = isPackCreator(pack);
-        if (manageBtn) {
-            manageBtn.style.display = canManage ? '' : 'none';
-            manageBtn.onclick = canManage ? () => {
+        const isCreator = Boolean(pack && auth.currentUser && pack.creatorId === auth.currentUser.uid);
+        if (isCreator && footerElem) {
+            const manageBtn = document.createElement('button');
+            manageBtn.type = 'button';
+            manageBtn.id = 'manage-pack-preview-btn';
+            manageBtn.className = 'glass-btn-secondary with-svg-icon';
+            manageBtn.textContent = 'Manage Pack';
+            manageBtn.onclick = () => {
                 closeAnimatedModal(modal);
                 currentPackPreviewId = null;
                 if (typeof window.openStickerCollectionsModal === 'function') {
                     window.openStickerCollectionsModal('packs', pack.id);
                 }
-            } : null;
+            };
+            footerElem.appendChild(manageBtn);
         }
         openAnimatedModal(modal);
         return;
@@ -6317,13 +6458,19 @@ async function openStickerPackPreview(stickerId, explicitPackId = null, fallback
     img.style.cssText = 'max-width:220px; max-height:220px; object-fit:contain; border-radius:14px;';
     gridElem.appendChild(img);
 
-    if (deleteBtn && meta) {
-        const canDeleteSticker = meta.ownerId === myUid || window.isGlobalModOrAdmin();
-        deleteBtn.style.display = canDeleteSticker ? '' : 'none';
-        deleteBtn.onclick = canDeleteSticker ? async () => {
+    const isLegacyOwner = Boolean(meta && auth.currentUser && meta.ownerId === auth.currentUser.uid);
+    if (isLegacyOwner && footerElem) {
+        const deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.id = 'delete-sticker-preview-btn';
+        deleteBtn.className = 'glass-btn-secondary with-svg-icon';
+        deleteBtn.style.color = '#ff6b6b';
+        deleteBtn.innerHTML = `<span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg></span><span>Delete Sticker</span>`;
+        deleteBtn.onclick = async () => {
             const deleted = await deleteSticker(stickerId);
             if (deleted) closeAnimatedModal(modal);
-        } : null;
+        };
+        footerElem.appendChild(deleteBtn);
     }
     openAnimatedModal(modal);
 }
@@ -6355,7 +6502,7 @@ async function deleteSticker(stickerId) {
     const stickerMetaSnap = await get(ref(db, `sticker_metadata/${stickerId}`));
     const stickerMeta = stickerMetaSnap.val();
 
-    if (!stickerMeta || (stickerMeta.ownerId !== myUid && !window.isGlobalModOrAdmin())) {
+    if (!stickerMeta || stickerMeta.ownerId !== myUid) {
         showNotification("You don't have permission to delete this sticker.", "error");
         return false;
     }
@@ -6548,12 +6695,12 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '1.2.65';
+const CURRENT_APP_VERSION = '1.2.66';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 
 async function updateSettingsVersionDisplay() {
     const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.65';
+    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.66';
 
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
@@ -6846,7 +6993,7 @@ async function checkForUpdates(isManual = false) {
 
         activeOtaManifest = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.65';
+        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.66';
         try {
             if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
                 const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
@@ -7375,10 +7522,21 @@ onAuthStateChanged(auth, (user) => {
     }
 });
 
-// NEW: Re-initialize FCM token on app resume without wiping or reloading the active chat feed
+// Re-initialize FCM token & mark active chat read on app resume without wiping or reloading the active chat feed
 document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === 'visible' && auth.currentUser) {
-        setupNotifications(auth.currentUser.uid);
+    if (document.visibilityState === 'visible') {
+        if (auth.currentUser) {
+            setupNotifications(auth.currentUser.uid);
+        }
+        if (typeof window.markCurrentChatAsReadIfActive === 'function') {
+            window.markCurrentChatAsReadIfActive();
+        }
+    }
+});
+
+window.addEventListener("focus", () => {
+    if (typeof window.markCurrentChatAsReadIfActive === 'function') {
+        window.markCurrentChatAsReadIfActive();
     }
 });
 
@@ -8511,6 +8669,11 @@ function initApp(myUid) {
     activeFriendsListListeners.clear();
     allChatsStore.clear();
     globalUnreadMap = {};
+    window.unreadChatIds.clear();
+    localPendingUnreadChatIds.clear();
+    pendingViewedMessagesByChat.clear();
+    chatLinkUiUpdaters.clear();
+    window.updateBrowserTabTitle();
 
     applySavedSidebarStates();
     loadNotificationSettings();
@@ -8636,10 +8799,39 @@ function initApp(myUid) {
     // Global listener for all unread messages for the user
     onValue(ref(db, `unread/${myUid}`), (uSnap) => {
         globalUnreadMap = uSnap.val() || {};
+        Object.keys(globalUnreadMap).forEach(cId => {
+            if (globalUnreadMap[cId]) {
+                if (window.isActivelyReadingChat(cId)) {
+                    delete globalUnreadMap[cId];
+                    window.unreadChatIds.delete(cId);
+                    remove(ref(db, `unread/${myUid}/${cId}`)).catch(() => {});
+                } else {
+                    window.unreadChatIds.add(cId);
+                }
+            }
+        });
         allChatsStore.forEach((chat, cId) => {
-            chat.isUnread = !!globalUnreadMap[cId];
+            const activelyReading = window.isActivelyReadingChat(cId);
+            if (activelyReading) {
+                chat.isUnread = false;
+                window.unreadChatIds.delete(cId);
+            } else {
+                const isUnreadNow = Boolean(globalUnreadMap[cId] || localPendingUnreadChatIds.has(cId));
+                chat.isUnread = isUnreadNow;
+                if (isUnreadNow) {
+                    window.unreadChatIds.add(cId);
+                } else if (!(Number(chat.mentionCount || 0) > 0)) {
+                    window.unreadChatIds.delete(cId);
+                }
+            }
+        });
+        Array.from(window.unreadChatIds).forEach(cId => {
+            if (!globalUnreadMap[cId] && !localPendingUnreadChatIds.has(cId) && !(Number(allChatsStore.get(cId)?.mentionCount || 0) > 0)) {
+                window.unreadChatIds.delete(cId);
+            }
         });
         updateCategoryBadges(Array.from(allChatsStore.values()));
+        window.updateBrowserTabTitle();
     });
 
     onValue(ref(db, `friends/${myUid}`), (snapshot) => {
@@ -8878,7 +9070,8 @@ async function renderChatLink(chatId, data, myUid) {
         div.className = 'chat-link' + (chatId === currentChatId ? ' active' : '') + (isSubChannel ? ' sub-channel' : '') + (isDm ? ' dm-link' : (isChannel ? ' channel-link' : ' group-link'));
 
         let indicator = '';
-        if (chatId !== currentChatId && notificationPrefs.unreadBadges) {
+        const showUnreadIndicator = (chatId !== currentChatId || isUnread || mentionCount > 0) && !window.isActivelyReadingChat(chatId);
+        if (showUnreadIndicator && notificationPrefs.unreadBadges) {
             if (mentionCount > 0) {
                 indicator = `<div class="mention-badge">${mentionCount}</div>`;
             } else if (isUnread) {
@@ -8913,7 +9106,8 @@ async function renderChatLink(chatId, data, myUid) {
     };
 
     // Initial render
-    updateChatLinkUI(false, 0);
+    chatLinkUiUpdaters.set(chatId, updateChatLinkUI);
+    updateChatLinkUI(Boolean(globalUnreadMap?.[chatId] || localPendingUnreadChatIds.has(chatId)), 0);
 
     // Set up real-time listeners for the unread status and mentions of this specific chat
     let localIsUnread = false;
@@ -8936,10 +9130,25 @@ async function renderChatLink(chatId, data, myUid) {
         const isInitial = isFirstUnreadEmit;
         isFirstUnreadEmit = false;
 
-        if (localIsUnread && chatId === currentChatId) {
-            remove(unreadRef);
+        if (localIsUnread && window.isActivelyReadingChat(chatId)) {
+            localIsUnread = false;
+            localPendingUnreadChatIds.delete(chatId);
+            window.unreadChatIds.delete(chatId);
+            delete globalUnreadMap[chatId];
+            remove(unreadRef).catch(() => {});
+            updateChatLinkUI(false, localMentionCount);
         } else {
-            updateChatLinkUI(localIsUnread, localMentionCount);
+            if (localIsUnread) {
+                window.unreadChatIds.add(chatId);
+                globalUnreadMap[chatId] = true;
+            } else {
+                delete globalUnreadMap[chatId];
+                if (!localPendingUnreadChatIds.has(chatId) && localMentionCount <= 0) {
+                    window.unreadChatIds.delete(chatId);
+                }
+            }
+            const effectiveUnread = Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId));
+            updateChatLinkUI(effectiveUnread, localMentionCount);
             if (!isInitial && !prevIsUnread && localIsUnread) {
                 notifyIncomingMessage({
                     chatId,
@@ -8950,7 +9159,7 @@ async function renderChatLink(chatId, data, myUid) {
         }
 
         const existing = allChatsStore.get(chatId) || { id: chatId, ...data };
-        existing.isUnread = localIsUnread;
+        existing.isUnread = Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId));
         allChatsStore.set(chatId, existing);
         updateCategoryBadges(Array.from(allChatsStore.values()));
     });
@@ -8958,10 +9167,17 @@ async function renderChatLink(chatId, data, myUid) {
 
     const mentionOff = onValue(mentionsRef, (mSnap) => {
         localMentionCount = mSnap.val() || 0;
-        if (localMentionCount > 0 && chatId === currentChatId) {
-            remove(mentionsRef);
+        if (localMentionCount > 0 && window.isActivelyReadingChat(chatId)) {
+            localMentionCount = 0;
+            remove(mentionsRef).catch(() => {});
+            updateChatLinkUI(Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId)), 0);
         } else {
-            updateChatLinkUI(localIsUnread, localMentionCount);
+            if (localMentionCount > 0) {
+                window.unreadChatIds.add(chatId);
+            } else if (!localIsUnread && !localPendingUnreadChatIds.has(chatId)) {
+                window.unreadChatIds.delete(chatId);
+            }
+            updateChatLinkUI(Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId)), localMentionCount);
         }
 
         const existing = allChatsStore.get(chatId) || { id: chatId, ...data };
@@ -9137,6 +9353,7 @@ async function openChat(chatId, title) {
         document.body.classList.remove('o2-view-stickers');
         if (typeof window.setO2RailActive === 'function') window.setO2RailActive('chats');
         closeSidebarDrawer();
+        window.markChatAsRead(chatId);
         return;
     }
 
@@ -9215,16 +9432,8 @@ async function openChat(chatId, title) {
     const activeLink = document.getElementById(`link-${chatId}`);
     if (activeLink) activeLink.classList.add('active');
 
-    // Clear unread indicator in DB when opening the chat
-    remove(ref(db, `unread/${auth.currentUser.uid}/${chatId}`));
-    remove(ref(db, `mentions/${auth.currentUser.uid}/${chatId}`));
-
-    const openEntry = allChatsStore.get(chatId);
-    if (openEntry) {
-        openEntry.isUnread = false;
-        openEntry.mentionCount = 0;
-        updateCategoryBadges(Array.from(allChatsStore.values()));
-    }
+    // Clear unread indicator when opening the chat
+    window.markChatAsRead(chatId);
 
     // Set up real-time listener for chat details (title, description)
     if (activeChatMetaOff) { activeChatMetaOff(); activeChatMetaOff = null; }
@@ -9906,7 +10115,25 @@ async function openChat(chatId, title) {
             }
 
             const shouldAutoScroll = !initialLoadDone || window.isUserNearBottom() || senderUid === auth.currentUser?.uid;
-            markMessageViewedIfNeeded(msgId, senderUid);
+            const myUid = auth.currentUser?.uid;
+            const isIncomingFromOther = Boolean(senderUid && senderUid !== myUid);
+
+            if (!initialLoadDone || !isIncomingFromOther || window.isActivelyReadingChat(chatId)) {
+                markMessageViewedIfNeeded(msgId, senderUid);
+                if (initialLoadDone && isIncomingFromOther && window.isActivelyReadingChat(chatId)) {
+                    window.markChatAsRead(chatId);
+                }
+            } else {
+                if (chatId !== 'channel_orion_updates') {
+                    let pendingSet = pendingViewedMessagesByChat.get(chatId);
+                    if (!pendingSet) {
+                        pendingSet = new Set();
+                        pendingViewedMessagesByChat.set(chatId, pendingSet);
+                    }
+                    pendingSet.add(msgId);
+                }
+                window.markChatAsUnreadLocal(chatId);
+            }
 
             const isConsecutive = Boolean(lastSenderId && senderUid === lastSenderId);
             const msgEl = buildMessageElement(msgId, msgData, isConsecutive);
@@ -17984,6 +18211,9 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             document.body.classList.remove('o2-view-customization');
             document.body.classList.remove('o2-view-stickers');
             setO2RailActive('chats');
+            if ((wasFriends || wasCustom || wasStickers) && typeof window.markCurrentChatAsReadIfActive === 'function') {
+                window.markCurrentChatAsReadIfActive();
+            }
             if (!wasFriends && !wasCustom && !wasStickers && window.innerWidth <= 768 && typeof toggleSidebarDrawer === 'function') {
                 toggleSidebarDrawer();
             }
