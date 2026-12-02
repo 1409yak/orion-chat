@@ -61,6 +61,7 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getDatabase(app);
 const messaging = getMessaging(app);
+const ORION_DRIVE_API_KEY = 'AIzaSyCQNBNNSEMRSH0tPQT18UlrDauU7664xs8';
 
 window.serverTimeOffset = 0;
 onValue(ref(db, '.info/serverTimeOffset'), (snap) => {
@@ -6695,12 +6696,12 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '1.2.66';
+const CURRENT_APP_VERSION = '1.2.67';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 
 async function updateSettingsVersionDisplay() {
     const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.66';
+    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.67';
 
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
@@ -6993,7 +6994,7 @@ async function checkForUpdates(isManual = false) {
 
         activeOtaManifest = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.66';
+        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '1.2.67';
         try {
             if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
                 const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
@@ -11178,13 +11179,51 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
     });
 
     if (msg.videoUrl) {
-        const vidIdMatch = msg.videoUrl.match(/id=([^&]+)/) || msg.videoUrl.match(/\/d\/([a-zA-Z0-9_-]+)/);
-        const vidId = vidIdMatch ? vidIdMatch[1] : null;
-        const iframeUrl = vidId ? `https://drive.google.com/file/d/${vidId}/preview` : msg.videoUrl;
+        const vidId = window.extractDriveFileId(msg.videoUrl) || (() => {
+            const m = msg.videoUrl.match(/[?&]id=([^&]+)/) || msg.videoUrl.match(/\/d\/([a-zA-Z0-9_-]+)/);
+            return m ? m[1] : null;
+        })();
+        const directVideoUrl = window.toDirectDriveVideoUrl(msg.videoUrl);
+        const previewIframeUrl = vidId ? `https://drive.google.com/file/d/${vidId}/preview` : null;
 
         const videoWrap = document.createElement('div');
-        videoWrap.className = 'drive-video-wrapper';
-        videoWrap.innerHTML = `<iframe src="${iframeUrl}" referrerpolicy="no-referrer" allowfullscreen></iframe>`;
+        videoWrap.className = 'chat-video-wrapper';
+
+        const videoEl = document.createElement('video');
+        videoEl.className = 'chat-video-player';
+        videoEl.src = directVideoUrl;
+        videoEl.controls = true;
+        videoEl.playsInline = true;
+        videoEl.setAttribute('playsinline', '');
+        videoEl.preload = 'metadata';
+        videoEl.addEventListener('click', (e) => e.stopPropagation());
+
+        let fellBackToPreview = false;
+        videoEl.onerror = () => {
+            if (fellBackToPreview || !previewIframeUrl) return;
+            fellBackToPreview = true;
+            videoWrap.className = 'drive-video-wrapper';
+            videoWrap.innerHTML = `<iframe src="${previewIframeUrl}" referrerpolicy="no-referrer" allowfullscreen></iframe>`;
+        };
+
+        videoWrap.appendChild(videoEl);
+
+        if (vidId) {
+            const dlBtn = document.createElement('a');
+            dlBtn.className = 'chat-video-download-btn';
+            dlBtn.href = `https://drive.google.com/uc?export=download&id=${vidId}`;
+            dlBtn.target = '_blank';
+            dlBtn.rel = 'noopener noreferrer';
+            dlBtn.title = 'Download video';
+            dlBtn.setAttribute('aria-label', 'Download video');
+            dlBtn.innerHTML = `<span class="material-symbols-outlined">download</span>`;
+            dlBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                if (typeof showNotification === 'function') showNotification('Download started', 'success');
+            });
+            videoWrap.appendChild(dlBtn);
+        }
+
         msgContent.appendChild(videoWrap);
     }
 
@@ -11332,7 +11371,7 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
             if (!textNode) {
                 textNode = document.createElement('div');
                 textNode.className = 'msg-text-body';
-                const firstEmbed = msgContent.querySelector('.image-embed-wrapper, .drive-video-wrapper, .yt-embed-wrapper, .tt-embed-wrapper, .ig-embed-wrapper, .join-card-embed, .channel-update-card');
+                const firstEmbed = msgContent.querySelector('.image-embed-wrapper, .chat-video-wrapper, .drive-video-wrapper, .yt-embed-wrapper, .tt-embed-wrapper, .ig-embed-wrapper, .join-card-embed, .channel-update-card');
                 msgContent.insertBefore(textNode, firstEmbed || null);
             }
             textNode.innerHTML = htmlContent;
@@ -12206,6 +12245,17 @@ window.extractDriveFileId = function(url) {
     m = url.match(/\/d\/([a-zA-Z0-9_-]{15,})/);
     if (m) return m[1];
     return null;
+};
+
+window.toDirectDriveVideoUrl = function(url) {
+    if (!url || typeof url !== 'string') return url || '';
+    const trimmed = url.trim();
+    if (!trimmed) return '';
+    const fileId = window.extractDriveFileId(trimmed);
+    if (fileId && typeof ORION_DRIVE_API_KEY === 'string' && ORION_DRIVE_API_KEY.trim() && !ORION_DRIVE_API_KEY.includes('YOUR_')) {
+        return `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&key=${encodeURIComponent(ORION_DRIVE_API_KEY.trim())}`;
+    }
+    return trimmed;
 };
 
 window.toDisplayableDriveImageUrl = function(url, size = null) {
@@ -13531,8 +13581,8 @@ async function handleMediaUpload(file, sourceLabel = 'File') {
         return;
     }
 
-    // Protect mobile RAM from massive video files
-    const maxSizeMB = 50; 
+    // Protect mobile RAM and Google Apps Script from massive files
+    const maxSizeMB = 50;
     if (file.size > maxSizeMB * 1024 * 1024) {
         return showNotification(`File is too large! Please keep videos under ${maxSizeMB}MB.`, "error");
     }
@@ -13544,14 +13594,22 @@ async function handleMediaUpload(file, sourceLabel = 'File') {
 
     let selectedFile = file;
     try {
-        if (file.type && file.type.startsWith('image/')) {
+        // Upload chat photos & videos at full original quality/resolution (only convert HEIC/HEIF for browser compatibility)
+        const isHeic = Boolean(
+            file.type === 'image/heic' ||
+            file.type === 'image/heif' ||
+            /\.(heic|heif)$/i.test(file.name || '')
+        );
+        if (isHeic && typeof heic2any === 'function') {
             try {
                 await new Promise(r => setTimeout(r, 0));
-                const quality = isCurrentUserPremium ? 0.9 : 0.8;
-                selectedFile = await compressImageAsync(file, 1280, quality);
-                console.log(`[UPLOAD] Compressed file for Drive: ${selectedFile.name}`);
-            } catch (compErr) {
-                console.warn('[UPLOAD] Image compression skipped or failed:', compErr);
+                const convertedBlob = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.95 });
+                const singleBlob = Array.isArray(convertedBlob) ? convertedBlob[0] : convertedBlob;
+                const convertedName = (file.name || 'photo.heic').replace(/\.(heic|heif)$/i, '.jpg');
+                selectedFile = new File([singleBlob], convertedName, { type: 'image/jpeg', lastModified: Date.now() });
+                console.log(`[UPLOAD] Converted HEIC for browser display: ${selectedFile.name}`);
+            } catch (heicErr) {
+                console.warn('[UPLOAD] HEIC conversion skipped or failed:', heicErr);
                 selectedFile = file;
             }
         }
@@ -13655,7 +13713,7 @@ if (fileUploadInput) {
         if (!selectedFile) return;
 
         // Protect mobile RAM from massive video files
-        const maxSizeMB = 50; 
+        const maxSizeMB = 50;
         if (selectedFile.size > maxSizeMB * 1024 * 1024) {
             e.target.value = ''; // Reset the input
             return showNotification(`File is too large! Please keep videos under ${maxSizeMB}MB.`, "error");
@@ -13750,7 +13808,7 @@ if (cameraInput) {
         if (!selectedFile) return;
 
         // Protect mobile RAM from massive video files
-        const maxSizeMB = 50; 
+        const maxSizeMB = 50;
         if (selectedFile.size > maxSizeMB * 1024 * 1024) {
             e.target.value = ''; // Reset the input
             return showNotification(`File is too large! Please keep videos under ${maxSizeMB}MB.`, "error");
@@ -14342,7 +14400,7 @@ if (downloadViewerBtn) {
         if (!currentImageUrl) return;
 
         const idMatch = currentImageUrl.match(/id=([^&]+)/) || currentImageUrl.match(/\/d\/([a-zA-Z0-9_-]+)/);
-        
+
         if (idMatch && idMatch[1]) {
             const driveId = idMatch[1];
             const downloadUrl = `https://drive.google.com/uc?export=download&id=${driveId}`;
@@ -14353,7 +14411,7 @@ if (downloadViewerBtn) {
             document.body.appendChild(a);
             a.click();
             document.body.removeChild(a);
-            
+
             if (typeof showNotification === 'function') showNotification("Download started", "success");
         } else {
             console.error("[VIEWER] Could not extract Drive ID for download.");

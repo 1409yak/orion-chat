@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Instant Drive API v3 Video Streaming & Full-Quality Chat Media (v1.2.67):* Switched chat video playback to native HTML5 `<video>` streaming via Google Drive API v3 (`alt=media`) with automatic `/preview` iframe fallback on codec errors, eliminating Google Drive's video processing wait while staying 100% on Google Drive. Ensured chat photos and videos upload at full original quality.
+
 - *Strict Non-Creator Sticker Modal Cleanup & 'New Message!' Tab Title (v1.2.66):* Completely removed Manage Pack and Delete Sticker buttons from the Sticker Pack Preview modal for non-creators. Added visibility- and focus-aware unread detection so messages arriving while the browser tab is backgrounded or unfocused stay unread and switch `document.title` to `New Message!` until read.
 
 - *Creator-Only Sticker Pack Management & Larger Santa Hat (v1.2.65):* Locked all sticker pack editing (add, delete, rename, shuffle/reorder) strictly to the pack's creator in both UI and `database.rules.json`. Added creator-only sticker reordering/shuffling persisted via `order`. Enlarged `.avatar-santa-hat` (`width: 112%`, centered across the upper arc) so it cleanly covers the whole top of circular avatars across chat, members, and profile.

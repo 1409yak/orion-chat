@@ -1251,6 +1251,7 @@ body.orion-beta .msg-wrapper .sticker-message {
 }
 
 /* Videos & Link Embeds: strictly flush-left */
+body.orion-beta .chat-video-wrapper,
 body.orion-beta .drive-video-wrapper,
 body.orion-beta .tt-embed-wrapper,
 body.orion-beta .ig-embed-wrapper,
@@ -1260,6 +1261,20 @@ body.orion-beta .channel-update-card {
     align-self: flex-start !important;
     margin-left: 0 !important;
     margin-right: 0 !important;
+}
+
+body.orion-beta .chat-video-wrapper {
+    max-width: min(440px, 100%) !important;
+    margin-top: 4px !important;
+}
+
+body.orion-beta .msg-wrapper video.chat-video-player {
+    display: block !important;
+    max-width: 100% !important;
+    max-height: 420px !important;
+    border-radius: 12px !important;
+    background: #0b0c10 !important;
+    border: none !important;
 }
 
 body.orion-beta .yt-embed-wrapper {
