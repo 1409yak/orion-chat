@@ -9245,6 +9245,68 @@ body.orion-desktop-platform #btn-clear-cache {
     color: var(--text, #ffffff);
 }
 
+.o2-old-version-btn {
+    width: auto !important;
+    min-height: 0 !important;
+    font-size: 12px !important;
+    padding: 6px 12px !important;
+    border-radius: 8px !important;
+    opacity: 0.85;
+}
+.o2-old-version-btn:hover {
+    opacity: 1;
+}
+.orion-boot-spinner {
+    border-top-color: var(--accent, var(--accent-color, #7c6aef)) !important;
+}
+
+/* Mobile Full-Width Composer Typing Mode */
+.composer-expand-tools-btn {
+    display: none;
+}
+
+#message-input {
+    min-width: 0;
+}
+
+@media (max-width: 768px) {
+    .composer-expand-tools-btn {
+        display: none;
+        width: 28px;
+        height: 28px;
+        flex-shrink: 0;
+        border-radius: 50%;
+        border: none;
+        background: rgba(255, 255, 255, 0.08);
+        color: rgba(255, 255, 255, 0.72);
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+        transition: background 0.15s ease, color 0.15s ease;
+    }
+    .composer-expand-tools-btn:hover,
+    .composer-expand-tools-btn:active {
+        background: rgba(255, 255, 255, 0.14);
+        color: #ffffff;
+    }
+    #message-input-wrapper.is-typing .composer-expand-tools-btn {
+        display: inline-flex;
+    }
+    body:not(.orion-beta) #message-input-wrapper.is-typing #emoji-btn,
+    body:not(.orion-beta) #message-input-wrapper.is-typing #plus-btn,
+    body:not(.orion-beta) #message-input-wrapper.is-typing #camera-btn {
+        max-width: 0 !important;
+        width: 0 !important;
+        opacity: 0 !important;
+        overflow: hidden !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border: none !important;
+        pointer-events: none !important;
+    }
+}
+
 
 
 

@@ -12,8 +12,28 @@
     <script src="https://unpkg.com/twemoji@latest/dist/twemoji.min.js" crossorigin="anonymous"></script>
     <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet" />
+    <style>
+        @keyframes orionBootSpin { to { transform: rotate(360deg); } }
+    </style>
 </head>
 <body>
+    <div id="orion-boot-loader" role="status" aria-live="polite" style="position: fixed; inset: 0; z-index: 99999; background: #0b0c10; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; transition: opacity 0.25s ease; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 10px;">
+            <img src="orion.png" alt="Orion" style="width: 56px; height: 56px; border-radius: 16px; object-fit: cover; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);">
+            <div style="font-size: 20px; font-weight: 700; letter-spacing: -0.02em; color: #f2f3f7;">Orion</div>
+        </div>
+        <div class="orion-boot-spinner" style="width: 28px; height: 28px; border-radius: 50%; border: 2.5px solid rgba(255, 255, 255, 0.12); border-top-color: var(--accent, var(--accent-color, #7c6aef)); animation: orionBootSpin 0.8s linear infinite;"></div>
+        <div style="font-size: 13px; font-weight: 500; color: rgba(242, 243, 247, 0.55); letter-spacing: 0.01em;">Loading Orion...</div>
+    </div>
+    <script>
+        try {
+            if (localStorage.getItem('orion_ui_mode') !== 'classic') {
+                document.body.classList.add('orion-beta');
+            }
+        } catch (e) {
+            document.body.classList.add('orion-beta');
+        }
+    </script>
     <div id="connection-status-banner" style="display:none;"></div>
     <!-- WhatsApp-Style Fullscreen Image Viewer Modal -->
     <div id="image-viewer-modal" class="image-viewer-modal hidden">
@@ -58,7 +78,7 @@
         </div>
     </div>
 
-    <div id="auth-container">
+    <div id="auth-container" style="display: none;">
         <div class="glass-card auth-box">
             <img src="orion.png" alt="Orion Logo" class="auth-logo">
             <h2>Orion</h2>
@@ -108,7 +128,6 @@
             <div id="o2-sidebar-header" class="o2-sidebar-header" style="display: none;">
                 <div class="o2-brand-title">
                     <span>Orion</span>
-                    <span class="o2-beta-tag">BETA</span>
                 </div>
                 <div class="o2-sidebar-header-actions">
                     <button type="button" id="o2-sidebar-plus-btn" class="o2-icon-btn" title="Create or Add" aria-label="New chat or add friend">
@@ -331,6 +350,9 @@
                 </div>
 
                 <div class="input-wrapper" id="message-input-wrapper">
+                    <button type="button" id="composer-expand-tools-btn" class="composer-expand-tools-btn" title="Show composer tools" aria-label="Show composer tools">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                    </button>
                     <button id="emoji-btn" class="emoji-trigger-btn" title="Add Emoji" aria-label="Add Emoji"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><line x1="9" y1="9" x2="9.01" y2="9"></line><line x1="15" y1="9" x2="15.01" y2="9"></line></svg></button>
                     <textarea id="message-input" rows="1" placeholder="Type a message..." autocomplete="off" autocorrect="on" name="orion_chat_composer_field" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-autocomplete="none"></textarea>
                     
@@ -759,35 +781,6 @@
                     <button id="toggle-premium-sidebar" class="premium-sidebar-toggle with-svg-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg><span>Menu</span></button>
                     <div id="premium-tab-account" class="premium-tab-content">
                         <h4 style="margin-top: 0;">Account &amp; Identity</h4>
-                        <div id="beta-redesign-card" class="setting-card beta-redesign-card" style="margin-bottom: 14px;">
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px;">
-                                <div style="display: flex; align-items: center; gap: 8px;">
-                                    <h5 style="margin: 0;">Orion 2.0 Redesign</h5>
-                                    <span id="beta-lock-badge" class="beta-lock-badge" title="Premium Feature">PRO</span>
-                                </div>
-                                <span class="beta-status-pill">BETA</span>
-                            </div>
-                            <small style="display: block; margin-bottom: 12px; opacity: 0.8;">
-                                Modern 3-column workstation layout with navigation rail, Friends hub, docked input bar, and Cmd+K Quick Switcher.
-                            </small>
-                            <div id="beta-access-unlocked" class="setting-row" style="margin-bottom: 0; padding: 10px 12px;">
-                                <div class="setting-text">
-                                    <strong>Enable Orion 2.0 UI</strong>
-                                    <p style="margin: 2px 0 0 0;">Switch smoothly between the classic interface and the new workspace.</p>
-                                </div>
-                                <label class="switch">
-                                    <input type="checkbox" id="toggle-beta-redesign" aria-label="Enable Orion 2.0 Beta Redesign">
-                                    <span class="switch-slider"></span>
-                                </label>
-                            </div>
-                            <div id="beta-access-locked" class="beta-locked-notice" style="display: none;">
-                                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-                                    <span>Contact Admin to unlock Orion 2.0 [BETA].</span>
-                                    <button type="button" id="beta-unlock-btn" class="glass-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Contact Admin</button>
-                                </div>
-                            </div>
-                        </div>
-
                         <div class="setting-card">
                             <h5>Email address</h5>
                             <small>Current: <span id="settings-current-email">—</span></small>
@@ -801,12 +794,13 @@
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">1.2.67</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.0</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
                                 <button type="button" id="account-check-update-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 16px;">Check for Updates</button>
                                 <button type="button" id="settings-logout-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 16px; color: #f87171;">Log Out</button>
+                                <button type="button" id="toggle-ui-version-btn" class="glass-btn-secondary o2-old-version-btn" style="font-size: 12px; padding: 6px 12px; border-radius: 8px; opacity: 0.85; margin-left: auto;">Old Version</button>
                             </div>
                         </div>
                     </div>
@@ -869,7 +863,7 @@
                         <small style="opacity: .55; display: block; margin-top: 10px;">Notification preferences are stored per-device and synced to your profile.</small>
                     </div>
 
-                    <!-- Optimisation (everyone) & Orion 2.0 Beta -->
+                    <!-- Optimisation (everyone) -->
                     <div id="premium-tab-optimisation" class="premium-tab-content" style="display: none;">
                         <h4 style="margin-top: 0;">Optimisation</h4>
                         <div class="setting-row">
@@ -916,7 +910,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                                 <h5 style="margin: 0; font-size: 16px;">Orion Chat</h5>
-                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">1.2.67</span>
+                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">2.0.0</span>
                             </div>
                             <small style="display: block; margin-bottom: 14px; opacity: 0.75; line-height: 1.45;">
                                 Keep Orion Chat updated with the latest performance enhancements, security fixes, and features over the air.
@@ -1363,7 +1357,7 @@
       </div>
     </div>
 
-    <!-- Orion 2.0 Beta Quick Switcher (Ctrl+K / Cmd+K) -->
+    <!-- Orion 2.0 Quick Switcher (Ctrl+K / Cmd+K) -->
     <div id="beta-command-palette" class="o2-command-overlay" style="display: none;" aria-hidden="true">
         <div class="o2-command-dialog" role="dialog" aria-modal="true" aria-label="Quick Switcher">
             <div class="o2-command-input-wrap">
