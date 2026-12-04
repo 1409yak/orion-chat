@@ -5170,7 +5170,23 @@ async function replyToMessage(messageId, text, senderName) {
     previewText.innerText = text.startsWith('data:image/') ? "Image" : text;
     previewBar.style.display = 'flex';
     window.positionReplyPreview();
-    document.getElementById('message-input').focus();
+    const msgInputEl = document.getElementById('message-input');
+    if (msgInputEl) {
+        try {
+            msgInputEl.focus({ preventScroll: true });
+        } catch (_) {
+            msgInputEl.focus();
+        }
+    }
+    if (window.innerWidth <= 768) {
+        const feed = document.getElementById('messages-container') || document.getElementById('chat-messages');
+        if (feed && (feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 140 || userPinnedToBottom)) {
+            requestAnimationFrame(() => {
+                feed.scrollTop = feed.scrollHeight;
+                if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
+            });
+        }
+    }
 }
 
 document.getElementById('cancel-edit-btn').onclick = exitEditMode;
@@ -6689,12 +6705,12 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.1';
+const CURRENT_APP_VERSION = '2.0.2';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 
 async function updateSettingsVersionDisplay() {
     const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.1';
+    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.2';
 
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
@@ -6987,7 +7003,7 @@ async function checkForUpdates(isManual = false) {
 
         activeOtaManifest = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.1';
+        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.2';
         try {
             if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
                 const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
@@ -12903,7 +12919,10 @@ async function sendMessage() {
     if (isSpamDetected) {
         const success = await applyMute(currentChatId, myUid, SPAM_MUTE_DURATION_MINUTES, "Spamming", currentChatMemberData);
         if (success) showNotification("Spam detected! You have been muted for 30 minutes.", "error");
-        if (input) input.value = '';
+        if (input) {
+            input.value = '';
+            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+        }
         updateInputButtons();
         if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('send');
         return;
@@ -12927,7 +12946,10 @@ async function sendMessage() {
                 edited_at: serverTimestamp()
             });
             exitEditMode();
-            if (input) input.value = '';
+            if (input) {
+                input.value = '';
+                if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+            }
             updateInputButtons();
             if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('send');
             return;
@@ -13519,16 +13541,120 @@ if (composerExpandToolsBtn) {
 function autoResizeMessageInput() {
     if (!messageInput) return;
     const minH = document.body.classList.contains('orion-beta') ? 38 : 42;
+    const prevH = messageInput.style.height;
     messageInput.style.height = 'auto';
     if (!messageInput.value) {
         messageInput.style.height = minH + 'px';
         messageInput.style.overflowY = 'hidden';
+        messageInput.scrollTop = 0;
+        if (prevH !== messageInput.style.height && typeof window.positionReplyPreview === 'function') {
+            window.positionReplyPreview();
+        }
         return;
     }
     const nextH = Math.min(Math.max(messageInput.scrollHeight, minH), 120);
     messageInput.style.height = nextH + 'px';
     messageInput.style.overflowY = messageInput.scrollHeight > 120 ? 'auto' : 'hidden';
+    if (prevH !== messageInput.style.height && typeof window.positionReplyPreview === 'function') {
+        window.positionReplyPreview();
+    }
 }
+
+/* ---------------- MOBILE KEYBOARD DETECTION ---------------- */
+(function initMobileKeyboardDetector() {
+    let baselineHeight = window.innerHeight;
+    let focusOutTimer = null;
+
+    function isSoftKeyboardTarget(el) {
+        if (!el || !(el instanceof HTMLElement)) return false;
+        if (el.id === 'message-input') return true;
+        if (el.tagName === 'TEXTAREA') return !el.readOnly && !el.disabled;
+        if (el.isContentEditable) return true;
+        if (el.tagName === 'INPUT') {
+            if (el.readOnly || el.disabled) return false;
+            const t = (el.type || 'text').toLowerCase();
+            return ['text', 'search', 'email', 'password', 'url', 'tel', 'number'].includes(t);
+        }
+        return false;
+    }
+
+    function syncMobileKeyboardState() {
+        const isMobile = window.innerWidth <= 768;
+        if (!isMobile) {
+            if (document.body.classList.contains('mobile-keyboard-open')) {
+                document.body.classList.remove('mobile-keyboard-open');
+                document.documentElement.style.removeProperty('--mobile-vvh');
+                if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
+            }
+            baselineHeight = window.innerHeight;
+            return;
+        }
+
+        const vv = window.visualViewport;
+        const vvHeight = vv ? vv.height : window.innerHeight;
+        const activeIsInput = isSoftKeyboardTarget(document.activeElement);
+        const viewportShrunk = vv ? (vvHeight < window.innerHeight * 0.78 || vvHeight < baselineHeight * 0.78) : false;
+        const shouldOpen = activeIsInput || viewportShrunk;
+        const wasOpen = document.body.classList.contains('mobile-keyboard-open');
+
+        if (shouldOpen) {
+            const feed = document.getElementById('messages-container') || document.getElementById('chat-messages');
+            const wasNearBottom = feed
+                ? (feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 140 || Boolean(typeof userPinnedToBottom !== 'undefined' && userPinnedToBottom))
+                : false;
+
+            document.documentElement.style.setProperty('--mobile-vvh', `${Math.round(vvHeight)}px`);
+            document.body.classList.add('mobile-keyboard-open');
+
+            if (!wasOpen || vv) {
+                requestAnimationFrame(() => {
+                    if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
+                    if (feed && wasNearBottom) {
+                        feed.scrollTo({ top: feed.scrollHeight, behavior: wasOpen ? 'auto' : 'smooth' });
+                    }
+                });
+            }
+        } else {
+            const viewportRestored = !vv || vvHeight >= window.innerHeight * 0.85;
+            if (viewportRestored && !activeIsInput) {
+                baselineHeight = Math.max(baselineHeight, window.innerHeight);
+                if (wasOpen) {
+                    document.body.classList.remove('mobile-keyboard-open');
+                    document.documentElement.style.removeProperty('--mobile-vvh');
+                    requestAnimationFrame(() => {
+                        if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
+                    });
+                }
+            }
+        }
+    }
+
+    document.addEventListener('focusin', (e) => {
+        if (window.innerWidth > 768) return;
+        if (focusOutTimer) {
+            clearTimeout(focusOutTimer);
+            focusOutTimer = null;
+        }
+        if (isSoftKeyboardTarget(e.target)) {
+            syncMobileKeyboardState();
+        }
+    });
+
+    document.addEventListener('focusout', () => {
+        if (window.innerWidth > 768) return;
+        if (focusOutTimer) clearTimeout(focusOutTimer);
+        focusOutTimer = setTimeout(() => {
+            focusOutTimer = null;
+            syncMobileKeyboardState();
+        }, 120);
+    });
+
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', syncMobileKeyboardState);
+        window.visualViewport.addEventListener('scroll', syncMobileKeyboardState);
+    }
+    window.addEventListener('resize', syncMobileKeyboardState);
+})();
 
 messageInput.onkeydown = (e) => {
     if (e.key === 'Escape') {

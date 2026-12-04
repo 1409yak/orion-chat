@@ -2619,12 +2619,43 @@ body.theme-hacker .uv-banner { background: linear-gradient(135deg, #001a00, #003
         flex-shrink: 0 !important;
         position: sticky !important;
         bottom: 0 !important;
-        z-index: 40 !important;
+        z-index: 92 !important;
         padding: 12px 14px !important;
+        padding-bottom: max(12px, env(safe-area-inset-bottom, 12px)) !important;
         background: rgba(0, 0, 0, 0.45) !important;
         backdrop-filter: blur(20px) !important;
         -webkit-backdrop-filter: blur(20px) !important;
         border-top: 1px solid rgba(255, 255, 255, 0.07) !important;
+    }
+    body.mobile-keyboard-open #app-container {
+        height: var(--mobile-vvh, 100dvh) !important;
+        padding-bottom: 0 !important;
+        margin-bottom: 0 !important;
+    }
+    body.mobile-keyboard-open .glass-main,
+    body.mobile-keyboard-open .chat-container {
+        height: var(--mobile-vvh, 100dvh) !important;
+        padding-bottom: 0 !important;
+        margin-bottom: 0 !important;
+    }
+    body:not(.orion-beta).mobile-keyboard-open .chat-input-bar,
+    body:not(.orion-beta).mobile-keyboard-open .glass-input-area {
+        padding-bottom: 8px !important;
+    }
+    .emoji-picker-panel {
+        left: 8px !important;
+        right: 8px !important;
+        width: auto !important;
+        max-width: 360px !important;
+        bottom: calc(100% + 10px) !important;
+        max-height: min(340px, calc(var(--mobile-vvh, 100dvh) - 130px)) !important;
+        z-index: 500 !important;
+    }
+    #plus-menu {
+        bottom: calc(100% + 10px) !important;
+        right: 8px !important;
+        left: auto !important;
+        z-index: 501 !important;
     }
     body.liquid-glass .chat-input-bar,
     body.liquid-glass .glass-input-area {
@@ -2709,7 +2740,8 @@ body.theme-hacker .uv-banner { background: linear-gradient(135deg, #001a00, #003
 
     /* Message Bubble Constraints */
     .msg-wrapper { max-width: 85% !important; min-width: 0 !important; }
-    #reply-preview-bar, #edit-preview-bar {
+    body:not(.orion-beta) #reply-preview-bar,
+    body:not(.orion-beta) #edit-preview-bar {
         position: absolute;
         bottom: 84px;
         width: auto;
@@ -2718,7 +2750,22 @@ body.theme-hacker .uv-banner { background: linear-gradient(135deg, #001a00, #003
         right: 12px;
         transform: none;
         margin: 0 auto !important;
-        padding: 8px 14px !important;
+        min-height: 52px;
+        height: auto !important;
+        max-height: none !important;
+        padding: 10px 14px !important;
+        flex-shrink: 0;
+        overflow: visible;
+    }
+    #reply-preview-bar .cancel-edit-btn,
+    #edit-preview-bar .cancel-edit-btn {
+        width: 34px;
+        height: 34px;
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 50%;
     }
 
     /* Mobile Bottom Sheet Modal Transitions (translate3d, cubic-bezier, no blur animation) */
@@ -9302,6 +9349,63 @@ body.orion-desktop-platform #btn-clear-cache {
         border: none !important;
         pointer-events: none !important;
     }
+}
+
+/* Global Scroll Containment & Touch Polish */
+#messages-container,
+.sidebar-scroll,
+#chat-members-sidebar,
+#members-list-content,
+.picker-tab-content,
+.selection-scroll {
+    overscroll-behavior: contain;
+}
+
+button,
+.chat-link,
+.member-item,
+.glider-tab,
+.premium-nav-item,
+.admin-nav-item,
+.section-header {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.msg-text,
+.msg-text *,
+.msg-body,
+.message-content,
+.profile-bio-text,
+.uv-elevated-bio-card,
+input,
+textarea {
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.composer-expand-tools-btn,
+.cancel-edit-btn,
+#send-btn,
+#plus-btn,
+#emoji-btn,
+#camera-btn,
+.glass-btn-primary,
+.glass-btn-secondary {
+    transition: transform 0.1s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.composer-expand-tools-btn:active,
+.cancel-edit-btn:active,
+#send-btn:active,
+#plus-btn:active,
+#emoji-btn:active,
+#camera-btn:active,
+.glass-btn-primary:active,
+.glass-btn-secondary:active {
+    transform: scale(0.97);
 }
 
 

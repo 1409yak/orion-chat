@@ -1827,7 +1827,7 @@ body.orion-beta .o2-command-footer {
 /* ---------- Mobile Responsiveness ---------- */
 @media (max-width: 768px) {
     body.orion-beta #app-container {
-        padding: 0 0 56px 0 !important;
+        padding: 0 0 calc(56px + env(safe-area-inset-bottom, 0px)) 0 !important;
         gap: 0 !important;
     }
 
@@ -1837,10 +1837,10 @@ body.orion-beta .o2-command-footer {
         left: 0;
         right: 0;
         width: 100%;
-        height: 56px;
+        height: calc(56px + env(safe-area-inset-bottom, 0px));
         flex-direction: row;
         justify-content: space-around;
-        padding: 0 8px;
+        padding: 0 8px env(safe-area-inset-bottom, 0px);
         border-right: none;
         border-top: 1px solid var(--o2-border);
         z-index: 90;
@@ -1873,9 +1873,26 @@ body.orion-beta .o2-command-footer {
 
     body.orion-beta .glass-main,
     body.orion-beta .chat-container {
-        height: calc(100dvh - 56px) !important;
+        height: calc(100dvh - 56px - env(safe-area-inset-bottom, 0px)) !important;
         border-radius: 0 !important;
         border: none !important;
+    }
+
+    body.orion-beta.mobile-keyboard-open #o2-rail {
+        display: none !important;
+    }
+
+    body.orion-beta.mobile-keyboard-open #app-container {
+        padding: 0 !important;
+        margin: 0 !important;
+        height: var(--mobile-vvh, 100dvh) !important;
+    }
+
+    body.orion-beta.mobile-keyboard-open .glass-main,
+    body.orion-beta.mobile-keyboard-open .chat-container {
+        height: var(--mobile-vvh, 100dvh) !important;
+        padding-bottom: 0 !important;
+        margin-bottom: 0 !important;
     }
 
     body.orion-beta .glass-sidebar {
@@ -1936,8 +1953,77 @@ body.orion-beta .o2-command-footer {
 
     body.orion-beta #edit-preview-bar,
     body.orion-beta #reply-preview-bar {
-        margin: 0 10px;
-        width: calc(100% - 20px);
+        position: relative !important;
+        left: auto !important;
+        right: auto !important;
+        bottom: auto !important;
+        transform: none !important;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        min-height: 52px !important;
+        height: auto !important;
+        max-height: none !important;
+        padding: 10px 14px !important;
+        flex-shrink: 0 !important;
+        overflow: visible !important;
+        margin: 0 10px !important;
+        width: calc(100% - 20px) !important;
+        box-sizing: border-box !important;
+        background: rgba(255, 255, 255, 0.05) !important;
+        border: 1px solid rgba(255, 255, 255, 0.08) !important;
+        border-top: 1px solid rgba(255, 255, 255, 0.08) !important;
+        border-bottom: 1px solid var(--o2-border) !important;
+        border-left: 3px solid var(--o2-accent) !important;
+        border-radius: 14px 14px 0 0 !important;
+    }
+
+    body.orion-beta #reply-preview-bar .edit-info,
+    body.orion-beta #edit-preview-bar .edit-info {
+        min-width: 0;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start !important;
+        text-align: left !important;
+        gap: 2px;
+        overflow: visible;
+    }
+
+    body.orion-beta #reply-info-title,
+    body.orion-beta #edit-preview-bar .edit-info small {
+        font-size: 12.5px;
+        font-weight: 600;
+        line-height: 1.3;
+        color: var(--o2-accent) !important;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    body.orion-beta #reply-preview-text,
+    body.orion-beta #edit-preview-text {
+        font-size: 13px;
+        line-height: 1.35;
+        color: rgba(255, 255, 255, 0.78);
+        opacity: 1;
+        text-align: left !important;
+        padding: 0 !important;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    body.orion-beta #reply-preview-bar .cancel-edit-btn,
+    body.orion-beta #edit-preview-bar .cancel-edit-btn {
+        width: 34px;
+        height: 34px;
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 50%;
     }
 
     body.orion-beta .glass-input-area,
@@ -1946,6 +2032,12 @@ body.orion-beta .o2-command-footer {
         padding: 0 !important;
         background: transparent !important;
         border-top: none !important;
+    }
+
+    body.orion-beta.mobile-keyboard-open .glass-input-area,
+    body.orion-beta.mobile-keyboard-open .chat-input-bar {
+        margin: 0 10px 6px !important;
+        padding: 0 !important;
     }
 
     body.orion-beta .o2-composer-actions {
@@ -2288,4 +2380,53 @@ body.orion-beta .o2-old-version-btn {
 }
 body.orion-beta .o2-old-version-btn:hover {
     opacity: 1;
+}
+
+/* Orion 2.0 Scroll Containment, Chrome Non-Select & Tactile Touch Feel */
+body.orion-beta #messages-container,
+body.orion-beta .sidebar-scroll,
+body.orion-beta #chat-members-sidebar,
+body.orion-beta .o2-friends-list,
+body.orion-beta #o2-customization-body,
+body.orion-beta #o2-stickers-root {
+    overscroll-behavior: contain;
+}
+
+body.orion-beta #o2-rail,
+body.orion-beta .o2-rail-btn,
+body.orion-beta .chat-header-glass,
+body.orion-beta .o2-friends-topbar,
+body.orion-beta #o2-sidebar-header,
+body.orion-beta .o2-filter-pill,
+body.orion-beta .o2-composer-ico-btn,
+body.orion-beta .o2-icon-btn,
+body.orion-beta .o2-settings-gear-btn,
+body.orion-beta .o2-members-toggle-pill,
+body.orion-beta .o2-friend-act-btn {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+body.orion-beta .o2-rail-btn,
+body.orion-beta .o2-composer-ico-btn,
+body.orion-beta .o2-icon-btn,
+body.orion-beta .o2-settings-gear-btn,
+body.orion-beta .o2-members-toggle-pill,
+body.orion-beta .o2-friend-act-btn,
+body.orion-beta .o2-filter-pill,
+body.orion-beta #send-btn {
+    transition: transform 0.1s ease, background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+body.orion-beta .o2-rail-btn:active,
+body.orion-beta .o2-composer-ico-btn:active,
+body.orion-beta .o2-icon-btn:active,
+body.orion-beta .o2-settings-gear-btn:active,
+body.orion-beta .o2-members-toggle-pill:active,
+body.orion-beta .o2-friend-act-btn:active,
+body.orion-beta .o2-filter-pill:active,
+body.orion-beta #send-btn:active {
+    transform: scale(0.97);
 }
