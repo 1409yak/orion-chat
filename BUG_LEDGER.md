@@ -19,7 +19,7 @@
 
 ## Recent Fixes & Feature Enhancements
 
-- *Orion 2.0 Main Launch, Mobile Full-Width Typing & App Boot Loader (v2.0.0):* Auto-collapsed mobile composer action icons while typing so the message input gets full width (with a compact expand button). Promoted Orion 2.0 to the default main UI for all users and replaced the large beta card in Settings with a small 'Old Version' switch. Added a 0ms full-screen `#orion-boot-loader` splash screen to prevent login page flashes while auth and chats hydrate.
+- *Orion 2.0 Main Launch, Mobile Full-Width Typing & Animated Boot Loader (v2.0.0 / v2.0.1):* Auto-collapsed mobile composer action icons while typing so the message input gets full width (with a compact expand button). Promoted Orion 2.0 to the default main UI for all users and replaced the large beta card in Settings with a small 'Old Version' switch. Added a 0ms animated `#orion-boot-loader` (orbital light arc, Orion starlight emblem, wordmark reveal, shimmer track, ~750ms min duration with smooth zoom-fade exit) to eliminate login page flashes on boot.
 
 - *Instant Drive API v3 Video Streaming & Full-Quality Chat Media (v1.2.67):* Switched chat video playback to native HTML5 `<video>` streaming via Google Drive API v3 (`alt=media`) with automatic `/preview` iframe fallback on codec errors, eliminating Google Drive's video processing wait while staying 100% on Google Drive. Ensured chat photos and videos upload at full original quality.
 

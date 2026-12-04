@@ -6689,12 +6689,12 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.0';
+const CURRENT_APP_VERSION = '2.0.1';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 
 async function updateSettingsVersionDisplay() {
     const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.0';
+    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.1';
 
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
@@ -6987,7 +6987,7 @@ async function checkForUpdates(isManual = false) {
 
         activeOtaManifest = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.0';
+        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.1';
         try {
             if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
                 const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
@@ -7485,7 +7485,9 @@ onMessage(messaging, (payload) => {
 
 /* ---------------- AUTH STATE & BOOT LOADER ---------------- */
 
+window._orionBootStart = typeof window._orionBootStart === 'number' ? window._orionBootStart : performance.now();
 let _bootLoaderHidden = false;
+let _bootHideScheduled = false;
 let _bootProfileHydrated = false;
 let _bootChatsHydrated = false;
 let _bootLoaderFallbackTimer = setTimeout(() => {
@@ -7502,19 +7504,31 @@ let _bootLoaderFallbackTimer = setTimeout(() => {
 }, 4500);
 
 window.hideBootLoader = function() {
-    if (_bootLoaderHidden) return;
-    _bootLoaderHidden = true;
+    if (_bootLoaderHidden || _bootHideScheduled) return;
+    _bootHideScheduled = true;
     if (_bootLoaderFallbackTimer) {
         clearTimeout(_bootLoaderFallbackTimer);
         _bootLoaderFallbackTimer = null;
     }
     const loader = document.getElementById('orion-boot-loader');
-    if (!loader) return;
-    loader.style.opacity = '0';
-    loader.style.pointerEvents = 'none';
-    setTimeout(() => {
-        loader.style.display = 'none';
-    }, 250);
+    if (!loader) {
+        _bootLoaderHidden = true;
+        return;
+    }
+    const remaining = Math.max(0, 750 - (performance.now() - (window._orionBootStart || 0)));
+    const runExit = () => {
+        if (_bootLoaderHidden) return;
+        _bootLoaderHidden = true;
+        loader.classList.add('is-hiding');
+        setTimeout(() => {
+            loader.style.display = 'none';
+        }, 340);
+    };
+    if (remaining > 0) {
+        setTimeout(runExit, remaining);
+    } else {
+        runExit();
+    }
 };
 
 function maybeFinishBootHydration() {

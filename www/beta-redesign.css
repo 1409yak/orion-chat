@@ -2289,6 +2289,3 @@ body.orion-beta .o2-old-version-btn {
 body.orion-beta .o2-old-version-btn:hover {
     opacity: 1;
 }
-body.orion-beta .orion-boot-spinner {
-    border-top-color: var(--o2-accent, var(--accent-color, #7c6aef)) !important;
-}

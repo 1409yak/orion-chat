@@ -9256,9 +9256,6 @@ body.orion-desktop-platform #btn-clear-cache {
 .o2-old-version-btn:hover {
     opacity: 1;
 }
-.orion-boot-spinner {
-    border-top-color: var(--accent, var(--accent-color, #7c6aef)) !important;
-}
 
 /* Mobile Full-Width Composer Typing Mode */
 .composer-expand-tools-btn {
