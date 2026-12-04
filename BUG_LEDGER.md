@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Cache-Busted OTA Update Checker & Refined Christmas Theme (v2.0.3):* Fixed 'Check for Updates' on mobile by adding timestamp/nonce cache-busting, `cache: 'no-store'`, numeric semver comparison, and real network error feedback so WebViews never get stuck on stale `version.json`. Redesigned the Christmas theme from flat green into a layered midnight-pine obsidian palette with subtle frost borders, warm champagne-gold & crimson accents, a minimal top-edge warm shimmer, ultra-subtle drifting snow, and a theme-matched empty-state emblem.
+
 - *Mobile Reply Box Height, Keyboard-Aware Nav Hiding & Orion 2.0 Polish (v2.0.2):* Fixed cramped mobile reply preview bar height with a clean 2-line layout and comfortable tap target. Added `visualViewport` + focus detection (`body.mobile-keyboard-open`) to hide the primary navigation bar and reclaim full viewport height whenever the mobile keyboard is open. Applied general UX polish including `overscroll-behavior: contain`, touch-action/tap-highlight cleanup, safe-area padding, and crisp textarea height resets.
 
 - *Orion 2.0 Main Launch, Mobile Full-Width Typing & Animated Boot Loader (v2.0.0 / v2.0.1):* Auto-collapsed mobile composer action icons while typing so the message input gets full width (with a compact expand button). Promoted Orion 2.0 to the default main UI for all users and replaced the large beta card in Settings with a small 'Old Version' switch. Added a 0ms animated `#orion-boot-loader` (orbital light arc, Orion starlight emblem, wordmark reveal, shimmer track, ~750ms min duration with smooth zoom-fade exit) to eliminate login page flashes on boot.

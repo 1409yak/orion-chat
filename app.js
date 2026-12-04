@@ -6705,33 +6705,92 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.2';
+const CURRENT_APP_VERSION = '2.0.3';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
+const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
-async function updateSettingsVersionDisplay() {
-    const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
-    let finalVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.2';
+function buildUncachedManifestUrl() {
+    const base = (typeof window.ORION_UPDATE_URL === 'string' && window.ORION_UPDATE_URL.trim())
+        ? window.ORION_UPDATE_URL.trim().split('?')[0]
+        : VERSION_JSON_BASE_URL;
+    return `${base}?t=${Date.now()}&r=${Math.random().toString(36).slice(2, 7)}`;
+}
 
+async function fetchFreshVersionManifest() {
+    const manifestUrl = buildUncachedManifestUrl();
+    console.log(`[OTA] Checking manifest from: ${manifestUrl}`);
+    const response = await fetch(manifestUrl, {
+        method: 'GET',
+        cache: 'no-store',
+        headers: {
+            'Accept': 'application/json',
+            'Cache-Control': 'no-cache, no-store, must-revalidate',
+            'Pragma': 'no-cache'
+        }
+    });
+    if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+    }
+    const manifest = await response.json();
+    if (!manifest || !manifest.version || !manifest.url) {
+        throw new Error('Invalid version manifest');
+    }
+    return manifest;
+}
+
+function compareSemver(a, b) {
+    const parse = (v) => String(v || '0').trim().replace(/^v+/i, '').split('.').map(part => {
+        const num = Number(String(part).replace(/[^\d].*$/, ''));
+        return Number.isFinite(num) ? num : 0;
+    });
+    const pa = parse(a);
+    const pb = parse(b);
+    const len = Math.max(pa.length, pb.length, 3);
+    for (let i = 0; i < len; i++) {
+        const na = pa[i] || 0;
+        const nb = pb[i] || 0;
+        if (na > nb) return 1;
+        if (na < nb) return -1;
+    }
+    return 0;
+}
+window.compareSemver = compareSemver;
+
+async function getActiveRunningVersion() {
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.3';
+    try {
+        const trackedOta = localStorage.getItem('orion_active_ota_version');
+        if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
+            activeVer = trackedOta.replace(/^v+/i, '').trim();
+        }
+    } catch (_) {}
     try {
         if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
             const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
-            if (current?.bundle?.version) {
-                finalVersion = String(current.bundle.version);
+            const rawCapgoVer = current?.bundle?.version ? String(current.bundle.version).replace(/^v+/i, '').trim() : '';
+            if (rawCapgoVer && /^\d+\.\d+/.test(rawCapgoVer) && compareSemver(rawCapgoVer, activeVer) >= 0) {
+                activeVer = rawCapgoVer;
             }
         }
     } catch (e) {
-        console.warn('Could not read bundle version:', e);
+        console.warn('[OTA] Could not read Capgo version:', e);
     }
-    
+    return String(activeVer).replace(/^v+/i, '').trim();
+}
+
+async function updateSettingsVersionDisplay() {
+    const allVersionEls = document.querySelectorAll('#settings-app-version, .app-version-label, #app-current-version, #account-tab-app-version');
+    const finalVersion = await getActiveRunningVersion();
+
     // Forcefully remove all 'v' or 'V' characters, then add exactly one 'v'
     const cleanVersion = 'v' + String(finalVersion).toLowerCase().replace(/v/g, '').trim();
-    
+
     allVersionEls.forEach(el => {
         if (el) el.textContent = cleanVersion;
     });
 }
 window.updateSettingsVersionDisplay = updateSettingsVersionDisplay;
-const UPDATE_MANIFEST_URL = window.ORION_UPDATE_URL || ('https://raw.githubusercontent.com/1409yak/orion-web/main/version.json?t=' + Date.now());
+const UPDATE_MANIFEST_URL = VERSION_JSON_BASE_URL;
 const UPDATE_CHECK_URL = UPDATE_MANIFEST_URL;
 let activeOtaManifest = null;
 let isDownloadingUpdate = false;
@@ -6900,18 +6959,7 @@ window.clearOrionCache = async function() {
 
 function isNewerVersion(remote, current) {
     if (!remote || !current) return false;
-    const rClean = String(remote).toLowerCase().replace(/^v+/, '').trim();
-    const cClean = String(current).toLowerCase().replace(/^v+/, '').trim();
-    if (rClean === cClean) return false;
-    const rParts = rClean.split('.').map(n => parseInt(n, 10) || 0);
-    const cParts = cClean.split('.').map(n => parseInt(n, 10) || 0);
-    for (let i = 0; i < Math.max(rParts.length, cParts.length); i++) {
-        const r = rParts[i] || 0;
-        const c = cParts[i] || 0;
-        if (r > c) return true;
-        if (r < c) return false;
-    }
-    return false;
+    return compareSemver(remote, current) > 0;
 }
 
 function showOtaUpdateBanner(manifest) {
@@ -6948,6 +6996,11 @@ function showOtaUpdateBanner(manifest) {
 
 function dismissOtaUpdateBanner() {
     if (isDownloadingUpdate) return;
+    if (activeOtaManifest?.version) {
+        try {
+            localStorage.setItem('orion_ota_dismissed_version', String(activeOtaManifest.version).replace(/^v+/i, '').trim());
+        } catch (_) {}
+    }
     const banner = document.getElementById('ota-update-banner');
     if (!banner) return;
     banner.classList.remove('active');
@@ -6972,13 +7025,17 @@ async function checkForUpdates(isManual = false) {
     const accountCheckBtn = document.getElementById('account-check-update-btn');
     const statusMsg = document.getElementById('settings-update-msg');
     const origBtnHtml = btnCheck ? btnCheck.innerHTML : '';
+    const origAccountBtnText = accountCheckBtn ? accountCheckBtn.textContent : '';
 
     if (isManual) {
         if (btnCheck) {
             btnCheck.disabled = true;
             btnCheck.textContent = 'Checking...';
         }
-        if (accountCheckBtn) accountCheckBtn.disabled = true;
+        if (accountCheckBtn) {
+            accountCheckBtn.disabled = true;
+            accountCheckBtn.textContent = 'Checking...';
+        }
         if (statusMsg) {
             statusMsg.textContent = 'Checking for updates...';
             statusMsg.style.color = 'rgba(255, 255, 255, 0.6)';
@@ -6986,67 +7043,48 @@ async function checkForUpdates(isManual = false) {
     }
 
     try {
-        const manifestUrl = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json?t=' + Date.now();
-        console.log(`[OTA] Checking manifest from: ${manifestUrl}`);
-        const response = await fetch(manifestUrl, {
-            headers: { 'Accept': 'application/json' }
-        });
-        if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`);
-        }
-
-        const manifest = await response.json();
+        window.latestVersionData = null;
+        const manifest = await fetchFreshVersionManifest();
         console.log('[OTA] Successfully retrieved manifest:', manifest);
-        if (!manifest || !manifest.version || !manifest.url) {
-            throw new Error('Invalid version manifest');
-        }
 
         activeOtaManifest = manifest;
+        window.latestVersionData = manifest;
 
-        let currentVersion = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.2';
-        try {
-            if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
-                const current = await window.Capacitor.Plugins.CapacitorUpdater.current();
-                if (current?.bundle?.version) {
-                    currentVersion = String(current.bundle.version);
-                }
+        const currentVersion = await getActiveRunningVersion();
+        const cleanManifestVer = String(manifest.version).replace(/^v+/i, '').trim();
+        console.log(`[OTA] Remote version: ${cleanManifestVer}, Installed: ${currentVersion}`);
+
+        if (compareSemver(cleanManifestVer, currentVersion) > 0) {
+            if (isManual) {
+                try { localStorage.removeItem('orion_ota_dismissed_version'); } catch (_) {}
             }
-        } catch (e) {
-            console.warn('[OTA] Could not read Capgo version:', e);
-        }
+            let dismissedVer = '';
+            try { dismissedVer = localStorage.getItem('orion_ota_dismissed_version') || ''; } catch (_) {}
 
-        console.log(`[OTA] Remote version: ${manifest.version}, Installed: ${currentVersion}`);
-
-        // Now compare currentVersion to manifest.version
-        const cleanManifestVer = manifest.version.toLowerCase().replace(/^v+/, '').trim();
-        const cleanCurrentVer = currentVersion.toLowerCase().replace(/^v+/, '').trim();
-
-        if (cleanManifestVer !== cleanCurrentVer && isNewerVersion(manifest.version, currentVersion)) {
             if (statusMsg) {
-                statusMsg.textContent = `Update available: v${manifest.version}!`;
+                statusMsg.textContent = `Update available: v${cleanManifestVer}!`;
                 statusMsg.style.color = '#00ff88';
             }
-            showOtaUpdateBanner(manifest);
+            if (isManual || dismissedVer !== cleanManifestVer) {
+                showOtaUpdateBanner(manifest);
+            }
         } else {
             if (statusMsg) {
-                statusMsg.textContent = `You are on the latest version (v${currentVersion}).`;
+                statusMsg.textContent = `You're on the latest version (v${currentVersion})`;
                 statusMsg.style.color = 'rgba(255, 255, 255, 0.7)';
             }
             if (isManual) {
-                showNotification(`You are on the latest version (v${currentVersion})`, 'info');
+                showNotification(`You're on the latest version (v${currentVersion})`, 'info');
             }
         }
     } catch (err) {
         console.error('[OTA] checkForUpdates error:', err);
-        const errMsg = err.message && err.message.startsWith('HTTP')
-            ? err.message
-            : (err.message ? `Error: ${err.message}` : 'Check connection.');
         if (statusMsg) {
-            statusMsg.textContent = `Could not check for updates (${errMsg}).`;
+            statusMsg.textContent = "Couldn't check for updates — check your connection";
             statusMsg.style.color = '#ff6b6b';
         }
         if (isManual) {
-            showNotification(`Could not check for updates. ${errMsg}`, 'error');
+            showNotification("Couldn't check for updates — check your connection", 'error');
         }
     } finally {
         if (isManual) {
@@ -7054,7 +7092,10 @@ async function checkForUpdates(isManual = false) {
                 btnCheck.disabled = false;
                 btnCheck.innerHTML = origBtnHtml || `<span class="orion-ui-icon">${window.getOrionSvg('refresh', 16)}</span><span>Check for Updates</span>`;
             }
-            if (accountCheckBtn) accountCheckBtn.disabled = false;
+            if (accountCheckBtn) {
+                accountCheckBtn.disabled = false;
+                accountCheckBtn.textContent = origAccountBtnText || 'Check for Updates';
+            }
         }
     }
 }
@@ -7146,6 +7187,9 @@ async function downloadAndApplyUpdate(targetVersion, bundleUrl, checksum = null)
         });
         console.log('[OTA] Bundle downloaded successfully:', bundle);
         await window.Capacitor.Plugins.CapacitorUpdater.set(bundle);
+        try {
+            localStorage.setItem('orion_active_ota_version', String(targetVersion).replace(/^v+/i, '').trim());
+        } catch (_) {}
         console.log('[OTA] Reloading app via CapacitorUpdater.reload()...');
         window.Capacitor.Plugins.CapacitorUpdater.reload();
     } catch (err) {
@@ -7169,19 +7213,14 @@ window.triggerOtaUpdate = async function(targetVersion = '1.0.4', directUrl = nu
 
         if (!directUrl || !manifestChecksum) {
             try {
-                const manifestUrl = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json?t=' + Date.now();
-                const manifestResp = await fetch(manifestUrl, {
-                    headers: { 'Accept': 'application/json' }
-                });
-                if (manifestResp.ok) {
-                    const manifest = await manifestResp.json();
-                    activeOtaManifest = manifest;
-                    if (manifest && manifest.url && !directUrl) {
-                        bundleUrl = manifest.url;
-                    }
-                    if (manifest && manifest.checksum && !manifestChecksum) {
-                        manifestChecksum = manifest.checksum;
-                    }
+                const manifest = await fetchFreshVersionManifest();
+                activeOtaManifest = manifest;
+                window.latestVersionData = manifest;
+                if (manifest && manifest.url && !directUrl) {
+                    bundleUrl = manifest.url;
+                }
+                if (manifest && manifest.checksum && !manifestChecksum) {
+                    manifestChecksum = manifest.checksum;
                 }
             } catch (mErr) {
                 console.warn('[OTA] Could not fetch manifest for bundleUrl, using direct mapping:', mErr);
@@ -15221,10 +15260,10 @@ document.addEventListener('click', (e) => {
                                 <strong>Christmas Theme</strong>
                                 <span class="seasonal-item-status">${isXmasThemeActive ? 'Active' : '1-Click Apply'}</span>
                             </div>
-                            <p style="margin: 6px 0 0; font-size: 12px; opacity: 0.76; line-height: 1.4;">Deep pine-obsidian surfaces, crimson &amp; gold accents, and gentle snowfall.</p>
+                            <p style="margin: 6px 0 0; font-size: 12px; opacity: 0.76; line-height: 1.4;">Midnight-pine obsidian surfaces, crimson &amp; champagne-gold accents, and subtle snowfall.</p>
                         </div>
                         <div style="display:flex; align-items:center; gap:6px; font-size:11.5px; opacity:0.86;">
-                            <span style="width:14px;height:14px;border-radius:50%;background:linear-gradient(135deg,#0d281f,#e11d48,#fbbf24);display:inline-block;border:1px solid rgba(255,255,255,0.28);"></span>
+                            <span style="width:14px;height:14px;border-radius:50%;background:linear-gradient(135deg,#0b0f13,#d93b4e,#e5c17b);display:inline-block;border:1px solid rgba(215,235,248,0.28);"></span>
                             <span>${isXmasThemeActive ? 'Click to switch back to Default' : 'Works across Orion 2.0 & Classic'}</span>
                         </div>
                     </button>
@@ -16200,16 +16239,20 @@ document.addEventListener('click', (e) => {
         let char = '';
         if (themeId === 'winter') { char = '\u{2744}\u{FE0F}'; p.className = 'particle'; }
         else if (themeId === 'christmas') {
+            if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                return;
+            }
             p.className = 'particle';
-            const size = (2.5 + Math.random() * 3.5).toFixed(1);
+            const size = (2.0 + Math.random() * 1.6).toFixed(1);
             p.style.width = `${size}px`;
             p.style.height = `${size}px`;
             p.style.borderRadius = '50%';
-            p.style.background = 'rgba(255, 255, 255, 0.85)';
-            p.style.opacity = (0.3 + Math.random() * 0.45).toFixed(2);
+            p.style.background = 'rgba(235, 245, 255, 0.9)';
+            p.style.opacity = (0.16 + Math.random() * 0.06).toFixed(2);
             p.style.left = Math.random() * 100 + '%';
-            p.style.animationDuration = (7 + Math.random() * 9) + 's';
-            p.style.animationDelay = (Math.random() * 3) + 's';
+            p.style.animationName = 'fall-simple';
+            p.style.animationDuration = (12 + Math.random() * 9) + 's';
+            p.style.animationDelay = (Math.random() * 5) + 's';
             container.appendChild(p);
             p.onanimationend = () => { p.remove(); createParticle(container, themeId); };
             return;

@@ -39,19 +39,78 @@ body.orion-beta.theme-pastel {
 }
 
 body.orion-beta.theme-christmas {
-    --o2-accent: #e11d48;
-    --o2-bg-rail: #07130f;
-    --o2-bg-sidebar: #0b1b15;
-    --o2-bg-stage: #0e211a;
-    --o2-bg-elevated: #142b22;
-    --o2-bg-hover: rgba(255, 255, 255, 0.055);
-    --o2-bg-active: rgba(225, 29, 72, 0.18);
-    --o2-border: rgba(245, 196, 81, 0.12);
-    --o2-border-strong: rgba(245, 196, 81, 0.24);
+    --o2-accent: #d93b4e;
+    --o2-gold: #e5c17b;
+    --o2-bg-rail: #090d10;
+    --o2-bg-sidebar: #0e1418;
+    --o2-bg-stage: #0b0f13;
+    --o2-bg-elevated: #121a1e;
+    --o2-bg-hover: rgba(215, 235, 248, 0.055);
+    --o2-bg-active: rgba(217, 59, 78, 0.16);
+    --o2-border: rgba(215, 235, 248, 0.08);
+    --o2-border-strong: rgba(215, 235, 248, 0.14);
+    background:
+        radial-gradient(circle at 12% 10%, rgba(22, 62, 54, 0.24) 0%, transparent 48%),
+        radial-gradient(circle at 88% 92%, rgba(168, 42, 58, 0.14) 0%, transparent 46%),
+        #0b0f13;
+}
+body.orion-beta.theme-christmas #app-container {
+    position: relative;
+    z-index: 1;
 }
 body.orion-beta.theme-christmas #theme-overlay {
+    z-index: 0;
+    opacity: 1;
+}
+body.orion-beta.theme-christmas .glass-sidebar,
+body.orion-beta.theme-christmas #chat-members-sidebar {
+    position: relative;
     z-index: 2;
-    opacity: 0.36;
+}
+body.orion-beta.theme-christmas .glass-main {
+    background: transparent !important;
+    position: relative;
+    z-index: 1;
+}
+body.orion-beta.theme-christmas.o2-view-friends #o2-friends-view,
+body.orion-beta.theme-christmas.o2-view-customization #o2-customization-view,
+body.orion-beta.theme-christmas.o2-view-stickers #o2-stickers-view {
+    background: var(--o2-bg-stage);
+}
+body.orion-beta.theme-christmas #messages-container,
+body.orion-beta.theme-christmas .chat-header-glass,
+body.orion-beta.theme-christmas .pinned-message-banner,
+body.orion-beta.theme-christmas .glass-input-area {
+    position: relative;
+    z-index: 1;
+}
+body.orion-beta.theme-christmas .glider-tab.active::after {
+    background: var(--o2-gold, #e5c17b);
+}
+body.orion-beta.theme-christmas .o2-filter-pill.active,
+body.orion-beta.theme-christmas .premium-nav-item.active {
+    border-color: rgba(229, 193, 123, 0.34);
+}
+body.orion-beta.theme-christmas .premium-nav-item.active {
+    border-left-color: #e5c17b;
+    color: #e5c17b;
+}
+body.orion-beta.theme-christmas .o2-rail-btn.active::before {
+    background: #d93b4e;
+    box-shadow: 0 0 8px rgba(229, 193, 123, 0.25);
+}
+body.orion-beta.theme-christmas .input-wrapper {
+    background: rgba(18, 25, 28, 0.82) !important;
+    border: 1px solid rgba(229, 193, 123, 0.18) !important;
+}
+body.orion-beta.theme-christmas .input-wrapper:focus-within,
+body.orion-beta.theme-christmas input:not(#message-input):not(#beta-cmd-input):focus,
+body.orion-beta.theme-christmas textarea:focus,
+body.orion-beta.theme-christmas select:focus {
+    border-color: rgba(229, 193, 123, 0.38) !important;
+}
+body.orion-beta.theme-christmas .chat-header-glass {
+    background: rgba(11, 15, 19, 0.84) !important;
 }
 
 body.orion-beta .bg-blobs,
@@ -532,7 +591,7 @@ body.orion-beta .glass-main {
 }
 
 /* Support custom chat wallpapers under a calm matte readability overlay */
-body.orion-beta[class*="theme-"] .glass-main {
+body.orion-beta[class*="theme-"]:not(.theme-christmas) .glass-main {
     background: rgba(16, 17, 23, 0.78);
 }
 
