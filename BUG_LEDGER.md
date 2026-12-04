@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Emergency Mobile Text-Column & Christmas Theme Fix (v2.0.4):* Reverted flex/pseudo-element layout regression that crushed mobile text into vertical single-letter columns, pinned decorative snow/shimmer overlays strictly to `position: fixed` outside flex flow, and brightened the Christmas theme from near-black to a rich layered dark-pine, crimson, and warm-gold winter palette.
+
 - *Cache-Busted OTA Update Checker & Refined Christmas Theme (v2.0.3):* Fixed 'Check for Updates' on mobile by adding timestamp/nonce cache-busting, `cache: 'no-store'`, numeric semver comparison, and real network error feedback so WebViews never get stuck on stale `version.json`. Redesigned the Christmas theme from flat green into a layered midnight-pine obsidian palette with subtle frost borders, warm champagne-gold & crimson accents, a minimal top-edge warm shimmer, ultra-subtle drifting snow, and a theme-matched empty-state emblem.
 
 - *Mobile Reply Box Height, Keyboard-Aware Nav Hiding & Orion 2.0 Polish (v2.0.2):* Fixed cramped mobile reply preview bar height with a clean 2-line layout and comfortable tap target. Added `visualViewport` + focus detection (`body.mobile-keyboard-open`) to hide the primary navigation bar and reclaim full viewport height whenever the mobile keyboard is open. Applied general UX polish including `overscroll-behavior: contain`, touch-action/tap-highlight cleanup, safe-area padding, and crisp textarea height resets.

@@ -6705,7 +6705,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.3';
+const CURRENT_APP_VERSION = '2.0.4';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -6757,7 +6757,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.3';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.4';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -15260,10 +15260,10 @@ document.addEventListener('click', (e) => {
                                 <strong>Christmas Theme</strong>
                                 <span class="seasonal-item-status">${isXmasThemeActive ? 'Active' : '1-Click Apply'}</span>
                             </div>
-                            <p style="margin: 6px 0 0; font-size: 12px; opacity: 0.76; line-height: 1.4;">Midnight-pine obsidian surfaces, crimson &amp; champagne-gold accents, and subtle snowfall.</p>
+                            <p style="margin: 6px 0 0; font-size: 12px; opacity: 0.76; line-height: 1.4;">Rich dark-pine surfaces, festive crimson &amp; warm gold accents, and gentle snowfall.</p>
                         </div>
                         <div style="display:flex; align-items:center; gap:6px; font-size:11.5px; opacity:0.86;">
-                            <span style="width:14px;height:14px;border-radius:50%;background:linear-gradient(135deg,#0b0f13,#d93b4e,#e5c17b);display:inline-block;border:1px solid rgba(215,235,248,0.28);"></span>
+                            <span style="width:14px;height:14px;border-radius:50%;background:linear-gradient(135deg,#11231f,#e03e4f,#f0c96b);display:inline-block;border:1px solid rgba(220,240,234,0.32);"></span>
                             <span>${isXmasThemeActive ? 'Click to switch back to Default' : 'Works across Orion 2.0 & Classic'}</span>
                         </div>
                     </button>
@@ -16247,8 +16247,8 @@ document.addEventListener('click', (e) => {
             p.style.width = `${size}px`;
             p.style.height = `${size}px`;
             p.style.borderRadius = '50%';
-            p.style.background = 'rgba(235, 245, 255, 0.9)';
-            p.style.opacity = (0.16 + Math.random() * 0.06).toFixed(2);
+            p.style.background = 'rgba(240, 248, 246, 0.92)';
+            p.style.opacity = (0.18 + Math.random() * 0.06).toFixed(2);
             p.style.left = Math.random() * 100 + '%';
             p.style.animationName = 'fall-simple';
             p.style.animationDuration = (12 + Math.random() * 9) + 's';

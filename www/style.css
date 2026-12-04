@@ -2603,11 +2603,23 @@ body.theme-hacker .uv-banner { background: linear-gradient(135deg, #001a00, #003
     .messages-container,
     #messages-container {
         flex: 1 1 auto !important;
+        width: 100% !important;
+        min-width: 0 !important;
         overflow-y: auto !important;
         overscroll-behavior-y: contain !important;
         -webkit-overflow-scrolling: touch !important;
         min-height: 0 !important;
         padding: 14px 16px !important;
+    }
+    .msg-text,
+    .msg-text-body,
+    .msg-bubble,
+    .message-content {
+        word-break: normal;
+        overflow-wrap: break-word;
+        white-space: normal;
+        width: auto;
+        max-width: 100%;
     }
     .glass-members-sidebar {
         display: none !important;
@@ -3325,24 +3337,33 @@ body.theme-winter { background: linear-gradient(135deg, #102a43 0%, #243b53 100%
 }
 body.theme-christmas {
     background:
-        radial-gradient(circle at 12% 10%, rgba(22, 62, 54, 0.24) 0%, transparent 48%),
-        radial-gradient(circle at 88% 92%, rgba(168, 42, 58, 0.14) 0%, transparent 46%),
-        #0b0f13;
-    --accent: #d93b4e;
-    --accent-color: #d93b4e;
-    --glass-accent: #e5c17b;
-    --solid-bg: #0b0f13;
-    --solid-panel: #0e1418;
-    --glass: rgba(14, 20, 24, 0.72);
-    --glass-bright: rgba(217, 59, 78, 0.16);
-    --glass-border: rgba(215, 235, 248, 0.08);
+        radial-gradient(circle at 15% 10%, rgba(34, 92, 74, 0.35), transparent 50%),
+        radial-gradient(circle at 85% 90%, rgba(165, 38, 54, 0.22), transparent 50%),
+        #11231f;
+    --text: #f4f7f6;
+    --accent: #e03e4f;
+    --accent-color: #e03e4f;
+    --glass-accent: #f0c96b;
+    --solid-bg: #11231f;
+    --solid-panel: #142924;
+    --glass: rgba(20, 41, 36, 0.72);
+    --glass-bright: rgba(224, 62, 79, 0.18);
+    --glass-border: rgba(220, 240, 234, 0.12);
     --mention-active-text: #ffffff;
-    --mention-menu-bg: rgba(14, 20, 24, 0.95);
-    --mention-bg: rgba(229, 193, 123, 0.14);
-    --mention-border: #e5c17b;
-    --game-gold: #e5c17b;
+    --mention-menu-bg: rgba(20, 41, 36, 0.95);
+    --mention-bg: rgba(240, 201, 107, 0.16);
+    --mention-border: #f0c96b;
+    --game-gold: #f0c96b;
 }
-body.theme-christmas::before {
+body.theme-christmas #theme-overlay {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 0;
+}
+body.theme-christmas #theme-overlay::before {
     content: "";
     position: fixed;
     top: 0;
@@ -3351,19 +3372,19 @@ body.theme-christmas::before {
     height: 2px;
     z-index: 9998;
     pointer-events: none;
-    background: linear-gradient(90deg, rgba(229, 193, 123, 0.45), rgba(45, 106, 86, 0.42), rgba(217, 59, 78, 0.45), rgba(229, 193, 123, 0.45));
+    background: linear-gradient(90deg, rgba(240, 201, 107, 0.55), rgba(45, 115, 92, 0.5), rgba(224, 62, 79, 0.55), rgba(240, 201, 107, 0.55));
     background-size: 200% 100%;
     animation: orionWinterTopShimmer 14s ease-in-out infinite;
 }
 body.theme-christmas .input-wrapper {
-    background: rgba(18, 25, 28, 0.82);
-    border: 1px solid rgba(229, 193, 123, 0.18);
+    background: #19332d;
+    border: 1px solid rgba(220, 240, 234, 0.14);
 }
 body.theme-christmas .input-wrapper:focus-within {
-    border-color: rgba(229, 193, 123, 0.36);
+    border-color: rgba(240, 201, 107, 0.45);
 }
 @media (prefers-reduced-motion: reduce) {
-    body.theme-christmas::before {
+    body.theme-christmas #theme-overlay::before {
         animation: none !important;
     }
     body.theme-christmas #theme-overlay .particle {
@@ -9183,10 +9204,10 @@ body.orion-desktop-platform #btn-clear-cache {
 }
 .seasonal-christmas-card {
     background:
-        radial-gradient(circle at 14% 16%, rgba(22, 62, 54, 0.38), transparent 48%),
-        radial-gradient(circle at 88% 84%, rgba(217, 59, 78, 0.18), transparent 50%),
-        linear-gradient(135deg, rgba(11, 15, 19, 0.96) 0%, rgba(14, 20, 24, 0.94) 62%, rgba(24, 15, 19, 0.94) 100%);
-    border-color: rgba(229, 193, 123, 0.26);
+        radial-gradient(circle at 15% 15%, rgba(34, 92, 74, 0.45), transparent 50%),
+        radial-gradient(circle at 85% 85%, rgba(224, 62, 79, 0.24), transparent 50%),
+        linear-gradient(135deg, #10211d 0%, #142924 60%, #1f1b20 100%);
+    border-color: rgba(240, 201, 107, 0.34);
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
 }
 .seasonal-card-top {
