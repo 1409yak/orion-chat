@@ -1,6 +1,6 @@
 {
-  "version": "1.2.67",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.67/bundle.zip",
-  "checksum": "d0abdefb57fb850f3039e6a1cf6f04ca036ea418ad60f832d3f51d6ddf51a2ed",
-  "notes": "Instant video playback right after upload (no more Drive processing wait) and full-quality chat photos!"
+  "version": "2.0.0",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.0/bundle.zip",
+  "checksum": "c7b9e4514b6b1dff00e86de61d6656a4110d31c11d0e41fdb020521500cf752a",
+  "notes": "Welcome to Orion 2.0! The redesigned experience is now live for everyone, complete with a new loading screen, full-width mobile typing, and a compact Old Version switch in Settings."
 }
