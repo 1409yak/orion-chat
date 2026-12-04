@@ -1,6 +1,6 @@
 {
-  "version": "2.0.3",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.3/bundle.zip",
-  "checksum": "64ae484a9a1ce78086a37c09ddc1500ad0cd5571d5ff687c44ad806359dea10d",
-  "notes": "Fixed Check for Updates on mobile so new versions show up immediately, and refined the Christmas theme with a cleaner winter palette and subtle festive details!"
+  "version": "2.0.4",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.4/bundle.zip",
+  "checksum": "05a8b7f12f27cd9eb199fdfc0e03f434845f8e84225e02c641915ad23912751f",
+  "notes": "Emergency fix for mobile text layout and restored a richer, visibly festive Christmas theme!"
 }
