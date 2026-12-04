@@ -1,6 +1,6 @@
 {
-  "version": "2.0.2",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.2/bundle.zip",
-  "checksum": "09faea5b60bec2d6070702e6ef68d39bd7e92106afad55d6d4db89a561afb326",
-  "notes": "Fixed the mobile reply box height, hid the navigation bar while typing on mobile for more screen space, and polished overall responsiveness!"
+  "version": "2.0.3",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.3/bundle.zip",
+  "checksum": "64ae484a9a1ce78086a37c09ddc1500ad0cd5571d5ff687c44ad806359dea10d",
+  "notes": "Fixed Check for Updates on mobile so new versions show up immediately, and refined the Christmas theme with a cleaner winter palette and subtle festive details!"
 }
