@@ -1,6 +1,6 @@
 {
-  "version": "2.0.6",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.6/bundle.zip",
-  "checksum": "c85ceee586601b650b889f349dc5b6e5ede2a4cf7f280827aa66b0f0cfe0d98b",
-  "notes": "Orion Chat v2.0.6: Fixed video upload payload/Apps Script URL alignment and added resumable upload diagnostics."
+  "version": "2.0.7",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.7/bundle.zip",
+  "checksum": "812258dc10da08282822136717a0b1e83264bd3550158587fd1b1c78d8ac520d",
+  "notes": "Removed the redundant floating download button on chat videos for a cleaner video player on PC and mobile."
 }
