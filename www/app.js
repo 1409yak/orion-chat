@@ -6730,7 +6730,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.5';
+const CURRENT_APP_VERSION = '2.0.7';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -6782,7 +6782,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.5';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.7';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -11374,22 +11374,6 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
 
         videoWrap.appendChild(videoEl);
 
-        if (vidId) {
-            const dlBtn = document.createElement('a');
-            dlBtn.className = 'chat-video-download-btn';
-            dlBtn.href = `https://drive.google.com/uc?export=download&id=${vidId}`;
-            dlBtn.target = '_blank';
-            dlBtn.rel = 'noopener noreferrer';
-            dlBtn.title = 'Download video';
-            dlBtn.setAttribute('aria-label', 'Download video');
-            dlBtn.innerHTML = `<span class="material-symbols-outlined">download</span>`;
-            dlBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (typeof showNotification === 'function') showNotification('Download started', 'success');
-            });
-            videoWrap.appendChild(dlBtn);
-        }
-
         msgContent.appendChild(videoWrap);
     }
 
@@ -12443,7 +12427,7 @@ function openImageLightbox(url, senderName = 'Photo') {
 }
 window.openImageLightbox = openImageLightbox;
 
-const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbycV8hAMQKvXxg9XKSlYFEPz9c3lEyj5aVxsdKhyrrElnVQLuEOHH2e1-uqCd1mc481ig/exec';
+const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxDcRkn7dmnMZZu8jBN6FPVlumcmItLmH8Is3sbLT0BmczefkJp_LQBTCycI2a77tvwUg/exec';
 
 window.extractDriveFileId = function(url) {
     if (!url || typeof url !== 'string') return null;
@@ -12599,6 +12583,7 @@ async function uploadLargeFileResumable(file, folderType = 'chat', onProgress = 
 
     if (typeof onProgress === 'function') onProgress(0);
 
+    // Omit Content-Type header so fetch sends text/plain (avoids CORS OPTIONS preflight rejected by Apps Script)
     const initResp = await fetch(APPS_SCRIPT_URL, {
         method: 'POST',
         body: JSON.stringify({
@@ -12610,11 +12595,12 @@ async function uploadLargeFileResumable(file, folderType = 'chat', onProgress = 
         })
     });
     if (!initResp.ok) {
-        throw new Error(`Resumable upload init HTTP ${initResp.status}`);
+        throw new Error(`Resumable upload init HTTP ${initResp.status} — make sure Apps Script was redeployed on the active URL`);
     }
     const initData = await initResp.json();
     if (!initData || initData.success === false || !initData.uploadUrl) {
-        throw new Error(initData?.error || 'Failed to initialize Google Drive resumable upload');
+        const reason = initData?.error || 'Failed to initialize Google Drive resumable upload';
+        throw new Error(`Resumable upload init failed: ${reason} — make sure Apps Script was redeployed on the active URL`);
     }
 
     const uploadUrl = initData.uploadUrl;
@@ -12668,11 +12654,12 @@ async function uploadLargeFileResumable(file, folderType = 'chat', onProgress = 
         })
     });
     if (!finResp.ok) {
-        throw new Error(`Finalize upload HTTP ${finResp.status}`);
+        throw new Error(`Resumable upload finalize HTTP ${finResp.status} — make sure Apps Script was redeployed on the active URL`);
     }
     const finData = await finResp.json();
     if (!finData || finData.success === false) {
-        throw new Error(finData?.error || 'Failed to finalize Google Drive upload');
+        const reason = finData?.error || 'Failed to finalize Google Drive upload';
+        throw new Error(`Resumable upload finalize failed: ${reason} — make sure Apps Script was redeployed on the active URL`);
     }
 
     if (typeof onProgress === 'function') onProgress(100);
@@ -12690,17 +12677,25 @@ async function uploadLargeFileResumable(file, folderType = 'chat', onProgress = 
 }
 
 async function uploadMediaToDrive(file, folderType = 'chat', onProgress = null) {
+    if (!file || typeof file.size !== 'number' || file.size === 0) {
+        throw new Error('Standard upload failed: selected file is empty (0 bytes)');
+    }
     const resolvedFolderType = folderType || 'chat';
-    if (file && file.size > RESUMABLE_UPLOAD_THRESHOLD_BYTES) {
+    if (file.size > RESUMABLE_UPLOAD_THRESHOLD_BYTES) {
         return await uploadLargeFileResumable(file, resolvedFolderType, onProgress);
     }
 
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
-        reader.readAsDataURL(file);
         reader.onload = async () => {
             try {
-                const base64String = reader.result.split(',')[1];
+                const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+                const commaIdx = dataUrl.indexOf(',');
+                const base64String = (commaIdx !== -1 ? dataUrl.slice(commaIdx + 1) : dataUrl).trim();
+                if (!base64String) {
+                    throw new Error(`Standard upload failed: FileReader produced an empty base64 payload for "${file.name || 'file'}"`);
+                }
+
                 const payload = {
                     filename: `${Date.now()}_${(file.name || 'upload').replace(/\s+/g, '_')}`,
                     mimeType: file.type || 'application/octet-stream',
@@ -12709,19 +12704,22 @@ async function uploadMediaToDrive(file, folderType = 'chat', onProgress = null) 
                     mediaCategory: resolvedFolderType
                 };
 
+                // Omit Content-Type header so fetch sends text/plain (avoids CORS OPTIONS preflight rejected by Apps Script)
                 const response = await fetch(APPS_SCRIPT_URL, {
                     method: 'POST',
                     body: JSON.stringify(payload)
                 });
 
                 if (!response.ok) {
-                    throw new Error(`Drive upload HTTP ${response.status}`);
+                    throw new Error(`Standard upload HTTP ${response.status}`);
                 }
 
                 const data = await response.json();
                 if (!data || data.success === false) {
-                    throw new Error(data?.error || 'Drive upload failed');
+                    throw new Error(`Standard upload failed: ${data?.error || 'Drive upload failed'}`);
                 }
+
+                if (typeof onProgress === 'function') onProgress(100);
 
                 const rawUrl = data.url || data.fileUrl || data.link || '';
                 const fileId = data.id || window.extractDriveFileId(rawUrl) || '';
@@ -12744,7 +12742,8 @@ async function uploadMediaToDrive(file, folderType = 'chat', onProgress = null) 
                 reject(err);
             }
         };
-        reader.onerror = error => reject(error);
+        reader.onerror = () => reject(reader.error || new Error('Standard upload failed: FileReader could not read file'));
+        reader.readAsDataURL(file);
     });
 }
 

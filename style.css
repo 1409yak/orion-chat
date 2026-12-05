@@ -6583,47 +6583,6 @@ body.theme-retro #active-lobby-text {
     outline: none;
 }
 
-.chat-video-download-btn {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    background: rgba(12, 14, 22, 0.72);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    color: #fff;
-    text-decoration: none;
-    opacity: 0;
-    transition: opacity 0.18s ease, transform 0.18s ease, background 0.18s ease;
-    z-index: 3;
-}
-
-.chat-video-wrapper:hover .chat-video-download-btn,
-.chat-video-download-btn:focus-visible {
-    opacity: 1;
-}
-
-.chat-video-download-btn:hover {
-    background: rgba(24, 28, 42, 0.92);
-    transform: scale(1.06);
-}
-
-.chat-video-download-btn .material-symbols-outlined {
-    font-size: 18px;
-}
-
-@media (hover: none), (pointer: coarse) {
-    .chat-video-download-btn {
-        opacity: 0.9;
-    }
-}
-
 .drive-video-wrapper iframe {
     width: 480px;
     height: 360px;

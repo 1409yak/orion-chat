@@ -6730,7 +6730,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.6';
+const CURRENT_APP_VERSION = '2.0.7';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -6782,7 +6782,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.6';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.7';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -11373,22 +11373,6 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         };
 
         videoWrap.appendChild(videoEl);
-
-        if (vidId) {
-            const dlBtn = document.createElement('a');
-            dlBtn.className = 'chat-video-download-btn';
-            dlBtn.href = `https://drive.google.com/uc?export=download&id=${vidId}`;
-            dlBtn.target = '_blank';
-            dlBtn.rel = 'noopener noreferrer';
-            dlBtn.title = 'Download video';
-            dlBtn.setAttribute('aria-label', 'Download video');
-            dlBtn.innerHTML = `<span class="material-symbols-outlined">download</span>`;
-            dlBtn.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (typeof showNotification === 'function') showNotification('Download started', 'success');
-            });
-            videoWrap.appendChild(dlBtn);
-        }
 
         msgContent.appendChild(videoWrap);
     }

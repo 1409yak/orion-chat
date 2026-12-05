@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Removed Redundant Video Download Overlay (v2.0.7):* Removed the custom top-right floating download button from chat video players on both PC and mobile, relying on the native HTML5 video player's built-in download control instead.
+
 - *Apps Script Upload Alignment & Video Payload Fix (v2.0.6):* Updated `APPS_SCRIPT_URL` in `app.js` to the active Web App `/exec` deployment, hardened `FileReader` base64 extraction and validation for `<= 20 MB` uploads, and added explicit resumable vs. standard upload error diagnostics (`Resumable upload init failed: ... — make sure Apps Script was redeployed on the active URL`). Updated `apps_script_update.gs` (`doPost(e)`) to safely parse JSON, `text/plain`, form-encoded bodies, and `e.parameter`, route `initResumableUpload` / `finalizeResumableUpload` immediately before base64 checks, and accept `base64`, `fileData`, or `data` with optional `data:...;base64,` prefix stripping.
 
 - *Admin 200 MB Resumable File Uploads & Mobile Composer Placeholder Fix (v2.0.5):* Raised Admin file upload limit to 200 MB with chunked Google Drive Resumable Uploads (`initResumableUpload` / `finalizeResumableUpload`) and live upload percentage plus a downloadable File Card for non-media files. Restructured the mobile composer into a clean 2-row idle layout (collapsing to 1 full-width row while typing) so the full 'Type a message' placeholder is never truncated to 'Type a'.
