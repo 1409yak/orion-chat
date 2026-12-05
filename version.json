@@ -1,6 +1,6 @@
 {
-  "version": "2.0.4",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.4/bundle.zip",
-  "checksum": "05a8b7f12f27cd9eb199fdfc0e03f434845f8e84225e02c641915ad23912751f",
-  "notes": "Emergency fix for mobile text layout and restored a richer, visibly festive Christmas theme!"
+  "version": "2.0.5",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.5/bundle.zip",
+  "checksum": "ac798d1f9a265e3fbbc525e514f4c03fc5ca924b2ef9124e69b2a897ec7d81d4",
+  "notes": "Admins can now send files up to 200 MB with live upload progress, and fixed the mobile message box so 'Type a message' displays cleanly!"
 }

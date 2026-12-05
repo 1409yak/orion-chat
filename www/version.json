@@ -1,6 +1,6 @@
 {
-  "version": "1.2.67",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.2.67/bundle.zip",
-  "checksum": "d0abdefb57fb850f3039e6a1cf6f04ca036ea418ad60f832d3f51d6ddf51a2ed",
-  "notes": "Instant video playback right after upload (no more Drive processing wait) and full-quality chat photos!"
+  "version": "2.0.5",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.5/bundle.zip",
+  "checksum": "ac798d1f9a265e3fbbc525e514f4c03fc5ca924b2ef9124e69b2a897ec7d81d4",
+  "notes": "Admins can now send files up to 200 MB with live upload progress, and fixed the mobile message box so 'Type a message' displays cleanly!"
 }
