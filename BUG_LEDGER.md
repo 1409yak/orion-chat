@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Admin 200 MB Resumable File Uploads & Mobile Composer Placeholder Fix (v2.0.5):* Raised Admin file upload limit to 200 MB with chunked Google Drive Resumable Uploads (`initResumableUpload` / `finalizeResumableUpload`) and live upload percentage plus a downloadable File Card for non-media files. Restructured the mobile composer into a clean 2-row idle layout (collapsing to 1 full-width row while typing) so the full 'Type a message' placeholder is never truncated to 'Type a'.
+
 - *Emergency Mobile Text-Column & Christmas Theme Fix (v2.0.4):* Reverted flex/pseudo-element layout regression that crushed mobile text into vertical single-letter columns, pinned decorative snow/shimmer overlays strictly to `position: fixed` outside flex flow, and brightened the Christmas theme from near-black to a rich layered dark-pine, crimson, and warm-gold winter palette.
 
 - *Cache-Busted OTA Update Checker & Refined Christmas Theme (v2.0.3):* Fixed 'Check for Updates' on mobile by adding timestamp/nonce cache-busting, `cache: 'no-store'`, numeric semver comparison, and real network error feedback so WebViews never get stuck on stale `version.json`. Redesigned the Christmas theme from flat green into a layered midnight-pine obsidian palette with subtle frost borders, warm champagne-gold & crimson accents, a minimal top-edge warm shimmer, ultra-subtle drifting snow, and a theme-matched empty-state emblem.

@@ -9349,6 +9349,80 @@ body.orion-desktop-platform #btn-clear-cache {
     color: var(--text, #ffffff);
 }
 
+/* Sleek Monochrome File Attachment Card */
+.chat-file-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid color-mix(in srgb, var(--text, #ffffff) 14%, transparent);
+    min-width: 210px;
+    max-width: min(340px, 100%);
+    box-sizing: border-box;
+}
+.chat-file-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid color-mix(in srgb, var(--text, #ffffff) 12%, transparent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--text, #ffffff);
+}
+.chat-file-meta {
+    min-width: 0;
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.chat-file-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--text, #ffffff);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.chat-file-sub {
+    font-size: 11.5px;
+    line-height: 1.25;
+    color: var(--text, #ffffff);
+    opacity: 0.65;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.chat-file-download-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 7px 11px;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid color-mix(in srgb, var(--text, #ffffff) 18%, transparent);
+    color: var(--text, #ffffff);
+    text-decoration: none;
+    font-size: 12px;
+    font-weight: 600;
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+.chat-file-download-btn:hover {
+    background: rgba(255, 255, 255, 0.18);
+    border-color: color-mix(in srgb, var(--text, #ffffff) 32%, transparent);
+}
+.chat-file-download-btn:active {
+    transform: scale(0.97);
+}
+
 .o2-old-version-btn {
     width: auto !important;
     min-height: 0 !important;
@@ -9371,6 +9445,16 @@ body.orion-desktop-platform #btn-clear-cache {
 }
 
 @media (max-width: 768px) {
+    .chat-file-card {
+        min-width: 0;
+        width: 100%;
+        max-width: 100%;
+    }
+    #message-input {
+        flex: 1 1 0%;
+        min-width: 0;
+        font-size: 15px;
+    }
     .composer-expand-tools-btn {
         display: none;
         width: 28px;

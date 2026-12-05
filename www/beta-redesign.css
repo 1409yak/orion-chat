@@ -2110,31 +2110,60 @@ body.orion-beta .o2-command-footer {
         padding: 0 !important;
     }
 
-    body.orion-beta .o2-composer-actions {
-        gap: 0;
-        max-width: 240px;
+    body.orion-beta .input-wrapper {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        row-gap: 6px;
+        column-gap: 8px;
+        padding: 8px 10px 6px 12px;
+    }
+
+    body.orion-beta #message-input-wrapper .composer-expand-tools-btn {
+        order: 0;
+    }
+
+    body.orion-beta #message-input {
+        order: 1;
+        flex: 1 1 0%;
+        min-width: 0;
+        font-size: 15px;
+        padding: 6px 4px;
+    }
+
+    body.orion-beta #send-btn {
+        order: 2;
+        flex-shrink: 0;
+    }
+
+    body.orion-beta .o2-composer-actions,
+    body.orion-beta #o2-composer-actions {
+        order: 3;
+        flex: 0 0 100%;
+        width: 100%;
+        max-width: none !important;
+        display: flex !important;
+        align-items: center;
+        justify-content: space-around;
+        gap: 4px;
+        padding-top: 6px;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
         opacity: 1;
-        overflow: hidden;
-        transition: max-width 0.22s ease, opacity 0.16s ease, margin 0.22s ease;
+        overflow: visible;
     }
 
     body.orion-beta .o2-composer-ico-btn {
-        width: 28px;
-        height: 28px;
-    }
-
-    body.orion-beta #message-input-wrapper.is-typing #o2-composer-actions {
-        max-width: 0 !important;
-        opacity: 0 !important;
-        overflow: hidden !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        pointer-events: none !important;
+        width: 34px;
+        height: 30px;
     }
 
     body.orion-beta #message-input-wrapper.is-typing {
-        padding-left: 8px;
-        padding-right: 8px;
+        flex-wrap: nowrap;
+        padding: 6px 8px;
+    }
+
+    body.orion-beta #message-input-wrapper.is-typing #o2-composer-actions {
+        display: none !important;
     }
 
     body.orion-beta #message-input-wrapper.is-typing .composer-expand-tools-btn {
@@ -2442,6 +2471,30 @@ body.orion-beta .upload-progress-bubble {
 }
 body.orion-beta .upload-ring-spinner {
     border-top-color: var(--o2-accent);
+}
+body.orion-beta .chat-file-card {
+    background: var(--o2-bg-elevated);
+    border-color: var(--o2-border-strong);
+}
+body.orion-beta .chat-file-icon {
+    background: rgba(255, 255, 255, 0.06);
+    border-color: var(--o2-border);
+    color: var(--o2-text);
+}
+body.orion-beta .chat-file-name {
+    color: var(--o2-text);
+}
+body.orion-beta .chat-file-sub {
+    color: var(--o2-text-muted);
+    opacity: 1;
+}
+body.orion-beta .chat-file-download-btn {
+    background: var(--o2-bg-hover);
+    border-color: var(--o2-border-strong);
+    color: var(--o2-text);
+}
+body.orion-beta .chat-file-download-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
 }
 body.orion-beta .o2-old-version-btn {
     width: auto !important;

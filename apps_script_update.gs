@@ -84,10 +84,31 @@ function collectDriveIdsFromText(text, targetSet) {
   }
 }
 
+function resolveTargetMediaFolder(folderTypeRaw) {
+  const mediaFolder = getOrCreateOrionMediaFolder();
+  const folderType = String(folderTypeRaw || 'chat').toLowerCase();
+  if (PERMANENT_SUBFOLDERS[folderType]) {
+    return {
+      folder: getOrCreateSubfolder(mediaFolder, PERMANENT_SUBFOLDERS[folderType]),
+      folderType: folderType
+    };
+  }
+  return { folder: mediaFolder, folderType: folderType };
+}
+
+function jsonResponse(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
 /**
- * Handles file uploads from Orion Chat (`uploadMediaToDrive`).
- * Payload fields: { filename, mimeType, base64, folderType }
- * folderType: 'stickers' | 'profile_pics' | 'group_pics' | 'chat' (default)
+ * Handles file uploads from Orion Chat (`uploadMediaToDrive` & resumable chunked uploads).
+ * Actions:
+ *  - initResumableUpload: { action: 'initResumableUpload', filename, mimeType, folderType, origin }
+ *  - finalizeResumableUpload: { action: 'finalizeResumableUpload', fileId }
+ *  - default (base64): { filename, mimeType, base64, folderType }
+ * NOTE: After updating this file, redeploy as a NEW VERSION in Apps Script Editor
+ *       (Execute as: Me, Who has access: Anyone) so the new actions go live.
  */
 function doPost(e) {
   try {
@@ -98,20 +119,75 @@ function doPost(e) {
       data = e.parameter;
     }
 
+    if (data.action === 'initResumableUpload') {
+      const resolved = resolveTargetMediaFolder(data.folderType || data.mediaCategory || 'chat');
+      const folderId = resolved.folder.getId();
+      const response = UrlFetchApp.fetch(
+        'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable',
+        {
+          method: 'post',
+          contentType: 'application/json; charset=UTF-8',
+          headers: {
+            Authorization: 'Bearer ' + ScriptApp.getOAuthToken(),
+            Origin: data.origin || '*'
+          },
+          payload: JSON.stringify({
+            name: data.filename || `orion_${Date.now()}`,
+            mimeType: data.mimeType || 'application/octet-stream',
+            parents: [folderId]
+          }),
+          muteHttpExceptions: true
+        }
+      );
+
+      const status = response.getResponseCode();
+      const headers = response.getHeaders() || {};
+      const uploadUrl = headers['Location'] || headers['location'] || '';
+
+      if (status < 200 || status >= 300 || !uploadUrl) {
+        return jsonResponse({
+          success: false,
+          error: `Drive resumable init failed (${status}): ${response.getContentText()}`
+        });
+      }
+
+      return jsonResponse({
+        success: true,
+        uploadUrl: uploadUrl,
+        folderType: resolved.folderType
+      });
+    }
+
+    if (data.action === 'finalizeResumableUpload') {
+      const fileId = data.fileId ? String(data.fileId).trim() : '';
+      if (!fileId) {
+        return jsonResponse({
+          success: false,
+          error: 'Missing fileId'
+        });
+      }
+
+      DriveApp.getFileById(fileId).setSharing(
+        DriveApp.Access.ANYONE_WITH_LINK,
+        DriveApp.Permission.VIEW
+      );
+
+      return jsonResponse({
+        success: true,
+        id: fileId,
+        url: 'https://drive.google.com/uc?export=download&id=' + fileId
+      });
+    }
+
     if (!data.base64) {
-      return ContentService.createTextOutput(JSON.stringify({
+      return jsonResponse({
         success: false,
         error: 'Missing base64 file payload'
-      })).setMimeType(ContentService.MimeType.JSON);
+      });
     }
 
-    const mediaFolder = getOrCreateOrionMediaFolder();
-    const folderType = String(data.folderType || data.mediaCategory || 'chat').toLowerCase();
-
-    let targetFolder = mediaFolder;
-    if (PERMANENT_SUBFOLDERS[folderType]) {
-      targetFolder = getOrCreateSubfolder(mediaFolder, PERMANENT_SUBFOLDERS[folderType]);
-    }
+    const resolved = resolveTargetMediaFolder(data.folderType || data.mediaCategory || 'chat');
+    const targetFolder = resolved.folder;
 
     const bytes = Utilities.base64Decode(data.base64);
     const mimeType = data.mimeType || 'application/octet-stream';
@@ -124,17 +200,17 @@ function doPost(e) {
     const fileId = file.getId();
     const fileUrl = `https://drive.google.com/uc?export=download&id=${fileId}`;
 
-    return ContentService.createTextOutput(JSON.stringify({
+    return jsonResponse({
       success: true,
       id: fileId,
       url: fileUrl,
-      folderType: folderType
-    })).setMimeType(ContentService.MimeType.JSON);
+      folderType: resolved.folderType
+    });
   } catch (err) {
-    return ContentService.createTextOutput(JSON.stringify({
+    return jsonResponse({
       success: false,
       error: err && err.message ? err.message : String(err)
-    })).setMimeType(ContentService.MimeType.JSON);
+    });
   }
 }
 
@@ -179,8 +255,10 @@ function cleanupFirebaseMessages() {
         // Protect pinned messages and any Drive files they reference
         const imgId = extractDriveFileId(msg.imageUrl);
         const vidId = extractDriveFileId(msg.videoUrl);
+        const fileId = msg.fileId || extractDriveFileId(msg.fileUrl);
         if (imgId) protectedFileIds[imgId] = true;
         if (vidId) protectedFileIds[vidId] = true;
+        if (fileId) protectedFileIds[fileId] = true;
         collectDriveIdsFromText(msg.text, protectedFileIds);
         return;
       }

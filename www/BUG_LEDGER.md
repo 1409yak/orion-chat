@@ -19,6 +19,16 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Admin 200 MB Resumable File Uploads & Mobile Composer Placeholder Fix (v2.0.5):* Raised Admin file upload limit to 200 MB with chunked Google Drive Resumable Uploads (`initResumableUpload` / `finalizeResumableUpload`) and live upload percentage plus a downloadable File Card for non-media files. Restructured the mobile composer into a clean 2-row idle layout (collapsing to 1 full-width row while typing) so the full 'Type a message' placeholder is never truncated to 'Type a'.
+
+- *Emergency Mobile Text-Column & Christmas Theme Fix (v2.0.4):* Reverted flex/pseudo-element layout regression that crushed mobile text into vertical single-letter columns, pinned decorative snow/shimmer overlays strictly to `position: fixed` outside flex flow, and brightened the Christmas theme from near-black to a rich layered dark-pine, crimson, and warm-gold winter palette.
+
+- *Cache-Busted OTA Update Checker & Refined Christmas Theme (v2.0.3):* Fixed 'Check for Updates' on mobile by adding timestamp/nonce cache-busting, `cache: 'no-store'`, numeric semver comparison, and real network error feedback so WebViews never get stuck on stale `version.json`. Redesigned the Christmas theme from flat green into a layered midnight-pine obsidian palette with subtle frost borders, warm champagne-gold & crimson accents, a minimal top-edge warm shimmer, ultra-subtle drifting snow, and a theme-matched empty-state emblem.
+
+- *Mobile Reply Box Height, Keyboard-Aware Nav Hiding & Orion 2.0 Polish (v2.0.2):* Fixed cramped mobile reply preview bar height with a clean 2-line layout and comfortable tap target. Added `visualViewport` + focus detection (`body.mobile-keyboard-open`) to hide the primary navigation bar and reclaim full viewport height whenever the mobile keyboard is open. Applied general UX polish including `overscroll-behavior: contain`, touch-action/tap-highlight cleanup, safe-area padding, and crisp textarea height resets.
+
+- *Orion 2.0 Main Launch, Mobile Full-Width Typing & Animated Boot Loader (v2.0.0 / v2.0.1):* Auto-collapsed mobile composer action icons while typing so the message input gets full width (with a compact expand button). Promoted Orion 2.0 to the default main UI for all users and replaced the large beta card in Settings with a small 'Old Version' switch. Added a 0ms animated `#orion-boot-loader` (orbital light arc, Orion starlight emblem, wordmark reveal, shimmer track, ~750ms min duration with smooth zoom-fade exit) to eliminate login page flashes on boot.
+
 - *Instant Drive API v3 Video Streaming & Full-Quality Chat Media (v1.2.67):* Switched chat video playback to native HTML5 `<video>` streaming via Google Drive API v3 (`alt=media`) with automatic `/preview` iframe fallback on codec errors, eliminating Google Drive's video processing wait while staying 100% on Google Drive. Ensured chat photos and videos upload at full original quality.
 
 - *Strict Non-Creator Sticker Modal Cleanup & 'New Message!' Tab Title (v1.2.66):* Completely removed Manage Pack and Delete Sticker buttons from the Sticker Pack Preview modal for non-creators. Added visibility- and focus-aware unread detection so messages arriving while the browser tab is backgrounded or unfocused stay unread and switch `document.title` to `New Message!` until read.
