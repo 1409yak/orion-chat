@@ -101,6 +101,53 @@ function jsonResponse(obj) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+function parsePostRequestPayload(e) {
+  const params = (e && e.parameter && typeof e.parameter === 'object') ? e.parameter : {};
+  let bodyObj = {};
+  const rawContents = (e && e.postData && typeof e.postData.contents === 'string')
+    ? e.postData.contents.trim()
+    : '';
+
+  if (rawContents) {
+    try {
+      const parsed = JSON.parse(rawContents);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        bodyObj = parsed;
+      }
+    } catch (_) {
+      // Fallback for form-encoded bodies (`application/x-www-form-urlencoded`)
+      if (rawContents.indexOf('=') !== -1) {
+        const formObj = {};
+        rawContents.split('&').forEach((pair) => {
+          if (!pair) return;
+          const eqIdx = pair.indexOf('=');
+          const rawKey = eqIdx === -1 ? pair : pair.slice(0, eqIdx);
+          const rawVal = eqIdx === -1 ? '' : pair.slice(eqIdx + 1);
+          try {
+            const key = decodeURIComponent(rawKey.replace(/\+/g, ' '));
+            const val = decodeURIComponent(rawVal.replace(/\+/g, ' '));
+            formObj[key] = val;
+          } catch (_) {
+            formObj[rawKey] = rawVal;
+          }
+        });
+        bodyObj = formObj;
+      }
+    }
+  }
+
+  const merged = Object.assign({}, params, bodyObj);
+  if (typeof merged.payload === 'string' && merged.payload.trim().startsWith('{')) {
+    try {
+      const nested = JSON.parse(merged.payload);
+      if (nested && typeof nested === 'object' && !Array.isArray(nested)) {
+        Object.assign(merged, nested);
+      }
+    } catch (_) {}
+  }
+  return merged;
+}
+
 /**
  * Handles file uploads from Orion Chat (`uploadMediaToDrive` & resumable chunked uploads).
  * Actions:
@@ -112,15 +159,11 @@ function jsonResponse(obj) {
  */
 function doPost(e) {
   try {
-    let data = {};
-    if (e && e.postData && e.postData.contents) {
-      data = JSON.parse(e.postData.contents);
-    } else if (e && e.parameter) {
-      data = e.parameter;
-    }
+    const payload = parsePostRequestPayload(e);
+    const action = String(payload.action || (e && e.parameter && e.parameter.action) || '').trim();
 
-    if (data.action === 'initResumableUpload') {
-      const resolved = resolveTargetMediaFolder(data.folderType || data.mediaCategory || 'chat');
+    if (action === 'initResumableUpload') {
+      const resolved = resolveTargetMediaFolder(payload.folderType || payload.mediaCategory || 'chat');
       const folderId = resolved.folder.getId();
       const response = UrlFetchApp.fetch(
         'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable',
@@ -129,11 +172,11 @@ function doPost(e) {
           contentType: 'application/json; charset=UTF-8',
           headers: {
             Authorization: 'Bearer ' + ScriptApp.getOAuthToken(),
-            Origin: data.origin || '*'
+            Origin: payload.origin || '*'
           },
           payload: JSON.stringify({
-            name: data.filename || `orion_${Date.now()}`,
-            mimeType: data.mimeType || 'application/octet-stream',
+            name: payload.filename || `orion_${Date.now()}`,
+            mimeType: payload.mimeType || 'application/octet-stream',
             parents: [folderId]
           }),
           muteHttpExceptions: true
@@ -158,8 +201,8 @@ function doPost(e) {
       });
     }
 
-    if (data.action === 'finalizeResumableUpload') {
-      const fileId = data.fileId ? String(data.fileId).trim() : '';
+    if (action === 'finalizeResumableUpload') {
+      const fileId = payload.fileId ? String(payload.fileId).trim() : '';
       if (!fileId) {
         return jsonResponse({
           success: false,
@@ -179,19 +222,27 @@ function doPost(e) {
       });
     }
 
-    if (!data.base64) {
+    let rawBase64 = payload.base64 || payload.fileData || payload.data ||
+      (e && e.parameter && (e.parameter.base64 || e.parameter.fileData || e.parameter.data)) || '';
+    if (typeof rawBase64 === 'string') {
+      rawBase64 = rawBase64.replace(/^data:[^;]*;base64,/i, '').replace(/\s+/g, '');
+    } else {
+      rawBase64 = '';
+    }
+
+    if (!rawBase64) {
       return jsonResponse({
         success: false,
         error: 'Missing base64 file payload'
       });
     }
 
-    const resolved = resolveTargetMediaFolder(data.folderType || data.mediaCategory || 'chat');
+    const resolved = resolveTargetMediaFolder(payload.folderType || payload.mediaCategory || 'chat');
     const targetFolder = resolved.folder;
 
-    const bytes = Utilities.base64Decode(data.base64);
-    const mimeType = data.mimeType || 'application/octet-stream';
-    const filename = data.filename || `orion_${Date.now()}`;
+    const bytes = Utilities.base64Decode(rawBase64);
+    const mimeType = payload.mimeType || 'application/octet-stream';
+    const filename = payload.filename || `orion_${Date.now()}`;
     const blob = Utilities.newBlob(bytes, mimeType, filename);
 
     const file = targetFolder.createFile(blob);
