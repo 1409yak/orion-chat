@@ -9,7 +9,8 @@ import {
     reauthenticateWithCredential,
     EmailAuthProvider,
     updateEmail,
-    verifyBeforeUpdateEmail
+    verifyBeforeUpdateEmail,
+    sendPasswordResetEmail
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 import {
@@ -62,6 +63,85 @@ const auth = getAuth(app);
 const db = getDatabase(app);
 const messaging = getMessaging(app);
 const ORION_DRIVE_API_KEY = 'AIzaSyCQNBNNSEMRSH0tPQT18UlrDauU7664xs8';
+const ORION_PUBLIC_WEB_URL = 'https://orion.gaim.workers.dev';
+
+window.getOrionPublicOrigin = function () {
+    const origin = window.location.origin || '';
+    const isLocal = !origin || /^capacitor:|^file:|localhost|127\.0\.0\.1/i.test(origin);
+    return (isLocal ? ORION_PUBLIC_WEB_URL : origin).replace(/\/+$/, '');
+};
+
+window.extractOrionInviteCode = function (rawUrlOrText) {
+    if (!rawUrlOrText) return null;
+    const str = String(rawUrlOrText).trim();
+    try {
+        const parsed = new URL(str, window.getOrionPublicOrigin());
+        const qCode = parsed.searchParams.get('invite') || parsed.searchParams.get('join');
+        if (qCode && /^[a-zA-Z0-9_-]+$/.test(qCode)) {
+            const host = (parsed.hostname || '').toLowerCase();
+            const isOrionOrigin =
+                host === 'orion.gaim.workers.dev' ||
+                host === 'localhost' ||
+                host === '127.0.0.1' ||
+                host === (window.location.hostname || '').toLowerCase() ||
+                parsed.protocol === 'capacitor:' ||
+                parsed.protocol === 'file:' ||
+                str.startsWith('/') ||
+                str.startsWith('?') ||
+                str.startsWith('#');
+            if (isOrionOrigin) return qCode;
+        }
+        if (parsed.hash) {
+            const hMatch = parsed.hash.match(/^#(?:invite|join)=([a-zA-Z0-9_-]+)/i);
+            if (hMatch) return hMatch[1];
+        }
+    } catch (_) {}
+    const fallbackHash = str.match(/#(?:invite|join)=([a-zA-Z0-9_-]+)/i);
+    if (fallbackHash) return fallbackHash[1];
+    return null;
+};
+
+// Capture initial invite code early before any auth/navigation changes
+try {
+    const initialInvite = window.extractOrionInviteCode(window.location.href);
+    if (initialInvite) {
+        sessionStorage.setItem('orion_pending_invite', initialInvite);
+    }
+} catch (_) {}
+
+// Intercept Orion invite links clicked inside the app (PC and mobile Capacitor) without opening an external browser
+document.addEventListener('click', (e) => {
+    const link = e.target?.closest?.('a[href]');
+    if (!link) return;
+    const rawHref = link.getAttribute('href') || link.href || '';
+    const inviteCode = window.extractOrionInviteCode(rawHref);
+    if (inviteCode) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (typeof window.joinGroupByInvite === 'function') {
+            window.joinGroupByInvite(inviteCode, false);
+        }
+    }
+}, true);
+
+window.addEventListener('hashchange', () => {
+    if (typeof handleUrlJoin === 'function') {
+        handleUrlJoin();
+    }
+});
+
+// Listen for Capacitor deep links if App plugin is available
+try {
+    window.Capacitor?.Plugins?.App?.addListener?.('appUrlOpen', (event) => {
+        const inviteCode = window.extractOrionInviteCode(event?.url);
+        if (inviteCode) {
+            try { sessionStorage.setItem('orion_pending_invite', inviteCode); } catch (_) {}
+            if (typeof window.joinGroupByInvite === 'function' && auth?.currentUser) {
+                window.joinGroupByInvite(inviteCode, false);
+            }
+        }
+    });
+} catch (_) {}
 
 window.serverTimeOffset = 0;
 onValue(ref(db, '.info/serverTimeOffset'), (snap) => {
@@ -286,7 +366,6 @@ window.canDeleteMessage = function(msgData, chatId = currentChatId) {
 let currentChatData = null;
 let currentChatCreatorId = null; // Store globally for profile viewing context
 let selectedGroupMembers = [];
-let selectedNewGroupMembers = []; // For adding members to an existing group
 let html5QrCode = null;
 let activeChatMetaOff = null; // Listener for current chat title/description
 let activeTypingOff = null;   // Listener for typing status
@@ -311,6 +390,7 @@ const activeChatDataListeners = new Map(); // Stores { chatId: offFunction } for
 const activeUnreadListeners = new Map();    // Stores { chatId: offFunction } for `unread/${myUid}/${chatId}`
 const activeMentionListeners = new Map();   // Stores { chatId: offFunction } for `mentions/${myUid}/${chatId}`
 const activeFriendsListListeners = new Map(); // Stores { friendUid: offFunction } for `users/${friendUid}`
+const activeGroupChannelWatchers = new Map(); // Stores { groupId: offFunction } for all channels in a group
 const ORION_BASE_TITLE = 'Orion Chat';
 const allChatsStore = new Map(); // Stores { [chatId]: chatDataWithUnreadStatus }
 let globalUnreadMap = {}; // Global cache for unread/${myUid}
@@ -4823,7 +4903,6 @@ function linkifyAndEmbed(rawText) {
     const tiktokShortRegex = /(?:vm\.tiktok\.com\/?|vt\.tiktok\.com\/?|tiktok\.com\/t\/)([\w-]+)/i;
     const igRegex = /instagram\.com\/(?:p|reel)\/([a-zA-Z0-9_-]+)/i;
     const imgRegex = /\.(jpeg|jpg|gif|png|webp|svg|bmp)(?:\/[^?#.]*)?(?:\?.*)?$/i;
-    const joinIdRegex = /#join=([a-zA-Z0-9_-]+)/;
 
     let youtubeId = null;
     let tiktokId = null;
@@ -4833,10 +4912,10 @@ function linkifyAndEmbed(rawText) {
     let joinChatIds = [];
 
     let html = escaped.replace(urlRegex, (url) => {
-        const joinMatch = url.match(joinIdRegex);
-        if (joinMatch) {
-            joinChatIds.push(joinMatch[1]);
-            return ""; // Hide raw invite URL to show card instead
+        const inviteCode = window.extractOrionInviteCode(url);
+        if (inviteCode) {
+            if (!joinChatIds.includes(inviteCode)) joinChatIds.push(inviteCode);
+            return ""; // Hide raw invite URL to show Group Invite Card instead
         }
 
         const ytMatch = url.match(ytRegex); 
@@ -6730,7 +6809,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.7';
+const CURRENT_APP_VERSION = '2.0.11';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -6744,15 +6823,7 @@ function buildUncachedManifestUrl() {
 async function fetchFreshVersionManifest() {
     const manifestUrl = buildUncachedManifestUrl();
     console.log(`[OTA] Checking manifest from: ${manifestUrl}`);
-    const response = await fetch(manifestUrl, {
-        method: 'GET',
-        cache: 'no-store',
-        headers: {
-            'Accept': 'application/json',
-            'Cache-Control': 'no-cache, no-store, must-revalidate',
-            'Pragma': 'no-cache'
-        }
-    });
+    const response = await fetch(manifestUrl, { cache: 'no-store' });
     if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
     }
@@ -6782,7 +6853,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.7';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.11';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -7035,7 +7106,7 @@ function dismissOtaUpdateBanner() {
 async function applyUpdateAndReload() {
     if (isDownloadingUpdate || !activeOtaManifest) return;
     isDownloadingUpdate = true;
-    const targetVer = activeOtaManifest.version || '1.0.4';
+    const targetVer = activeOtaManifest.version || CURRENT_APP_VERSION;
     const bundleUrl = activeOtaManifest.url || `https://orion-fcm-worker.gaim.workers.dev/download-ota/v${targetVer}/bundle.zip`;
     const checksum = activeOtaManifest.checksum || '25cb5c41e94305a32b7d743ac33df4eb05fe0c595b6a49abc00b26cd99f63cd0';
     try {
@@ -7228,7 +7299,7 @@ async function downloadAndApplyUpdate(targetVersion, bundleUrl, checksum = null)
 }
 window.downloadAndApplyUpdate = downloadAndApplyUpdate;
 
-window.triggerOtaUpdate = async function(targetVersion = '1.0.4', directUrl = null, directChecksum = null) {
+window.triggerOtaUpdate = async function(targetVersion = CURRENT_APP_VERSION, directUrl = null, directChecksum = null) {
     if (isInstallingFromChannel) return;
     isInstallingFromChannel = true;
 
@@ -7270,7 +7341,7 @@ document.addEventListener('click', (e) => {
     const btn = e.target.closest('.channel-install-btn');
     if (btn) {
         e.stopPropagation();
-        const ver = btn.dataset.version || '1.0.2';
+        const ver = btn.dataset.version || CURRENT_APP_VERSION;
         const url = btn.dataset.url || null;
         const checksum = btn.dataset.checksum || null;
         window.triggerOtaUpdate(ver, url, checksum);
@@ -7572,6 +7643,7 @@ let _bootProfileHydrated = false;
 let _bootChatsHydrated = false;
 let _bootLoaderFallbackTimer = setTimeout(() => {
     if (!auth.currentUser) {
+        document.body.classList.add('orion-logged-out');
         const authEl = document.getElementById('auth-container');
         const appEl = document.getElementById('app-container');
         if (authEl && (!appEl || appEl.style.display === 'none')) {
@@ -7624,6 +7696,7 @@ onAuthStateChanged(auth, (user) => {
     if (user) {
         _bootProfileHydrated = false;
         _bootChatsHydrated = false;
+        document.body.classList.remove('orion-logged-out');
         document.getElementById('auth-container').style.display = 'none';
         document.getElementById('app-container').style.display = 'flex';
 
@@ -7646,6 +7719,7 @@ onAuthStateChanged(auth, (user) => {
         window.currentUserData = null;
         if (typeof window.syncFileUploadAcceptAttribute === 'function') window.syncFileUploadAcceptAttribute();
         if (typeof detachAdminRequestsListener === 'function') detachAdminRequestsListener();
+        document.body.classList.add('orion-logged-out');
         document.getElementById('auth-container').style.display = 'flex';
         document.getElementById('app-container').style.display = 'none';
         window.hideBootLoader();
@@ -7670,33 +7744,243 @@ window.addEventListener("focus", () => {
     }
 });
 
-/* ---------------- REGISTER ---------------- */
+/* ---------------- LOGIN & REGISTER CONTROLLER ---------------- */
 
-document.getElementById('register-btn').onclick = async () => {
-    const email = document.getElementById('email').value.trim();
-    const pass = document.getElementById('password').value.trim();
+(function initOrionAuthScreen() {
+    const authContainer = document.getElementById('auth-container');
+    const authForm = document.getElementById('auth-form');
+    const tabLogin = document.getElementById('auth-tab-login');
+    const tabRegister = document.getElementById('auth-tab-register');
+    const greetingGroup = document.getElementById('auth-greeting-group');
+    const greetingHeadline = document.getElementById('auth-greeting-headline');
+    const greetingSubtitle = document.getElementById('auth-greeting-subtitle');
+    const registerUsernameWrap = document.getElementById('auth-register-username-wrap');
+    const registerConfirmWrap = document.getElementById('auth-register-confirm-wrap');
+    const displayNameInput = document.getElementById('register-display-name');
+    const emailInput = document.getElementById('email');
+    const passwordInput = document.getElementById('password');
+    const confirmPasswordInput = document.getElementById('register-confirm-password');
+    const forgotBtn = document.getElementById('auth-forgot-password-btn');
+    const errorBanner = document.getElementById('auth-error-banner');
+    const submitBtn = document.getElementById('auth-submit-btn');
+    const submitLabel = document.getElementById('auth-submit-label');
+    const footerPrompt = document.getElementById('auth-footer-prompt');
+    const footerToggleBtn = document.getElementById('auth-footer-toggle-btn');
 
-    if (!email || !pass) {
-        showNotification("Please enter email and password", "info");
-        return;
+    let currentAuthMode = 'login';
+    let isSubmittingAuth = false;
+
+    function showAuthError(message) {
+        if (!errorBanner) return;
+        if (!message) {
+            errorBanner.textContent = '';
+            errorBanner.style.display = 'none';
+            return;
+        }
+        errorBanner.textContent = message;
+        errorBanner.style.display = 'block';
     }
 
-    try {
-        const res = await createUserWithEmailAndPassword(auth, email, pass);
+    function formatAuthError(err) {
+        const code = err?.code || '';
+        switch (code) {
+            case 'auth/invalid-email':
+                return 'Please enter a valid email address.';
+            case 'auth/user-not-found':
+            case 'auth/wrong-password':
+            case 'auth/invalid-credential':
+                return 'Incorrect email or password. Please try again.';
+            case 'auth/email-already-in-use':
+                return 'An account with this email already exists.';
+            case 'auth/weak-password':
+                return 'Password must be at least 6 characters.';
+            case 'auth/too-many-requests':
+                return 'Too many attempts. Please wait a moment and try again.';
+            case 'auth/network-request-failed':
+                return 'Network error. Please check your connection.';
+            default:
+                return err?.message || 'Authentication failed. Please try again.';
+        }
+    }
 
-        await set(ref(db, `users/${res.user.uid}`), {
-            uid: res.user.uid,
-            email: email.toLowerCase(),
-            displayName: email.split('@')[0],
-            description: "",
-            friendId: generateFriendId()
+    function setAuthLoading(loading) {
+        isSubmittingAuth = Boolean(loading);
+        if (!submitBtn) return;
+        submitBtn.disabled = isSubmittingAuth;
+        submitBtn.classList.toggle('is-loading', isSubmittingAuth);
+        if (submitLabel) {
+            if (isSubmittingAuth) {
+                submitLabel.textContent = currentAuthMode === 'register' ? 'Creating Account...' : 'Signing In...';
+            } else {
+                submitLabel.textContent = currentAuthMode === 'register' ? 'Create Account' : 'Sign In';
+            }
+        }
+    }
+
+    function setAuthMode(nextMode) {
+        const normalized = nextMode === 'register' ? 'register' : 'login';
+        if (currentAuthMode === normalized && authContainer?.dataset.authMode === normalized) return;
+        currentAuthMode = normalized;
+        if (authContainer) authContainer.dataset.authMode = normalized;
+
+        if (tabLogin && tabRegister) {
+            const isLogin = normalized === 'login';
+            tabLogin.classList.toggle('active', isLogin);
+            tabLogin.setAttribute('aria-selected', isLogin ? 'true' : 'false');
+            tabRegister.classList.toggle('active', !isLogin);
+            tabRegister.setAttribute('aria-selected', !isLogin ? 'true' : 'false');
+        }
+
+        if (registerUsernameWrap) {
+            registerUsernameWrap.setAttribute('aria-hidden', normalized === 'register' ? 'false' : 'true');
+        }
+        if (registerConfirmWrap) {
+            registerConfirmWrap.setAttribute('aria-hidden', normalized === 'register' ? 'false' : 'true');
+        }
+        if (passwordInput) {
+            passwordInput.setAttribute('autocomplete', normalized === 'register' ? 'new-password' : 'current-password');
+            passwordInput.placeholder = normalized === 'register' ? 'Create a password (6+ chars)' : 'Enter your password';
+        }
+
+        if (greetingGroup) {
+            greetingGroup.classList.remove('is-swapping');
+            void greetingGroup.offsetWidth;
+            greetingGroup.classList.add('is-swapping');
+        }
+        if (greetingHeadline) {
+            greetingHeadline.textContent = normalized === 'register' ? 'Welcome to Orion' : 'Welcome back';
+        }
+        if (greetingSubtitle) {
+            greetingSubtitle.textContent = normalized === 'register'
+                ? 'Create your account to start chatting'
+                : 'Sign in to continue to Orion';
+        }
+
+        if (submitLabel && !isSubmittingAuth) {
+            submitLabel.textContent = normalized === 'register' ? 'Create Account' : 'Sign In';
+        }
+        if (footerPrompt) {
+            footerPrompt.textContent = normalized === 'register' ? 'Already have an account?' : 'New to Orion?';
+        }
+        if (footerToggleBtn) {
+            footerToggleBtn.textContent = normalized === 'register' ? 'Log in' : 'Create an account';
+        }
+        showAuthError('');
+    }
+    window.setOrionAuthMode = setAuthMode;
+
+    function wirePasswordToggle(btnId, inputEl) {
+        const btn = document.getElementById(btnId);
+        if (!btn || !inputEl) return;
+        const showIcon = btn.querySelector('.auth-eye-icon-show');
+        const hideIcon = btn.querySelector('.auth-eye-icon-hide');
+        btn.onclick = () => {
+            const nextVisible = inputEl.type === 'password';
+            inputEl.type = nextVisible ? 'text' : 'password';
+            btn.setAttribute('aria-label', nextVisible ? 'Hide password' : 'Show password');
+            btn.setAttribute('title', nextVisible ? 'Hide password' : 'Show password');
+            if (showIcon) showIcon.style.display = nextVisible ? 'none' : '';
+            if (hideIcon) hideIcon.style.display = nextVisible ? '' : 'none';
+        };
+    }
+
+    wirePasswordToggle('auth-toggle-password', passwordInput);
+    wirePasswordToggle('auth-toggle-confirm-password', confirmPasswordInput);
+
+    if (tabLogin) tabLogin.onclick = () => setAuthMode('login');
+    if (tabRegister) tabRegister.onclick = () => setAuthMode('register');
+    if (footerToggleBtn) {
+        footerToggleBtn.onclick = () => setAuthMode(currentAuthMode === 'login' ? 'register' : 'login');
+    }
+
+    [displayNameInput, emailInput, passwordInput, confirmPasswordInput].forEach(el => {
+        if (el) {
+            el.addEventListener('input', () => showAuthError(''));
+        }
+    });
+
+    if (forgotBtn) {
+        forgotBtn.onclick = async () => {
+            const email = (emailInput?.value || '').trim();
+            if (!email) {
+                showAuthError('Enter your email address above first so we can send a reset link.');
+                emailInput?.focus();
+                return;
+            }
+            showAuthError('');
+            try {
+                await sendPasswordResetEmail(auth, email);
+                showNotification('Password reset email sent! Check your inbox.', 'success');
+            } catch (err) {
+                const msg = formatAuthError(err);
+                showAuthError(msg);
+                showNotification(msg, 'error');
+            }
+        };
+    }
+
+    if (authForm) {
+        authForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (isSubmittingAuth) return;
+
+            const email = (emailInput?.value || '').trim();
+            const pass = (passwordInput?.value || '').trim();
+            const rawDisplayName = (displayNameInput?.value || '').trim();
+            const confirmPass = (confirmPasswordInput?.value || '').trim();
+
+            if (!email || !pass) {
+                showAuthError('Please enter your email and password.');
+                if (!email) emailInput?.focus();
+                else passwordInput?.focus();
+                return;
+            }
+
+            if (currentAuthMode === 'register') {
+                if (pass.length < 6) {
+                    showAuthError('Password must be at least 6 characters.');
+                    passwordInput?.focus();
+                    return;
+                }
+                if (!confirmPass) {
+                    showAuthError('Please confirm your password.');
+                    confirmPasswordInput?.focus();
+                    return;
+                }
+                if (pass !== confirmPass) {
+                    showAuthError('Passwords do not match.');
+                    confirmPasswordInput?.focus();
+                    return;
+                }
+            }
+
+            showAuthError('');
+            setAuthLoading(true);
+            try {
+                if (currentAuthMode === 'register') {
+                    const res = await createUserWithEmailAndPassword(auth, email, pass);
+                    const safeDisplayName = (rawDisplayName || email.split('@')[0] || 'User').substring(0, 15);
+                    await set(ref(db, `users/${res.user.uid}`), {
+                        uid: res.user.uid,
+                        email: email.toLowerCase(),
+                        displayName: safeDisplayName,
+                        description: "",
+                        friendId: generateFriendId()
+                    });
+                } else {
+                    await signInWithEmailAndPassword(auth, email, pass);
+                }
+            } catch (err) {
+                console.error(err);
+                const msg = formatAuthError(err);
+                showAuthError(msg);
+                showNotification(msg, 'error');
+            } finally {
+                setAuthLoading(false);
+            }
         });
-
-    } catch (err) {
-        console.error(err);
-        showNotification(err.message, "error");
     }
-};
+})();
 
 // Discord-Style Keyboard Ergonomics: single global keydown handler
 window.addEventListener('keydown', (e) => {
@@ -7879,20 +8163,6 @@ if (chatsHeader && chatsList) {
     };
 }
 
-/* ---------------- LOGIN ---------------- */
-
-document.getElementById('login-btn').onclick = async () => {
-    const email = document.getElementById('email').value.trim();
-    const pass = document.getElementById('password').value.trim();
-
-    try {
-        await signInWithEmailAndPassword(auth, email, pass);
-    } catch (err) {
-        console.error(err);
-        showNotification(err.message, "error");
-    }
-};
-
 /* ---------------- LOGOUT ---------------- */
 
 document.getElementById('logout-btn').onclick = async () => {
@@ -7908,6 +8178,7 @@ document.getElementById('logout-btn').onclick = async () => {
                 fcmToken: null 
             });
         }
+        document.body.classList.add('orion-logged-out');
         await signOut(auth);
         window.location.reload();
     } catch (err) {
@@ -8630,11 +8901,22 @@ function openGroupRoleModal(targetUid, chatId, currentRole = 'member', targetNam
 
         card.onclick = async () => {
             try {
-                await update(ref(db, `members/${chatId}/${targetUid}`), { role: role.id });
-                const gid = currentChatData?.groupId || chatId;
+                const gid = currentChatData?.groupId || null;
+                const updates = {
+                    [`members/${chatId}/${targetUid}/role`]: role.id
+                };
                 if (gid) {
-                    update(ref(db, `groups/${gid}/roles`), { [targetUid]: role.id }).catch(() => {});
+                    updates[`groups/${gid}/roles/${targetUid}`] = role.id;
+                    try {
+                        const groupChatsSnap = await get(query(ref(db, 'chats'), orderByChild('groupId'), equalTo(gid)));
+                        groupChatsSnap.forEach(cSnap => {
+                            if (cSnap.key) {
+                                updates[`members/${cSnap.key}/${targetUid}/role`] = role.id;
+                            }
+                        });
+                    } catch (_) {}
                 }
+                await update(ref(db), updates);
                 updateMessageBadgesForUser(targetUid, role.id);
                 showNotification(`Role updated to ${role.label} for ${targetName}`, 'success');
                 closeAnimatedModal(modal);
@@ -8792,6 +9074,8 @@ function initApp(myUid) {
     activeMentionListeners.clear();
     activeFriendsListListeners.forEach(offFunc => offFunc());
     activeFriendsListListeners.clear();
+    activeGroupChannelWatchers.forEach(offFunc => offFunc());
+    activeGroupChannelWatchers.clear();
     allChatsStore.clear();
     globalUnreadMap = {};
     window.unreadChatIds.clear();
@@ -8862,6 +9146,74 @@ function initApp(myUid) {
         }
     };
 
+    const ensureGroupChannelsWatcher = (groupId) => {
+        if (!groupId || !myUid || activeGroupChannelWatchers.has(groupId)) return;
+        const groupQuery = query(ref(db, 'chats'), orderByChild('groupId'), equalTo(groupId));
+        const watcherOff = onValue(groupQuery, async (gChatsSnap) => {
+            if (auth.currentUser?.uid !== myUid) return;
+            try {
+                const [gMemSnap, gRoleSnap, allGroupMemSnap] = await Promise.all([
+                    get(ref(db, `groups/${groupId}/members/${myUid}`)),
+                    get(ref(db, `groups/${groupId}/roles/${myUid}`)),
+                    get(ref(db, `groups/${groupId}/members`))
+                ]);
+                let isGroupMember = gMemSnap.exists();
+                if (!isGroupMember) {
+                    if (allGroupMemSnap.exists()) {
+                        return;
+                    }
+                    // Legacy fallback if /groups/{groupId}/members wasn't populated yet
+                    for (const [cid, cVal] of allChatsStore.entries()) {
+                        if (cVal?.groupId === groupId) {
+                            isGroupMember = true;
+                            break;
+                        }
+                    }
+                    if (!isGroupMember) return;
+                }
+
+                const myGroupRole = gRoleSnap.val() || 'member';
+                const syncUpdates = {};
+                if (!gMemSnap.exists()) {
+                    syncUpdates[`/groups/${groupId}/members/${myUid}`] = true;
+                }
+
+                const channelChecks = [];
+                gChatsSnap.forEach(cSnap => {
+                    const cid = cSnap.key;
+                    const cData = cSnap.val();
+                    if (!cid || !cData) return;
+                    const existing = allChatsStore.get(cid) || {};
+                    allChatsStore.set(cid, { ...existing, id: cid, ...cData });
+                    renderChatLink(cid, cData, myUid).catch(console.error);
+                    channelChecks.push(
+                        Promise.all([
+                            get(ref(db, `user_chats/${myUid}/${cid}`)),
+                            get(ref(db, `members/${cid}/${myUid}`))
+                        ]).then(([ucSnap, memSnap]) => {
+                            if (!ucSnap.exists()) {
+                                syncUpdates[`/user_chats/${myUid}/${cid}`] = true;
+                            }
+                            if (!memSnap.exists()) {
+                                syncUpdates[`/members/${cid}/${myUid}`] = { role: myGroupRole };
+                            }
+                        })
+                    );
+                });
+
+                await Promise.all(channelChecks);
+                if (Object.keys(syncUpdates).length > 0) {
+                    update(ref(db), syncUpdates).catch(() => {});
+                }
+                updateCategoryBadges(Array.from(allChatsStore.values()));
+            } catch (err) {
+                console.warn('[GroupSync] Failed to sync group channels:', err);
+            }
+        });
+        activeGroupChannelWatchers.set(groupId, watcherOff);
+    };
+    window.ensureGroupChannelsWatcher = ensureGroupChannelsWatcher;
+
     onValue(ref(db, `user_chats/${myUid}`), (snapshot) => {
         const currentChatIds = new Set();
         const isFirstListEmit = !didInitChatList;
@@ -8895,6 +9247,9 @@ function initApp(myUid) {
                         renderChatLink(chatId, data, myUid)
                             .catch(console.error)
                             .finally(() => markInitialChatHydrated(chatId));
+                        if (data.groupId) {
+                            ensureGroupChannelsWatcher(data.groupId);
+                        }
                         updateCategoryBadges(Array.from(allChatsStore.values()));
                     } else {
                         markInitialChatHydrated(chatId);
@@ -8902,6 +9257,10 @@ function initApp(myUid) {
                 });
                 activeChatDataListeners.set(chatId, chatOff);
             } else {
+                const existingData = allChatsStore.get(chatId);
+                if (existingData?.groupId) {
+                    ensureGroupChannelsWatcher(existingData.groupId);
+                }
                 markInitialChatHydrated(chatId);
             }
         });
@@ -8946,12 +9305,28 @@ function initApp(myUid) {
                     activeMentionListeners.delete(chatId);
                 }
 
+                const removedChat = allChatsStore.get(chatId);
+                const removedGroupId = removedChat?.groupId || null;
+
                 allChatsStore.delete(chatId);
 
                 // Remove element from DOM
                 const divToRemove = document.getElementById(`link-${chatId}`);
                 if (divToRemove) {
                     divToRemove.remove();
+                }
+
+                if (removedGroupId) {
+                    const stillHasGroupChannel = Array.from(allChatsStore.values()).some(c => c?.groupId === removedGroupId);
+                    if (!stillHasGroupChannel) {
+                        const groupWatcherOff = activeGroupChannelWatchers.get(removedGroupId);
+                        if (groupWatcherOff) {
+                            groupWatcherOff();
+                            activeGroupChannelWatchers.delete(removedGroupId);
+                        }
+                        const groupWrap = document.getElementById(`group-container-${removedGroupId}`);
+                        if (groupWrap) groupWrap.remove();
+                    }
                 }
             }
         });
@@ -10510,82 +10885,393 @@ async function openChat(chatId, title) {
     attachLiveMessageListeners();
 }
 
-// --- Join Card Renderer ---
-async function renderJoinCard(chatId, container) {
+// --- Invite Resolution, Live Member Count Sync, Card Renderer & Join Logic ---
+async function syncGroupMemberCount(groupId) {
+    if (!groupId) return null;
+    try {
+        const [groupMembersSnap, groupChatsSnap] = await Promise.all([
+            get(ref(db, `groups/${groupId}/members`)),
+            get(query(ref(db, 'chats'), orderByChild('groupId'), equalTo(groupId)))
+        ]);
+        const rawGroupMembers = groupMembersSnap.val() || {};
+        const activeUids = new Set(
+            Object.keys(rawGroupMembers).filter(uid => Boolean(rawGroupMembers[uid]))
+        );
+
+        const channelIds = [];
+        groupChatsSnap.forEach(cSnap => {
+            if (cSnap.key) channelIds.push(cSnap.key);
+        });
+        if (channelIds.length > 0) {
+            const channelMemberSnaps = await Promise.all(
+                channelIds.map(cid => get(ref(db, `members/${cid}`)))
+            );
+            const missingGroupMemberUpdates = {};
+            channelMemberSnaps.forEach(mSnap => {
+                const mMap = mSnap.val() || {};
+                Object.keys(mMap).forEach(uid => {
+                    if (mMap[uid] && !activeUids.has(uid)) {
+                        activeUids.add(uid);
+                        if (!rawGroupMembers[uid]) {
+                            missingGroupMemberUpdates[`/groups/${groupId}/members/${uid}`] = true;
+                        }
+                    }
+                });
+            });
+            if (Object.keys(missingGroupMemberUpdates).length > 0) {
+                await update(ref(db), missingGroupMemberUpdates).catch(() => {});
+            }
+        }
+
+        const count = activeUids.size;
+        await set(ref(db, `groups/${groupId}/memberCount`), count);
+        return count;
+    } catch (err) {
+        console.warn('[GroupCount] syncGroupMemberCount error:', err);
+        return null;
+    }
+}
+window.syncGroupMemberCount = syncGroupMemberCount;
+
+function formatInviteCardStats(memberCount, channelCount) {
+    const parts = [];
+    if (Number.isFinite(memberCount) && memberCount > 0) {
+        parts.push(memberCount === 1 ? '1 member' : `${memberCount} members`);
+    }
+    if (Number.isFinite(channelCount) && channelCount > 1) {
+        parts.push(`${channelCount} channels`);
+    }
+    return parts.join(' · ');
+}
+
+async function resolveGroupInviteTarget(inviteCode) {
+    const cleanCode = String(inviteCode || '').trim();
+    if (!cleanCode) return null;
+
+    let primaryChatId = null;
+    let primaryChatData = null;
+    let groupId = null;
+    let groupData = null;
+    const channelMap = new Map();
+
+    const chatSnap = await get(ref(db, `chats/${cleanCode}`));
+    if (chatSnap.exists()) {
+        primaryChatId = cleanCode;
+        primaryChatData = chatSnap.val();
+        groupId = primaryChatData?.groupId || null;
+        channelMap.set(primaryChatId, primaryChatData);
+    } else {
+        groupId = cleanCode;
+    }
+
+    if (groupId) {
+        const [groupSnap, groupChatsSnap] = await Promise.all([
+            get(ref(db, `groups/${groupId}`)),
+            get(query(ref(db, 'chats'), orderByChild('groupId'), equalTo(groupId)))
+        ]);
+        groupData = groupSnap.val() || null;
+        groupChatsSnap.forEach(cSnap => {
+            if (cSnap.key && cSnap.val()) {
+                channelMap.set(cSnap.key, cSnap.val());
+            }
+        });
+    }
+
+    if (channelMap.size === 0) return null;
+
+    const channels = Array.from(channelMap.entries()).map(([chatId, data]) => ({ chatId, data }));
+    channels.sort((a, b) => {
+        const aMain = String(a.data?.title || '').trim().toLowerCase() === 'main' ? 0 : 1;
+        const bMain = String(b.data?.title || '').trim().toLowerCase() === 'main' ? 0 : 1;
+        if (aMain !== bMain) return aMain - bMain;
+        return Number(a.data?.timestamp || 0) - Number(b.data?.timestamp || 0);
+    });
+
+    if (!primaryChatId || !channelMap.has(primaryChatId)) {
+        primaryChatId = channels[0].chatId;
+        primaryChatData = channels[0].data;
+    }
+
+    const activeGroupMembers = groupData?.members
+        ? Object.keys(groupData.members).filter(uid => Boolean(groupData.members[uid]))
+        : [];
+    const storedMemberCount = Number.isFinite(Number(groupData?.memberCount)) && Number(groupData.memberCount) > 0
+        ? Number(groupData.memberCount)
+        : null;
+
+    let memberCount = activeGroupMembers.length > 0 ? activeGroupMembers.length : storedMemberCount;
+    if (!memberCount) {
+        const unionMemberUids = new Set();
+        const channelMemberSnaps = await Promise.all(
+            channels.map(c => get(ref(db, `members/${c.chatId}`)).catch(() => null))
+        );
+        channelMemberSnaps.forEach(mSnap => {
+            const mMap = mSnap?.val?.() || {};
+            Object.keys(mMap).forEach(uid => {
+                if (mMap[uid]) unionMemberUids.add(uid);
+            });
+        });
+        if (unionMemberUids.size > 0) {
+            memberCount = unionMemberUids.size;
+        } else if (storedMemberCount) {
+            memberCount = storedMemberCount;
+        } else {
+            memberCount = null;
+        }
+    }
+
+    const displayName = (groupData?.name || primaryChatData?.groupTitle || primaryChatData?.title || 'Group');
+    const avatarPic = groupData?.profilePic || primaryChatData?.profilePic || '';
+    const isChannel = Boolean(primaryChatData?.isChannel && !groupId);
+
+    return {
+        inviteCode: cleanCode,
+        groupId,
+        groupData,
+        primaryChatId,
+        primaryChatData,
+        primaryTitle: primaryChatData?.title || displayName,
+        displayName,
+        avatarPic,
+        isChannel,
+        channels,
+        memberCount
+    };
+}
+
+async function renderJoinCard(inviteCode, container) {
     const card = document.createElement('div');
     card.className = 'join-card-embed';
     card.innerHTML = `<small style="opacity:0.5">Loading invite...</small>`;
     container.appendChild(card);
 
     try {
-        const [chatSnap, membersSnap, myJoinSnap] = await Promise.all([
-            get(ref(db, `chats/${chatId}`)),
-            get(ref(db, `members/${chatId}`)),
-            get(ref(db, `user_chats/${auth.currentUser.uid}/${chatId}`))
-        ]);
+        const myUid = auth.currentUser?.uid;
+        if (!myUid) {
+            card.innerHTML = `<small style="opacity:0.5">Sign in to view invite.</small>`;
+            return;
+        }
 
-        const chatData = chatSnap.val();
-        if (!chatData) {
+        const target = await resolveGroupInviteTarget(inviteCode);
+        if (!target) {
             card.innerHTML = `<small style="opacity:0.5">Invite link is invalid or expired.</small>`;
             return;
         }
 
-        const members = membersSnap.val() || {};
-        const memberCount = Object.keys(members).length;
-        const isJoined = myJoinSnap.exists();
-        const iconSvg = chatData.isChannel ? window.getOrionSvg('megaphone', 18) : window.getOrionSvg('users', 18);
-        
-        const safeJoinPic = chatData.profilePic ? window.toDisplayableDriveImageUrl(chatData.profilePic) : '';
-        const avatarHtml = safeJoinPic 
-            ? `<img src="${escapeHTML(safeJoinPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:40px; height:40px; border-radius:12px; object-fit:cover;">`
-            : `<div class="avatar-sm" style="width:40px; height:40px; background:var(--glass-bright); border-radius:12px; border: 1px solid var(--glass-border); display:flex; align-items:center; justify-content:center;">${iconSvg}</div>`;
+        const userChatChecks = await Promise.all(
+            target.channels.map(c => get(ref(db, `user_chats/${myUid}/${c.chatId}`)))
+        );
+        const hasAllChannels = userChatChecks.every(s => s.exists());
+        const isGroupMember = target.groupId
+            ? Boolean(target.groupData?.members?.[myUid]) && hasAllChannels
+            : hasAllChannels;
+
+        const iconSvg = target.isChannel ? window.getOrionSvg('megaphone', 18) : window.getOrionSvg('users', 18);
+        const safeJoinPic = target.avatarPic ? window.toDisplayableDriveImageUrl(target.avatarPic) : '';
+        const avatarHtml = safeJoinPic
+            ? `<img src="${escapeHTML(safeJoinPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:40px; height:40px; border-radius:12px; object-fit:cover; flex-shrink:0;">`
+            : `<div class="avatar-sm" style="width:40px; height:40px; background:var(--glass-bright); border-radius:12px; border: 1px solid var(--glass-border); display:flex; align-items:center; justify-content:center; flex-shrink:0;">${iconSvg}</div>`;
+
+        const statsText = formatInviteCardStats(target.memberCount, target.channels.length);
 
         card.innerHTML = `
             <div class="join-card-header">
                 ${avatarHtml}
-                <div style="display:flex; flex-direction:column; overflow:hidden; flex:1;">
-                    <span class="join-card-title">${escapeHTML(chatData.title)}</span>
-                    <span class="join-card-stats">${memberCount} member${memberCount !== 1 ? 's' : ''}</span>
+                <div style="display:flex; flex-direction:column; overflow:hidden; flex:1; min-width:0;">
+                    <span class="join-card-title">${escapeHTML(target.displayName)}</span>
+                    ${statsText ? `<span class="join-card-stats">${escapeHTML(statsText)}</span>` : '<span class="join-card-stats" style="display:none;"></span>'}
                 </div>
-                <button class="glass-btn-primary" style="width:auto; padding:6px 14px; font-size:12px; margin-left:auto;">${isJoined ? 'Open' : 'Join'}</button>
+                <button type="button" class="glass-btn-primary join-card-join-btn">${isGroupMember ? 'Open' : 'Join Group'}</button>
             </div>
         `;
-        
-        card.onclick = (e) => {
-            e.stopPropagation();
-            isJoined ? openChat(chatId, chatData.title) : (window.location.hash = `join=${chatId}`, handleUrlJoin());
-        };
-        twemoji.parse(card);
-    } catch (e) { card.innerHTML = `<small style="opacity:0.5">Could not load invite.</small>`; }
-}
 
-// --- Invite Link & Join Logic ---
-function generateInviteLink(chatId) {
-    return `${window.location.origin}${window.location.pathname}#join=${chatId}`;
-}
-
-async function handleUrlJoin() {
-    const hash = window.location.hash;
-    if (hash.startsWith('#join=')) {
-        const chatId = hash.split('=')[1];
-        const myUid = auth.currentUser?.uid;
-        if (!myUid || !chatId) return;
-
-        const chatSnap = await get(ref(db, `chats/${chatId}`));
-        const chatData = chatSnap.val();
-        
-        if (chatData) {
-            const confirmed = await showConfirm(`Join ${chatData.isChannel ? 'Channel' : 'Group'}`, `Do you want to join "${chatData.title}"?`);
-            if (confirmed) {
-                const updates = {};
-                updates[`/user_chats/${myUid}/${chatId}`] = true;
-                updates[`/members/${chatId}/${myUid}`] = { role: 'member' };
-                await update(ref(db), updates);
-                openChat(chatId, chatData.title);
+        if (target.groupId) {
+            const countUnsub = onValue(ref(db, `groups/${target.groupId}/memberCount`), (countSnap) => {
+                if (!card.isConnected) return;
+                const liveCount = Number(countSnap.val());
+                if (!Number.isFinite(liveCount) || liveCount <= 0) return;
+                const statsEl = card.querySelector('.join-card-stats');
+                if (!statsEl) return;
+                const nextStats = formatInviteCardStats(liveCount, target.channels.length);
+                if (nextStats) {
+                    statsEl.textContent = nextStats;
+                    statsEl.style.display = '';
+                } else {
+                    statsEl.style.display = 'none';
+                }
+            });
+            if (typeof window.registerChatCleanup === 'function') {
+                window.registerChatCleanup(countUnsub);
             }
         }
-        window.location.hash = ''; // Clear hash
+
+        const triggerJoinOrOpen = async (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (isGroupMember) {
+                openChat(target.primaryChatId, target.primaryTitle);
+                return;
+            }
+            const btn = card.querySelector('.join-card-join-btn');
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Joining...';
+            }
+            const ok = await window.joinGroupByInvite(inviteCode, true);
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = ok ? 'Open' : 'Join Group';
+            }
+        };
+
+        card.onclick = triggerJoinOrOpen;
+        const joinBtn = card.querySelector('.join-card-join-btn');
+        if (joinBtn) joinBtn.onclick = triggerJoinOrOpen;
+        twemoji.parse(card);
+    } catch (e) {
+        console.warn('[JoinCard] Render error:', e);
+        card.innerHTML = `<small style="opacity:0.5">Could not load invite.</small>`;
     }
+}
+
+function generateInviteLink(chatId, groupId = null) {
+    const resolvedGroupId = groupId || allChatsStore.get(chatId)?.groupId || (currentChatId === chatId ? currentChatData?.groupId : null);
+    if (resolvedGroupId) {
+        syncGroupMemberCount(resolvedGroupId).catch(() => {});
+    }
+    const inviteCode = resolvedGroupId || chatId;
+    return `${window.getOrionPublicOrigin()}/?invite=${encodeURIComponent(inviteCode)}`;
+}
+
+window.joinGroupByInvite = async function (inviteCode, skipConfirm = false) {
+    const myUid = auth.currentUser?.uid;
+    if (!myUid || !inviteCode) return false;
+
+    try {
+        const target = await resolveGroupInviteTarget(inviteCode);
+        if (!target) {
+            showNotification("Invite link is invalid or expired.", "error");
+            return false;
+        }
+
+        const userChatChecks = await Promise.all(
+            target.channels.map(c => get(ref(db, `user_chats/${myUid}/${c.chatId}`)))
+        );
+        const hasAllChannels = userChatChecks.every(s => s.exists());
+        const alreadyInGroupNode = !target.groupId || Boolean(target.groupData?.members?.[myUid]);
+
+        if (hasAllChannels && alreadyInGroupNode) {
+            if (target.groupId) {
+                syncGroupMemberCount(target.groupId).catch(() => {});
+            }
+            openChat(target.primaryChatId, target.primaryTitle);
+            return true;
+        }
+
+        if (!skipConfirm) {
+            const confirmed = await showConfirm(
+                `Join ${target.isChannel ? 'Channel' : 'Group'}`,
+                `Do you want to join "${target.displayName}"?`
+            );
+            if (!confirmed) return false;
+        }
+
+        const existingGroupRole = target.groupId ? target.groupData?.roles?.[myUid] : null;
+        const updates = {};
+
+        if (target.groupId) {
+            updates[`/groups/${target.groupId}/members/${myUid}`] = true;
+            if (!existingGroupRole) {
+                updates[`/groups/${target.groupId}/roles/${myUid}`] = 'member';
+            }
+        }
+
+        const memberSnaps = await Promise.all(
+            target.channels.map(c => get(ref(db, `members/${c.chatId}/${myUid}`)))
+        );
+
+        target.channels.forEach((c, idx) => {
+            updates[`/user_chats/${myUid}/${c.chatId}`] = true;
+            const existingMem = memberSnaps[idx]?.val();
+            const roleVal = (typeof existingMem === 'object' && existingMem?.role)
+                ? existingMem.role
+                : (existingGroupRole || 'member');
+            updates[`/members/${c.chatId}/${myUid}`] = { role: roleVal };
+        });
+
+        await update(ref(db), updates);
+
+        if (target.groupId) {
+            await syncGroupMemberCount(target.groupId);
+        }
+
+        // Immediately hydrate all channels in the sidebar with zero reload required
+        for (const c of target.channels) {
+            const existing = allChatsStore.get(c.chatId) || {};
+            allChatsStore.set(c.chatId, { ...existing, id: c.chatId, ...c.data });
+            await renderChatLink(c.chatId, c.data, myUid);
+        }
+        if (target.groupId && typeof window.ensureGroupChannelsWatcher === 'function') {
+            window.ensureGroupChannelsWatcher(target.groupId);
+        }
+        updateCategoryBadges(Array.from(allChatsStore.values()));
+
+        showNotification(`Joined "${target.displayName}"!`, "success");
+        openChat(target.primaryChatId, target.primaryTitle);
+        return true;
+    } catch (err) {
+        console.error('[JoinGroup] Failed to join group:', err);
+        showNotification("Failed to join group.", "error");
+        return false;
+    }
+};
+
+async function handleUrlJoin() {
+    const myUid = auth.currentUser?.uid;
+    let inviteCode = null;
+    let hadUrlParam = false;
+
+    try {
+        const searchParams = new URLSearchParams(window.location.search);
+        const queryInvite = searchParams.get('invite') || searchParams.get('join');
+        if (queryInvite) {
+            inviteCode = queryInvite.trim();
+            hadUrlParam = true;
+            searchParams.delete('invite');
+            searchParams.delete('join');
+            const remainingSearch = searchParams.toString();
+            const nextUrl = window.location.pathname + (remainingSearch ? `?${remainingSearch}` : '') + (window.location.hash || '');
+            window.history.replaceState({}, document.title, nextUrl);
+        }
+    } catch (_) {}
+
+    if (!inviteCode && window.location.hash) {
+        const hashMatch = window.location.hash.match(/^#(?:invite|join)=([a-zA-Z0-9_-]+)/i);
+        if (hashMatch) {
+            inviteCode = hashMatch[1];
+            hadUrlParam = true;
+        }
+    }
+
+    if (!inviteCode) {
+        try {
+            const pending = sessionStorage.getItem('orion_pending_invite');
+            if (pending) inviteCode = pending;
+        } catch (_) {}
+    }
+
+    if (!inviteCode || !myUid) return;
+
+    try { sessionStorage.removeItem('orion_pending_invite'); } catch (_) {}
+    if (hadUrlParam && /^#(?:invite|join)=/i.test(window.location.hash || '')) {
+        try {
+            window.history.replaceState({}, document.title, window.location.pathname + window.location.search);
+        } catch (_) {
+            window.location.hash = '';
+        }
+    }
+
+    await window.joinGroupByInvite(inviteCode, false);
 }
 
 window.setChatVisibility = (isPublic) => {
@@ -11275,7 +11961,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
     }
 
     if (msg.metadata && msg.metadata.type === 'app_update' && !msg.text?.includes('[UPDATE_VERSION:')) {
-        const updateVersion = msg.metadata.version || '1.0.2';
+        const updateVersion = msg.metadata.version || CURRENT_APP_VERSION;
         const updateCard = document.createElement('div');
         updateCard.className = 'channel-update-card';
         updateCard.innerHTML = `
@@ -11380,10 +12066,10 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
     if (msg.type === 'file' || msg.fileUrl) {
         const rawFileUrl = msg.fileUrl || '';
         const fileId = msg.fileId || window.extractDriveFileId(rawFileUrl) || '';
-        const downloadUrl = fileId
-            ? `https://drive.google.com/uc?export=download&id=${fileId}`
-            : (rawFileUrl || '#');
         const fileName = msg.fileName || 'Attachment';
+        const downloadUrl = fileId
+            ? `${CLOUDFLARE_FCM_WORKER_URL}/download-file/${encodeURIComponent(fileId)}?name=${encodeURIComponent(fileName)}`
+            : (rawFileUrl || '#');
         const fileSizeNum = Number(msg.fileSize || 0);
         const formattedSize = fileSizeNum > 0 ? formatStorageBytes(fileSizeNum) : '';
         const extMatch = String(fileName).match(/\.([a-zA-Z0-9]{1,8})$/);
@@ -11398,7 +12084,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
                 <div class="chat-file-name" title="${escapeHTML(fileName)}">${escapeHTML(fileName)}</div>
                 ${subParts.length > 0 ? `<div class="chat-file-sub">${escapeHTML(subParts.join(' · '))}</div>` : ''}
             </div>
-            <a class="chat-file-download-btn" href="${escapeHTML(downloadUrl)}" target="_blank" rel="noopener noreferrer" download="${escapeHTML(fileName)}" title="Download file" aria-label="Download ${escapeHTML(fileName)}">
+            <a class="chat-file-download-btn" href="${escapeHTML(downloadUrl)}" download="${escapeHTML(fileName)}" rel="noopener" title="Download file" aria-label="Download ${escapeHTML(fileName)}">
                 <span class="orion-ui-icon">${window.getOrionSvg('download', 15)}</span>
                 <span>Download</span>
             </a>
@@ -11406,10 +12092,9 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         const dlLink = fileCard.querySelector('.chat-file-download-btn');
         if (dlLink) {
             dlLink.addEventListener('click', (e) => {
+                e.preventDefault();
                 e.stopPropagation();
-                if (typeof showNotification === 'function') {
-                    showNotification('Download started', 'success');
-                }
+                window.downloadOrionFile(fileId || rawFileUrl, fileName);
             });
         }
         msgContent.appendChild(fileCard);
@@ -12431,11 +13116,110 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxDcRkn7dmnMZZu
 
 window.extractDriveFileId = function(url) {
     if (!url || typeof url !== 'string') return null;
-    let m = url.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+    let m = url.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
     if (m) return m[1];
-    m = url.match(/\/d\/([a-zA-Z0-9_-]{15,})/);
+    m = url.match(/\/d\/([a-zA-Z0-9_-]{10,})/);
+    if (m) return m[1];
+    m = url.match(/\/files\/([a-zA-Z0-9_-]{10,})/);
+    if (m) return m[1];
+    m = url.match(/\/download-file\/([a-zA-Z0-9_-]{10,})/);
     if (m) return m[1];
     return null;
+};
+
+window.downloadOrionFile = async function(fileUrlOrId, suggestedFilename = 'orion-download') {
+    if (!fileUrlOrId) return false;
+    const raw = String(fileUrlOrId).trim();
+    if (!raw) return false;
+
+    const cleanName = String(suggestedFilename || 'orion-download')
+        .replace(/[\x00-\x1f\x7f]/g, '')
+        .replace(/[/\\:*?"<>|]/g, '_')
+        .trim() || 'orion-download';
+
+    const isRawDriveId = /^[a-zA-Z0-9_-]{15,120}$/.test(raw) && !raw.includes('/') && !raw.includes('.');
+    const driveId = isRawDriveId ? raw : window.extractDriveFileId(raw);
+
+    if (driveId) {
+        const directUrl = `${CLOUDFLARE_FCM_WORKER_URL}/download-file/${encodeURIComponent(driveId)}?name=${encodeURIComponent(cleanName)}`;
+        const isNative = Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+
+        if (isNative) {
+            let handedOff = false;
+            try {
+                const BrowserPlugin = window.Capacitor?.Plugins?.Browser;
+                if (BrowserPlugin && typeof BrowserPlugin.open === 'function') {
+                    await BrowserPlugin.open({ url: directUrl });
+                    handedOff = true;
+                }
+            } catch (_) {}
+
+            if (!handedOff) {
+                try {
+                    window.open(directUrl, '_system');
+                    handedOff = true;
+                } catch (_) {}
+            }
+
+            if (!handedOff) {
+                const a = document.createElement('a');
+                a.href = directUrl;
+                a.download = cleanName;
+                a.style.display = 'none';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+            }
+        } else {
+            const a = document.createElement('a');
+            a.href = directUrl;
+            a.download = cleanName;
+            a.rel = 'noopener';
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+
+        if (typeof showNotification === 'function') {
+            showNotification('Download started', 'success');
+        }
+        return true;
+    }
+
+    // Fallback for non-Drive URLs (data:, blob:, or direct assets)
+    try {
+        if (raw.startsWith('data:') || raw.startsWith('blob:')) {
+            const a = document.createElement('a');
+            a.href = raw;
+            a.download = cleanName;
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            if (typeof showNotification === 'function') showNotification('Download started', 'success');
+            return true;
+        }
+
+        const resp = await fetch(raw);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const blob = await resp.blob();
+        const objUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = objUrl;
+        a.download = cleanName;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+        if (typeof showNotification === 'function') showNotification('Download started', 'success');
+        return true;
+    } catch (err) {
+        console.error('[Download] Fallback download failed:', err);
+        if (typeof showNotification === 'function') showNotification('Failed to download file', 'error');
+        return false;
+    }
 };
 
 window.toDirectDriveVideoUrl = function(url) {
@@ -13309,6 +14093,8 @@ async function sendMessage() {
         let lastMsg = stickerToSend ? "[Sticker]" : txt;
         if (formatted.imageUrls.length > 0 && !formatted.html) {
             lastMsg = "[Image]";
+        } else if (formatted.joinChatIds.length > 0 && !formatted.html) {
+            lastMsg = "[Group Invite]";
         } else if (!stickerToSend) {
             lastMsg = txt.length > 100 ? txt.substring(0, 97) + "..." : txt;
         }
@@ -14486,7 +15272,7 @@ document.getElementById('confirm-creation-btn').onclick = async () => {
 
     const myUid = auth.currentUser.uid;
     const updates = {};
-    const allMembers = [...selectedGroupMembers, myUid];
+    const allMembers = Array.from(new Set([...selectedGroupMembers, myUid]));
 
     if (type === 'group') {
         const groupId = push(ref(db, 'groups')).key; // Logical group container
@@ -14509,8 +15295,11 @@ document.getElementById('confirm-creation-btn').onclick = async () => {
             updates[`/groups/${groupId}/members/${uid}`] = true;
             updates[`/groups/${groupId}/roles/${uid}`] = uid === myUid ? 'admin' : 'member';
         });
+        updates[`/groups/${groupId}/name`] = name;
+        updates[`/groups/${groupId}/memberCount`] = allMembers.length;
 
         await update(ref(db), updates);
+        await syncGroupMemberCount(groupId);
         openChat(chatId, "Main");
     } else {
         // Standalone blogging channel
@@ -14565,15 +15354,35 @@ document.getElementById('confirm-subchannel-btn').onclick = async () => {
     }
     updates[`/chats/${chatId}`] = newChatData;
 
-    // Copy members from current chat
-    const memSnap = await get(ref(db, `members/${currentChatId}`));
-    const members = memSnap.val() || {};
-    Object.keys(members).forEach(uid => {
+    // Sync ALL group members so newly created channels are immediately visible to everyone in the group
+    const [groupMemSnap, groupRolesSnap, currentMemSnap] = await Promise.all([
+        get(ref(db, `groups/${parentData.groupId}/members`)),
+        get(ref(db, `groups/${parentData.groupId}/roles`)),
+        get(ref(db, `members/${currentChatId}`))
+    ]);
+    const groupMembersMap = groupMemSnap.val() || {};
+    const groupRolesMap = groupRolesSnap.val() || {};
+    const currentMembersMap = currentMemSnap.val() || {};
+    const allMemberUids = new Set([
+        ...Object.keys(groupMembersMap),
+        ...Object.keys(currentMembersMap),
+        auth.currentUser.uid
+    ]);
+
+    allMemberUids.forEach(uid => {
+        if (!uid) return;
+        const currentRole = typeof currentMembersMap[uid] === 'object' ? currentMembersMap[uid]?.role : null;
+        const resolvedRole = groupRolesMap[uid] || currentRole || (uid === parentData.creatorId ? 'admin' : 'member');
+        updates[`/groups/${parentData.groupId}/members/${uid}`] = true;
         updates[`/user_chats/${uid}/${chatId}`] = true;
-        updates[`/members/${chatId}/${uid}`] = members[uid];
+        updates[`/members/${chatId}/${uid}`] = { role: resolvedRole };
     });
 
     await update(ref(db), updates);
+    const myUid = auth.currentUser.uid;
+    allChatsStore.set(chatId, { id: chatId, ...newChatData });
+    await renderChatLink(chatId, newChatData, myUid);
+    updateCategoryBadges(Array.from(allChatsStore.values()));
     closeAnimatedModal(document.getElementById('subchannel-modal'));
     document.getElementById('subchannel-name-input').value = '';
     openChat(chatId, name);
@@ -14935,29 +15744,15 @@ if (closeViewerBtn) {
 const downloadViewerBtn = document.getElementById('download-viewer-btn');
 if (downloadViewerBtn) {
     downloadViewerBtn.onclick = function() {
-        console.log("[VIEWER] Triggering native download...");
-
         const currentImageUrl = window.currentViewingImage || document.getElementById('viewer-main-img')?.src;
         if (!currentImageUrl) return;
 
-        const idMatch = currentImageUrl.match(/id=([^&]+)/) || currentImageUrl.match(/\/d\/([a-zA-Z0-9_-]+)/);
+        const driveId = window.extractDriveFileId(currentImageUrl);
+        const suggestedName = driveId
+            ? `orion-photo-${driveId.slice(0, 10)}.jpg`
+            : `orion-photo-${Date.now()}.jpg`;
 
-        if (idMatch && idMatch[1]) {
-            const driveId = idMatch[1];
-            const downloadUrl = `https://drive.google.com/uc?export=download&id=${driveId}`;
-
-            const a = document.createElement('a');
-            a.href = downloadUrl;
-            a.target = '_blank'; // Opens in a new tab/handler to prevent navigating away from the chat
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-
-            if (typeof showNotification === 'function') showNotification("Download started", "success");
-        } else {
-            console.error("[VIEWER] Could not extract Drive ID for download.");
-            if (typeof showNotification === 'function') showNotification("Failed to process image link", "error");
-        }
+        window.downloadOrionFile(driveId || currentImageUrl, suggestedName);
     };
 }
 
@@ -16837,16 +17632,294 @@ document.addEventListener('click', (e) => {
         }
     }
 
-/* ---------------- GROUP DETAILS / INFO BOTTOM SHEET ---------------- */
+/* ---------------- GROUP DETAILS / INFO & 2-METHOD INVITE MODAL ---------------- */
 
-function openAddMembersModal(chatId) {
-    const modal = document.getElementById('add-members-to-group-modal');
-    if (!modal) return;
-    modal.dataset.chatId = chatId;
-    selectedNewGroupMembers = [];
-    openAnimatedModal(modal);
-    populateAddMembersSelection(chatId);
+async function copyTextToClipboard(text) {
+    if (!text) return false;
+    try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(text);
+            return true;
+        }
+    } catch (_) {}
+    try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;top:-9999px;left:-9999px;opacity:0;';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        return Boolean(ok);
+    } catch (_) {
+        return false;
+    }
 }
+
+async function sendGroupInviteToFriendDM(friendUid, friendName, inviteCode, groupName) {
+    const myUid = auth.currentUser?.uid;
+    if (!myUid || !friendUid || !inviteCode) return false;
+
+    const dmChatId = myUid < friendUid ? `${myUid}_${friendUid}` : `${friendUid}_${myUid}`;
+    const inviteUrl = `${window.getOrionPublicOrigin()}/?invite=${encodeURIComponent(inviteCode)}`;
+    const myName = document.getElementById('current-user-name')?.innerText?.trim() || auth.currentUser?.displayName || 'User';
+    const localTimestamp = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+
+    const existingChatSnap = await get(ref(db, `chats/${dmChatId}`));
+    const dmSetupUpdates = {};
+    if (!existingChatSnap.exists()) {
+        dmSetupUpdates[`/chats/${dmChatId}/title`] = friendName || 'Chat';
+    }
+    dmSetupUpdates[`/user_chats/${myUid}/${dmChatId}`] = true;
+    dmSetupUpdates[`/user_chats/${friendUid}/${dmChatId}`] = true;
+    dmSetupUpdates[`/members/${dmChatId}/${myUid}`] = true;
+    dmSetupUpdates[`/members/${dmChatId}/${friendUid}`] = true;
+    await update(ref(db), dmSetupUpdates);
+
+    const msgRef = push(ref(db, `messages/${dmChatId}`));
+    const payload = {
+        sender_id: myUid,
+        sender_name: myName,
+        text: inviteUrl,
+        createdAt: serverTimestamp(),
+        timestamp: localTimestamp
+    };
+    await set(msgRef, payload);
+
+    const lastMsg = `Group invite: ${groupName || 'Group'}`;
+    await update(ref(db), {
+        [`/chats/${dmChatId}/last_message`]: lastMsg,
+        [`/chats/${dmChatId}/timestamp`]: serverTimestamp(),
+        [`/unread/${friendUid}/${dmChatId}`]: true
+    });
+
+    get(ref(db, `users/${friendUid}/fcmToken`)).then(snap => {
+        const token = snap.val();
+        if (token) {
+            sendPushNotification(token, myName, lastMsg, { chatId: dmChatId });
+        }
+    }).catch(() => {});
+
+    return true;
+}
+
+async function openGroupInviteModal(chatId, chatData = null) {
+    const modal = document.getElementById('group-invite-modal');
+    if (!modal) return;
+
+    const myUid = auth.currentUser?.uid;
+    if (!myUid) return;
+
+    let resolvedChatData = chatData;
+    if (!resolvedChatData && chatId) {
+        const snap = await get(ref(db, `chats/${chatId}`));
+        resolvedChatData = snap.val() || {};
+    }
+
+    const groupId = resolvedChatData?.groupId || null;
+    const inviteCode = groupId || chatId;
+    let groupData = null;
+    if (groupId) {
+        syncGroupMemberCount(groupId).catch(() => {});
+        try {
+            const gSnap = await get(ref(db, `groups/${groupId}`));
+            groupData = gSnap.val() || null;
+        } catch (_) {}
+    }
+
+    const groupName = groupData?.name || resolvedChatData?.groupTitle || resolvedChatData?.title || 'Group';
+    const inviteUrl = generateInviteLink(chatId, groupId);
+
+    const titleEl = document.getElementById('group-invite-modal-title');
+    if (titleEl) titleEl.textContent = `Invite to ${groupName}`;
+
+    const linkInput = document.getElementById('group-invite-link-input');
+    if (linkInput) linkInput.value = inviteUrl;
+
+    const copyBtn = document.getElementById('group-invite-copy-btn');
+    if (copyBtn) {
+        copyBtn.onclick = async () => {
+            const copied = await copyTextToClipboard(inviteUrl);
+            if (copied) {
+                showNotification("Link copied!", "success");
+                const labelSpan = copyBtn.querySelector('span:last-child');
+                if (labelSpan) {
+                    const prevText = labelSpan.textContent;
+                    labelSpan.textContent = 'Copied!';
+                    setTimeout(() => { labelSpan.textContent = prevText; }, 1600);
+                }
+            } else {
+                if (linkInput) {
+                    linkInput.focus();
+                    linkInput.select();
+                }
+                showNotification(inviteUrl, "info");
+            }
+        };
+    }
+
+    const nativeShareBtn = document.getElementById('group-invite-native-share-btn');
+    if (nativeShareBtn) {
+        if (typeof navigator.share === 'function') {
+            nativeShareBtn.style.display = 'inline-flex';
+            nativeShareBtn.onclick = async () => {
+                try {
+                    await navigator.share({
+                        title: `Join ${groupName} on Orion Chat`,
+                        text: `Join ${groupName} on Orion Chat:`,
+                        url: inviteUrl
+                    });
+                } catch (err) {
+                    if (err?.name !== 'AbortError') {
+                        const copied = await copyTextToClipboard(inviteUrl);
+                        if (copied) showNotification("Link copied!", "success");
+                    }
+                }
+            };
+        } else {
+            nativeShareBtn.style.display = 'none';
+            nativeShareBtn.onclick = null;
+        }
+    }
+
+    const dropdownTrigger = document.getElementById('invite-friend-dropdown-trigger');
+    const dropdownLabel = document.getElementById('invite-friend-dropdown-label');
+    const dropdownMenu = document.getElementById('invite-friend-dropdown-menu');
+
+    const closeDropdown = () => {
+        if (dropdownMenu) dropdownMenu.style.display = 'none';
+        if (dropdownTrigger) dropdownTrigger.setAttribute('aria-expanded', 'false');
+    };
+
+    if (dropdownLabel) dropdownLabel.textContent = 'Choose a friend to invite...';
+    closeDropdown();
+
+    if (dropdownTrigger && dropdownMenu) {
+        dropdownTrigger.onclick = (e) => {
+            e.stopPropagation();
+            const isOpen = dropdownMenu.style.display === 'flex';
+            if (isOpen) {
+                closeDropdown();
+            } else {
+                dropdownMenu.style.display = 'flex';
+                dropdownTrigger.setAttribute('aria-expanded', 'true');
+            }
+        };
+
+        dropdownMenu.innerHTML = '<div class="invite-friend-empty">Loading friends...</div>';
+        openAnimatedModal(modal);
+
+        try {
+            const [friendsSnap, chatMembersSnap] = await Promise.all([
+                get(ref(db, `friends/${myUid}`)),
+                get(ref(db, `members/${chatId}`))
+            ]);
+            const friendsObj = friendsSnap.val() || {};
+            const existingMembers = {
+                ...(chatMembersSnap.val() || {}),
+                ...(groupData?.members || {})
+            };
+
+            const friendUids = Object.keys(friendsObj);
+            if (friendUids.length === 0) {
+                dropdownMenu.innerHTML = '<div class="invite-friend-empty">No added friends yet.</div>';
+                return;
+            }
+
+            const friendRows = await Promise.all(friendUids.map(async (fUid) => {
+                const uSnap = await get(ref(db, `users/${fUid}`));
+                const uData = uSnap.val();
+                if (!uData) return null;
+                return {
+                    uid: fUid,
+                    name: getDisplayName(uData),
+                    pic: uData.profilePic ? window.toDisplayableDriveImageUrl(uData.profilePic) : '',
+                    isMember: Boolean(existingMembers[fUid])
+                };
+            }));
+
+            const validFriends = friendRows.filter(Boolean).sort((a, b) => {
+                if (a.isMember !== b.isMember) return a.isMember ? 1 : -1;
+                return a.name.localeCompare(b.name);
+            });
+
+            if (validFriends.length === 0) {
+                dropdownMenu.innerHTML = '<div class="invite-friend-empty">No added friends yet.</div>';
+                return;
+            }
+
+            dropdownMenu.innerHTML = '';
+            validFriends.forEach(friend => {
+                const opt = document.createElement('button');
+                opt.type = 'button';
+                opt.className = 'invite-friend-option' + (friend.isMember ? ' is-member' : '');
+                opt.setAttribute('role', 'option');
+                if (friend.isMember) opt.disabled = true;
+
+                const avatarMarkup = friend.pic
+                    ? `<img src="${escapeHTML(friend.pic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`
+                    : window.getOrionSvg('user', 14);
+
+                opt.innerHTML = `
+                    <span class="invite-friend-option-avatar">${avatarMarkup}</span>
+                    <span class="invite-friend-option-name">${escapeHTML(friend.name)}</span>
+                    ${friend.isMember ? '<span class="invite-friend-option-badge">Already in group</span>' : '<span class="invite-friend-option-badge">Send invite</span>'}
+                `;
+
+                if (!friend.isMember) {
+                    opt.onclick = async (e) => {
+                        e.stopPropagation();
+                        opt.disabled = true;
+                        const badge = opt.querySelector('.invite-friend-option-badge');
+                        if (badge) badge.textContent = 'Sending...';
+                        try {
+                            await sendGroupInviteToFriendDM(friend.uid, friend.name, inviteCode, groupName);
+                            if (badge) {
+                                badge.textContent = 'Sent';
+                                badge.classList.add('is-sent');
+                            }
+                            if (dropdownLabel) dropdownLabel.textContent = `Invite sent to ${friend.name}`;
+                            closeDropdown();
+                            showNotification(`Invite sent to ${friend.name}`, "success");
+                        } catch (err) {
+                            console.error('[GroupInvite] Failed to send DM invite:', err);
+                            opt.disabled = false;
+                            if (badge) badge.textContent = 'Send invite';
+                            showNotification("Failed to send invite.", "error");
+                        }
+                    };
+                }
+
+                dropdownMenu.appendChild(opt);
+            });
+            twemoji.parse(dropdownMenu);
+        } catch (err) {
+            console.error('[GroupInvite] Error loading friends:', err);
+            dropdownMenu.innerHTML = '<div class="invite-friend-empty">Could not load friends.</div>';
+        }
+    } else {
+        openAnimatedModal(modal);
+    }
+}
+
+const closeGroupInviteModalBtn = document.getElementById('close-group-invite-modal');
+if (closeGroupInviteModalBtn) {
+    closeGroupInviteModalBtn.onclick = () => closeAnimatedModal(document.getElementById('group-invite-modal'));
+}
+const groupInviteModalEl = document.getElementById('group-invite-modal');
+if (groupInviteModalEl) {
+    groupInviteModalEl.addEventListener('click', (e) => {
+        if (!e.target.closest('#invite-friend-dropdown')) {
+            const menu = document.getElementById('invite-friend-dropdown-menu');
+            const trigger = document.getElementById('invite-friend-dropdown-trigger');
+            if (menu) menu.style.display = 'none';
+            if (trigger) trigger.setAttribute('aria-expanded', 'false');
+        }
+    });
+}
+window.openGroupInviteModal = openGroupInviteModal;
 
 async function openGroupInfoModal(chatId, chatData) {
     const modal = document.getElementById('group-info-modal');
@@ -16859,10 +17932,9 @@ async function openGroupInfoModal(chatId, chatData) {
     const countEl = document.getElementById('group-info-members-count');
     const listEl = document.getElementById('group-info-members-list');
     const editBtn = document.getElementById('group-info-edit-btn');
-    const addMembersBtn = document.getElementById('group-info-add-members-btn');
-    const copyInviteBtn = document.getElementById('group-info-copy-invite-btn');
+    const inviteBtn = document.getElementById('group-info-invite-btn');
 
-    titleEl.innerText = chatData.title || 'Group';
+    titleEl.innerText = chatData.groupTitle || chatData.title || 'Group';
     descEl.innerText = chatData.description || 'No description provided.';
     descEl.style.display = chatData.description ? 'block' : 'none';
 
@@ -16888,40 +17960,13 @@ async function openGroupInfoModal(chatId, chatData) {
         };
     }
 
-    if (addMembersBtn) {
-        addMembersBtn.style.display = (chatData.isChannel && !isAdmin) ? 'none' : 'inline-flex';
-        addMembersBtn.onclick = () => {
-            closeAnimatedModal(modal, () => {
-                openAddMembersModal(chatId);
-            });
-        };
-    }
-
-    if (copyInviteBtn) {
-        copyInviteBtn.onclick = () => {
-            const link = generateInviteLink(chatId);
-            navigator.clipboard.writeText(link).then(() => {
-                showNotification("Invite link copied to clipboard!", "success");
-            }).catch(() => {
-                showNotification(link, "info");
-            });
-        };
-    }
-
     const groupId = chatData.groupId || chatId;
-    const inviteBtn = document.getElementById('group-info-invite-btn');
     if (inviteBtn) {
-        inviteBtn.onclick = async () => {
-            let friendIdInput = null;
-            if (typeof showConfirm === 'function') {
-                friendIdInput = await showConfirm("Invite Member", "Enter Orion Friend ID to invite:", true, "", "Invite", "Cancel");
-            } else {
-                friendIdInput = window.prompt("Enter Orion Friend ID to invite:");
-            }
-            if (friendIdInput && friendIdInput.trim()) {
-                await window.inviteToGroup(groupId, friendIdInput.trim());
-                openGroupInfoModal(chatId, chatData);
-            }
+        inviteBtn.style.display = (chatData.isChannel && !isAdmin) ? 'none' : 'inline-flex';
+        inviteBtn.onclick = () => {
+            closeAnimatedModal(modal, () => {
+                openGroupInviteModal(chatId, chatData);
+            });
         };
     }
 
@@ -17097,11 +18142,10 @@ function openEditGroupModal(chatId, currentName, currentDescription, groupCreato
     const isCreatorOrGlobalAdmin = Boolean(auth.currentUser?.uid === groupCreatorId || window.isGlobalAdmin?.());
     document.getElementById('delete-group-area').style.display = isCreatorOrGlobalAdmin ? 'block' : 'none';
     
-    // Populate visibility and link
+    // Populate visibility and group avatar
     get(ref(db, `chats/${chatId}`)).then(snap => {
         const data = snap.val() || {};
         setChatVisibility(!!data.isPublic);
-        document.getElementById('chat-invite-link').value = generateInviteLink(chatId);
         const existingPic = window.toDisplayableDriveImageUrl(data.profilePic || (data.groupId ? groupProfilePics.get(data.groupId) : '') || '');
         if (existingPic) {
             document.getElementById('edit-chat-avatar').innerHTML = `<img src="${escapeHTML(existingPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; border-radius:50%; object-fit:cover;">`;
@@ -17109,11 +18153,6 @@ function openEditGroupModal(chatId, currentName, currentDescription, groupCreato
             document.getElementById('edit-chat-avatar').innerHTML = data.isChannel ? window.getOrionSvg('megaphone', 34) : window.getOrionSvg('users', 34);
         }
     });
-
-    document.getElementById('copy-invite-link-btn').onclick = () => {
-        navigator.clipboard.writeText(document.getElementById('chat-invite-link').value);
-        showNotification("Invite link copied!", "success");
-    };
 
     document.getElementById('delete-group-btn').onclick = () => {
         closeAnimatedModal(document.getElementById('edit-group-modal'));
@@ -17270,11 +18309,33 @@ document.getElementById('save-group-details-btn').onclick = async () => {
 async function removeMemberFromGroup(chatId, memberUid) {
     try {
         const updates = {};
-        updates[`/members/${chatId}/${memberUid}`] = null; // Remove member from group
-        updates[`/user_chats/${memberUid}/${chatId}`] = null; // Remove chat from user's chat list
-        updates[`/unread/${memberUid}/${chatId}`] = null; // Clear their unread status for this group
+        let targetChatIds = [chatId];
+
+        const chatSnap = await get(ref(db, `chats/${chatId}`));
+        const chatData = chatSnap.val();
+        if (chatData?.groupId) {
+            updates[`/groups/${chatData.groupId}/members/${memberUid}`] = null;
+            updates[`/groups/${chatData.groupId}/roles/${memberUid}`] = null;
+            try {
+                const groupChatsSnap = await get(query(ref(db, 'chats'), orderByChild('groupId'), equalTo(chatData.groupId)));
+                const ids = [];
+                groupChatsSnap.forEach(cSnap => {
+                    if (cSnap.key) ids.push(cSnap.key);
+                });
+                if (ids.length > 0) targetChatIds = ids;
+            } catch (_) {}
+        }
+
+        targetChatIds.forEach(cid => {
+            updates[`/members/${cid}/${memberUid}`] = null;
+            updates[`/user_chats/${memberUid}/${cid}`] = null;
+            updates[`/unread/${memberUid}/${cid}`] = null;
+        });
 
         await update(ref(db), updates);
+        if (chatData?.groupId) {
+            await syncGroupMemberCount(chatData.groupId);
+        }
         showNotification("Member removed successfully!", "success");
     } catch (err) {
         console.error("Error removing member:", err);
@@ -17282,117 +18343,7 @@ async function removeMemberFromGroup(chatId, memberUid) {
     }
 }
 
-/* ---------------- ADD MEMBERS TO GROUP MODAL ---------------- */
-
-async function populateAddMembersSelection(currentChatId) {
-    const myUid = auth.currentUser.uid;
-    const selectionDiv = document.getElementById('add-members-selection');
-    selectionDiv.innerHTML = '';
-    document.getElementById('add-members-selected-list').innerHTML = '';
-
-    // Get current group members
-    const currentMembersSnap = await get(ref(db, `members/${currentChatId}`));
-    const currentMembers = currentMembersSnap.val() ? Object.keys(currentMembersSnap.val()) : [];
-
-    const snap = await get(ref(db, `friends/${myUid}`));
-    const friends = snap.val();
-    if (!friends) return;
-
-    for (const fUid of Object.keys(friends)) {
-        // Only show friends who are not already in the group
-        if (!currentMembers.includes(fUid) && !selectedNewGroupMembers.includes(fUid)) {
-            const uSnap = await get(ref(db, `users/${fUid}`));
-            const user = uSnap.val();
-            if (!user) continue;
-
-            const item = document.createElement('div');
-            item.className = 'selection-item';
-            item.innerText = getDisplayName(user);
-            item.onclick = () => {
-                if (!selectedNewGroupMembers.includes(fUid)) {
-                    selectedNewGroupMembers.push(fUid);
-                    renderSelectedNewMembersTags();
-                    populateAddMembersSelection(currentChatId);
-                }
-            };
-            selectionDiv.appendChild(item);
-        }
-    }
-}
-
-function renderSelectedNewMembersTags() {
-    const list = document.getElementById('add-members-selected-list');
-    list.innerHTML = '';
-    selectedNewGroupMembers.forEach(uid => {
-        get(ref(db, `users/${uid}`)).then(snap => {
-            const uData = snap.val();
-            const name = getDisplayName(uData);
-            const tag = document.createElement('span');
-            tag.className = 'tag';
-            tag.innerText = name;
-            tag.onclick = () => {
-                selectedNewGroupMembers = selectedNewGroupMembers.filter(id => id !== uid);
-                renderSelectedNewMembersTags();
-                populateAddMembersSelection(currentChatId);
-            };
-            list.appendChild(tag);
-        });
-    });
-}
-
-document.getElementById('add-members-to-group-btn').onclick = () => {
-    const chatId = document.getElementById('edit-group-modal').dataset.chatId;
-    const groupCreatorId = document.getElementById('edit-group-modal').dataset.creatorId;
-    if (auth.currentUser.uid !== groupCreatorId) {
-        showNotification("Only the group creator can add members.", "error");
-        return;
-    }
-
-    closeAnimatedModal(document.getElementById('edit-group-modal')); // Close edit modal
-    document.getElementById('add-members-to-group-modal').dataset.chatId = chatId; // Store chatId
-    selectedNewGroupMembers = []; // Reset selection only when opening the modal
-    document.getElementById('add-members-to-group-modal').style.display = 'flex';
-    populateAddMembersSelection(chatId);
-};
-
-document.getElementById('close-add-members-modal').onclick = () => {
-    closeAnimatedModal(document.getElementById('add-members-to-group-modal'));
-    document.getElementById('add-members-to-group-modal').removeAttribute('data-chatId');
-};
-
-document.getElementById('confirm-add-members-btn').onclick = async () => {
-    const chatId = document.getElementById('add-members-to-group-modal').dataset.chatId;
-    if (selectedNewGroupMembers.length === 0) {
-        showNotification("Select at least one member to add.", "info");
-        return;
-    }
-
-    const chatSnap = await get(ref(db, `chats/${chatId}`));
-    const chatData = chatSnap.val();
-    if (auth.currentUser.uid !== chatData?.creatorId) {
-        showNotification("Only the creator can add members.", "error");
-        return;
-    }
-
-    const updates = {};
-    selectedNewGroupMembers.forEach(uid => {
-        updates[`/user_chats/${uid}/${chatId}`] = true;
-        updates[`/members/${chatId}/${uid}`] = true;
-    });
-
-    try {
-        await update(ref(db), updates);
-        showNotification("Members added successfully!", "success");
-        closeAnimatedModal(document.getElementById('add-members-to-group-modal'));
-        // Optionally, re-open the edit group modal or refresh the chat members list
-        // For now, we'll just close the add members modal.
-    } catch (err) {
-        console.error(err);
-        showNotification("Failed to add members", "error");
-    }
-};
-
-/* ---------------- GROUP MODERATOR ACTIONS (MUTE & INVITE) ---------------- */
+/* ---------------- GROUP MODERATOR ACTIONS (MUTE) ---------------- */
 
 window.openMuteModal = function(groupId, targetUserId, targetUsername) {
     let modal = document.getElementById('mute-modal');
@@ -17494,58 +18445,6 @@ window.toggleUserMute = async function(groupId, targetUserId, muteStatus) {
         window.openMuteModal(groupId, targetUserId, "User");
     } else {
         await window.unmuteUser(groupId, targetUserId);
-    }
-};
-
-window.inviteToGroup = async function(groupId, friendId) {
-    try {
-        const cleanCode = String(friendId).trim();
-        // Look up friend UID by friendID code
-        let userQuery = query(ref(db, 'users'), orderByChild('friendID'), equalTo(cleanCode));
-        let snapshot = await get(userQuery);
-        if (!snapshot.exists()) {
-            userQuery = query(ref(db, 'users'), orderByChild('friendId'), equalTo(cleanCode));
-            snapshot = await get(userQuery);
-        }
-        if (!snapshot.exists()) {
-            userQuery = query(ref(db, 'users'), orderByChild('friendId'), equalTo(cleanCode.toUpperCase()));
-            snapshot = await get(userQuery);
-        }
-        if (!snapshot.exists()) return showNotification("User not found", "error");
-        
-        const targetUid = Object.keys(snapshot.val())[0];
-        await update(ref(db, `groups/${groupId}/members`), {
-            [targetUid]: true
-        });
-
-        // Also sync membership to /members/ and /user_chats/ so the invited member has instant access in UI
-        try {
-            const chatSnap = await get(ref(db, `chats/${groupId}`));
-            if (chatSnap.exists()) {
-                await update(ref(db), {
-                    [`/members/${groupId}/${targetUid}`]: { role: 'member' },
-                    [`/user_chats/${targetUid}/${groupId}`]: true
-                });
-            } else {
-                const groupChatsSnap = await get(query(ref(db, 'chats'), orderByChild('groupId'), equalTo(groupId)));
-                if (groupChatsSnap.exists()) {
-                    const extraUpdates = {};
-                    groupChatsSnap.forEach(snap => {
-                        const cid = snap.key;
-                        extraUpdates[`/members/${cid}/${targetUid}`] = { role: 'member' };
-                        extraUpdates[`/user_chats/${targetUid}/${cid}`] = true;
-                    });
-                    await update(ref(db), extraUpdates);
-                }
-            }
-        } catch (e) {
-            console.warn("Extra sync for inviteToGroup:", e);
-        }
-
-        showNotification("User added to group!", "success");
-    } catch (err) {
-        console.error("inviteToGroup error:", err);
-        showNotification("Failed to add user", "error");
     }
 };
 

@@ -1,6 +1,6 @@
 {
-  "version": "2.0.7",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.7/bundle.zip",
-  "checksum": "812258dc10da08282822136717a0b1e83264bd3550158587fd1b1c78d8ac520d",
-  "notes": "Removed the redundant floating download button on chat videos for a cleaner video player on PC and mobile."
+  "version": "2.0.11",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.11/bundle.zip",
+  "checksum": "07622c577829e3a9cd253a6b266cc681a070138e01fc5bf34bc6f09931ad06c1",
+  "notes": "Files and photos now download straight to your device instead of opening Google Drive!"
 }

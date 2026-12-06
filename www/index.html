@@ -13,7 +13,7 @@
     <script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet" />
 </head>
-<body>
+<body class="orion-logged-out">
     <style id="orion-boot-styles">
         #orion-boot-loader {
             position: fixed;
@@ -241,18 +241,104 @@
         </div>
     </div>
 
-    <div id="auth-container" style="display: none;">
-        <div class="glass-card auth-box">
-            <img src="orion.png" alt="Orion Logo" class="auth-logo">
-            <h2>Orion</h2>
-            <p>Welcome to the future of chat</p>
-            <div class="auth-fields">
-                <input type="email" id="email" placeholder="Email">
-                <input type="password" id="password" placeholder="Password">
-            </div>
-            <div class="auth-buttons">
-                <button id="login-btn">Login</button>
-                <button id="register-btn" class="glass-btn-secondary">Register</button>
+    <div id="auth-container" class="orion-auth-backdrop" data-auth-mode="login" style="display: none;">
+        <div class="auth-ambient-glow auth-glow-1" aria-hidden="true"></div>
+        <div class="auth-ambient-glow auth-glow-2" aria-hidden="true"></div>
+        <div id="login-screen" class="orion-auth-stage">
+            <div class="auth-card" role="region" aria-label="Orion authentication">
+                <div class="auth-brand-wrap">
+                    <div class="auth-emblem" aria-hidden="true">
+                        <div class="auth-emblem-ring"></div>
+                        <svg class="auth-emblem-star" viewBox="0 0 40 40" fill="none">
+                            <defs>
+                                <linearGradient id="orionAuthStarGrad" x1="6" y1="6" x2="34" y2="34" gradientUnits="userSpaceOnUse">
+                                    <stop offset="0%" stop-color="#f8fafc"/>
+                                    <stop offset="55%" stop-color="#c4b5fd"/>
+                                    <stop offset="100%" stop-color="#38bdf8"/>
+                                </linearGradient>
+                            </defs>
+                            <path d="M20 5L22.9 15.1L33 18L22.9 20.9L20 31L17.1 20.9L7 18L17.1 15.1L20 5Z" fill="url(#orionAuthStarGrad)"/>
+                            <circle cx="11" cy="29" r="1.6" fill="#e0e7ff" opacity="0.85"/>
+                            <circle cx="29" cy="24" r="1.6" fill="#c4b5fd" opacity="0.85"/>
+                            <circle cx="29.5" cy="9.5" r="1.2" fill="#f8fafc" opacity="0.9"/>
+                        </svg>
+                    </div>
+                    <span class="auth-wordmark">ORION</span>
+                </div>
+
+                <div id="auth-greeting-group" class="auth-greeting">
+                    <h2 id="auth-greeting-headline" class="auth-greeting-headline">Welcome back</h2>
+                    <p id="auth-greeting-subtitle" class="auth-greeting-subtitle">Sign in to continue to Orion</p>
+                </div>
+
+                <div class="auth-segmented" role="tablist" aria-label="Authentication mode">
+                    <div id="auth-segmented-thumb" class="auth-segmented-thumb" aria-hidden="true"></div>
+                    <button type="button" id="auth-tab-login" class="auth-segmented-tab active" role="tab" aria-selected="true" data-mode="login">Log In</button>
+                    <button type="button" id="auth-tab-register" class="auth-segmented-tab" role="tab" aria-selected="false" data-mode="register">Register</button>
+                </div>
+
+                <form id="auth-form" class="auth-form" novalidate>
+                    <div id="auth-error-banner" class="auth-error-banner" role="alert" style="display: none;"></div>
+
+                    <div class="auth-fields">
+                        <div class="auth-register-collapse" id="auth-register-username-wrap" aria-hidden="true">
+                            <div class="auth-register-collapse-inner">
+                                <div class="auth-field">
+                                    <label class="auth-field-label" for="register-display-name">Username</label>
+                                    <div class="auth-input-wrap">
+                                        <input type="text" id="register-display-name" placeholder="Choose a display name" maxlength="15" autocomplete="nickname">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="auth-field">
+                            <label class="auth-field-label" for="email">Email</label>
+                            <div class="auth-input-wrap">
+                                <input type="email" id="email" placeholder="you@example.com" autocomplete="email" required>
+                            </div>
+                        </div>
+
+                        <div class="auth-field">
+                            <div class="auth-label-row">
+                                <label class="auth-field-label" for="password">Password</label>
+                                <button type="button" id="auth-forgot-password-btn" class="auth-forgot-btn">Forgot password?</button>
+                            </div>
+                            <div class="auth-input-wrap auth-input-has-icon">
+                                <input type="password" id="password" placeholder="Enter your password" autocomplete="current-password" required>
+                                <button type="button" id="auth-toggle-password" class="auth-eye-btn" aria-label="Show password" title="Show password">
+                                    <svg class="auth-eye-icon-show" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                                    <svg class="auth-eye-icon-hide" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: none;"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="auth-register-collapse" id="auth-register-confirm-wrap" aria-hidden="true">
+                            <div class="auth-register-collapse-inner">
+                                <div class="auth-field">
+                                    <label class="auth-field-label" for="register-confirm-password">Confirm Password</label>
+                                    <div class="auth-input-wrap auth-input-has-icon">
+                                        <input type="password" id="register-confirm-password" placeholder="Re-enter your password" autocomplete="new-password">
+                                        <button type="button" id="auth-toggle-confirm-password" class="auth-eye-btn" aria-label="Show confirm password" title="Show confirm password">
+                                            <svg class="auth-eye-icon-show" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                                            <svg class="auth-eye-icon-hide" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display: none;"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button type="submit" id="auth-submit-btn" class="auth-submit-btn">
+                        <span class="auth-submit-spinner" aria-hidden="true"></span>
+                        <span id="auth-submit-label">Sign In</span>
+                    </button>
+                </form>
+
+                <div class="auth-footer-switch">
+                    <span id="auth-footer-prompt">New to Orion?</span>
+                    <button type="button" id="auth-footer-toggle-btn" class="auth-footer-link">Create an account</button>
+                </div>
             </div>
         </div>
     </div>
@@ -797,9 +883,7 @@
             </div>
 
             <div class="group-info-actions">
-                <button id="group-info-add-members-btn" class="glass-btn-secondary group-action-btn"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg></span><span>Add Members</span></button>
-                <button id="group-info-invite-btn" class="glass-btn-secondary group-action-btn"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg></span><span>Invite Member</span></button>
-                <button id="group-info-copy-invite-btn" class="glass-btn-secondary group-action-btn"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg></span><span>Share Invite</span></button>
+                <button id="group-info-invite-btn" class="glass-btn-primary group-action-btn"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg></span><span>Invite to Group</span></button>
                 <button id="group-info-edit-btn" class="glass-btn-secondary group-action-btn" style="display: none;"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></span><span>Edit</span></button>
             </div>
 
@@ -832,7 +916,6 @@
                             <div class="duration-chip" id="visibility-public" onclick="setChatVisibility(true)">Public</div>
                         </div>
                     </div>
-                    <button id="add-members-to-group-btn" class="glass-btn-secondary edit-add-members-btn"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg></span><span>Add Members</span></button>
                 </div>
                 <div class="edit-group-right">
                     <div class="field-group">
@@ -842,13 +925,6 @@
                     <div class="field-group">
                         <label for="edit-group-description">Description</label>
                         <textarea id="edit-group-description" rows="3" maxlength="500" style="resize: none;"></textarea>
-                    </div>
-                    <div class="field-group" id="invite-link-group">
-                        <label for="chat-invite-link">Invite Link</label>
-                        <div class="edit-invite-row">
-                            <input type="text" id="chat-invite-link" readonly>
-                            <button id="copy-invite-link-btn" class="glass-btn-primary edit-copy-invite-btn"><span class="orion-ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg></span><span>Copy</span></button>
-                        </div>
                     </div>
                 </div>
             </div>
@@ -861,20 +937,41 @@
         </div>
     </div>
 
-    <div id="add-members-to-group-modal" class="modal">
-        <div class="glass-card modal-content">
-            <h3 class="profile-header">Add Members</h3>
-            <div class="field-group">
-                <label>Selected Members</label>
-                <div id="add-members-selected-list" class="selected-tags-box"></div>
+    <div id="group-invite-modal" class="modal">
+        <div class="glass-card modal-content group-invite-card">
+            <div class="group-invite-header">
+                <div>
+                    <h3 id="group-invite-modal-title">Invite to Group</h3>
+                    <p id="group-invite-modal-subtitle" class="group-invite-subtitle">Choose a friend or share your public invite link</p>
+                </div>
+                <button type="button" id="close-group-invite-modal" class="cancel-edit-btn" style="margin: 0;" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
             </div>
-            <div class="field-group">
-                <label>Friends</label>
-                <div id="add-members-selection" class="selection-scroll"></div>
+
+            <div class="group-invite-section">
+                <label class="group-invite-label" for="invite-friend-dropdown-trigger">Invite a Friend</label>
+                <div class="invite-friend-dropdown" id="invite-friend-dropdown">
+                    <button type="button" id="invite-friend-dropdown-trigger" class="invite-friend-dropdown-trigger" aria-haspopup="listbox" aria-expanded="false">
+                        <span id="invite-friend-dropdown-label">Choose a friend to invite...</span>
+                        <span class="orion-ui-icon invite-dropdown-chevron"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg></span>
+                    </button>
+                    <div id="invite-friend-dropdown-menu" class="invite-friend-dropdown-menu" role="listbox" style="display: none;"></div>
+                </div>
+                <small class="group-invite-hint">Selecting a friend sends an invite card straight to their DM.</small>
             </div>
-            <div class="modal-actions-vertical">
-                <button id="confirm-add-members-btn" class="glass-btn-primary">Add Selected</button>
-                <button id="close-add-members-modal" class="glass-btn-secondary">Cancel</button>
+
+            <div class="group-invite-section">
+                <label class="group-invite-label" for="group-invite-link-input">Share by Link</label>
+                <div class="group-invite-link-row">
+                    <input type="text" id="group-invite-link-input" readonly aria-label="Group invite link">
+                    <button type="button" id="group-invite-copy-btn" class="glass-btn-primary group-invite-copy-btn">
+                        <span class="orion-ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg></span>
+                        <span>Copy Link</span>
+                    </button>
+                    <button type="button" id="group-invite-native-share-btn" class="glass-btn-secondary group-invite-share-btn" style="display: none;">
+                        <span class="orion-ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg></span>
+                        <span>Share...</span>
+                    </button>
+                </div>
             </div>
         </div>
     </div>
@@ -957,7 +1054,7 @@
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.7</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.11</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
@@ -1073,7 +1170,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                                 <h5 style="margin: 0; font-size: 16px;">Orion Chat</h5>
-                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">2.0.7</span>
+                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">2.0.11</span>
                             </div>
                             <small style="display: block; margin-bottom: 14px; opacity: 0.75; line-height: 1.45;">
                                 Keep Orion Chat updated with the latest performance enhancements, security fixes, and features over the air.

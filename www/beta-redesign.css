@@ -114,6 +114,12 @@ body.orion-beta #lg-cursor-light {
 }
 
 /* ---------- 3-Pane Workspace Frame ---------- */
+body.orion-beta.orion-logged-out #app-container,
+body.orion-beta.orion-logged-out #o2-rail,
+body.orion-beta.orion-logged-out .o2-rail {
+    display: none !important;
+}
+
 body.orion-beta #app-container {
     display: flex;
     padding: 0;
@@ -1934,6 +1940,11 @@ body.orion-beta .o2-command-footer {
         border: none !important;
     }
 
+    body.orion-beta.orion-logged-out #o2-rail,
+    body.orion-beta.orion-logged-out #app-container {
+        display: none !important;
+    }
+
     body.orion-beta.mobile-keyboard-open #o2-rail {
         display: none !important;
     }
@@ -2555,4 +2566,45 @@ body.orion-beta .o2-friend-act-btn:active,
 body.orion-beta .o2-filter-pill:active,
 body.orion-beta #send-btn:active {
     transform: scale(0.97);
+}
+
+/* Group Invite Modal & Invite Cards in Orion 2.0 */
+body.orion-beta .invite-friend-dropdown-trigger {
+    background: var(--o2-bg-elevated);
+    border-color: var(--o2-border-strong);
+    color: var(--o2-text);
+}
+
+body.orion-beta .invite-friend-dropdown-trigger:hover,
+body.orion-beta .invite-friend-dropdown-trigger[aria-expanded="true"] {
+    border-color: var(--o2-accent);
+    background: var(--o2-bg-hover);
+}
+
+body.orion-beta .invite-friend-dropdown-menu {
+    background: var(--o2-bg-elevated);
+    border-color: var(--o2-border-strong);
+}
+
+body.orion-beta .invite-friend-option {
+    color: var(--o2-text);
+}
+
+body.orion-beta .invite-friend-option:hover:not(:disabled) {
+    background: var(--o2-bg-hover);
+}
+
+body.orion-beta .group-invite-link-row input {
+    background: var(--o2-bg-elevated);
+    border-color: var(--o2-border-strong);
+    color: var(--o2-text);
+}
+
+body.orion-beta .join-card-embed {
+    background: var(--o2-bg-elevated) !important;
+    border: 1px solid var(--o2-border-strong) !important;
+    border-left: 3px solid var(--o2-accent) !important;
+    border-radius: 14px !important;
+    padding: 12px 14px !important;
+    width: min(360px, 100%) !important;
 }

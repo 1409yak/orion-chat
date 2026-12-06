@@ -4,7 +4,9 @@
   "webDir": "www",
   "plugins": {
     "CapacitorUpdater": {
-      "autoUpdate": false
+      "autoUpdate": false,
+      "resetWhenUpdate": true,
+      "statsUrl": ""
     },
     "Keyboard": {
       "resize": "body",
