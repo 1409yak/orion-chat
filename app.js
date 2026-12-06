@@ -5642,21 +5642,73 @@ function canCurrentUserPin(chatData = currentChatData) {
     return myRole === 'admin' || myRole === 'mod' || myRole === 'moderator';
 }
 
+let activePinnedList = [];
+let currentPinnedCycleIndex = -1;
+let activePinnedSignature = '';
+let activePinnedBannerFetchToken = 0;
+let pinnedJumpHighlightTimer = null;
+
+function resolvePinnedSenderName(msgData) {
+    if (!msgData || typeof msgData !== 'object') return '';
+    const senderUid = msgData.sender_id || msgData.senderId || msgData.sender || msgData.uid || '';
+    if (senderUid === 'system' || msgData.type === 'system') return 'Orion System';
+
+    const directName = msgData.sender_name || msgData.senderName || msgData.username || msgData.authorName;
+    if (typeof directName === 'string' && directName.trim()) {
+        return directName.trim().slice(0, 24);
+    }
+
+    if (senderUid) {
+        const cachedMemberName = currentChatMemberNames.get(senderUid);
+        if (typeof cachedMemberName === 'string' && cachedMemberName.trim()) {
+            return cachedMemberName.trim().slice(0, 24);
+        }
+        const memberRecord = currentChatMemberData?.[senderUid];
+        const memberFallback = memberRecord?.displayName || memberRecord?.name || memberRecord?.username;
+        if (typeof memberFallback === 'string' && memberFallback.trim()) {
+            return memberFallback.trim().slice(0, 24);
+        }
+        if (senderUid === auth.currentUser?.uid) {
+            const selfName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName;
+            if (typeof selfName === 'string' && selfName.trim()) return selfName.trim().slice(0, 24);
+        }
+    }
+    return '';
+}
+
 function extractPinnedMessagePreview(msgData) {
-    if (!msgData) return '[Attachment]';
-    if (msgData.stickerId) return '[Sticker]';
-    if (msgData.poll?.question) return `[Poll] ${msgData.poll.question}`;
-    if (msgData.imageUrl) return msgData.text && !msgData.text.startsWith('data:image/') && msgData.text !== msgData.imageUrl ? msgData.text : '[Image]';
-    if (msgData.videoUrl) return '[Video]';
-    if (msgData.type === 'file' || msgData.fileUrl) return msgData.fileName ? `[File] ${msgData.fileName}` : '[File]';
+    if (!msgData) return 'Attachment';
+    if (msgData.stickerId) return 'Sticker';
+    if (msgData.poll?.question) return `Poll: ${msgData.poll.question}`;
+    if (msgData.imageUrl) {
+        if (msgData.text && !msgData.text.startsWith('data:image/') && msgData.text !== msgData.imageUrl) {
+            return (typeof formatChatPreviewText === 'function' ? formatChatPreviewText(msgData.text) : msgData.text).replace(/\s+/g, ' ').trim();
+        }
+        return 'Photo';
+    }
+    if (msgData.videoUrl) return 'Video';
+    if (msgData.type === 'file' || msgData.fileUrl) return msgData.fileName ? `File: ${msgData.fileName}` : 'File';
     if (typeof msgData.text === 'string' && msgData.text.trim()) {
         const trimmed = msgData.text.trim();
         if (trimmed.startsWith('data:image/') || /^\[IMG\].*\[\/IMG\]$/i.test(trimmed)) {
-            return '[Image]';
+            return 'Photo';
         }
-        return trimmed.replace(/\[IMG\].*?\[\/IMG\]/gi, '[Image]').trim() || '[Attachment]';
+        const cleaned = trimmed.replace(/\[IMG\].*?\[\/IMG\]/gi, 'Photo').trim();
+        const formatted = typeof formatChatPreviewText === 'function' ? formatChatPreviewText(cleaned) : cleaned;
+        return formatted.replace(/\s+/g, ' ').trim() || 'Attachment';
     }
-    return '[Attachment]';
+    return 'Attachment';
+}
+
+function sortActivePinnedListNewestFirst(list) {
+    if (!Array.isArray(list)) return list;
+    return list.sort((a, b) => {
+        const aTime = Number(a?.pinnedAt || a?.timestamp || 0);
+        const bTime = Number(b?.pinnedAt || b?.timestamp || 0);
+        if (aTime !== bTime) return bTime - aTime;
+        if ((a?.pinOrder ?? 0) !== (b?.pinOrder ?? 0)) return (b?.pinOrder ?? 0) - (a?.pinOrder ?? 0);
+        return String(b?.msgId || '').localeCompare(String(a?.msgId || ''));
+    });
 }
 
 async function pinMessage(msgId) {
@@ -5724,23 +5776,36 @@ async function unpinMessage(msgId) {
 window.unpinMessage = unpinMessage;
 
 async function jumpToPinnedMessage(pinMsgId) {
-    const chatMessagesContainer = document.getElementById('messages-container');
+    const chatMessagesContainer = document.getElementById('messages-container') || document.getElementById('chat-messages');
     if (!chatMessagesContainer || !currentChatId || !pinMsgId) return;
+
+    const findPinElement = () => (
+        chatMessagesContainer.querySelector(`[data-msg-id="${pinMsgId}"]`) ||
+        chatMessagesContainer.querySelector(`[data-message-id="${pinMsgId}"]`) ||
+        document.getElementById(`msg-${pinMsgId}`)
+    );
 
     const applyJumpHighlight = (el) => {
         if (!el) return;
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        el.classList.remove('msg-jump-highlight');
+        el.classList.remove('pinned-jump-highlight', 'msg-jump-highlight');
         void el.offsetWidth;
-        el.classList.add('msg-jump-highlight');
-        setTimeout(() => {
-            el.classList.remove('msg-jump-highlight');
-        }, 1900);
+        el.classList.add('pinned-jump-highlight');
+        if (pinnedJumpHighlightTimer) clearTimeout(pinnedJumpHighlightTimer);
+        pinnedJumpHighlightTimer = setTimeout(() => {
+            el.classList.remove('pinned-jump-highlight');
+        }, 1450);
     };
 
-    let targetEl = chatMessagesContainer.querySelector(`[data-msg-id="${pinMsgId}"]`);
+    const pinnedEntry = activePinnedList.find(p => p.msgId === pinMsgId);
+    let targetEl = findPinElement();
     if (targetEl) {
         applyJumpHighlight(targetEl);
+        return;
+    }
+
+    if (pinnedEntry?.deletedOrMissing) {
+        showNotification("Original pinned message is no longer in chat", "info");
         return;
     }
 
@@ -5749,7 +5814,12 @@ async function jumpToPinnedMessage(pinMsgId) {
         const snap = await get(ref(db, `messages/${expectedChatId}/${pinMsgId}`));
         if (currentChatId !== expectedChatId) return;
         if (!snap.exists()) {
-            showNotification("This pinned message no longer exists.", "info");
+            if (pinnedEntry) {
+                pinnedEntry.deletedOrMissing = true;
+                pinnedEntry.previewText = 'Original message deleted or expired';
+                renderActivePinnedBannerItem();
+            }
+            showNotification("Original pinned message is no longer in chat", "info");
             return;
         }
 
@@ -5803,18 +5873,101 @@ async function jumpToPinnedMessage(pinMsgId) {
             window.syncDateDividers(chatMessagesContainer);
         }
 
-        targetEl = chatMessagesContainer.querySelector(`[data-msg-id="${pinMsgId}"]`);
+        targetEl = findPinElement();
         if (targetEl) {
             applyJumpHighlight(targetEl);
         } else {
-            showNotification("Could not locate pinned message.", "info");
+            showNotification("Original pinned message is no longer in chat", "info");
         }
     } catch (err) {
         console.warn('[Pins] Failed to jump to pinned message:', err);
-        showNotification("Could not load pinned message.", "error");
+        showNotification("Original pinned message is no longer in chat", "info");
     }
 }
 window.jumpToPinnedMessage = jumpToPinnedMessage;
+
+function renderActivePinnedBannerItem() {
+    const banner = document.getElementById('pinned-message-banner');
+    const pinsContainer = document.getElementById('pinned-messages-container');
+    if (!banner || !pinsContainer) return;
+
+    if (!Array.isArray(activePinnedList) || activePinnedList.length === 0 || !currentChatId) {
+        banner.style.display = 'none';
+        pinsContainer.innerHTML = '';
+        return;
+    }
+
+    const displayIndex = (currentPinnedCycleIndex >= 0 && currentPinnedCycleIndex < activePinnedList.length)
+        ? currentPinnedCycleIndex
+        : 0;
+    const activePin = activePinnedList[displayIndex];
+    if (!activePin) {
+        banner.style.display = 'none';
+        pinsContainer.innerHTML = '';
+        return;
+    }
+
+    const hasPerms = canCurrentUserPin(currentChatData);
+    const totalPins = activePinnedList.length;
+    const senderText = activePin.senderName ? `from ${escapeHTML(activePin.senderName)}` : '';
+    const counterHtml = totalPins > 1
+        ? `<span class="pinned-banner-counter">${displayIndex + 1} / ${totalPins}</span>`
+        : '';
+
+    banner.style.display = 'flex';
+    pinsContainer.innerHTML = `
+        <div class="pinned-item" data-pin-msg-id="${escapeHTML(activePin.msgId)}">
+            <div class="pinned-banner-left">
+                <span class="pinned-banner-pin-icon orion-ui-icon" aria-hidden="true">${window.getOrionSvg('pin', 15)}</span>
+                <div class="pinned-banner-body">
+                    <div class="pinned-banner-top">
+                        <span class="pinned-banner-label">Pinned Message</span>
+                        ${senderText ? `<span class="pinned-banner-from">· ${senderText}</span>` : ''}
+                        ${counterHtml}
+                    </div>
+                    <div class="pinned-banner-preview">${escapeHTML(activePin.previewText || '')}</div>
+                </div>
+            </div>
+            <button type="button" class="glass-btn-secondary unpin-dynamic-btn" style="display: ${hasPerms ? 'inline-flex' : 'none'}; padding: 4px 9px; font-size: 10.5px;">Unpin</button>
+        </div>
+    `;
+
+    const unpinBtn = pinsContainer.querySelector('.unpin-dynamic-btn');
+    if (unpinBtn) {
+        unpinBtn.onclick = (e) => {
+            e.stopPropagation();
+            unpinMessage(activePin.msgId);
+        };
+    }
+
+    if (window.twemoji) twemoji.parse(pinsContainer);
+}
+
+function handlePinnedBannerCycleClick(e) {
+    if (e && e.target && e.target.closest && e.target.closest('.unpin-dynamic-btn')) return;
+    if (!Array.isArray(activePinnedList) || activePinnedList.length === 0) return;
+
+    currentPinnedCycleIndex = (currentPinnedCycleIndex + 1) % activePinnedList.length;
+    const targetPin = activePinnedList[currentPinnedCycleIndex];
+    renderActivePinnedBannerItem();
+    if (targetPin?.msgId) {
+        jumpToPinnedMessage(targetPin.msgId);
+    }
+}
+
+(function bindPinnedBannerCycling() {
+    const banner = document.getElementById('pinned-message-banner');
+    if (!banner || banner.dataset.cycleBound === '1') return;
+    banner.dataset.cycleBound = '1';
+    banner.addEventListener('click', handlePinnedBannerCycleClick);
+    banner.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            if (e.target && e.target.closest && e.target.closest('.unpin-dynamic-btn')) return;
+            e.preventDefault();
+            handlePinnedBannerCycleClick(e);
+        }
+    });
+})();
 
 function updatePinnedMessageBanner(chatData, expectedChatId = currentChatId) {
     const banner = document.getElementById('pinned-message-banner');
@@ -5831,59 +5984,100 @@ function updatePinnedMessageBanner(chatData, expectedChatId = currentChatId) {
         pinsToggleBtn.dataset.hasPins = (pins.length > 0 && expectedChatId) ? '1' : '0';
     }
 
-    if (pins.length > 0 && expectedChatId) {
-        banner.style.display = 'flex';
-        pinsContainer.innerHTML = '';
-
-        const hasPerms = canCurrentUserPin(chatData);
-
-        pins.forEach((msgId, index) => {
-            const item = document.createElement('div');
-            item.className = 'pinned-item';
-
-            const cachedPinData = window.chatMessageCache?.get(expectedChatId)?.messages?.get(msgId);
-            const initialPinText = cachedPinData ? extractPinnedMessagePreview(cachedPinData) : '';
-
-            item.innerHTML = `
-                <div style="display: flex; align-items: center; gap: 8px; overflow: hidden; flex: 1; min-width: 0;">
-                    <span style="color: var(--accent); font-size: 14px; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;"><span class="orion-ui-icon">${window.getOrionSvg('pin', 14)}</span><small style="opacity:0.65; font-size:10px;">${index + 1}/${pins.length}</small></span>
-                    <div id="pin-text-${msgId}" style="font-size: 13px; color: var(--text, #ffffff); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;">${escapeHTML(initialPinText)}</div>
-                </div>
-                <button type="button" class="glass-btn-secondary unpin-dynamic-btn" style="display: ${hasPerms ? 'block' : 'none'}; padding: 4px 8px; font-size: 10px; margin-left: 10px;">Unpin</button>
-            `;
-
-            item.querySelector('.unpin-dynamic-btn').onclick = (e) => {
-                e.stopPropagation();
-                unpinMessage(msgId);
-            };
-
-            item.onclick = () => {
-                jumpToPinnedMessage(msgId);
-            };
-
-            pinsContainer.appendChild(item);
-            if (window.twemoji) twemoji.parse(item);
-
-            get(ref(db, `messages/${expectedChatId}/${msgId}`)).then(snap => {
-                if (currentChatId !== expectedChatId) return;
-                const textEl = document.getElementById(`pin-text-${msgId}`);
-                if (!textEl) return;
-                if (snap.exists()) {
-                    const mData = snap.val();
-                    textEl.innerText = extractPinnedMessagePreview(mData);
-                    if (window.twemoji) twemoji.parse(textEl);
-                } else {
-                    textEl.innerText = '[Message deleted or expired]';
-                }
-            }).catch(() => {
-                const textEl = document.getElementById(`pin-text-${msgId}`);
-                if (textEl) textEl.innerText = '[Message deleted or expired]';
-            });
-        });
-    } else {
+    if (pins.length === 0 || !expectedChatId) {
+        activePinnedList = [];
+        currentPinnedCycleIndex = -1;
+        activePinnedSignature = '';
+        activePinnedBannerFetchToken++;
         banner.style.display = 'none';
         pinsContainer.innerHTML = '';
+        return;
     }
+
+    const nextSignature = `${expectedChatId}:${pins.join(',')}`;
+    if (nextSignature === activePinnedSignature && activePinnedList.length > 0) {
+        renderActivePinnedBannerItem();
+        return;
+    }
+
+    activePinnedSignature = nextSignature;
+    currentPinnedCycleIndex = -1;
+    const fetchToken = ++activePinnedBannerFetchToken;
+
+    activePinnedList = pins.map((msgId, idx) => {
+        const cachedPinData = window.chatMessageCache?.get(expectedChatId)?.messages?.get(msgId) || null;
+        return {
+            msgId,
+            pinOrder: idx,
+            msgData: cachedPinData,
+            pinnedAt: Number(cachedPinData?.pinnedAt || 0),
+            timestamp: Number(cachedPinData?.timestamp || 0),
+            senderName: cachedPinData ? resolvePinnedSenderName(cachedPinData) : '',
+            previewText: cachedPinData ? extractPinnedMessagePreview(cachedPinData) : 'Loading pinned message...',
+            deletedOrMissing: false
+        };
+    });
+
+    sortActivePinnedListNewestFirst(activePinnedList);
+    renderActivePinnedBannerItem();
+
+    const hydrateSenderFromUsers = (pinItem, senderUid) => {
+        if (!senderUid || senderUid === 'system' || pinItem.senderName) return;
+        get(ref(db, `users/${senderUid}`)).then((uSnap) => {
+            if (fetchToken !== activePinnedBannerFetchToken || currentChatId !== expectedChatId) return;
+            if (!uSnap.exists()) return;
+            const uVal = uSnap.val();
+            const resolved = getDisplayName(uVal);
+            if (resolved) {
+                currentChatMemberNames.set(senderUid, resolved);
+                pinItem.senderName = resolved;
+                renderActivePinnedBannerItem();
+            }
+        }).catch(() => {});
+    };
+
+    activePinnedList.forEach((pinItem) => {
+        if (pinItem.msgData) {
+            const sUid = pinItem.msgData.sender_id || pinItem.msgData.senderId || pinItem.msgData.sender || pinItem.msgData.uid || '';
+            if (!pinItem.senderName && sUid) hydrateSenderFromUsers(pinItem, sUid);
+            return;
+        }
+
+        get(ref(db, `messages/${expectedChatId}/${pinItem.msgId}`)).then((snap) => {
+            if (fetchToken !== activePinnedBannerFetchToken || currentChatId !== expectedChatId) return;
+            const activeMsgId = currentPinnedCycleIndex >= 0 ? activePinnedList[currentPinnedCycleIndex]?.msgId : null;
+
+            if (snap.exists()) {
+                const mData = snap.val();
+                pinItem.msgData = mData;
+                pinItem.pinnedAt = Number(mData?.pinnedAt || 0);
+                pinItem.timestamp = Number(mData?.timestamp || 0);
+                pinItem.senderName = resolvePinnedSenderName(mData);
+                pinItem.previewText = extractPinnedMessagePreview(mData);
+                pinItem.deletedOrMissing = false;
+
+                const sUid = mData?.sender_id || mData?.senderId || mData?.sender || mData?.uid || '';
+                if (!pinItem.senderName && sUid) hydrateSenderFromUsers(pinItem, sUid);
+            } else {
+                pinItem.deletedOrMissing = true;
+                pinItem.senderName = '';
+                pinItem.previewText = 'Original message deleted or expired';
+            }
+
+            sortActivePinnedListNewestFirst(activePinnedList);
+            if (activeMsgId) {
+                const nextIdx = activePinnedList.findIndex(p => p.msgId === activeMsgId);
+                if (nextIdx !== -1) currentPinnedCycleIndex = nextIdx;
+            }
+            renderActivePinnedBannerItem();
+        }).catch(() => {
+            if (fetchToken !== activePinnedBannerFetchToken || currentChatId !== expectedChatId) return;
+            pinItem.deletedOrMissing = true;
+            pinItem.senderName = '';
+            pinItem.previewText = 'Original message deleted or expired';
+            renderActivePinnedBannerItem();
+        });
+    });
 }
 
 window.closeTouchMessageActions = function(exceptWrap = null) {
@@ -7016,7 +7210,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.14';
+const CURRENT_APP_VERSION = '2.0.15';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -7060,7 +7254,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.14';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.15';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -10140,6 +10334,11 @@ async function openChat(chatId, title) {
     currentChatCreatorId = currentChatData?.creatorId || null;
     closeSidebarDrawer();
 
+    activePinnedList = [];
+    currentPinnedCycleIndex = -1;
+    activePinnedSignature = '';
+    activePinnedBannerFetchToken++;
+
     const initialPinnedBanner = document.getElementById('pinned-message-banner');
     if (initialPinnedBanner) {
         initialPinnedBanner.style.display = 'none';
@@ -12029,6 +12228,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
     const senderUid = msg.sender_id || msg.sender || msg.senderId || '';
     wrap.id = `msg-${messageId}`;
     wrap.dataset.msgId = messageId;
+    wrap.dataset.messageId = messageId;
     wrap.dataset.senderId = senderUid;
     wrap.dataset.timestamp = String(msg.timestamp || 0);
     wrap.dataset.hasReply = (msg.reply_to || msg.replyTo) ? '1' : '0';
@@ -19356,6 +19556,10 @@ function exitChat() {
 
     currentChatId = null;
     currentChatData = null;
+    activePinnedList = [];
+    currentPinnedCycleIndex = -1;
+    activePinnedSignature = '';
+    activePinnedBannerFetchToken++;
     const pinnedBanner = document.getElementById('pinned-message-banner');
     if (pinnedBanner) {
         pinnedBanner.style.display = 'none';

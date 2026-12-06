@@ -964,7 +964,51 @@ body.orion-beta.o2-pins-hidden #pinned-message-banner {
     display: none !important;
 }
 
-body.orion-beta .pinned-message-banner,
+body.orion-beta .pinned-message-banner {
+    padding: 0;
+    border-bottom: 1px solid var(--o2-border);
+    background: var(--o2-bg-elevated);
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    font-size: 12.5px;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    -moz-user-select: none;
+}
+
+body.orion-beta .pinned-message-banner:hover {
+    background: color-mix(in srgb, var(--o2-accent) 9%, var(--o2-bg-elevated));
+}
+
+body.orion-beta .pinned-message-banner:active {
+    background: color-mix(in srgb, var(--o2-accent) 14%, var(--o2-bg-elevated));
+}
+
+body.orion-beta .pinned-item {
+    padding: 8px 20px;
+}
+
+body.orion-beta .pinned-banner-pin-icon,
+body.orion-beta .pinned-banner-label {
+    color: var(--o2-accent);
+}
+
+body.orion-beta .pinned-banner-from {
+    color: var(--o2-text-muted);
+}
+
+body.orion-beta .pinned-banner-preview {
+    color: var(--o2-text);
+}
+
+body.orion-beta .pinned-banner-counter {
+    background: color-mix(in srgb, var(--o2-accent) 18%, rgba(255, 255, 255, 0.04));
+    border-color: color-mix(in srgb, var(--o2-accent) 36%, var(--o2-border));
+    color: var(--o2-text);
+}
+
 body.orion-beta #active-lobby-banner {
     padding: 7px 20px;
     border-bottom: 1px solid var(--o2-border);
@@ -1395,7 +1439,8 @@ body.orion-beta .reaction-pill.active {
     border-color: color-mix(in srgb, var(--o2-accent) 65%, var(--o2-border-strong));
 }
 
-body.orion-beta .msg-wrapper.msg-jump-highlight {
+body.orion-beta .msg-wrapper.msg-jump-highlight,
+body.orion-beta .msg-wrapper.pinned-jump-highlight {
     border-radius: 0;
 }
 

@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Click-to-Cycle Pinned Messages, Sender Attribution & No-Select Banner (v2.0.15):* Updated the pinned message banner to cycle newest-to-oldest on each click with smooth scroll-to-message and highlight pulse, added sender name attribution ('from [Name]') and pin index counter (`1 / N`), and applied `user-select: none` to prevent accidental text highlighting on rapid PC clicks.
+
 - *Chat Countdown Feature & Composer Cleanup (v2.0.14):* Removed the redundant Stickers button from the chat composer toolbar and replaced it with a Countdown picker button. Added `[countdown:YYYY-MM-DD]` and `[countdown:YYYY-MM-DD HH:MM]` (with optional `|Title`) message formatting, live ticking Date & Time cards, calendar-based Date Only cards, a single shared 1-second ticker, and clean sidebar previews.
 
 - *Fixed Apps Script Upload CORS Preflight Error (v2.0.13):* Replaced `XMLHttpRequest` (`xhr.upload.onprogress`) on `script.google.com` calls with preflight-free `text/plain` `fetch` requests because `xhr.upload` listeners force CORS `OPTIONS` preflight requests that Google Apps Script rejects. Lowered the direct Google Drive Resumable Upload threshold to 2 MB so all larger files still stream with live byte-by-byte percentages directly to `googleapis.com`.
