@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Fixed Apps Script Upload CORS Preflight Error (v2.0.13):* Replaced `XMLHttpRequest` (`xhr.upload.onprogress`) on `script.google.com` calls with preflight-free `text/plain` `fetch` requests because `xhr.upload` listeners force CORS `OPTIONS` preflight requests that Google Apps Script rejects. Lowered the direct Google Drive Resumable Upload threshold to 2 MB so all larger files still stream with live byte-by-byte percentages directly to `googleapis.com`.
+
 - *Staged Attachment Previews with Captions & Universal Upload Progress (v2.0.12):* Added a staged `#composer-attachment-tray` above `#message-input` for selected, pasted, and dropped images, videos, and files so users can preview/remove attachments and send them with a text caption in one message. Switched standard and chunked Drive uploads to `XMLHttpRequest` `upload.onprogress` so every file upload displays live percentage and a progress bar.
 
 - *Direct-to-Device File Downloads via Worker Streaming Proxy (v2.0.11):* Added streaming `GET /download-file/:fileId` route to `orion-fcm-worker` piping Drive API v3 `alt=media` with `Content-Disposition: attachment` and `Content-Length`. Updated all File Card and Photo download buttons in `app.js` to use `downloadOrionFile()`, downloading files straight to the device Downloads folder on PC and mobile without opening Google Drive or hitting virus-scan warning pages.

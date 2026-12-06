@@ -9802,6 +9802,16 @@ body.orion-desktop-platform #btn-clear-cache {
     background: var(--accent, #7c6aef);
     transition: width 0.16s ease-out;
 }
+.upload-progress-track.is-indeterminate .upload-progress-fill {
+    transition: width 0.35s ease-out;
+    background: linear-gradient(90deg, var(--accent, #7c6aef) 0%, color-mix(in srgb, var(--accent, #7c6aef) 55%, #ffffff) 50%, var(--accent, #7c6aef) 100%);
+    background-size: 200% 100%;
+    animation: orionUploadIndeterminate 1.4s ease-in-out infinite;
+}
+@keyframes orionUploadIndeterminate {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+}
 .msg-text-body.msg-media-caption {
     margin-top: 6px;
 }

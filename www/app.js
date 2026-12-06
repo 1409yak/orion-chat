@@ -311,7 +311,8 @@ window.isGlobalAdmin = function(userData = window.currentUserData) {
 
 const STANDARD_UPLOAD_LIMIT_BYTES = 50 * 1024 * 1024;
 const ADMIN_UPLOAD_LIMIT_BYTES = 200 * 1024 * 1024;
-const RESUMABLE_UPLOAD_THRESHOLD_BYTES = 20 * 1024 * 1024;
+const RESUMABLE_UPLOAD_THRESHOLD_BYTES = 2 * 1024 * 1024;
+const RESUMABLE_FALLBACK_MAX_BYTES = 20 * 1024 * 1024;
 const RESUMABLE_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024; // Multiple of 256 KB as required by Drive
 
 window.getUploadMaxSizeBytes = function() {
@@ -6809,7 +6810,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.12';
+const CURRENT_APP_VERSION = '2.0.13';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -6853,7 +6854,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.12';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.13';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -13382,24 +13383,33 @@ async function uploadLargeFileResumable(file, folderType = 'chat', onProgress = 
 
     if (typeof onProgress === 'function') onProgress(0, null);
 
-    // Omit Content-Type header so fetch sends text/plain (avoids CORS OPTIONS preflight rejected by Apps Script)
-    const initResp = await fetch(APPS_SCRIPT_URL, {
-        method: 'POST',
-        body: JSON.stringify({
-            action: 'initResumableUpload',
-            filename: safeFilename,
-            mimeType,
-            folderType: resolvedFolderType,
-            origin: originHeader
-        })
-    });
-    if (!initResp.ok) {
-        throw new Error(`Resumable upload init HTTP ${initResp.status} — make sure Apps Script was redeployed on the active URL`);
-    }
-    const initData = await initResp.json();
-    if (!initData || initData.success === false || !initData.uploadUrl) {
-        const reason = initData?.error || 'Failed to initialize Google Drive resumable upload';
-        throw new Error(`Resumable upload init failed: ${reason} — make sure Apps Script was redeployed on the active URL`);
+    // Use simple text/plain;charset=utf-8 fetch (avoids CORS OPTIONS preflight rejected by Apps Script)
+    let initData;
+    try {
+        const initResp = await fetch(APPS_SCRIPT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+                action: 'initResumableUpload',
+                filename: safeFilename,
+                mimeType,
+                folderType: resolvedFolderType,
+                origin: originHeader
+            })
+        });
+        if (!initResp.ok) {
+            throw new Error(`Resumable upload init HTTP ${initResp.status} — make sure Apps Script was redeployed on the active URL`);
+        }
+        initData = await initResp.json();
+        if (!initData || initData.success === false || !initData.uploadUrl) {
+            const reason = initData?.error || 'Failed to initialize Google Drive resumable upload';
+            throw new Error(`Resumable upload init failed: ${reason} — make sure Apps Script was redeployed on the active URL`);
+        }
+    } catch (initErr) {
+        if (initErr && typeof initErr === 'object') {
+            initErr.isResumableInitError = true;
+        }
+        throw initErr;
     }
 
     const uploadUrl = initData.uploadUrl;
@@ -13449,6 +13459,7 @@ async function uploadLargeFileResumable(file, folderType = 'chat', onProgress = 
 
     const finResp = await fetch(APPS_SCRIPT_URL, {
         method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
             action: 'finalizeResumableUpload',
             fileId: uploadedFileId
@@ -13477,37 +13488,37 @@ async function uploadLargeFileResumable(file, folderType = 'chat', onProgress = 
     return rawUrl;
 }
 
-function uploadStandardPayloadXhr(url, bodyText, onProgress = null) {
-    return new Promise((resolve, reject) => {
-        const xhr = new XMLHttpRequest();
-        xhr.open('POST', url, true);
-        // Omit Content-Type header so XHR sends text/plain (avoids CORS OPTIONS preflight rejected by Apps Script)
-        if (xhr.upload && typeof onProgress === 'function') {
-            xhr.upload.addEventListener('progress', (ev) => {
-                if (ev.lengthComputable && ev.total > 0) {
-                    const pct = Math.min(95, Math.max(1, Math.round((ev.loaded / ev.total) * 95)));
-                    onProgress(pct, null);
-                }
-            });
-            xhr.upload.addEventListener('load', () => {
-                onProgress(99, 'Finalizing...');
-            });
+async function uploadStandardPayloadFetch(payload, onProgress = null) {
+    let simulatedBarPct = 12;
+    let progressTimer = null;
+    if (typeof onProgress === 'function') {
+        onProgress(null, null, simulatedBarPct);
+        progressTimer = setInterval(() => {
+            simulatedBarPct = Math.min(88, simulatedBarPct + Math.max(1.5, (90 - simulatedBarPct) * 0.14));
+            onProgress(null, null, simulatedBarPct);
+        }, 220);
+    }
+
+    try {
+        // Simple text/plain;charset=utf-8 fetch without XHR upload listeners avoids CORS OPTIONS preflight rejected by Apps Script
+        const res = await fetch(APPS_SCRIPT_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+            throw new Error(`Standard upload HTTP ${res.status}`);
         }
-        xhr.onload = () => {
-            if (xhr.status < 200 || xhr.status >= 300) {
-                reject(new Error(`Standard upload HTTP ${xhr.status}`));
-                return;
-            }
-            try {
-                resolve(JSON.parse(xhr.responseText || '{}'));
-            } catch (_) {
-                reject(new Error('Standard upload returned invalid JSON response'));
-            }
-        };
-        xhr.onerror = () => reject(new Error('Network error during standard upload'));
-        xhr.onabort = () => reject(new Error('Upload aborted'));
-        xhr.send(bodyText);
-    });
+        try {
+            return await res.json();
+        } catch (_) {
+            throw new Error('Standard upload returned invalid JSON response');
+        }
+    } finally {
+        if (progressTimer) {
+            clearInterval(progressTimer);
+        }
+    }
 }
 
 async function uploadMediaToDrive(file, folderType = 'chat', onProgress = null) {
@@ -13516,10 +13527,18 @@ async function uploadMediaToDrive(file, folderType = 'chat', onProgress = null) 
     }
     const resolvedFolderType = folderType || 'chat';
     if (file.size > RESUMABLE_UPLOAD_THRESHOLD_BYTES) {
-        return await uploadLargeFileResumable(file, resolvedFolderType, onProgress);
+        try {
+            return await uploadLargeFileResumable(file, resolvedFolderType, onProgress);
+        } catch (resumableErr) {
+            if (resumableErr?.isResumableInitError && file.size <= RESUMABLE_FALLBACK_MAX_BYTES) {
+                console.warn('[UPLOAD] Resumable upload init failed for <= 20 MB file, falling back to standard fetch upload:', resumableErr);
+            } else {
+                throw resumableErr;
+            }
+        }
     }
 
-    if (typeof onProgress === 'function') onProgress(0, null);
+    if (typeof onProgress === 'function') onProgress(null, null, 10);
 
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -13540,12 +13559,12 @@ async function uploadMediaToDrive(file, folderType = 'chat', onProgress = null) 
                     mediaCategory: resolvedFolderType
                 };
 
-                const data = await uploadStandardPayloadXhr(APPS_SCRIPT_URL, JSON.stringify(payload), onProgress);
+                const data = await uploadStandardPayloadFetch(payload, onProgress);
                 if (!data || data.success === false) {
                     throw new Error(`Standard upload failed: ${data?.error || 'Drive upload failed'}`);
                 }
 
-                if (typeof onProgress === 'function') onProgress(100, null);
+                if (typeof onProgress === 'function') onProgress(null, null, 100);
 
                 const rawUrl = data.url || data.fileUrl || data.link || '';
                 const fileId = data.id || window.extractDriveFileId(rawUrl) || '';
@@ -14955,17 +14974,26 @@ function showUploadProgressBubble(mediaKind = 'photo', fileName = '') {
     return tempEl;
 }
 
-function updateUploadProgressBubble(tempEl, pct, mediaKind = 'file', statusLabel = null, fileName = '') {
+function updateUploadProgressBubble(tempEl, pct, mediaKind = 'file', statusLabel = null, fileName = '', barPctOverride = null) {
     if (!tempEl) return;
     const textEl = tempEl.querySelector('.upload-progress-text');
     const fillEl = tempEl.querySelector('.upload-progress-fill');
+    const trackEl = tempEl.querySelector('.upload-progress-track');
     const targetLabel = tempEl.dataset.targetLabel || getUploadProgressTargetLabel(fileName, mediaKind);
     const clamped = (typeof pct === 'number' && Number.isFinite(pct))
         ? Math.max(0, Math.min(100, Math.round(pct)))
         : null;
+    const barPct = clamped !== null
+        ? clamped
+        : ((typeof barPctOverride === 'number' && Number.isFinite(barPctOverride))
+            ? Math.max(0, Math.min(100, Math.round(barPctOverride)))
+            : null);
 
-    if (fillEl && clamped !== null) {
-        fillEl.style.width = `${clamped}%`;
+    if (fillEl && barPct !== null) {
+        fillEl.style.width = `${barPct}%`;
+    }
+    if (trackEl) {
+        trackEl.classList.toggle('is-indeterminate', clamped === null);
     }
     if (!textEl) return;
     if (statusLabel) {
@@ -15190,7 +15218,8 @@ async function sendStagedAttachmentMessage(stagedItem, { destChatId = currentCha
 
     const initialKind = stagedItem?.kind || detectChatUploadMediaKind(file);
     let uploadBubbleEl = null;
-    let latestPct = 0;
+    let latestPct = file.size > RESUMABLE_UPLOAD_THRESHOLD_BYTES ? 0 : null;
+    let latestBarPct = file.size > RESUMABLE_UPLOAD_THRESHOLD_BYTES ? 0 : 12;
     let latestStatus = null;
     let currentTargetLabel = getUploadProgressTargetLabel(file.name, initialKind.label);
     let uploadFinished = false;
@@ -15200,7 +15229,7 @@ async function sendStagedAttachmentMessage(stagedItem, { destChatId = currentCha
         uploadBubbleEl = showUploadProgressBubble(initialKind.label, file.name);
         if (uploadBubbleEl) {
             uploadBubbleEl.dataset.targetLabel = currentTargetLabel;
-            updateUploadProgressBubble(uploadBubbleEl, latestPct, initialKind.label, latestStatus, file.name);
+            updateUploadProgressBubble(uploadBubbleEl, latestPct, initialKind.label, latestStatus, file.name, latestBarPct);
         }
     }, 280);
 
@@ -15232,13 +15261,16 @@ async function sendStagedAttachmentMessage(stagedItem, { destChatId = currentCha
             uploadBubbleEl.dataset.targetLabel = currentTargetLabel;
         }
 
-        const driveUrl = await uploadMediaToDrive(selectedFile, 'chat', (pct, statusLabel = null) => {
-            if (typeof pct === 'number' && Number.isFinite(pct)) {
-                latestPct = pct;
-            }
+        const driveUrl = await uploadMediaToDrive(selectedFile, 'chat', (pct, statusLabel = null, barPctOverride = null) => {
+            latestPct = (typeof pct === 'number' && Number.isFinite(pct)) ? pct : null;
             latestStatus = statusLabel || null;
+            if (typeof barPctOverride === 'number' && Number.isFinite(barPctOverride)) {
+                latestBarPct = barPctOverride;
+            } else if (latestPct !== null) {
+                latestBarPct = latestPct;
+            }
             if (uploadBubbleEl) {
-                updateUploadProgressBubble(uploadBubbleEl, latestPct, finalKind.label, latestStatus, selectedFile.name);
+                updateUploadProgressBubble(uploadBubbleEl, latestPct, finalKind.label, latestStatus, selectedFile.name, latestBarPct);
             }
         });
 
