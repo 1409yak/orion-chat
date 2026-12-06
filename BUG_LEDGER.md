@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Group Invite Overhaul, Full Channel Visibility & Mobile Public URL Fix (v2.0.8):* Ensured invited members immediately see and access all channels in a group. Simplified group invitations to strictly two methods: direct in-app friend dropdown (auto-sending an invite link/card to their DM) and Share by Link. Replaced `window.location.origin` with `getOrionPublicOrigin()` so mobile Capacitor apps generate real public `https://` invite links instead of `localhost`, with in-app invite card click interception.
+
 - *Removed Redundant Video Download Overlay (v2.0.7):* Removed the custom top-right floating download button from chat video players on both PC and mobile, relying on the native HTML5 video player's built-in download control instead.
 
 - *Apps Script Upload Alignment & Video Payload Fix (v2.0.6):* Updated `APPS_SCRIPT_URL` in `app.js` to the active Web App `/exec` deployment, hardened `FileReader` base64 extraction and validation for `<= 20 MB` uploads, and added explicit resumable vs. standard upload error diagnostics (`Resumable upload init failed: ... — make sure Apps Script was redeployed on the active URL`). Updated `apps_script_update.gs` (`doPost(e)`) to safely parse JSON, `text/plain`, form-encoded bodies, and `e.parameter`, route `initResumableUpload` / `finalizeResumableUpload` immediately before base64 checks, and accept `base64`, `fileData`, or `data` with optional `data:...;base64,` prefix stripping.

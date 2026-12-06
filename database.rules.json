@@ -11,13 +11,17 @@
       ".indexOn": ["groupId"],
       "$chatId": {
         ".read": "auth != null",
-        ".write": "auth != null && (!data.exists() || data.child('creatorId').val() === auth.uid || root.child('members').child($chatId).child(auth.uid).exists() || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || $chatId === 'channel_orion_updates')"
+        ".write": "auth != null && (!data.exists() || data.child('creatorId').val() === auth.uid || root.child('members').child($chatId).child(auth.uid).exists() || (data.child('groupId').exists() && root.child('groups').child(data.child('groupId').val()).child('members').child(auth.uid).exists()) || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || $chatId === 'channel_orion_updates')"
       }
     },
     "groups": {
       "$groupId": {
         ".read": "auth != null",
         ".write": "auth != null && (!data.exists() || data.child('roles').child(auth.uid).val() === 'admin' || data.child('roles').child(auth.uid).val() === 'mod' || root.child('members').child($groupId).child(auth.uid).child('role').val() === 'admin' || root.child('members').child($groupId).child(auth.uid).child('role').val() === 'mod' || root.child('chats').child($groupId).child('creatorId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || data.child('members').child(auth.uid).exists())",
+        "channels": {
+          ".read": "auth != null && data.parent().child('members').child(auth.uid).exists()",
+          ".write": "auth != null && data.parent().child('members').child(auth.uid).exists()"
+        },
         "messages": {
           ".write": "data.parent().child('members').child(auth.uid).exists() && (!data.parent().child('mutedUsers').child(auth.uid).exists() || data.parent().child('mutedUsers').child(auth.uid).child('mutedUntil').val() < now)"
         },
@@ -27,7 +31,15 @@
           }
         },
         "members": {
-          ".write": "data.parent().child('roles').child(auth.uid).val() === 'admin' || data.parent().child('roles').child(auth.uid).val() === 'mod' || root.child('users').child(auth.uid).child('role').val() === 'mod' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true"
+          ".write": "data.parent().child('roles').child(auth.uid).val() === 'admin' || data.parent().child('roles').child(auth.uid).val() === 'mod' || root.child('users').child(auth.uid).child('role').val() === 'mod' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true",
+          "$memberUid": {
+            ".write": "auth != null && auth.uid === $memberUid"
+          }
+        },
+        "roles": {
+          "$memberUid": {
+            ".write": "auth != null && ((auth.uid === $memberUid && !data.exists() && newData.val() === 'member') || data.parent().parent().child('roles').child(auth.uid).val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true)"
+          }
         }
       }
     },
@@ -107,8 +119,8 @@
     },
     "games": {
       "$chatId": {
-        ".read": "auth != null && root.child('chats').child($chatId).child('members').child(auth.uid).exists()",
-        ".write": "auth != null && root.child('chats').child($chatId).child('members').child(auth.uid).exists()"
+        ".read": "auth != null && (root.child('members').child($chatId).child(auth.uid).exists() || root.child('chats').child($chatId).child('members').child(auth.uid).exists() || (root.child('chats').child($chatId).child('groupId').exists() && root.child('groups').child(root.child('chats').child($chatId).child('groupId').val()).child('members').child(auth.uid).exists()))",
+        ".write": "auth != null && (root.child('members').child($chatId).child(auth.uid).exists() || root.child('chats').child($chatId).child('members').child(auth.uid).exists() || (root.child('chats').child($chatId).child('groupId').exists() && root.child('groups').child(root.child('chats').child($chatId).child('groupId').val()).child('members').child(auth.uid).exists()))"
       }
     },
     "adminRequests": {
