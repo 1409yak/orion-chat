@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Live Group Invite Member Count Fix (v2.0.10):* Added `syncGroupMemberCount(groupId)` on group creation, join, leave, and invite generation, updated invite cards/previews to read the live `groups/${groupId}/memberCount` instead of a stale `1` fallback, and opened `auth != null` read access on `groups/$groupId/memberCount` in `database.rules.json`.
+
 - *Fixed OTA Update Check CORS Preflight Error (v2.0.9):* Removed custom `Cache-Control` and `Pragma` request headers from `fetchFreshVersionManifest` in `app.js` because `raw.githubusercontent.com` rejects CORS `OPTIONS` preflight requests. Retained `?t=&r=` query cache-busting and `cache: 'no-store'`.
 
 - *Group Invite Overhaul, Full Channel Visibility & Mobile Public URL Fix (v2.0.8):* Ensured invited members immediately see and access all channels in a group. Simplified group invitations to strictly two methods: direct in-app friend dropdown (auto-sending an invite link/card to their DM) and Share by Link. Replaced `window.location.origin` with `getOrionPublicOrigin()` so mobile Capacitor apps generate real public `https://` invite links instead of `localhost`, with in-app invite card click interception.

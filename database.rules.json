@@ -22,6 +22,16 @@
           ".read": "auth != null && data.parent().child('members').child(auth.uid).exists()",
           ".write": "auth != null && data.parent().child('members').child(auth.uid).exists()"
         },
+        "name": {
+          ".read": "auth != null"
+        },
+        "profilePic": {
+          ".read": "auth != null"
+        },
+        "memberCount": {
+          ".read": "auth != null",
+          ".write": "auth != null && (data.parent().child('members').child(auth.uid).exists() || newData.parent().child('members').child(auth.uid).exists() || data.parent().child('roles').child(auth.uid).val() === 'admin' || data.parent().child('roles').child(auth.uid).val() === 'mod' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true')"
+        },
         "messages": {
           ".write": "data.parent().child('members').child(auth.uid).exists() && (!data.parent().child('mutedUsers').child(auth.uid).exists() || data.parent().child('mutedUsers').child(auth.uid).child('mutedUntil').val() < now)"
         },

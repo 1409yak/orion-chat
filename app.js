@@ -6808,7 +6808,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.9';
+const CURRENT_APP_VERSION = '2.0.10';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -6852,7 +6852,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.9';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.10';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -10684,7 +10684,65 @@ async function openChat(chatId, title) {
     attachLiveMessageListeners();
 }
 
-// --- Invite Resolution, Card Renderer & Join Logic ---
+// --- Invite Resolution, Live Member Count Sync, Card Renderer & Join Logic ---
+async function syncGroupMemberCount(groupId) {
+    if (!groupId) return null;
+    try {
+        const [groupMembersSnap, groupChatsSnap] = await Promise.all([
+            get(ref(db, `groups/${groupId}/members`)),
+            get(query(ref(db, 'chats'), orderByChild('groupId'), equalTo(groupId)))
+        ]);
+        const rawGroupMembers = groupMembersSnap.val() || {};
+        const activeUids = new Set(
+            Object.keys(rawGroupMembers).filter(uid => Boolean(rawGroupMembers[uid]))
+        );
+
+        const channelIds = [];
+        groupChatsSnap.forEach(cSnap => {
+            if (cSnap.key) channelIds.push(cSnap.key);
+        });
+        if (channelIds.length > 0) {
+            const channelMemberSnaps = await Promise.all(
+                channelIds.map(cid => get(ref(db, `members/${cid}`)))
+            );
+            const missingGroupMemberUpdates = {};
+            channelMemberSnaps.forEach(mSnap => {
+                const mMap = mSnap.val() || {};
+                Object.keys(mMap).forEach(uid => {
+                    if (mMap[uid] && !activeUids.has(uid)) {
+                        activeUids.add(uid);
+                        if (!rawGroupMembers[uid]) {
+                            missingGroupMemberUpdates[`/groups/${groupId}/members/${uid}`] = true;
+                        }
+                    }
+                });
+            });
+            if (Object.keys(missingGroupMemberUpdates).length > 0) {
+                await update(ref(db), missingGroupMemberUpdates).catch(() => {});
+            }
+        }
+
+        const count = activeUids.size;
+        await set(ref(db, `groups/${groupId}/memberCount`), count);
+        return count;
+    } catch (err) {
+        console.warn('[GroupCount] syncGroupMemberCount error:', err);
+        return null;
+    }
+}
+window.syncGroupMemberCount = syncGroupMemberCount;
+
+function formatInviteCardStats(memberCount, channelCount) {
+    const parts = [];
+    if (Number.isFinite(memberCount) && memberCount > 0) {
+        parts.push(memberCount === 1 ? '1 member' : `${memberCount} members`);
+    }
+    if (Number.isFinite(channelCount) && channelCount > 1) {
+        parts.push(`${channelCount} channels`);
+    }
+    return parts.join(' · ');
+}
+
 async function resolveGroupInviteTarget(inviteCode) {
     const cleanCode = String(inviteCode || '').trim();
     if (!cleanCode) return null;
@@ -10733,10 +10791,32 @@ async function resolveGroupInviteTarget(inviteCode) {
         primaryChatData = channels[0].data;
     }
 
-    let memberCount = groupData?.members ? Object.keys(groupData.members).length : 0;
-    if (memberCount === 0 && primaryChatId) {
-        const mSnap = await get(ref(db, `members/${primaryChatId}`));
-        memberCount = Object.keys(mSnap.val() || {}).length;
+    const activeGroupMembers = groupData?.members
+        ? Object.keys(groupData.members).filter(uid => Boolean(groupData.members[uid]))
+        : [];
+    const storedMemberCount = Number.isFinite(Number(groupData?.memberCount)) && Number(groupData.memberCount) > 0
+        ? Number(groupData.memberCount)
+        : null;
+
+    let memberCount = activeGroupMembers.length > 0 ? activeGroupMembers.length : storedMemberCount;
+    if (!memberCount) {
+        const unionMemberUids = new Set();
+        const channelMemberSnaps = await Promise.all(
+            channels.map(c => get(ref(db, `members/${c.chatId}`)).catch(() => null))
+        );
+        channelMemberSnaps.forEach(mSnap => {
+            const mMap = mSnap?.val?.() || {};
+            Object.keys(mMap).forEach(uid => {
+                if (mMap[uid]) unionMemberUids.add(uid);
+            });
+        });
+        if (unionMemberUids.size > 0) {
+            memberCount = unionMemberUids.size;
+        } else if (storedMemberCount) {
+            memberCount = storedMemberCount;
+        } else {
+            memberCount = null;
+        }
     }
 
     const displayName = (groupData?.name || primaryChatData?.groupTitle || primaryChatData?.title || 'Group');
@@ -10791,19 +10871,38 @@ async function renderJoinCard(inviteCode, container) {
             ? `<img src="${escapeHTML(safeJoinPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:40px; height:40px; border-radius:12px; object-fit:cover; flex-shrink:0;">`
             : `<div class="avatar-sm" style="width:40px; height:40px; background:var(--glass-bright); border-radius:12px; border: 1px solid var(--glass-border); display:flex; align-items:center; justify-content:center; flex-shrink:0;">${iconSvg}</div>`;
 
-        const channelLabel = target.channels.length > 1 ? ` · ${target.channels.length} channels` : '';
-        const statsText = `${target.memberCount} member${target.memberCount !== 1 ? 's' : ''}${channelLabel}`;
+        const statsText = formatInviteCardStats(target.memberCount, target.channels.length);
 
         card.innerHTML = `
             <div class="join-card-header">
                 ${avatarHtml}
                 <div style="display:flex; flex-direction:column; overflow:hidden; flex:1; min-width:0;">
                     <span class="join-card-title">${escapeHTML(target.displayName)}</span>
-                    <span class="join-card-stats">${escapeHTML(statsText)}</span>
+                    ${statsText ? `<span class="join-card-stats">${escapeHTML(statsText)}</span>` : '<span class="join-card-stats" style="display:none;"></span>'}
                 </div>
                 <button type="button" class="glass-btn-primary join-card-join-btn">${isGroupMember ? 'Open' : 'Join Group'}</button>
             </div>
         `;
+
+        if (target.groupId) {
+            const countUnsub = onValue(ref(db, `groups/${target.groupId}/memberCount`), (countSnap) => {
+                if (!card.isConnected) return;
+                const liveCount = Number(countSnap.val());
+                if (!Number.isFinite(liveCount) || liveCount <= 0) return;
+                const statsEl = card.querySelector('.join-card-stats');
+                if (!statsEl) return;
+                const nextStats = formatInviteCardStats(liveCount, target.channels.length);
+                if (nextStats) {
+                    statsEl.textContent = nextStats;
+                    statsEl.style.display = '';
+                } else {
+                    statsEl.style.display = 'none';
+                }
+            });
+            if (typeof window.registerChatCleanup === 'function') {
+                window.registerChatCleanup(countUnsub);
+            }
+        }
 
         const triggerJoinOrOpen = async (e) => {
             e.preventDefault();
@@ -10836,6 +10935,9 @@ async function renderJoinCard(inviteCode, container) {
 
 function generateInviteLink(chatId, groupId = null) {
     const resolvedGroupId = groupId || allChatsStore.get(chatId)?.groupId || (currentChatId === chatId ? currentChatData?.groupId : null);
+    if (resolvedGroupId) {
+        syncGroupMemberCount(resolvedGroupId).catch(() => {});
+    }
     const inviteCode = resolvedGroupId || chatId;
     return `${window.getOrionPublicOrigin()}/?invite=${encodeURIComponent(inviteCode)}`;
 }
@@ -10858,6 +10960,9 @@ window.joinGroupByInvite = async function (inviteCode, skipConfirm = false) {
         const alreadyInGroupNode = !target.groupId || Boolean(target.groupData?.members?.[myUid]);
 
         if (hasAllChannels && alreadyInGroupNode) {
+            if (target.groupId) {
+                syncGroupMemberCount(target.groupId).catch(() => {});
+            }
             openChat(target.primaryChatId, target.primaryTitle);
             return true;
         }
@@ -10894,6 +10999,10 @@ window.joinGroupByInvite = async function (inviteCode, skipConfirm = false) {
         });
 
         await update(ref(db), updates);
+
+        if (target.groupId) {
+            await syncGroupMemberCount(target.groupId);
+        }
 
         // Immediately hydrate all channels in the sidebar with zero reload required
         for (const c of target.channels) {
@@ -14864,7 +14973,7 @@ document.getElementById('confirm-creation-btn').onclick = async () => {
 
     const myUid = auth.currentUser.uid;
     const updates = {};
-    const allMembers = [...selectedGroupMembers, myUid];
+    const allMembers = Array.from(new Set([...selectedGroupMembers, myUid]));
 
     if (type === 'group') {
         const groupId = push(ref(db, 'groups')).key; // Logical group container
@@ -14887,8 +14996,11 @@ document.getElementById('confirm-creation-btn').onclick = async () => {
             updates[`/groups/${groupId}/members/${uid}`] = true;
             updates[`/groups/${groupId}/roles/${uid}`] = uid === myUid ? 'admin' : 'member';
         });
+        updates[`/groups/${groupId}/name`] = name;
+        updates[`/groups/${groupId}/memberCount`] = allMembers.length;
 
         await update(ref(db), updates);
+        await syncGroupMemberCount(groupId);
         openChat(chatId, "Main");
     } else {
         // Standalone blogging channel
@@ -17325,6 +17437,7 @@ async function openGroupInviteModal(chatId, chatData = null) {
     const inviteCode = groupId || chatId;
     let groupData = null;
     if (groupId) {
+        syncGroupMemberCount(groupId).catch(() => {});
         try {
             const gSnap = await get(ref(db, `groups/${groupId}`));
             groupData = gSnap.val() || null;
@@ -17935,6 +18048,9 @@ async function removeMemberFromGroup(chatId, memberUid) {
         });
 
         await update(ref(db), updates);
+        if (chatData?.groupId) {
+            await syncGroupMemberCount(chatData.groupId);
+        }
         showNotification("Member removed successfully!", "success");
     } catch (err) {
         console.error("Error removing member:", err);
