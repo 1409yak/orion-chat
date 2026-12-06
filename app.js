@@ -6809,7 +6809,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.10';
+const CURRENT_APP_VERSION = '2.0.11';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -6853,7 +6853,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.10';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.11';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -12066,10 +12066,10 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
     if (msg.type === 'file' || msg.fileUrl) {
         const rawFileUrl = msg.fileUrl || '';
         const fileId = msg.fileId || window.extractDriveFileId(rawFileUrl) || '';
-        const downloadUrl = fileId
-            ? `https://drive.google.com/uc?export=download&id=${fileId}`
-            : (rawFileUrl || '#');
         const fileName = msg.fileName || 'Attachment';
+        const downloadUrl = fileId
+            ? `${CLOUDFLARE_FCM_WORKER_URL}/download-file/${encodeURIComponent(fileId)}?name=${encodeURIComponent(fileName)}`
+            : (rawFileUrl || '#');
         const fileSizeNum = Number(msg.fileSize || 0);
         const formattedSize = fileSizeNum > 0 ? formatStorageBytes(fileSizeNum) : '';
         const extMatch = String(fileName).match(/\.([a-zA-Z0-9]{1,8})$/);
@@ -12084,7 +12084,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
                 <div class="chat-file-name" title="${escapeHTML(fileName)}">${escapeHTML(fileName)}</div>
                 ${subParts.length > 0 ? `<div class="chat-file-sub">${escapeHTML(subParts.join(' · '))}</div>` : ''}
             </div>
-            <a class="chat-file-download-btn" href="${escapeHTML(downloadUrl)}" target="_blank" rel="noopener noreferrer" download="${escapeHTML(fileName)}" title="Download file" aria-label="Download ${escapeHTML(fileName)}">
+            <a class="chat-file-download-btn" href="${escapeHTML(downloadUrl)}" download="${escapeHTML(fileName)}" rel="noopener" title="Download file" aria-label="Download ${escapeHTML(fileName)}">
                 <span class="orion-ui-icon">${window.getOrionSvg('download', 15)}</span>
                 <span>Download</span>
             </a>
@@ -12092,10 +12092,9 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         const dlLink = fileCard.querySelector('.chat-file-download-btn');
         if (dlLink) {
             dlLink.addEventListener('click', (e) => {
+                e.preventDefault();
                 e.stopPropagation();
-                if (typeof showNotification === 'function') {
-                    showNotification('Download started', 'success');
-                }
+                window.downloadOrionFile(fileId || rawFileUrl, fileName);
             });
         }
         msgContent.appendChild(fileCard);
@@ -13117,11 +13116,110 @@ const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxDcRkn7dmnMZZu
 
 window.extractDriveFileId = function(url) {
     if (!url || typeof url !== 'string') return null;
-    let m = url.match(/[?&]id=([a-zA-Z0-9_-]{15,})/);
+    let m = url.match(/[?&]id=([a-zA-Z0-9_-]{10,})/);
     if (m) return m[1];
-    m = url.match(/\/d\/([a-zA-Z0-9_-]{15,})/);
+    m = url.match(/\/d\/([a-zA-Z0-9_-]{10,})/);
+    if (m) return m[1];
+    m = url.match(/\/files\/([a-zA-Z0-9_-]{10,})/);
+    if (m) return m[1];
+    m = url.match(/\/download-file\/([a-zA-Z0-9_-]{10,})/);
     if (m) return m[1];
     return null;
+};
+
+window.downloadOrionFile = async function(fileUrlOrId, suggestedFilename = 'orion-download') {
+    if (!fileUrlOrId) return false;
+    const raw = String(fileUrlOrId).trim();
+    if (!raw) return false;
+
+    const cleanName = String(suggestedFilename || 'orion-download')
+        .replace(/[\x00-\x1f\x7f]/g, '')
+        .replace(/[/\\:*?"<>|]/g, '_')
+        .trim() || 'orion-download';
+
+    const isRawDriveId = /^[a-zA-Z0-9_-]{15,120}$/.test(raw) && !raw.includes('/') && !raw.includes('.');
+    const driveId = isRawDriveId ? raw : window.extractDriveFileId(raw);
+
+    if (driveId) {
+        const directUrl = `${CLOUDFLARE_FCM_WORKER_URL}/download-file/${encodeURIComponent(driveId)}?name=${encodeURIComponent(cleanName)}`;
+        const isNative = Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
+
+        if (isNative) {
+            let handedOff = false;
+            try {
+                const BrowserPlugin = window.Capacitor?.Plugins?.Browser;
+                if (BrowserPlugin && typeof BrowserPlugin.open === 'function') {
+                    await BrowserPlugin.open({ url: directUrl });
+                    handedOff = true;
+                }
+            } catch (_) {}
+
+            if (!handedOff) {
+                try {
+                    window.open(directUrl, '_system');
+                    handedOff = true;
+                } catch (_) {}
+            }
+
+            if (!handedOff) {
+                const a = document.createElement('a');
+                a.href = directUrl;
+                a.download = cleanName;
+                a.style.display = 'none';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+            }
+        } else {
+            const a = document.createElement('a');
+            a.href = directUrl;
+            a.download = cleanName;
+            a.rel = 'noopener';
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+
+        if (typeof showNotification === 'function') {
+            showNotification('Download started', 'success');
+        }
+        return true;
+    }
+
+    // Fallback for non-Drive URLs (data:, blob:, or direct assets)
+    try {
+        if (raw.startsWith('data:') || raw.startsWith('blob:')) {
+            const a = document.createElement('a');
+            a.href = raw;
+            a.download = cleanName;
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            if (typeof showNotification === 'function') showNotification('Download started', 'success');
+            return true;
+        }
+
+        const resp = await fetch(raw);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const blob = await resp.blob();
+        const objUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = objUrl;
+        a.download = cleanName;
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+        if (typeof showNotification === 'function') showNotification('Download started', 'success');
+        return true;
+    } catch (err) {
+        console.error('[Download] Fallback download failed:', err);
+        if (typeof showNotification === 'function') showNotification('Failed to download file', 'error');
+        return false;
+    }
 };
 
 window.toDirectDriveVideoUrl = function(url) {
@@ -15646,29 +15744,15 @@ if (closeViewerBtn) {
 const downloadViewerBtn = document.getElementById('download-viewer-btn');
 if (downloadViewerBtn) {
     downloadViewerBtn.onclick = function() {
-        console.log("[VIEWER] Triggering native download...");
-
         const currentImageUrl = window.currentViewingImage || document.getElementById('viewer-main-img')?.src;
         if (!currentImageUrl) return;
 
-        const idMatch = currentImageUrl.match(/id=([^&]+)/) || currentImageUrl.match(/\/d\/([a-zA-Z0-9_-]+)/);
+        const driveId = window.extractDriveFileId(currentImageUrl);
+        const suggestedName = driveId
+            ? `orion-photo-${driveId.slice(0, 10)}.jpg`
+            : `orion-photo-${Date.now()}.jpg`;
 
-        if (idMatch && idMatch[1]) {
-            const driveId = idMatch[1];
-            const downloadUrl = `https://drive.google.com/uc?export=download&id=${driveId}`;
-
-            const a = document.createElement('a');
-            a.href = downloadUrl;
-            a.target = '_blank'; // Opens in a new tab/handler to prevent navigating away from the chat
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-
-            if (typeof showNotification === 'function') showNotification("Download started", "success");
-        } else {
-            console.error("[VIEWER] Could not extract Drive ID for download.");
-            if (typeof showNotification === 'function') showNotification("Failed to process image link", "error");
-        }
+        window.downloadOrionFile(driveId || currentImageUrl, suggestedName);
     };
 }
 

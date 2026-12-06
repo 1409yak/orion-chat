@@ -233,6 +233,96 @@ export default {
       }
     }
 
+    const fileDownloadMatch = url.pathname.match(/^\/download-file\/([^/?#]+)\/?$/);
+    if (fileDownloadMatch && (request.method === 'GET' || request.method === 'HEAD')) {
+      let rawFileId = '';
+      try {
+        rawFileId = decodeURIComponent(fileDownloadMatch[1] || '').trim();
+      } catch (_) {
+        rawFileId = (fileDownloadMatch[1] || '').trim();
+      }
+      if (!/^[a-zA-Z0-9_-]{10,120}$/.test(rawFileId)) {
+        return new Response(JSON.stringify({ error: 'Invalid fileId' }), {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const driveApiKey = (env.ORION_DRIVE_API_KEY || '').trim();
+      if (!driveApiKey) {
+        return new Response(JSON.stringify({ error: 'Server configuration missing: ORION_DRIVE_API_KEY' }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
+      const rawName = url.searchParams.get('name') || 'orion-file';
+      let cleanName = rawName
+        .replace(/[\x00-\x1f\x7f]/g, '')
+        .replace(/[/\\:*?"<>|]/g, '_')
+        .trim();
+      if (!cleanName || cleanName === '.' || cleanName === '..') {
+        cleanName = 'orion-file';
+      }
+      const asciiSafeName = cleanName
+        .replace(/[^\x20-\x7e]/g, '_')
+        .replace(/["\\]/g, '_') || 'orion-file';
+
+      const driveUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(rawFileId)}?alt=media&key=${encodeURIComponent(driveApiKey)}`;
+
+      try {
+        const upstream = await fetch(driveUrl, {
+          method: request.method === 'HEAD' ? 'HEAD' : 'GET',
+          redirect: 'follow',
+        });
+
+        if (!upstream.ok) {
+          let errBody = '';
+          try {
+            errBody = await upstream.text();
+          } catch (_) {}
+          return new Response(
+            JSON.stringify({
+              error: `Drive upstream error (${upstream.status})`,
+              status: upstream.status,
+              details: errBody.slice(0, 500),
+            }),
+            {
+              status: upstream.status,
+              headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+            }
+          );
+        }
+
+        const headers = new Headers({
+          'Content-Type': upstream.headers.get('content-type') || 'application/octet-stream',
+          'Content-Disposition': `attachment; filename="${asciiSafeName}"; filename*=UTF-8''${encodeURIComponent(cleanName)}`,
+          'Cache-Control': 'private, max-age=3600',
+          'X-Content-Type-Options': 'nosniff',
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Expose-Headers': 'Content-Disposition, Content-Length, Content-Type',
+        });
+
+        const contentLength = upstream.headers.get('content-length');
+        if (contentLength) {
+          headers.set('Content-Length', contentLength);
+        }
+
+        return new Response(request.method === 'HEAD' ? null : upstream.body, {
+          status: 200,
+          headers,
+        });
+      } catch (err) {
+        return new Response(
+          JSON.stringify({ error: `Download proxy error: ${err.message}` }),
+          {
+            status: 502,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          }
+        );
+      }
+    }
+
     if (request.method === "GET" || request.method === "HEAD") {
       if (url.pathname === "/version.json" || url.pathname === "/version") {
         return new Response(
