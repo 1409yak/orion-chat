@@ -1427,14 +1427,50 @@ body.orion-beta .orion-poll-card {
 }
 
 body.orion-beta .reaction-tag,
-body.orion-beta .reaction-pill {
+body.orion-beta .reaction-pill,
+body.orion-beta .message-reaction,
+body.orion-beta .reaction-chip {
     background: var(--o2-bg-elevated);
     border: 1px solid var(--o2-border-strong);
     color: var(--o2-text);
+    min-height: 30px;
+    padding: 4px 10px;
+    gap: 5px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+body.orion-beta .reaction-tag > span,
+body.orion-beta .reaction-pill > span,
+body.orion-beta .message-reaction > span,
+body.orion-beta .reaction-chip > span {
+    font-size: 17px;
+    line-height: 1.1;
+}
+
+body.orion-beta .reaction-tag > small,
+body.orion-beta .reaction-pill > small,
+body.orion-beta .message-reaction > small,
+body.orion-beta .reaction-chip > small {
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+body.orion-beta .reaction-sticker-img,
+body.orion-beta .reaction-tag img:not(.emoji),
+body.orion-beta .reaction-pill img:not(.emoji),
+body.orion-beta .message-reaction img:not(.emoji),
+body.orion-beta .reaction-chip img:not(.emoji) {
+    width: 22px;
+    height: 22px;
+    object-fit: contain;
 }
 
 body.orion-beta .reaction-tag.active,
-body.orion-beta .reaction-pill.active {
+body.orion-beta .reaction-pill.active,
+body.orion-beta .message-reaction.active,
+body.orion-beta .reaction-chip.active {
     background: color-mix(in srgb, var(--o2-accent) 22%, var(--o2-bg-elevated));
     border-color: color-mix(in srgb, var(--o2-accent) 65%, var(--o2-border-strong));
 }
@@ -2803,4 +2839,45 @@ body.orion-beta.theme-christmas .orion-countdown-card.is-today .orion-countdown-
     background: rgba(224, 62, 79, 0.22);
     border-color: rgba(240, 201, 107, 0.48);
     color: #f0c96b;
+}
+
+@media (min-width: 769px) {
+    body.orion-beta .emoji-picker-panel {
+        width: 440px;
+        max-width: 92vw;
+        height: 480px;
+        max-height: 480px;
+    }
+
+    body.orion-beta #o2-stickers-view .sticker-pack-list {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+        gap: 14px;
+    }
+
+    body.orion-beta #o2-stickers-view .sticker-pack-card {
+        min-width: 300px;
+    }
+
+    body.orion-beta #o2-stickers-view .sticker-strip-thumb {
+        width: 72px;
+        height: 72px;
+        padding: 6px;
+        border-radius: 12px;
+    }
+
+    body.orion-beta .sticker-pack-preview-shell {
+        max-width: 560px !important;
+    }
+
+    body.orion-beta .sticker-preview-grid {
+        grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)) !important;
+        gap: 12px !important;
+    }
+
+    body.orion-beta .sticker-preview-tile {
+        width: 92px;
+        height: 92px;
+        object-fit: contain;
+    }
 }

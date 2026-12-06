@@ -1,6 +1,6 @@
 {
-  "version": "2.0.15",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.15/bundle.zip",
-  "checksum": "f879b56b13243bc21ba285dac5670a3f804816f7112689d66b6e1ffe9a9f0570",
-  "notes": "Click the pinned banner to cycle through all pinned messages from newest to oldest, now showing who sent each pin!"
+  "version": "2.0.16",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.16/bundle.zip",
+  "checksum": "fa08f7cbfd00328eb247230d7bb76dd648010b5d2be02fdc7b2dac50bea7ffed",
+  "notes": "Made sticker packs much bigger and easier to browse on PC, and slightly enlarged reaction emojis and sticker reactions!"
 }

@@ -1192,15 +1192,15 @@ body.orion-logged-out {
 /* Reaction Bar */
 .msg-reactions-bar {
     position: absolute;
-    top: -25px;
+    top: -30px;
     background: rgba(30, 30, 50, 0.95);
     backdrop-filter: blur(10px);
     border: 1px solid var(--glass-border);
-    border-radius: 20px;
-    padding: 4px 10px;
+    border-radius: 999px;
+    padding: 5px 10px;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     opacity: 0;
     visibility: hidden;
     transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
@@ -1214,28 +1214,52 @@ body.orion-logged-out {
 .msg-wrapper:hover .msg-reactions-bar {
     opacity: 1;
     visibility: visible;
-    top: -32px;
+    top: -38px;
 }
 
 .reaction-emoji {
     cursor: pointer;
-    font-size: 18px;
+    font-size: 20px;
+    width: 36px;
+    height: 36px;
     line-height: 1;
-    transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275), background 0.15s ease;
 }
-.reaction-emoji:hover { transform: scale(1.4); }
+.reaction-emoji:hover {
+    transform: scale(1.22);
+    background: rgba(255, 255, 255, 0.09);
+}
 
-.expand-reactions-btn { background: none; border: none; color: var(--text); opacity: 0.6; cursor: pointer; font-size: 16px; display: flex; align-items: center; padding: 0; margin-left: 2px; }
-.expand-reactions-btn:hover { opacity: 1; }
+.expand-reactions-btn {
+    background: none;
+    border: none;
+    color: var(--text);
+    opacity: 0.65;
+    cursor: pointer;
+    font-size: 18px;
+    width: 30px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    margin-left: 2px;
+    border-radius: 50%;
+}
+.expand-reactions-btn:hover { opacity: 1; background: rgba(255, 255, 255, 0.08); }
 
 /* Displayed Reactions on Message */
 .msg-reactions-container {
     position: absolute;
-    bottom: -12px;
+    bottom: -15px;
     display: flex;
     flex-wrap: nowrap;
     width: max-content;
-    gap: 4px;
+    gap: 5px;
     z-index: 10;
 }
 
@@ -1243,13 +1267,18 @@ body.orion-logged-out {
 .rcv .msg-reactions-container { left: 12px; right: auto; flex-direction: row; }
 
 .reaction-tag,
-.reaction-pill {
+.reaction-pill,
+.message-reaction,
+.reaction-chip {
     background: rgba(30, 30, 50, 0.9);
     backdrop-filter: blur(5px);
     border: 1px solid var(--glass-border);
-    border-radius: 12px;
-    padding: 3px 8px;
-    font-size: 11.5px;
+    border-radius: 999px;
+    min-height: 30px;
+    padding: 4px 10px;
+    font-size: 12.5px;
+    font-weight: 600;
+    box-sizing: border-box;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
@@ -1257,25 +1286,52 @@ body.orion-logged-out {
     transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
 }
 
+.reaction-tag > span,
+.reaction-pill > span,
+.message-reaction > span,
+.reaction-chip > span {
+    font-size: 17px;
+    line-height: 1.1;
+    display: inline-flex;
+    align-items: center;
+}
+
+.reaction-tag > small,
+.reaction-pill > small,
+.message-reaction > small,
+.reaction-chip > small {
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1;
+}
+
 .reaction-tag:hover,
-.reaction-pill:hover {
+.reaction-pill:hover,
+.message-reaction:hover,
+.reaction-chip:hover {
     border-color: rgba(255, 255, 255, 0.28);
     transform: translateY(-1px);
 }
 
 .reaction-tag.active,
-.reaction-pill.active {
+.reaction-pill.active,
+.message-reaction.active,
+.reaction-chip.active {
     background: color-mix(in srgb, var(--accent-color, var(--accent, #7c6aef)) 24%, rgba(30, 30, 50, 0.92));
     border-color: color-mix(in srgb, var(--accent-color, var(--accent, #7c6aef)) 68%, rgba(255, 255, 255, 0.25));
 }
 
-.reaction-sticker-img {
-    width: 18px;
-    height: 18px;
+.reaction-sticker-img,
+.reaction-tag img:not(.emoji),
+.reaction-pill img:not(.emoji),
+.message-reaction img:not(.emoji),
+.reaction-chip img:not(.emoji) {
+    width: 22px;
+    height: 22px;
     object-fit: contain;
     display: inline-block;
     vertical-align: middle;
-    border-radius: 3px;
+    border-radius: 4px;
     pointer-events: none;
 }
 
@@ -10761,6 +10817,136 @@ textarea {
     background: rgba(255, 255, 255, 0.05);
     border-color: rgba(255, 255, 255, 0.1);
     color: rgba(255, 255, 255, 0.6);
+}
+
+/* Desktop Enlarged Sticker Packs, Picker & Preview Modal */
+@media (min-width: 769px) {
+    .emoji-picker-panel {
+        width: 440px;
+        max-width: 92vw;
+        height: 480px;
+        max-height: 480px;
+    }
+
+    #picker-tab-content-emojis {
+        grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+        gap: 8px;
+    }
+
+    .emoji-picker-panel span {
+        width: 36px;
+        height: 36px;
+        font-size: 24px;
+    }
+
+    .picker-pack-thumb-btn {
+        width: 44px;
+        height: 44px;
+        min-width: 44px;
+        padding: 4px;
+        border-radius: 10px;
+    }
+
+    .picker-pack-thumb-btn img {
+        width: 36px;
+        height: 36px;
+        object-fit: contain;
+    }
+
+    #picker-tab-content-stickers .sticker-grid {
+        grid-template-columns: repeat(4, minmax(84px, 1fr)) !important;
+        gap: 10px !important;
+    }
+
+    #picker-tab-content-stickers .sticker-card,
+    .emoji-picker-panel .sticker-card {
+        width: 84px !important;
+        height: 84px !important;
+        max-width: 84px !important;
+        max-height: 84px !important;
+        padding: 6px !important;
+        border-radius: 12px !important;
+        margin: 0 auto;
+    }
+
+    .emoji-picker-panel .sticker-card img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+    }
+
+    .emoji-picker-panel .sticker-card:hover {
+        transform: scale(1.08);
+    }
+
+    .sticker-pack-list {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+        gap: 14px;
+    }
+
+    .sticker-pack-card {
+        min-width: 300px;
+    }
+
+    .sticker-pack-strip {
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+
+    .sticker-strip-thumb {
+        width: 72px;
+        height: 72px;
+        padding: 6px;
+        border-radius: 12px;
+    }
+
+    .sticker-strip-thumb img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+    }
+
+    .sticker-pack-preview-shell {
+        max-width: 560px !important;
+        width: min(560px, 92vw) !important;
+    }
+
+    .sticker-preview-grid {
+        grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)) !important;
+        gap: 12px !important;
+    }
+
+    .sticker-preview-tile {
+        width: 92px;
+        height: 92px;
+        padding: 8px;
+        border-radius: 14px;
+        margin: 0 auto;
+    }
+
+    .sticker-preview-tile img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+    }
+
+    .sticker-editor-grid {
+        grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+        gap: 12px;
+    }
+
+    .sticker-editor-item {
+        width: 92px;
+        height: 92px;
+        margin: 0 auto;
+    }
+
+    .sticker-editor-item img {
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+    }
 }
 
 .orion-countdown-card.is-finished .orion-countdown-status {

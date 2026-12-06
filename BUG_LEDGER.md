@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Larger PC Sticker Packs & Reaction Sizing (v2.0.16):* Enlarged desktop sticker picker dimensions, sticker grid tiles (84px–96px), pack card previews, and pack preview modals on PC while keeping mobile responsive. Slightly increased message reaction pills, reaction emojis (17px), custom sticker reactions (22px), and quick-react buttons for clear legibility.
+
 - *Click-to-Cycle Pinned Messages, Sender Attribution & No-Select Banner (v2.0.15):* Updated the pinned message banner to cycle newest-to-oldest on each click with smooth scroll-to-message and highlight pulse, added sender name attribution ('from [Name]') and pin index counter (`1 / N`), and applied `user-select: none` to prevent accidental text highlighting on rapid PC clicks.
 
 - *Chat Countdown Feature & Composer Cleanup (v2.0.14):* Removed the redundant Stickers button from the chat composer toolbar and replaced it with a Countdown picker button. Added `[countdown:YYYY-MM-DD]` and `[countdown:YYYY-MM-DD HH:MM]` (with optional `|Title`) message formatting, live ticking Date & Time cards, calendar-based Date Only cards, a single shared 1-second ticker, and clean sidebar previews.
