@@ -1,6 +1,6 @@
 {
-  "version": "2.0.17",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.17/bundle.zip",
-  "checksum": "209543e56962798b34c1e9f47422c301a88beb50c559300ebb3b5c62194bc21d",
-  "notes": "Updated mobile reactions to use the new reaction picker, and pinned countdowns now tick live right inside the top pinned bar!"
+  "version": "2.0.18",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.18/bundle.zip",
+  "checksum": "a321211dce906941fb00156016e9b696f5d328df01985c4299390ff9c5d4e4ca",
+  "notes": "Clicking pinned from the bottom of a chat now always jumps to the latest pinned message first, and tweaked the Christmas hat position!"
 }

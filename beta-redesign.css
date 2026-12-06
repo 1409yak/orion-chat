@@ -2090,7 +2090,7 @@ body.orion-beta .o2-command-footer {
         width: 100% !important;
         min-width: 0 !important;
         flex: 1 1 auto !important;
-        padding: 10px 0 18px !important;
+        padding: 16px 0 18px !important;
     }
 
     body.orion-beta .msg-text,
@@ -2569,11 +2569,12 @@ body.orion-beta .wallpaper-preview-btn {
     -webkit-appearance: none;
     border-color: var(--o2-border-strong);
 }
-body.orion-beta .member-item.has-nameplate.nameplate-seasonal-christmas {
-    padding-top: 14px;
+body.orion-beta .member-item.has-nameplate.nameplate-seasonal-christmas,
+body.orion-beta .member-row.has-nameplate.nameplate-seasonal-christmas {
+    padding-top: 18px;
 }
 body.orion-beta .sidebar-top-bar .user-profile-btn.has-nameplate.nameplate-seasonal-christmas {
-    padding-top: 16px;
+    padding-top: 20px;
 }
 body.orion-beta .upload-progress-bubble {
     background: var(--o2-bg-elevated);

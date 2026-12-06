@@ -4765,11 +4765,12 @@ body.liquid-glass .user-profile-btn.has-nameplate {
     animation: orionChristmasTwinkle 5.5s ease-in-out infinite alternate;
     will-change: transform, opacity;
 }
-.member-item.has-nameplate.nameplate-seasonal-christmas {
-    padding-top: 14px;
+.member-item.has-nameplate.nameplate-seasonal-christmas,
+.member-row.has-nameplate.nameplate-seasonal-christmas {
+    padding-top: 18px;
 }
 .user-profile-btn.has-nameplate.nameplate-seasonal-christmas {
-    padding-top: 16px;
+    padding-top: 20px;
 }
 
 /* =====================================================================
@@ -9866,7 +9867,7 @@ body.orion-desktop-platform #btn-clear-cache {
 }
 .avatar-santa-hat {
     position: absolute;
-    top: -36%;
+    top: -48%;
     left: 50%;
     right: auto;
     width: 112%;
@@ -9877,7 +9878,7 @@ body.orion-desktop-platform #btn-clear-cache {
     filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.35));
 }
 .profile-hero-avatar-wrap .avatar-santa-hat {
-    top: -38%;
+    top: -50%;
     left: 50%;
     right: auto;
     width: 110%;

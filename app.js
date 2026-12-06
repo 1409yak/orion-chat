@@ -5409,6 +5409,7 @@ if (jumpToBottomBtnEl) {
         unreadBelowCount = 0;
         userPinnedToBottom = true;
         jumpToBottomBtnEl.style.display = 'none';
+        if (typeof resetPinnedCycleToLatest === 'function') resetPinnedCycleToLatest();
     };
 }
 
@@ -5696,6 +5697,8 @@ let currentPinnedCycleIndex = -1;
 let activePinnedSignature = '';
 let activePinnedBannerFetchToken = 0;
 let pinnedJumpHighlightTimer = null;
+let isJumpingToPinned = false;
+let pinnedJumpSettleTimer = null;
 
 function resolvePinnedSenderName(msgData) {
     if (!msgData || typeof msgData !== 'object') return '';
@@ -5860,6 +5863,11 @@ async function jumpToPinnedMessage(pinMsgId) {
 
     const applyJumpHighlight = (el) => {
         if (!el) return;
+        isJumpingToPinned = true;
+        if (pinnedJumpSettleTimer) clearTimeout(pinnedJumpSettleTimer);
+        pinnedJumpSettleTimer = setTimeout(() => {
+            isJumpingToPinned = false;
+        }, 700);
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         el.classList.remove('pinned-jump-highlight', 'msg-jump-highlight');
         void el.offsetWidth;
@@ -6022,11 +6030,52 @@ function renderActivePinnedBannerItem() {
     if (window.twemoji) twemoji.parse(pinsContainer);
 }
 
+function isElementVisibleInContainer(el, container) {
+    if (!el || !container) return false;
+    const cRect = container.getBoundingClientRect();
+    const eRect = el.getBoundingClientRect();
+    if (cRect.height <= 0 || eRect.height <= 0) return false;
+    return eRect.bottom > cRect.top + 8 && eRect.top < cRect.bottom - 8;
+}
+
+function resetPinnedCycleToLatest() {
+    if (!Array.isArray(activePinnedList) || activePinnedList.length === 0) {
+        currentPinnedCycleIndex = -1;
+        return;
+    }
+    if (currentPinnedCycleIndex !== -1) {
+        currentPinnedCycleIndex = -1;
+        renderActivePinnedBannerItem();
+    }
+}
+
 function handlePinnedBannerCycleClick(e) {
     if (e && e.target && e.target.closest && e.target.closest('.unpin-dynamic-btn')) return;
     if (!Array.isArray(activePinnedList) || activePinnedList.length === 0) return;
 
-    currentPinnedCycleIndex = (currentPinnedCycleIndex + 1) % activePinnedList.length;
+    const chatMessages = document.getElementById('messages-container') || document.getElementById('chat-messages');
+    const latestPin = activePinnedList[0];
+    const latestEl = (chatMessages && latestPin?.msgId)
+        ? (chatMessages.querySelector(`[data-msg-id="${latestPin.msgId}"]`) || chatMessages.querySelector(`[data-message-id="${latestPin.msgId}"]`) || document.getElementById(`msg-${latestPin.msgId}`))
+        : null;
+    const distFromBottom = chatMessages
+        ? (chatMessages.scrollHeight - chatMessages.scrollTop - chatMessages.clientHeight)
+        : 0;
+    const isScrollable = Boolean(chatMessages && chatMessages.scrollHeight > chatMessages.clientHeight + 20);
+    const isAtBottom = Boolean(chatMessages && isScrollable && distFromBottom <= 60);
+
+    if (isAtBottom && !isElementVisibleInContainer(latestEl, chatMessages)) {
+        currentPinnedCycleIndex = 0;
+    } else {
+        currentPinnedCycleIndex = (currentPinnedCycleIndex + 1) % activePinnedList.length;
+    }
+
+    isJumpingToPinned = true;
+    if (pinnedJumpSettleTimer) clearTimeout(pinnedJumpSettleTimer);
+    pinnedJumpSettleTimer = setTimeout(() => {
+        isJumpingToPinned = false;
+    }, 700);
+
     const targetPin = activePinnedList[currentPinnedCycleIndex];
     renderActivePinnedBannerItem();
     if (targetPin?.msgId) {
@@ -7293,7 +7342,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.17';
+const CURRENT_APP_VERSION = '2.0.18';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -7337,7 +7386,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.17';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.18';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -10421,6 +10470,8 @@ async function openChat(chatId, title) {
     currentPinnedCycleIndex = -1;
     activePinnedSignature = '';
     activePinnedBannerFetchToken++;
+    isJumpingToPinned = false;
+    if (pinnedJumpSettleTimer) { clearTimeout(pinnedJumpSettleTimer); pinnedJumpSettleTimer = null; }
 
     const initialPinnedBanner = document.getElementById('pinned-message-banner');
     if (initialPinnedBanner) {
@@ -11082,6 +11133,13 @@ async function openChat(chatId, title) {
         userPinnedToBottom = window.isUserNearBottom();
         cacheEntry.scrollTop = userPinnedToBottom ? null : cont.scrollTop;
         updateJumpToBottomButton();
+
+        if (!isJumpingToPinned && cont.scrollHeight > cont.clientHeight + 20) {
+            const distFromBottom = cont.scrollHeight - cont.scrollTop - cont.clientHeight;
+            if (distFromBottom <= 60) {
+                resetPinnedCycleToLatest();
+            }
+        }
     };
     cont.addEventListener('scroll', onChatScroll, { passive: true });
     window.registerChatCleanup(() => cont.removeEventListener('scroll', onChatScroll));
@@ -14559,6 +14617,7 @@ async function sendMessage(eventOrUnused = null, options = null) {
             unreadBelowCount = 0;
             feed.scrollTop = feed.scrollHeight;
             updateJumpToBottomButton(true);
+            if (typeof resetPinnedCycleToLatest === 'function') resetPinnedCycleToLatest();
         }
 
         for (let idx = 0; idx < attachmentsToSend.length; idx++) {
@@ -14684,6 +14743,7 @@ async function sendMessage(eventOrUnused = null, options = null) {
         unreadBelowCount = 0;
         feed.scrollTop = feed.scrollHeight;
         updateJumpToBottomButton(true);
+        if (typeof resetPinnedCycleToLatest === 'function') resetPinnedCycleToLatest();
     }
 
     // 3. Persist to Firebase
@@ -19650,6 +19710,8 @@ function exitChat() {
     currentPinnedCycleIndex = -1;
     activePinnedSignature = '';
     activePinnedBannerFetchToken++;
+    isJumpingToPinned = false;
+    if (pinnedJumpSettleTimer) { clearTimeout(pinnedJumpSettleTimer); pinnedJumpSettleTimer = null; }
     const pinnedBanner = document.getElementById('pinned-message-banner');
     if (pinnedBanner) {
         pinnedBanner.style.display = 'none';
