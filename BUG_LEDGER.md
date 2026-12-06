@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Base Version 2.0.10 & Animated Login/Register Redesign (v2.0.10):* Bumped native app base version from `1.0` to `2.0.10` (`package.json`, `android/app/build.gradle`, Capacitor sync). Added `body.orion-logged-out` to strictly hide the primary nav rail/bottom bar on the login screen. Redesigned `#login-screen` with separated Log In and Register modes, sliding pill switcher, smooth field transitions, and dynamic greetings ('Welcome back' vs. 'Welcome to Orion').
+
 - *Live Group Invite Member Count Fix (v2.0.10):* Added `syncGroupMemberCount(groupId)` on group creation, join, leave, and invite generation, updated invite cards/previews to read the live `groups/${groupId}/memberCount` instead of a stale `1` fallback, and opened `auth != null` read access on `groups/$groupId/memberCount` in `database.rules.json`.
 
 - *Fixed OTA Update Check CORS Preflight Error (v2.0.9):* Removed custom `Cache-Control` and `Pragma` request headers from `fetchFreshVersionManifest` in `app.js` because `raw.githubusercontent.com` rejects CORS `OPTIONS` preflight requests. Retained `?t=&r=` query cache-busting and `cache: 'no-store'`.

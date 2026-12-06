@@ -114,6 +114,12 @@ body.orion-beta #lg-cursor-light {
 }
 
 /* ---------- 3-Pane Workspace Frame ---------- */
+body.orion-beta.orion-logged-out #app-container,
+body.orion-beta.orion-logged-out #o2-rail,
+body.orion-beta.orion-logged-out .o2-rail {
+    display: none !important;
+}
+
 body.orion-beta #app-container {
     display: flex;
     padding: 0;
@@ -1932,6 +1938,11 @@ body.orion-beta .o2-command-footer {
         height: calc(100dvh - 56px - env(safe-area-inset-bottom, 0px)) !important;
         border-radius: 0 !important;
         border: none !important;
+    }
+
+    body.orion-beta.orion-logged-out #o2-rail,
+    body.orion-beta.orion-logged-out #app-container {
+        display: none !important;
     }
 
     body.orion-beta.mobile-keyboard-open #o2-rail {

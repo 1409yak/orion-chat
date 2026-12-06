@@ -9,7 +9,8 @@ import {
     reauthenticateWithCredential,
     EmailAuthProvider,
     updateEmail,
-    verifyBeforeUpdateEmail
+    verifyBeforeUpdateEmail,
+    sendPasswordResetEmail
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 import {
@@ -7105,7 +7106,7 @@ function dismissOtaUpdateBanner() {
 async function applyUpdateAndReload() {
     if (isDownloadingUpdate || !activeOtaManifest) return;
     isDownloadingUpdate = true;
-    const targetVer = activeOtaManifest.version || '1.0.4';
+    const targetVer = activeOtaManifest.version || CURRENT_APP_VERSION;
     const bundleUrl = activeOtaManifest.url || `https://orion-fcm-worker.gaim.workers.dev/download-ota/v${targetVer}/bundle.zip`;
     const checksum = activeOtaManifest.checksum || '25cb5c41e94305a32b7d743ac33df4eb05fe0c595b6a49abc00b26cd99f63cd0';
     try {
@@ -7298,7 +7299,7 @@ async function downloadAndApplyUpdate(targetVersion, bundleUrl, checksum = null)
 }
 window.downloadAndApplyUpdate = downloadAndApplyUpdate;
 
-window.triggerOtaUpdate = async function(targetVersion = '1.0.4', directUrl = null, directChecksum = null) {
+window.triggerOtaUpdate = async function(targetVersion = CURRENT_APP_VERSION, directUrl = null, directChecksum = null) {
     if (isInstallingFromChannel) return;
     isInstallingFromChannel = true;
 
@@ -7340,7 +7341,7 @@ document.addEventListener('click', (e) => {
     const btn = e.target.closest('.channel-install-btn');
     if (btn) {
         e.stopPropagation();
-        const ver = btn.dataset.version || '1.0.2';
+        const ver = btn.dataset.version || CURRENT_APP_VERSION;
         const url = btn.dataset.url || null;
         const checksum = btn.dataset.checksum || null;
         window.triggerOtaUpdate(ver, url, checksum);
@@ -7642,6 +7643,7 @@ let _bootProfileHydrated = false;
 let _bootChatsHydrated = false;
 let _bootLoaderFallbackTimer = setTimeout(() => {
     if (!auth.currentUser) {
+        document.body.classList.add('orion-logged-out');
         const authEl = document.getElementById('auth-container');
         const appEl = document.getElementById('app-container');
         if (authEl && (!appEl || appEl.style.display === 'none')) {
@@ -7694,6 +7696,7 @@ onAuthStateChanged(auth, (user) => {
     if (user) {
         _bootProfileHydrated = false;
         _bootChatsHydrated = false;
+        document.body.classList.remove('orion-logged-out');
         document.getElementById('auth-container').style.display = 'none';
         document.getElementById('app-container').style.display = 'flex';
 
@@ -7716,6 +7719,7 @@ onAuthStateChanged(auth, (user) => {
         window.currentUserData = null;
         if (typeof window.syncFileUploadAcceptAttribute === 'function') window.syncFileUploadAcceptAttribute();
         if (typeof detachAdminRequestsListener === 'function') detachAdminRequestsListener();
+        document.body.classList.add('orion-logged-out');
         document.getElementById('auth-container').style.display = 'flex';
         document.getElementById('app-container').style.display = 'none';
         window.hideBootLoader();
@@ -7740,33 +7744,243 @@ window.addEventListener("focus", () => {
     }
 });
 
-/* ---------------- REGISTER ---------------- */
+/* ---------------- LOGIN & REGISTER CONTROLLER ---------------- */
 
-document.getElementById('register-btn').onclick = async () => {
-    const email = document.getElementById('email').value.trim();
-    const pass = document.getElementById('password').value.trim();
+(function initOrionAuthScreen() {
+    const authContainer = document.getElementById('auth-container');
+    const authForm = document.getElementById('auth-form');
+    const tabLogin = document.getElementById('auth-tab-login');
+    const tabRegister = document.getElementById('auth-tab-register');
+    const greetingGroup = document.getElementById('auth-greeting-group');
+    const greetingHeadline = document.getElementById('auth-greeting-headline');
+    const greetingSubtitle = document.getElementById('auth-greeting-subtitle');
+    const registerUsernameWrap = document.getElementById('auth-register-username-wrap');
+    const registerConfirmWrap = document.getElementById('auth-register-confirm-wrap');
+    const displayNameInput = document.getElementById('register-display-name');
+    const emailInput = document.getElementById('email');
+    const passwordInput = document.getElementById('password');
+    const confirmPasswordInput = document.getElementById('register-confirm-password');
+    const forgotBtn = document.getElementById('auth-forgot-password-btn');
+    const errorBanner = document.getElementById('auth-error-banner');
+    const submitBtn = document.getElementById('auth-submit-btn');
+    const submitLabel = document.getElementById('auth-submit-label');
+    const footerPrompt = document.getElementById('auth-footer-prompt');
+    const footerToggleBtn = document.getElementById('auth-footer-toggle-btn');
 
-    if (!email || !pass) {
-        showNotification("Please enter email and password", "info");
-        return;
+    let currentAuthMode = 'login';
+    let isSubmittingAuth = false;
+
+    function showAuthError(message) {
+        if (!errorBanner) return;
+        if (!message) {
+            errorBanner.textContent = '';
+            errorBanner.style.display = 'none';
+            return;
+        }
+        errorBanner.textContent = message;
+        errorBanner.style.display = 'block';
     }
 
-    try {
-        const res = await createUserWithEmailAndPassword(auth, email, pass);
+    function formatAuthError(err) {
+        const code = err?.code || '';
+        switch (code) {
+            case 'auth/invalid-email':
+                return 'Please enter a valid email address.';
+            case 'auth/user-not-found':
+            case 'auth/wrong-password':
+            case 'auth/invalid-credential':
+                return 'Incorrect email or password. Please try again.';
+            case 'auth/email-already-in-use':
+                return 'An account with this email already exists.';
+            case 'auth/weak-password':
+                return 'Password must be at least 6 characters.';
+            case 'auth/too-many-requests':
+                return 'Too many attempts. Please wait a moment and try again.';
+            case 'auth/network-request-failed':
+                return 'Network error. Please check your connection.';
+            default:
+                return err?.message || 'Authentication failed. Please try again.';
+        }
+    }
 
-        await set(ref(db, `users/${res.user.uid}`), {
-            uid: res.user.uid,
-            email: email.toLowerCase(),
-            displayName: email.split('@')[0],
-            description: "",
-            friendId: generateFriendId()
+    function setAuthLoading(loading) {
+        isSubmittingAuth = Boolean(loading);
+        if (!submitBtn) return;
+        submitBtn.disabled = isSubmittingAuth;
+        submitBtn.classList.toggle('is-loading', isSubmittingAuth);
+        if (submitLabel) {
+            if (isSubmittingAuth) {
+                submitLabel.textContent = currentAuthMode === 'register' ? 'Creating Account...' : 'Signing In...';
+            } else {
+                submitLabel.textContent = currentAuthMode === 'register' ? 'Create Account' : 'Sign In';
+            }
+        }
+    }
+
+    function setAuthMode(nextMode) {
+        const normalized = nextMode === 'register' ? 'register' : 'login';
+        if (currentAuthMode === normalized && authContainer?.dataset.authMode === normalized) return;
+        currentAuthMode = normalized;
+        if (authContainer) authContainer.dataset.authMode = normalized;
+
+        if (tabLogin && tabRegister) {
+            const isLogin = normalized === 'login';
+            tabLogin.classList.toggle('active', isLogin);
+            tabLogin.setAttribute('aria-selected', isLogin ? 'true' : 'false');
+            tabRegister.classList.toggle('active', !isLogin);
+            tabRegister.setAttribute('aria-selected', !isLogin ? 'true' : 'false');
+        }
+
+        if (registerUsernameWrap) {
+            registerUsernameWrap.setAttribute('aria-hidden', normalized === 'register' ? 'false' : 'true');
+        }
+        if (registerConfirmWrap) {
+            registerConfirmWrap.setAttribute('aria-hidden', normalized === 'register' ? 'false' : 'true');
+        }
+        if (passwordInput) {
+            passwordInput.setAttribute('autocomplete', normalized === 'register' ? 'new-password' : 'current-password');
+            passwordInput.placeholder = normalized === 'register' ? 'Create a password (6+ chars)' : 'Enter your password';
+        }
+
+        if (greetingGroup) {
+            greetingGroup.classList.remove('is-swapping');
+            void greetingGroup.offsetWidth;
+            greetingGroup.classList.add('is-swapping');
+        }
+        if (greetingHeadline) {
+            greetingHeadline.textContent = normalized === 'register' ? 'Welcome to Orion' : 'Welcome back';
+        }
+        if (greetingSubtitle) {
+            greetingSubtitle.textContent = normalized === 'register'
+                ? 'Create your account to start chatting'
+                : 'Sign in to continue to Orion';
+        }
+
+        if (submitLabel && !isSubmittingAuth) {
+            submitLabel.textContent = normalized === 'register' ? 'Create Account' : 'Sign In';
+        }
+        if (footerPrompt) {
+            footerPrompt.textContent = normalized === 'register' ? 'Already have an account?' : 'New to Orion?';
+        }
+        if (footerToggleBtn) {
+            footerToggleBtn.textContent = normalized === 'register' ? 'Log in' : 'Create an account';
+        }
+        showAuthError('');
+    }
+    window.setOrionAuthMode = setAuthMode;
+
+    function wirePasswordToggle(btnId, inputEl) {
+        const btn = document.getElementById(btnId);
+        if (!btn || !inputEl) return;
+        const showIcon = btn.querySelector('.auth-eye-icon-show');
+        const hideIcon = btn.querySelector('.auth-eye-icon-hide');
+        btn.onclick = () => {
+            const nextVisible = inputEl.type === 'password';
+            inputEl.type = nextVisible ? 'text' : 'password';
+            btn.setAttribute('aria-label', nextVisible ? 'Hide password' : 'Show password');
+            btn.setAttribute('title', nextVisible ? 'Hide password' : 'Show password');
+            if (showIcon) showIcon.style.display = nextVisible ? 'none' : '';
+            if (hideIcon) hideIcon.style.display = nextVisible ? '' : 'none';
+        };
+    }
+
+    wirePasswordToggle('auth-toggle-password', passwordInput);
+    wirePasswordToggle('auth-toggle-confirm-password', confirmPasswordInput);
+
+    if (tabLogin) tabLogin.onclick = () => setAuthMode('login');
+    if (tabRegister) tabRegister.onclick = () => setAuthMode('register');
+    if (footerToggleBtn) {
+        footerToggleBtn.onclick = () => setAuthMode(currentAuthMode === 'login' ? 'register' : 'login');
+    }
+
+    [displayNameInput, emailInput, passwordInput, confirmPasswordInput].forEach(el => {
+        if (el) {
+            el.addEventListener('input', () => showAuthError(''));
+        }
+    });
+
+    if (forgotBtn) {
+        forgotBtn.onclick = async () => {
+            const email = (emailInput?.value || '').trim();
+            if (!email) {
+                showAuthError('Enter your email address above first so we can send a reset link.');
+                emailInput?.focus();
+                return;
+            }
+            showAuthError('');
+            try {
+                await sendPasswordResetEmail(auth, email);
+                showNotification('Password reset email sent! Check your inbox.', 'success');
+            } catch (err) {
+                const msg = formatAuthError(err);
+                showAuthError(msg);
+                showNotification(msg, 'error');
+            }
+        };
+    }
+
+    if (authForm) {
+        authForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            if (isSubmittingAuth) return;
+
+            const email = (emailInput?.value || '').trim();
+            const pass = (passwordInput?.value || '').trim();
+            const rawDisplayName = (displayNameInput?.value || '').trim();
+            const confirmPass = (confirmPasswordInput?.value || '').trim();
+
+            if (!email || !pass) {
+                showAuthError('Please enter your email and password.');
+                if (!email) emailInput?.focus();
+                else passwordInput?.focus();
+                return;
+            }
+
+            if (currentAuthMode === 'register') {
+                if (pass.length < 6) {
+                    showAuthError('Password must be at least 6 characters.');
+                    passwordInput?.focus();
+                    return;
+                }
+                if (!confirmPass) {
+                    showAuthError('Please confirm your password.');
+                    confirmPasswordInput?.focus();
+                    return;
+                }
+                if (pass !== confirmPass) {
+                    showAuthError('Passwords do not match.');
+                    confirmPasswordInput?.focus();
+                    return;
+                }
+            }
+
+            showAuthError('');
+            setAuthLoading(true);
+            try {
+                if (currentAuthMode === 'register') {
+                    const res = await createUserWithEmailAndPassword(auth, email, pass);
+                    const safeDisplayName = (rawDisplayName || email.split('@')[0] || 'User').substring(0, 15);
+                    await set(ref(db, `users/${res.user.uid}`), {
+                        uid: res.user.uid,
+                        email: email.toLowerCase(),
+                        displayName: safeDisplayName,
+                        description: "",
+                        friendId: generateFriendId()
+                    });
+                } else {
+                    await signInWithEmailAndPassword(auth, email, pass);
+                }
+            } catch (err) {
+                console.error(err);
+                const msg = formatAuthError(err);
+                showAuthError(msg);
+                showNotification(msg, 'error');
+            } finally {
+                setAuthLoading(false);
+            }
         });
-
-    } catch (err) {
-        console.error(err);
-        showNotification(err.message, "error");
     }
-};
+})();
 
 // Discord-Style Keyboard Ergonomics: single global keydown handler
 window.addEventListener('keydown', (e) => {
@@ -7949,20 +8163,6 @@ if (chatsHeader && chatsList) {
     };
 }
 
-/* ---------------- LOGIN ---------------- */
-
-document.getElementById('login-btn').onclick = async () => {
-    const email = document.getElementById('email').value.trim();
-    const pass = document.getElementById('password').value.trim();
-
-    try {
-        await signInWithEmailAndPassword(auth, email, pass);
-    } catch (err) {
-        console.error(err);
-        showNotification(err.message, "error");
-    }
-};
-
 /* ---------------- LOGOUT ---------------- */
 
 document.getElementById('logout-btn').onclick = async () => {
@@ -7978,6 +8178,7 @@ document.getElementById('logout-btn').onclick = async () => {
                 fcmToken: null 
             });
         }
+        document.body.classList.add('orion-logged-out');
         await signOut(auth);
         window.location.reload();
     } catch (err) {
@@ -11760,7 +11961,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
     }
 
     if (msg.metadata && msg.metadata.type === 'app_update' && !msg.text?.includes('[UPDATE_VERSION:')) {
-        const updateVersion = msg.metadata.version || '1.0.2';
+        const updateVersion = msg.metadata.version || CURRENT_APP_VERSION;
         const updateCard = document.createElement('div');
         updateCard.className = 'channel-update-card';
         updateCard.innerHTML = `
