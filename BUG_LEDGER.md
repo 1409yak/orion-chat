@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Christmas Theme Snowdrift Composer, Frosted Corners & Festive Animations (v2.0.19):* Added an Antigravity-inspired sculpted snowdrift cap on top of the chat composer with shimmer and send-puff animations, icy crystalline frost creeping into the left/right corners of the message box (brightening subtly on focus), and upgraded multi-depth drifting snowfall—strictly scoped to the Christmas theme and positioned outside flex flow for PC and mobile safety.
+
 - *Pinned Cycle Bottom-Reset & Higher Christmas Hat Placement (v2.0.18):* Reset `currentPinnedCycleIndex` to the latest pin whenever the user scrolls or jumps back to the bottom of the chat (while preserving consecutive cycling when browsing pins). Adjusted the Christmas Santa hat overlay slightly higher on avatars so it sits cleanly on the top edge without covering faces.
 
 - *Unified New Mobile Reactions & Live Pinned Countdown Banner (v2.0.17):* Removed the legacy mobile emoji reaction UI and routed phones to the new Orion 2.0 quick-react bar and reaction picker (with responsive mobile positioning). Updated the pinned message banner to render live ticking countdowns (`Title · X days left` or `Title · Xd XXh XXm XXs`) synced with the shared 1-second ticker instead of static 'Countdown: Title' text.

@@ -94,14 +94,38 @@ body.orion-beta.theme-christmas .o2-rail-btn.active::before {
     box-shadow: 0 0 8px rgba(240, 201, 107, 0.32);
 }
 body.orion-beta.theme-christmas .input-wrapper {
+    position: relative;
+    overflow: visible !important;
     background: #19332d !important;
-    border: 1px solid rgba(220, 240, 234, 0.14) !important;
+    border: 1px solid rgba(205, 235, 255, 0.24) !important;
+    box-shadow: inset 0 1px 0 rgba(235, 248, 255, 0.22), 0 0 22px rgba(150, 215, 255, 0.08) !important;
+    transition: border-color 0.3s ease, box-shadow 0.3s ease;
 }
 body.orion-beta.theme-christmas .input-wrapper:focus-within,
 body.orion-beta.theme-christmas input:not(#message-input):not(#beta-cmd-input):focus,
 body.orion-beta.theme-christmas textarea:focus,
 body.orion-beta.theme-christmas select:focus {
     border-color: rgba(240, 201, 107, 0.45) !important;
+}
+body.orion-beta.theme-christmas .input-wrapper:focus-within {
+    border-color: rgba(215, 242, 255, 0.44) !important;
+    box-shadow: inset 0 1px 0 rgba(242, 250, 255, 0.34), 0 0 26px rgba(170, 225, 255, 0.16) !important;
+}
+body.orion-beta.theme-christmas #reply-preview-bar,
+body.orion-beta.theme-christmas #edit-preview-bar {
+    margin-bottom: 10px;
+    border-radius: 14px;
+    border-bottom: 1px solid var(--o2-border-strong);
+}
+body.orion-beta.theme-christmas .glass-main.o2-has-docked-preview .input-wrapper {
+    border-top-left-radius: 14px;
+    border-top-right-radius: 14px;
+    border-top: 1px solid rgba(205, 235, 255, 0.24) !important;
+}
+body.orion-beta.theme-christmas .composer-attachment-tray {
+    margin-bottom: 12px;
+    border-radius: 14px;
+    border-top: 1px solid var(--o2-border-strong);
 }
 body.orion-beta.theme-christmas .chat-header-glass {
     background: rgba(17, 35, 31, 0.88) !important;
@@ -2260,6 +2284,17 @@ body.orion-beta .o2-command-footer {
         border-top: 1px solid rgba(255, 255, 255, 0.06);
         opacity: 1;
         overflow: visible;
+    }
+
+    body.orion-beta.theme-christmas #reply-preview-bar,
+    body.orion-beta.theme-christmas #edit-preview-bar {
+        margin-bottom: 10px !important;
+        border-radius: 14px !important;
+        border-bottom: 1px solid var(--o2-border-strong) !important;
+    }
+
+    body.orion-beta.theme-christmas .composer-attachment-tray {
+        margin-bottom: 12px !important;
     }
 
     body.orion-beta .o2-composer-ico-btn {

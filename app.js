@@ -793,6 +793,58 @@ document.addEventListener('DOMContentLoaded', syncPlatformBodyClass);
 const userNameplateCache = new Map();
 const pendingNameplateFetches = new Set();
 
+window.isChristmasReducedMotion = function() {
+    return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+};
+
+window.triggerChristmasSnowCapEntrance = function() {
+    if (!document.body?.classList?.contains('theme-christmas')) return;
+    if (window.isChristmasReducedMotion()) return;
+    const cap = document.querySelector('#message-input-wrapper .christmas-snowdrift-cap');
+    if (!cap) return;
+    cap.classList.remove('is-snow-entering');
+    void cap.offsetWidth;
+    cap.classList.add('is-snow-entering');
+};
+
+window.triggerChristmasSendSnowPuff = function() {
+    if (!document.body?.classList?.contains('theme-christmas')) return;
+    if (window.isChristmasReducedMotion()) return;
+    const layer = document.querySelector('#message-input-wrapper .christmas-snow-puff-layer');
+    if (!layer) return;
+
+    while (layer.children.length > 24) {
+        layer.firstElementChild?.remove();
+    }
+
+    const flakeCount = 8;
+    for (let i = 0; i < flakeCount; i++) {
+        const flake = document.createElement('span');
+        flake.className = 'christmas-puff-flake';
+        const size = (3.5 + Math.random() * 3.0).toFixed(1);
+        const rightOffset = (14 + Math.random() * 76).toFixed(1);
+        const driftX = (-24 + Math.random() * 48).toFixed(1);
+        const driftY = (-16 - Math.random() * 24).toFixed(1);
+        const rot = (-160 + Math.random() * 320).toFixed(0);
+        const delay = Math.round(Math.random() * 110);
+
+        flake.style.width = `${size}px`;
+        flake.style.height = `${size}px`;
+        flake.style.right = `${rightOffset}px`;
+        flake.style.setProperty('--puff-x', `${driftX}px`);
+        flake.style.setProperty('--puff-y', `${driftY}px`);
+        flake.style.setProperty('--puff-rot', `${rot}deg`);
+        flake.style.setProperty('--puff-delay', `${delay}ms`);
+
+        const cleanup = () => {
+            if (flake.parentNode) flake.remove();
+        };
+        flake.addEventListener('animationend', cleanup, { once: true });
+        setTimeout(cleanup, 850);
+        layer.appendChild(flake);
+    }
+};
+
 window.getSantaHatSvgHtml = function(extraClass = '') {
     const cls = extraClass ? `avatar-santa-hat ${extraClass}` : 'avatar-santa-hat';
     return `<svg class="${cls}" viewBox="0 0 64 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -7342,7 +7394,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.18';
+const CURRENT_APP_VERSION = '2.0.19';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -7386,7 +7438,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.18';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.19';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -10433,6 +10485,9 @@ async function openChat(chatId, title) {
     const existingFeedEl = document.getElementById('messages-container');
     if (chatId && chatId === currentChatId && existingFeedEl && existingFeedEl.children.length > 0) {
         document.body.classList.add('chat-open');
+    if (typeof window.triggerChristmasSnowCapEntrance === 'function') {
+        window.triggerChristmasSnowCapEntrance();
+    }
         document.body.classList.remove('o2-view-friends');
         document.body.classList.remove('o2-view-customization');
         document.body.classList.remove('o2-view-stickers');
@@ -10489,6 +10544,9 @@ async function openChat(chatId, title) {
     if (initialLobbyJoinBtn) initialLobbyJoinBtn.onclick = null;
 
     document.body.classList.add('chat-open');
+    if (typeof window.triggerChristmasSnowCapEntrance === 'function') {
+        window.triggerChristmasSnowCapEntrance();
+    }
     document.body.classList.remove('o2-view-friends');
     document.body.classList.remove('o2-view-customization');
     document.body.classList.remove('o2-view-stickers');
@@ -14619,6 +14677,9 @@ async function sendMessage(eventOrUnused = null, options = null) {
             updateJumpToBottomButton(true);
             if (typeof resetPinnedCycleToLatest === 'function') resetPinnedCycleToLatest();
         }
+        if (typeof window.triggerChristmasSendSnowPuff === 'function') {
+            window.triggerChristmasSendSnowPuff();
+        }
 
         for (let idx = 0; idx < attachmentsToSend.length; idx++) {
             const att = attachmentsToSend[idx];
@@ -14744,6 +14805,9 @@ async function sendMessage(eventOrUnused = null, options = null) {
         feed.scrollTop = feed.scrollHeight;
         updateJumpToBottomButton(true);
         if (typeof resetPinnedCycleToLatest === 'function') resetPinnedCycleToLatest();
+    }
+    if (typeof window.triggerChristmasSendSnowPuff === 'function') {
+        window.triggerChristmasSendSnowPuff();
     }
 
     // 3. Persist to Firebase
@@ -18209,9 +18273,22 @@ document.addEventListener('click', (e) => {
         const starThemes = ['default', 'space', 'aurora', 'sci-fi', 'synthwave', 'cyberpunk'];
 
         if (particleThemes.includes(themeId)) {
-            const count = (themeId === 'forest' || themeId === 'hacker') ? 15 : 30;
-            for (let i = 0; i < count; i++) {
-                createParticle(overlay, themeId);
+            if (themeId === 'christmas') {
+                const depths = ['far', 'mid', 'near'];
+                const counts = { far: 12, mid: 14, near: 10 };
+                depths.forEach(depth => {
+                    for (let i = 0; i < counts[depth]; i++) {
+                        createParticle(overlay, themeId, depth, true);
+                    }
+                });
+                if (typeof window.triggerChristmasSnowCapEntrance === 'function') {
+                    window.triggerChristmasSnowCapEntrance();
+                }
+            } else {
+                const count = (themeId === 'forest' || themeId === 'hacker') ? 15 : 30;
+                for (let i = 0; i < count; i++) {
+                    createParticle(overlay, themeId);
+                }
             }
         } else if (starThemes.includes(themeId)) {
             for (let i = 0; i < 50; i++) {
@@ -18237,7 +18314,7 @@ document.addEventListener('click', (e) => {
         container.appendChild(star);
     }
 
-    function createParticle(container, themeId) {
+    function createParticle(container, themeId, christmasDepth = null, isInitialSpawn = false) {
         const p = document.createElement('div');
         let char = '';
         if (themeId === 'winter') { char = '\u{2744}\u{FE0F}'; p.className = 'particle'; }
@@ -18245,19 +18322,50 @@ document.addEventListener('click', (e) => {
             if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
                 return;
             }
-            p.className = 'particle';
-            const size = (2.0 + Math.random() * 1.6).toFixed(1);
-            p.style.width = `${size}px`;
-            p.style.height = `${size}px`;
-            p.style.borderRadius = '50%';
-            p.style.background = 'rgba(240, 248, 246, 0.92)';
-            p.style.opacity = (0.18 + Math.random() * 0.06).toFixed(2);
-            p.style.left = Math.random() * 100 + '%';
-            p.style.animationName = 'fall-simple';
-            p.style.animationDuration = (12 + Math.random() * 9) + 's';
-            p.style.animationDelay = (Math.random() * 5) + 's';
+            const depth = christmasDepth || (['far', 'mid', 'near'][Math.floor(Math.random() * 3)]);
+            p.className = `particle christmas-snow-flake depth-${depth}`;
+
+            let size = 2.6;
+            let opacity = 0.28;
+            let duration = 13;
+            let swayRange = 16;
+
+            if (depth === 'far') {
+                size = 1.5 + Math.random() * 0.7;
+                opacity = 0.22 + Math.random() * 0.05;
+                duration = 15 + Math.random() * 6;
+                swayRange = 10;
+            } else if (depth === 'mid') {
+                size = 2.4 + Math.random() * 1.0;
+                opacity = 0.25 + Math.random() * 0.07;
+                duration = 11 + Math.random() * 5;
+                swayRange = 18;
+            } else {
+                size = 4.0 + Math.random() * 1.2;
+                opacity = 0.24 + Math.random() * 0.11;
+                duration = 8.5 + Math.random() * 4;
+                swayRange = 26;
+            }
+
+            const swayA = ((Math.random() > 0.5 ? 1 : -1) * (swayRange * (0.6 + Math.random() * 0.5))).toFixed(1);
+            const swayB = (-Number(swayA) * (0.55 + Math.random() * 0.45)).toFixed(1);
+
+            p.style.width = `${size.toFixed(1)}px`;
+            p.style.height = `${size.toFixed(1)}px`;
+            p.style.opacity = opacity.toFixed(2);
+            p.style.left = (Math.random() * 100).toFixed(2) + '%';
+            p.style.setProperty('--snow-sway', `${swayA}px`);
+            p.style.setProperty('--snow-sway-alt', `${swayB}px`);
+            p.style.animationDuration = `${duration.toFixed(2)}s`;
+            p.style.animationDelay = isInitialSpawn
+                ? `${(-Math.random() * duration).toFixed(2)}s`
+                : `${(Math.random() * 1.5).toFixed(2)}s`;
+
             container.appendChild(p);
-            p.onanimationend = () => { p.remove(); createParticle(container, themeId); };
+            p.onanimationend = () => {
+                p.remove();
+                createParticle(container, themeId, depth, false);
+            };
             return;
         }
         else if (themeId === 'autumn') { char = '\u{1F341}'; p.className = 'particle'; }

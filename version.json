@@ -1,6 +1,6 @@
 {
-  "version": "2.0.18",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.18/bundle.zip",
-  "checksum": "a321211dce906941fb00156016e9b696f5d328df01985c4299390ff9c5d4e4ca",
-  "notes": "Clicking pinned from the bottom of a chat now always jumps to the latest pinned message first, and tweaked the Christmas hat position!"
+  "version": "2.0.19",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.19/bundle.zip",
+  "checksum": "6f4a1022ded1cf96ee761e6431caa8eea3c324bdb7e72d73943989a880196525",
+  "notes": "Upgraded the Christmas theme with a snowy message box cap, frosty ice-crystal corners, drifting snowfall, and festive animations!"
 }

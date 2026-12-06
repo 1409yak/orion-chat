@@ -3944,14 +3944,168 @@ body.theme-christmas #theme-overlay::before {
     animation: orionWinterTopShimmer 14s ease-in-out infinite;
 }
 body.theme-christmas .input-wrapper {
+    position: relative;
+    overflow: visible !important;
     background: #19332d;
-    border: 1px solid rgba(220, 240, 234, 0.14);
+    border: 1px solid rgba(205, 235, 255, 0.24);
+    box-shadow: inset 0 1px 0 rgba(235, 248, 255, 0.22), 0 0 22px rgba(150, 215, 255, 0.08);
+    transition: border-color 0.3s ease, box-shadow 0.3s ease;
 }
 body.theme-christmas .input-wrapper:focus-within {
-    border-color: rgba(240, 201, 107, 0.45);
+    border-color: rgba(215, 242, 255, 0.44);
+    box-shadow: inset 0 1px 0 rgba(242, 250, 255, 0.34), 0 0 26px rgba(170, 225, 255, 0.16);
 }
+.christmas-composer-frost,
+.christmas-snowdrift-cap,
+.christmas-snow-puff-layer {
+    display: none;
+}
+body.theme-christmas .input-wrapper > :not(.christmas-composer-frost):not(.christmas-snowdrift-cap):not(.christmas-snow-puff-layer) {
+    position: relative;
+    z-index: 1;
+}
+body.theme-christmas .christmas-composer-frost {
+    display: block;
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.86;
+    transition: opacity 0.3s ease;
+    background:
+        radial-gradient(ellipse 25% 130% at 0% 50%, rgba(215, 240, 255, 0.24) 0%, rgba(190, 228, 252, 0.09) 48%, transparent 78%),
+        radial-gradient(ellipse 25% 130% at 100% 50%, rgba(215, 240, 255, 0.24) 0%, rgba(190, 228, 252, 0.09) 48%, transparent 78%);
+}
+body.theme-christmas .christmas-composer-frost::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='72' viewBox='0 0 180 72'%3E%3Cg stroke='rgba(225,245,255,0.42)' stroke-width='0.9' fill='none' stroke-linecap='round'%3E%3Cpath d='M0 10 L18 18 L28 11 M18 18 L14 31 M6 42 L22 36 L34 45 M22 36 L26 54 M4 62 L19 58 L29 66'/%3E%3Cpath d='M180 12 L162 20 L151 12 M162 20 L166 34 M174 44 L158 37 L146 46 M158 37 L154 55 M176 61 L160 57 L149 65'/%3E%3C/g%3E%3Cg fill='rgba(235,248,255,0.55)'%3E%3Ccircle cx='9' cy='24' r='1.1'/%3E%3Ccircle cx='30' cy='26' r='0.9'/%3E%3Ccircle cx='12' cy='50' r='1.2'/%3E%3Ccircle cx='35' cy='56' r='0.8'/%3E%3Ccircle cx='171' cy='25' r='1.1'/%3E%3Ccircle cx='150' cy='27' r='0.9'/%3E%3Ccircle cx='168' cy='51' r='1.2'/%3E%3Ccircle cx='145' cy='56' r='0.8'/%3E%3C/g%3E%3C/svg%3E");
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+    -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,0.95) 0%, transparent 23%, transparent 77%, rgba(0,0,0,0.95) 100%);
+    mask-image: linear-gradient(90deg, rgba(0,0,0,0.95) 0%, transparent 23%, transparent 77%, rgba(0,0,0,0.95) 100%);
+}
+@keyframes christmasFrostPulse {
+    0%, 100% { opacity: 0.92; }
+    50% { opacity: 1; }
+}
+body.theme-christmas .input-wrapper:focus-within .christmas-composer-frost {
+    opacity: 1;
+    animation: christmasFrostPulse 3.2s ease-in-out infinite;
+}
+
+@keyframes christmasSnowSettle {
+    0% { opacity: 0; transform: scaleY(0.2); }
+    100% { opacity: 1; transform: scaleY(1); }
+}
+@keyframes christmasSnowShimmer {
+    0%, 72% { transform: translateX(-110%); opacity: 0; }
+    80% { opacity: 0.9; }
+    92% { transform: translateX(120%); opacity: 0.85; }
+    100% { transform: translateX(120%); opacity: 0; }
+}
+body.theme-christmas .christmas-snowdrift-cap {
+    display: block;
+    position: absolute;
+    bottom: calc(100% - 2px);
+    left: 14px;
+    right: 14px;
+    height: 11px;
+    pointer-events: none;
+    z-index: 4;
+    overflow: hidden;
+    transform-origin: bottom;
+    filter: drop-shadow(0 -1px 4px rgba(190, 230, 255, 0.35));
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 18' preserveAspectRatio='none'%3E%3Cpath d='M0,18 L0,13 C18,5 38,6 58,11 C80,16 104,4 134,8 C162,12 184,15 212,9 C240,3 268,5 294,12 C320,17 346,4 378,7 C408,10 434,15 462,9 C490,3 522,6 548,12 C568,16 586,9 600,13 L600,18 Z' fill='%23cfe6f7'/%3E%3Cpath d='M0,16 C20,6 40,7 60,11 C82,15 106,3 136,7 C164,11 186,13 214,7 C242,1 270,4 296,10 C322,15 348,3 380,6 C410,9 436,13 464,7 C492,2 524,5 550,10 C570,14 586,8 600,11 L600,15 C584,12 568,17 546,13 C520,8 492,6 462,11 C434,16 408,12 378,9 C348,6 322,17 294,13 C268,7 240,5 212,11 C184,16 162,14 134,10 C104,6 80,17 58,13 C38,9 18,8 0,16 Z' fill='%23eef7ff'/%3E%3C/svg%3E");
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+}
+body.theme-christmas .christmas-snowdrift-cap.is-snow-entering {
+    animation: christmasSnowSettle 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+body.theme-christmas .christmas-snowdrift-cap::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(108deg, transparent 30%, rgba(255, 255, 255, 0.85) 50%, transparent 70%);
+    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 18' preserveAspectRatio='none'%3E%3Cpath d='M0,18 L0,13 C18,5 38,6 58,11 C80,16 104,4 134,8 C162,12 184,15 212,9 C240,3 268,5 294,12 C320,17 346,4 378,7 C408,10 434,15 462,9 C490,3 522,6 548,12 C568,16 586,9 600,13 L600,18 Z' fill='%23000'/%3E%3C/svg%3E");
+    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 18' preserveAspectRatio='none'%3E%3Cpath d='M0,18 L0,13 C18,5 38,6 58,11 C80,16 104,4 134,8 C162,12 184,15 212,9 C240,3 268,5 294,12 C320,17 346,4 378,7 C408,10 434,15 462,9 C490,3 522,6 548,12 C568,16 586,9 600,13 L600,18 Z' fill='%23000'/%3E%3C/svg%3E");
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    animation: christmasSnowShimmer 7s ease-in-out infinite;
+}
+
+body.theme-christmas .christmas-snow-puff-layer {
+    display: block;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: visible;
+    z-index: 6;
+}
+@keyframes christmasSnowPuff {
+    0% {
+        opacity: 0.95;
+        transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    }
+    100% {
+        opacity: 0;
+        transform: translate3d(var(--puff-x, 12px), var(--puff-y, -28px), 0) scale(0.3) rotate(var(--puff-rot, 120deg));
+    }
+}
+body.theme-christmas .christmas-puff-flake {
+    position: absolute;
+    top: -3px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #ffffff 0%, #dbeeff 65%, rgba(207, 230, 247, 0) 100%);
+    box-shadow: 0 0 5px rgba(210, 238, 255, 0.7);
+    pointer-events: none;
+    animation: christmasSnowPuff 0.65s cubic-bezier(0.16, 0.85, 0.32, 1) var(--puff-delay, 0ms) forwards;
+    will-change: transform, opacity;
+}
+
+@keyframes christmasSnowDrift {
+    0% { transform: translate3d(0, 0, 0); }
+    25% { transform: translate3d(var(--snow-sway, 14px), 27vh, 0); }
+    50% { transform: translate3d(var(--snow-sway-alt, -10px), 55vh, 0); }
+    75% { transform: translate3d(var(--snow-sway, 14px), 82vh, 0); }
+    100% { transform: translate3d(var(--snow-sway-alt, -8px), 112vh, 0); }
+}
+body.theme-christmas #theme-overlay .particle.christmas-snow-flake {
+    position: absolute;
+    top: -18px;
+    border-radius: 50%;
+    pointer-events: none;
+    animation-name: christmasSnowDrift;
+    animation-timing-function: linear;
+    animation-fill-mode: forwards;
+    will-change: transform;
+}
+body.theme-christmas #theme-overlay .particle.christmas-snow-flake.depth-far {
+    background: rgba(235, 246, 255, 0.85);
+}
+body.theme-christmas #theme-overlay .particle.christmas-snow-flake.depth-mid {
+    background: rgba(242, 249, 255, 0.92);
+}
+body.theme-christmas #theme-overlay .particle.christmas-snow-flake.depth-near {
+    background: rgba(248, 252, 255, 0.95);
+    filter: blur(0.9px);
+}
+
 @media (prefers-reduced-motion: reduce) {
-    body.theme-christmas #theme-overlay::before {
+    body.theme-christmas #theme-overlay::before,
+    body.theme-christmas .christmas-snowdrift-cap,
+    body.theme-christmas .christmas-snowdrift-cap::after,
+    body.theme-christmas .christmas-composer-frost,
+    body.theme-christmas .christmas-puff-flake {
         animation: none !important;
     }
     body.theme-christmas #theme-overlay .particle {
