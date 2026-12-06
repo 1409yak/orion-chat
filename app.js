@@ -717,7 +717,8 @@ window.getOrionSvg = function(name, size = 16) {
         hash: '<line x1="4" y1="9" x2="20" y2="9"></line><line x1="4" y1="15" x2="20" y2="15"></line><line x1="10" y1="3" x2="8" y2="21"></line><line x1="16" y1="3" x2="14" y2="21"></line>',
         compass: '<circle cx="12" cy="12" r="10"></circle><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"></polygon>',
         chevronLeft: '<polyline points="15 18 9 12 15 6"></polyline>',
-        download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line>'
+        download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line>',
+        hourglass: '<path d="M5 22h14"></path><path d="M5 2h14"></path><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"></path><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"></path>'
     };
     const inner = p[name] || p.sparkles;
     return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
@@ -4886,6 +4887,196 @@ function sanitizeMojibakeEmoji(str) {
     return clean;
 }
 
+const COUNTDOWN_TOKEN_REGEX = /\[countdown:(\d{4}-\d{2}-\d{2})(?:\s+(\d{2}:\d{2}))?(?:\|([^\r\n\]]{0,40}))?\]/g;
+
+function parseCountdownToken(dateStr, timeStr, rawTitle) {
+    if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+    const [y, m, d] = dateStr.split('-').map(Number);
+    if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return null;
+    if (y < 1970 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+
+    const probe = new Date(y, m - 1, d);
+    if (probe.getFullYear() !== y || probe.getMonth() !== (m - 1) || probe.getDate() !== d) {
+        return null;
+    }
+
+    const title = typeof rawTitle === 'string' ? rawTitle.trim().slice(0, 40) : '';
+
+    if (timeStr) {
+        if (!/^\d{2}:\d{2}$/.test(timeStr)) return null;
+        const [hh, mm] = timeStr.split(':').map(Number);
+        if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+            return null;
+        }
+        const target = new Date(y, m - 1, d, hh, mm, 0, 0);
+        if (Number.isNaN(target.getTime())) return null;
+        return {
+            mode: 'datetime',
+            dateStr,
+            timeStr,
+            year: y,
+            month: m,
+            day: d,
+            hour: hh,
+            minute: mm,
+            targetMs: target.getTime(),
+            title
+        };
+    }
+
+    return {
+        mode: 'date',
+        dateStr,
+        timeStr: null,
+        year: y,
+        month: m,
+        day: d,
+        targetMs: null,
+        title
+    };
+}
+
+function formatCountdownTargetBadge(parsed) {
+    if (!parsed) return '';
+    if (parsed.mode === 'datetime') {
+        const dt = new Date(parsed.targetMs);
+        const datePart = dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        const timePart = dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+        return `${datePart} · ${timePart}`;
+    }
+    const dt = new Date(parsed.year, parsed.month - 1, parsed.day);
+    return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function computeCountdownDateDiffDays(year, month, day, now = new Date()) {
+    const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    const targetUtc = Date.UTC(year, month - 1, day);
+    return Math.round((targetUtc - todayUtc) / 86400000);
+}
+
+function buildCountdownCardHtml(parsed) {
+    const displayTitle = escapeHTML(parsed.title || 'Countdown');
+    const badgeText = escapeHTML(formatCountdownTargetBadge(parsed));
+    const iconSvg = typeof window.getOrionSvg === 'function' ? window.getOrionSvg('hourglass', 15) : '';
+
+    if (parsed.mode === 'datetime') {
+        const diffMs = parsed.targetMs - Date.now();
+        const isFinished = diffMs <= 0;
+        let bodyHtml = '';
+        if (isFinished) {
+            bodyHtml = `<div class="orion-countdown-status">Time's up!</div>`;
+        } else {
+            const totalSec = Math.floor(diffMs / 1000);
+            const days = Math.floor(totalSec / 86400);
+            const hrs = Math.floor((totalSec % 86400) / 3600);
+            const min = Math.floor((totalSec % 3600) / 60);
+            const sec = totalSec % 60;
+            const pad = (n) => String(n).padStart(2, '0');
+            bodyHtml = `<div class="orion-countdown-segments"><div class="orion-countdown-seg"><span class="orion-countdown-val" data-unit="days">${pad(days)}</span><span class="orion-countdown-lbl">Days</span></div><div class="orion-countdown-seg"><span class="orion-countdown-val" data-unit="hrs">${pad(hrs)}</span><span class="orion-countdown-lbl">Hrs</span></div><div class="orion-countdown-seg"><span class="orion-countdown-val" data-unit="min">${pad(min)}</span><span class="orion-countdown-lbl">Min</span></div><div class="orion-countdown-seg"><span class="orion-countdown-val" data-unit="sec">${pad(sec)}</span><span class="orion-countdown-lbl">Sec</span></div></div>`;
+        }
+        return `<div class="orion-countdown-card${isFinished ? ' is-finished' : ''}" data-countdown-mode="datetime" data-countdown-target="${parsed.targetMs}"${isFinished ? ' data-countdown-done="1"' : ''}><div class="orion-countdown-top"><span class="orion-countdown-icon" aria-hidden="true">${iconSvg}</span><div class="orion-countdown-meta"><div class="orion-countdown-title">${displayTitle}</div><div class="orion-countdown-target-badge">${badgeText}</div></div></div><div class="orion-countdown-body">${bodyHtml}</div></div>`;
+    }
+
+    const diffDays = computeCountdownDateDiffDays(parsed.year, parsed.month, parsed.day);
+    let statusText = 'Passed';
+    let extraClass = ' is-finished';
+    if (diffDays > 1) {
+        statusText = `${diffDays} days left`;
+        extraClass = '';
+    } else if (diffDays === 1) {
+        statusText = 'Tomorrow';
+        extraClass = '';
+    } else if (diffDays === 0) {
+        statusText = 'Today!';
+        extraClass = ' is-today';
+    }
+    return `<div class="orion-countdown-card${extraClass}" data-countdown-mode="date" data-countdown-target="${parsed.dateStr}"><div class="orion-countdown-top"><span class="orion-countdown-icon" aria-hidden="true">${iconSvg}</span><div class="orion-countdown-meta"><div class="orion-countdown-title">${displayTitle}</div><div class="orion-countdown-target-badge">${badgeText}</div></div></div><div class="orion-countdown-body"><div class="orion-countdown-status">${statusText}</div></div></div>`;
+}
+
+function formatChatPreviewText(rawText) {
+    if (!rawText) return '';
+    return String(rawText).replace(COUNTDOWN_TOKEN_REGEX, (match, dateStr, timeStr, rawTitle) => {
+        const parsed = parseCountdownToken(dateStr, timeStr, rawTitle);
+        if (!parsed) return match;
+        return parsed.title ? `Countdown: ${parsed.title}` : 'Countdown';
+    });
+}
+window.formatChatPreviewText = formatChatPreviewText;
+
+function updateAllCountdownCards() {
+    const cards = document.querySelectorAll('.orion-countdown-card[data-countdown-target]');
+    if (!cards.length) return;
+    const now = new Date();
+    const nowMs = now.getTime();
+    const pad = (n) => String(n).padStart(2, '0');
+
+    cards.forEach((card) => {
+        const mode = card.dataset.countdownMode;
+        const targetRaw = card.dataset.countdownTarget;
+        if (!targetRaw) return;
+
+        if (mode === 'datetime') {
+            if (card.dataset.countdownDone === '1') return;
+            const targetMs = Number(targetRaw);
+            if (!Number.isFinite(targetMs)) return;
+            const diffMs = targetMs - nowMs;
+            if (diffMs <= 0) {
+                card.dataset.countdownDone = '1';
+                card.classList.add('is-finished');
+                const body = card.querySelector('.orion-countdown-body');
+                if (body) {
+                    body.innerHTML = `<div class="orion-countdown-status">Time's up!</div>`;
+                }
+                return;
+            }
+            const totalSec = Math.floor(diffMs / 1000);
+            const vals = {
+                days: pad(Math.floor(totalSec / 86400)),
+                hrs: pad(Math.floor((totalSec % 86400) / 3600)),
+                min: pad(Math.floor((totalSec % 3600) / 60)),
+                sec: pad(totalSec % 60)
+            };
+            Object.entries(vals).forEach(([unit, val]) => {
+                const el = card.querySelector(`.orion-countdown-val[data-unit="${unit}"]`);
+                if (el && el.textContent !== val) {
+                    el.textContent = val;
+                }
+            });
+            return;
+        }
+
+        if (mode === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(targetRaw)) {
+            const [y, m, d] = targetRaw.split('-').map(Number);
+            const diffDays = computeCountdownDateDiffDays(y, m, d, now);
+            let nextText = 'Passed';
+            let isToday = false;
+            let isFinished = true;
+            if (diffDays > 1) {
+                nextText = `${diffDays} days left`;
+                isFinished = false;
+            } else if (diffDays === 1) {
+                nextText = 'Tomorrow';
+                isFinished = false;
+            } else if (diffDays === 0) {
+                nextText = 'Today!';
+                isToday = true;
+                isFinished = false;
+            }
+            card.classList.toggle('is-today', isToday);
+            card.classList.toggle('is-finished', isFinished);
+            const statusEl = card.querySelector('.orion-countdown-status');
+            if (statusEl && statusEl.textContent !== nextText) {
+                statusEl.textContent = nextText;
+            }
+        }
+    });
+}
+
+function initGlobalCountdownTicker() {
+    if (window._orionCountdownTickerId) return;
+    window._orionCountdownTickerId = setInterval(updateAllCountdownCards, 1000);
+}
+
 // Helper to detect links and YouTube IDs
 function linkifyAndEmbed(rawText) {
     if (!rawText) return { html: "", youtubeId: null, tiktokId: null, tiktokShort: false, instagramId: null, imageUrls: [], joinChatIds: [] };
@@ -4894,6 +5085,16 @@ function linkifyAndEmbed(rawText) {
     if (text && text.startsWith('data:image/')) {
         return { html: "", youtubeId: null, tiktokId: null, tiktokShort: false, instagramId: null, imageUrls: [text], joinChatIds: [] };
     }
+
+    const countdownCards = [];
+    const countdownNonce = Math.random().toString(36).slice(2, 8);
+    text = text.replace(COUNTDOWN_TOKEN_REGEX, (match, dateStr, timeStr, rawTitle) => {
+        const parsed = parseCountdownToken(dateStr, timeStr, rawTitle);
+        if (!parsed) return match;
+        const idx = countdownCards.length;
+        countdownCards.push(buildCountdownCardHtml(parsed));
+        return `ORIONCDTOKEN${countdownNonce}N${idx}END`;
+    });
 
     let escaped = escapeHTML(text);
     // More robust URL regex that avoids capturing trailing punctuation
@@ -4956,6 +5157,11 @@ function linkifyAndEmbed(rawText) {
     html = html.replace(/\[UPDATE_VERSION:([0-9\.]+)\]/g, (match, version) => {
         return `<div class="channel-update-card"><span class="update-badge">v${version} Available</span><button type="button" class="channel-install-btn" onclick="window.triggerOtaUpdate('${version}')">⚡ Install Update & Reload</button></div>`;
     });
+
+    if (countdownCards.length > 0) {
+        const restoreRegex = new RegExp(`ORIONCDTOKEN${countdownNonce}N(\\d+)END`, 'g');
+        html = html.replace(restoreRegex, (_, idxStr) => countdownCards[Number(idxStr)] || '');
+    }
 
     return { html: html.trim(), youtubeId, tiktokId, tiktokShort, instagramId, imageUrls, joinChatIds };
 }
@@ -5271,7 +5477,7 @@ async function replyToMessage(messageId, text, senderName) {
     const previewTitle = document.getElementById('reply-info-title');
 
     previewTitle.innerText = `Replying to ${senderName}`;
-    previewText.innerText = text.startsWith('data:image/') ? "Image" : text;
+    previewText.innerText = text.startsWith('data:image/') ? "Image" : formatChatPreviewText(text);
     previewBar.style.display = 'flex';
     window.positionReplyPreview();
     const msgInputEl = document.getElementById('message-input');
@@ -6810,7 +7016,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.13';
+const CURRENT_APP_VERSION = '2.0.14';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -6854,7 +7060,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.13';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.14';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -8025,6 +8231,16 @@ window.addEventListener('keydown', (e) => {
         const mentionDropdown = document.getElementById('mention-dropdown');
         if (mentionDropdown && mentionDropdown.style.display !== 'none' && isElementVisible(mentionDropdown)) {
             mentionDropdown.style.display = 'none';
+            closedPopup = true;
+        }
+
+        const countdownPopover = document.getElementById('countdown-picker-popover');
+        if (countdownPopover && countdownPopover.style.display !== 'none' && isElementVisible(countdownPopover)) {
+            if (typeof window.closeCountdownPickerPopover === 'function') {
+                window.closeCountdownPickerPopover();
+            } else {
+                countdownPopover.style.display = 'none';
+            }
             closedPopup = true;
         }
 
@@ -9641,7 +9857,7 @@ async function renderChatLink(chatId, data, myUid) {
                     <strong>${escapeHTML(displayTitle)}</strong>
                     ${timePreview ? `<span class="chat-item-time">${timePreview}</span>` : ''}
                 </div>
-                <small style="opacity:0.5">${escapeHTML(data.last_message || '')}</small>
+                <small style="opacity:0.5">${escapeHTML(formatChatPreviewText(data.last_message || ''))}</small>
             </div>
             ${indicator}
         `;
@@ -11923,7 +12139,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         const quote = document.createElement('div');
         quote.className = 'reply-quote';
 
-        const displayReplyText = msg.reply_to.text.startsWith('data:image/') ? "Image" : msg.reply_to.text;
+        const displayReplyText = msg.reply_to.text.startsWith('data:image/') ? "Image" : formatChatPreviewText(msg.reply_to.text);
         const replyLimit = 35;
         const truncatedText = displayReplyText.length > replyLimit
             ? displayReplyText.substring(0, replyLimit) + "..."
@@ -13938,7 +14154,7 @@ function updateMessageAvatarsForUser(targetUid, newPfp) {
     });
 }
 
-async function sendMessage() {
+async function sendMessage(eventOrUnused = null, options = null) {
     // Clear typing status immediately on send
     updateTypingStatus(false);
     if (typingTimeout) {
@@ -13947,6 +14163,7 @@ async function sendMessage() {
         updateTypingStatus(false);
     }
 
+    const hasOverrideText = Boolean(options && typeof options.overrideText === 'string');
     const input = document.getElementById('message-input');
     const myUid = auth.currentUser?.uid;
     if (!myUid) return;
@@ -13966,7 +14183,7 @@ async function sendMessage() {
     let stickerToSend = null;
     let stickerPackIdToSend = null;
     let stickerUrlToSend = null;
-    if (currentStickerPickerMessageId) {
+    if (!hasOverrideText && currentStickerPickerMessageId) {
         stickerToSend = currentStickerPickerMessageId;
         stickerPackIdToSend = currentStickerPickerPackId || findPackByStickerId(stickerToSend)?.id || null;
         const cachedMeta = window.stickersCache.get(stickerToSend);
@@ -13976,8 +14193,8 @@ async function sendMessage() {
         currentStickerPickerUrl = null;
     }
 
-    const txt = input ? input.value.trim() : '';
-    const hasStaged = Array.isArray(stagedAttachments) && stagedAttachments.length > 0;
+    const txt = hasOverrideText ? options.overrideText.trim() : (input ? input.value.trim() : '');
+    const hasStaged = !hasOverrideText && Array.isArray(stagedAttachments) && stagedAttachments.length > 0;
 
     // --- Anti-spam detection ---
     let isSpamDetected = false;
@@ -14075,7 +14292,7 @@ async function sendMessage() {
     }
 
     // Check if we are editing an existing message
-    if (currentEditingMessage && !stickerToSend) {
+    if (!hasOverrideText && currentEditingMessage && !stickerToSend) {
         try {
             await update(ref(db, `messages/${currentChatId}/${currentEditingMessage}`), {
                 text: txt,
@@ -14160,12 +14377,14 @@ async function sendMessage() {
     }
 
     // 2. Immediately clear input, reply bar, pickers, and scroll to bottom
-    if (input) {
+    if (!hasOverrideText && input) {
         input.value = '';
         if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
     }
-    updateInputButtons();
-    if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('send');
+    if (!hasOverrideText) {
+        updateInputButtons();
+        if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('send');
+    }
     exitReplyMode();
     const emojiPickerEl = document.getElementById('emoji-picker');
     if (emojiPickerEl) emojiPickerEl.style.display = 'none';
@@ -14202,13 +14421,14 @@ async function sendMessage() {
 
         // Update chat summary, unread/mention counts, and push notifications in background
         const formatted = linkifyAndEmbed(txt);
-        let lastMsg = stickerToSend ? "[Sticker]" : txt;
+        const previewTxt = formatChatPreviewText(txt);
+        let lastMsg = stickerToSend ? "[Sticker]" : previewTxt;
         if (formatted.imageUrls.length > 0 && !formatted.html) {
             lastMsg = "[Image]";
         } else if (formatted.joinChatIds.length > 0 && !formatted.html) {
             lastMsg = "[Group Invite]";
         } else if (!stickerToSend) {
-            lastMsg = txt.length > 100 ? txt.substring(0, 97) + "..." : txt;
+            lastMsg = previewTxt.length > 100 ? previewTxt.substring(0, 97) + "..." : previewTxt;
         }
 
         const metaUpdates = {};
@@ -14436,6 +14656,7 @@ document.addEventListener('click', (e) => {
                 plusMenu.style.display = 'flex';
                 const ep = document.getElementById('emoji-picker');
                 if (ep) ep.style.display = 'none';
+                if (typeof window.closeCountdownPickerPopover === 'function') window.closeCountdownPickerPopover();
                 activeReactionMessageId = null;
             } else {
                 plusMenu.style.display = 'none';
@@ -14493,6 +14714,17 @@ document.addEventListener('click', (e) => {
         }
         const gamesModal = document.getElementById('games-library-modal');
         if (gamesModal) gamesModal.style.display = 'flex';
+        return;
+    }
+
+    if (e.target.closest('#countdown-option-btn')) {
+        if (plusMenu) {
+            plusMenu.style.display = 'none';
+            plusMenu.classList.add('hidden');
+        }
+        if (typeof window.toggleCountdownPickerPopover === 'function') {
+            window.toggleCountdownPickerPopover(true);
+        }
         return;
     }
 
@@ -19771,6 +20003,7 @@ if (emojiBtn && emojiPicker) {
         if (emojiPicker.style.display === 'none') {
             const pm = document.getElementById('plus-menu');
             if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
+            if (typeof window.closeCountdownPickerPopover === 'function') window.closeCountdownPickerPopover();
             await renderEmojiPicker();
             emojiPicker.style.display = 'flex';
         } else {
@@ -20226,9 +20459,157 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
     document.getElementById('o2-action-camera')?.addEventListener('click', () => {
         if (typeof triggerCameraCapture === 'function') triggerCameraCapture();
     });
-    document.getElementById('o2-action-stickers')?.addEventListener('click', () => {
-        if (typeof openStickerPicker === 'function') openStickerPicker();
-    });
+    (function setupComposerCountdownPicker() {
+        const triggerBtn = document.getElementById('composer-countdown-btn');
+        const popover = document.getElementById('countdown-picker-popover');
+        const closeBtn = document.getElementById('countdown-picker-close');
+        const titleInput = document.getElementById('countdown-title-input');
+        const dateOnlyBtn = document.getElementById('countdown-mode-date');
+        const dateTimeBtn = document.getElementById('countdown-mode-datetime');
+        const dateInput = document.getElementById('countdown-date-input');
+        const timeField = document.getElementById('countdown-time-field');
+        const timeInput = document.getElementById('countdown-time-input');
+        const insertBtn = document.getElementById('countdown-insert-btn');
+        const sendCountdownBtn = document.getElementById('countdown-send-btn');
+
+        let activeMode = 'datetime';
+
+        function formatLocalDateInput(d) {
+            const y = d.getFullYear();
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${y}-${m}-${day}`;
+        }
+
+        function setCountdownMode(mode) {
+            activeMode = mode === 'date' ? 'date' : 'datetime';
+            if (dateOnlyBtn) {
+                dateOnlyBtn.classList.toggle('active', activeMode === 'date');
+                dateOnlyBtn.setAttribute('aria-pressed', activeMode === 'date' ? 'true' : 'false');
+            }
+            if (dateTimeBtn) {
+                dateTimeBtn.classList.toggle('active', activeMode === 'datetime');
+                dateTimeBtn.setAttribute('aria-pressed', activeMode === 'datetime' ? 'true' : 'false');
+            }
+            if (timeField) {
+                timeField.style.display = activeMode === 'datetime' ? 'flex' : 'none';
+            }
+        }
+
+        function resetCountdownDefaults() {
+            const now = new Date();
+            const nextHour = new Date(now.getTime() + 60 * 60 * 1000);
+            nextHour.setMinutes(0, 0, 0);
+            if (titleInput) titleInput.value = '';
+            if (dateInput) dateInput.value = formatLocalDateInput(nextHour);
+            if (timeInput) {
+                timeInput.value = `${String(nextHour.getHours()).padStart(2, '0')}:00`;
+            }
+            setCountdownMode('datetime');
+        }
+
+        function closeCountdownPickerPopover() {
+            if (popover) popover.style.display = 'none';
+            if (triggerBtn) triggerBtn.classList.remove('is-active');
+        }
+
+        function openCountdownPickerPopover(forceReset = true) {
+            if (!popover) return;
+            const ep = document.getElementById('emoji-picker');
+            if (ep) ep.style.display = 'none';
+            const pm = document.getElementById('plus-menu');
+            if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
+            activeReactionMessageId = null;
+
+            if (forceReset || !dateInput?.value) {
+                resetCountdownDefaults();
+            }
+            popover.style.display = 'flex';
+            if (triggerBtn) triggerBtn.classList.add('is-active');
+        }
+
+        function toggleCountdownPickerPopover(forceOpen = null) {
+            if (!popover) return;
+            const isOpen = popover.style.display !== 'none' && getComputedStyle(popover).display !== 'none';
+            const shouldOpen = forceOpen === null ? !isOpen : Boolean(forceOpen);
+            if (shouldOpen) {
+                openCountdownPickerPopover(true);
+            } else {
+                closeCountdownPickerPopover();
+            }
+        }
+
+        window.closeCountdownPickerPopover = closeCountdownPickerPopover;
+        window.toggleCountdownPickerPopover = toggleCountdownPickerPopover;
+
+        function buildCountdownTokenFromPicker() {
+            const dateVal = dateInput ? String(dateInput.value || '').trim() : '';
+            const timeVal = timeInput ? String(timeInput.value || '').trim() : '';
+            const rawTitle = titleInput ? String(titleInput.value || '').replace(/[\r\n\]|]+/g, ' ').trim().slice(0, 40) : '';
+            const parsed = parseCountdownToken(dateVal, activeMode === 'datetime' ? timeVal : null, rawTitle);
+            if (!parsed) {
+                if (typeof showNotification === 'function') {
+                    showNotification(activeMode === 'datetime' ? 'Please choose a valid date and time.' : 'Please choose a valid date.', 'info');
+                }
+                return null;
+            }
+            const titleSuffix = parsed.title ? `|${parsed.title}` : '';
+            return activeMode === 'datetime'
+                ? `[countdown:${parsed.dateStr} ${parsed.timeStr}${titleSuffix}]`
+                : `[countdown:${parsed.dateStr}${titleSuffix}]`;
+        }
+
+        triggerBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleCountdownPickerPopover();
+        });
+        closeBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closeCountdownPickerPopover();
+        });
+        dateOnlyBtn?.addEventListener('click', () => setCountdownMode('date'));
+        dateTimeBtn?.addEventListener('click', () => setCountdownMode('datetime'));
+
+        insertBtn?.addEventListener('click', () => {
+            const token = buildCountdownTokenFromPicker();
+            if (!token) return;
+            const input = document.getElementById('message-input');
+            if (input) {
+                const val = input.value || '';
+                const start = typeof input.selectionStart === 'number' ? input.selectionStart : val.length;
+                const end = typeof input.selectionEnd === 'number' ? input.selectionEnd : val.length;
+                input.value = val.slice(0, start) + token + val.slice(end);
+                const nextPos = start + token.length;
+                try { input.setSelectionRange(nextPos, nextPos); } catch (_) {}
+                if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+                if (typeof updateInputButtons === 'function') updateInputButtons();
+                if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('input');
+                input.focus();
+            }
+            closeCountdownPickerPopover();
+        });
+
+        sendCountdownBtn?.addEventListener('click', async () => {
+            const token = buildCountdownTokenFromPicker();
+            if (!token) return;
+            if (!currentChatId || !auth?.currentUser) {
+                if (typeof showNotification === 'function') showNotification('Please select a chat first', 'info');
+                return;
+            }
+            closeCountdownPickerPopover();
+            await sendMessage(null, { overrideText: token });
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!popover || popover.style.display === 'none') return;
+            if (e.target.closest('#countdown-picker-popover') || e.target.closest('#composer-countdown-btn') || e.target.closest('#countdown-option-btn')) {
+                return;
+            }
+            closeCountdownPickerPopover();
+        });
+
+        initGlobalCountdownTicker();
+    })();
     document.getElementById('o2-action-emoji')?.addEventListener('click', async (e) => {
         e.stopPropagation();
         const picker = document.getElementById('emoji-picker');
@@ -20237,6 +20618,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         if (picker.style.display === 'none' || !picker.style.display) {
             const pm = document.getElementById('plus-menu');
             if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
+            if (typeof window.closeCountdownPickerPopover === 'function') window.closeCountdownPickerPopover();
             await renderEmojiPicker();
             picker.style.display = 'flex';
         } else {

@@ -2652,3 +2652,110 @@ body.orion-beta .join-card-embed {
     padding: 12px 14px !important;
     width: min(360px, 100%) !important;
 }
+
+/* Orion 2.0 Countdown Picker & Live Card */
+body.orion-beta #composer-countdown-btn.is-active {
+    background: color-mix(in srgb, var(--o2-accent) 18%, var(--o2-bg-hover));
+    color: var(--o2-accent);
+}
+
+body.orion-beta .countdown-picker-popover {
+    background: color-mix(in srgb, var(--o2-bg-elevated) 92%, rgba(12, 14, 24, 0.72));
+    border: 1px solid var(--o2-border-strong);
+    color: var(--o2-text);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+}
+
+body.orion-beta .countdown-picker-close-btn {
+    color: var(--o2-text-muted);
+}
+
+body.orion-beta .countdown-picker-close-btn:hover {
+    background: var(--o2-bg-hover);
+    color: var(--o2-text);
+}
+
+body.orion-beta .countdown-picker-field input[type="text"],
+body.orion-beta .countdown-picker-label input[type="date"],
+body.orion-beta .countdown-picker-label input[type="time"] {
+    background: rgba(255, 255, 255, 0.045);
+    border-color: var(--o2-border-strong);
+    color: var(--o2-text);
+}
+
+body.orion-beta .countdown-picker-label {
+    color: var(--o2-text-muted);
+}
+
+body.orion-beta .countdown-mode-switch {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: var(--o2-border);
+}
+
+body.orion-beta .countdown-mode-btn {
+    color: var(--o2-text-muted);
+}
+
+body.orion-beta .countdown-mode-btn.active {
+    background: var(--o2-accent);
+    color: #fff;
+}
+
+body.orion-beta .orion-countdown-card {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: var(--o2-text);
+}
+
+body.orion-beta .orion-countdown-icon {
+    background: color-mix(in srgb, var(--o2-accent) 18%, rgba(255, 255, 255, 0.04));
+    border-color: color-mix(in srgb, var(--o2-accent) 36%, var(--o2-border));
+    color: color-mix(in srgb, var(--o2-accent) 82%, var(--o2-text));
+}
+
+body.orion-beta .orion-countdown-title {
+    color: var(--o2-text);
+}
+
+body.orion-beta .orion-countdown-target-badge,
+body.orion-beta .orion-countdown-lbl {
+    color: var(--o2-text-muted);
+}
+
+body.orion-beta .orion-countdown-val,
+body.orion-beta .orion-countdown-status {
+    color: var(--o2-text);
+}
+
+body.orion-beta .orion-countdown-card.is-today .orion-countdown-status {
+    background: color-mix(in srgb, var(--o2-accent) 22%, rgba(255, 255, 255, 0.04));
+    border-color: color-mix(in srgb, var(--o2-accent) 58%, var(--o2-border-strong));
+    color: color-mix(in srgb, var(--o2-accent) 84%, #ffffff);
+}
+
+body.orion-beta.theme-christmas .countdown-picker-popover {
+    background: rgba(20, 42, 37, 0.94);
+    border-color: rgba(220, 240, 234, 0.22);
+}
+
+body.orion-beta.theme-christmas .countdown-mode-btn.active {
+    background: #e03e4f;
+}
+
+body.orion-beta.theme-christmas .orion-countdown-card {
+    border-color: rgba(240, 201, 107, 0.22);
+}
+
+body.orion-beta.theme-christmas .orion-countdown-icon {
+    background: rgba(240, 201, 107, 0.14);
+    border-color: rgba(240, 201, 107, 0.36);
+    color: #f0c96b;
+}
+
+body.orion-beta.theme-christmas .orion-countdown-card.is-today .orion-countdown-status {
+    background: rgba(224, 62, 79, 0.22);
+    border-color: rgba(240, 201, 107, 0.48);
+    color: #f0c96b;
+}

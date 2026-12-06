@@ -1,6 +1,6 @@
 {
-  "version": "2.0.13",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.13/bundle.zip",
-  "checksum": "90b97c6a83acd80e60e1ab465feeb642deb623d52331cd70bcc85ff3bb447051",
-  "notes": "Fixed a CORS error when uploading screenshots and photos while keeping live upload progress bars for larger files!"
+  "version": "2.0.14",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.14/bundle.zip",
+  "checksum": "df698849357a9842add21414d2961e6b674ee4c79f052b744c2f9cb79b558699",
+  "notes": "Added live Countdowns to chats (date only or date & time) and cleaned up the composer toolbar!"
 }

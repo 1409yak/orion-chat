@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Chat Countdown Feature & Composer Cleanup (v2.0.14):* Removed the redundant Stickers button from the chat composer toolbar and replaced it with a Countdown picker button. Added `[countdown:YYYY-MM-DD]` and `[countdown:YYYY-MM-DD HH:MM]` (with optional `|Title`) message formatting, live ticking Date & Time cards, calendar-based Date Only cards, a single shared 1-second ticker, and clean sidebar previews.
+
 - *Fixed Apps Script Upload CORS Preflight Error (v2.0.13):* Replaced `XMLHttpRequest` (`xhr.upload.onprogress`) on `script.google.com` calls with preflight-free `text/plain` `fetch` requests because `xhr.upload` listeners force CORS `OPTIONS` preflight requests that Google Apps Script rejects. Lowered the direct Google Drive Resumable Upload threshold to 2 MB so all larger files still stream with live byte-by-byte percentages directly to `googleapis.com`.
 
 - *Staged Attachment Previews with Captions & Universal Upload Progress (v2.0.12):* Added a staged `#composer-attachment-tray` above `#message-input` for selected, pasted, and dropped images, videos, and files so users can preview/remove attachments and send them with a text caption in one message. Switched standard and chunked Drive uploads to `XMLHttpRequest` `upload.onprogress` so every file upload displays live percentage and a progress bar.
