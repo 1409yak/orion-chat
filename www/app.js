@@ -5003,27 +5003,72 @@ function formatChatPreviewText(rawText) {
 }
 window.formatChatPreviewText = formatChatPreviewText;
 
+function formatCountdownCompactStatus(parsed, now = new Date()) {
+    if (!parsed) return { text: '', isToday: false, isFinished: false };
+    const pad = (n) => String(n).padStart(2, '0');
+    if (parsed.mode === 'datetime') {
+        const diffMs = parsed.targetMs - now.getTime();
+        if (diffMs <= 0) {
+            return { text: "Time's up!", isToday: false, isFinished: true };
+        }
+        const totalSec = Math.floor(diffMs / 1000);
+        const days = Math.floor(totalSec / 86400);
+        const hrs = Math.floor((totalSec % 86400) / 3600);
+        const min = Math.floor((totalSec % 3600) / 60);
+        const sec = totalSec % 60;
+        return {
+            text: `${days}d ${pad(hrs)}h ${pad(min)}m ${pad(sec)}s`,
+            isToday: false,
+            isFinished: false
+        };
+    }
+    const diffDays = computeCountdownDateDiffDays(parsed.year, parsed.month, parsed.day, now);
+    if (diffDays > 1) return { text: `${diffDays} days left`, isToday: false, isFinished: false };
+    if (diffDays === 1) return { text: 'Tomorrow', isToday: false, isFinished: false };
+    if (diffDays === 0) return { text: 'Today!', isToday: true, isFinished: false };
+    return { text: 'Passed', isToday: false, isFinished: true };
+}
+
 function updateAllCountdownCards() {
-    const cards = document.querySelectorAll('.orion-countdown-card[data-countdown-target]');
-    if (!cards.length) return;
+    const targets = document.querySelectorAll('[data-countdown-target]');
+    if (!targets.length) return;
     const now = new Date();
     const nowMs = now.getTime();
     const pad = (n) => String(n).padStart(2, '0');
 
-    cards.forEach((card) => {
-        const mode = card.dataset.countdownMode;
-        const targetRaw = card.dataset.countdownTarget;
+    targets.forEach((el) => {
+        const mode = el.dataset.countdownMode;
+        const targetRaw = el.dataset.countdownTarget;
         if (!targetRaw) return;
+        const isCompact = el.dataset.countdownCompact === '1';
 
         if (mode === 'datetime') {
-            if (card.dataset.countdownDone === '1') return;
+            if (el.dataset.countdownDone === '1') return;
             const targetMs = Number(targetRaw);
             if (!Number.isFinite(targetMs)) return;
             const diffMs = targetMs - nowMs;
+
+            if (isCompact) {
+                if (diffMs <= 0) {
+                    el.dataset.countdownDone = '1';
+                    el.classList.add('is-finished');
+                    if (el.textContent !== "Time's up!") el.textContent = "Time's up!";
+                } else {
+                    const totalSec = Math.floor(diffMs / 1000);
+                    const days = Math.floor(totalSec / 86400);
+                    const hrs = Math.floor((totalSec % 86400) / 3600);
+                    const min = Math.floor((totalSec % 3600) / 60);
+                    const sec = totalSec % 60;
+                    const nextText = `${days}d ${pad(hrs)}h ${pad(min)}m ${pad(sec)}s`;
+                    if (el.textContent !== nextText) el.textContent = nextText;
+                }
+                return;
+            }
+
             if (diffMs <= 0) {
-                card.dataset.countdownDone = '1';
-                card.classList.add('is-finished');
-                const body = card.querySelector('.orion-countdown-body');
+                el.dataset.countdownDone = '1';
+                el.classList.add('is-finished');
+                const body = el.querySelector('.orion-countdown-body');
                 if (body) {
                     body.innerHTML = `<div class="orion-countdown-status">Time's up!</div>`;
                 }
@@ -5037,9 +5082,9 @@ function updateAllCountdownCards() {
                 sec: pad(totalSec % 60)
             };
             Object.entries(vals).forEach(([unit, val]) => {
-                const el = card.querySelector(`.orion-countdown-val[data-unit="${unit}"]`);
-                if (el && el.textContent !== val) {
-                    el.textContent = val;
+                const unitEl = el.querySelector(`.orion-countdown-val[data-unit="${unit}"]`);
+                if (unitEl && unitEl.textContent !== val) {
+                    unitEl.textContent = val;
                 }
             });
             return;
@@ -5062,11 +5107,15 @@ function updateAllCountdownCards() {
                 isToday = true;
                 isFinished = false;
             }
-            card.classList.toggle('is-today', isToday);
-            card.classList.toggle('is-finished', isFinished);
-            const statusEl = card.querySelector('.orion-countdown-status');
-            if (statusEl && statusEl.textContent !== nextText) {
-                statusEl.textContent = nextText;
+            el.classList.toggle('is-today', isToday);
+            el.classList.toggle('is-finished', isFinished);
+            if (isCompact) {
+                if (el.textContent !== nextText) el.textContent = nextText;
+            } else {
+                const statusEl = el.querySelector('.orion-countdown-status');
+                if (statusEl && statusEl.textContent !== nextText) {
+                    statusEl.textContent = nextText;
+                }
             }
         }
     });
@@ -5700,6 +5749,30 @@ function extractPinnedMessagePreview(msgData) {
     return 'Attachment';
 }
 
+function extractFirstPinnedCountdown(msgData) {
+    if (!msgData || typeof msgData.text !== 'string') return null;
+    const regex = new RegExp(COUNTDOWN_TOKEN_REGEX.source, 'g');
+    let m;
+    while ((m = regex.exec(msgData.text)) !== null) {
+        const parsed = parseCountdownToken(m[1], m[2], m[3]);
+        if (parsed) return parsed;
+    }
+    return null;
+}
+
+function buildPinnedCountdownBannerHtml(parsed) {
+    if (!parsed) return '';
+    const state = formatCountdownCompactStatus(parsed);
+    const targetVal = parsed.mode === 'datetime' ? String(parsed.targetMs) : parsed.dateStr;
+    const extraCls = `${state.isToday ? ' is-today' : ''}${state.isFinished ? ' is-finished' : ''}`;
+    const doneAttr = (parsed.mode === 'datetime' && state.isFinished) ? ' data-countdown-done="1"' : '';
+    const pillHtml = `<span class="pinned-countdown-pill${extraCls}" data-countdown-mode="${parsed.mode}" data-countdown-target="${escapeHTML(targetVal)}" data-countdown-compact="1"${doneAttr}>${escapeHTML(state.text)}</span>`;
+    if (parsed.title) {
+        return `<span class="pinned-countdown-wrap"><span class="pinned-countdown-title">${escapeHTML(parsed.title)}</span><span class="pinned-countdown-sep" aria-hidden="true"> · </span>${pillHtml}</span>`;
+    }
+    return `<span class="pinned-countdown-wrap">${pillHtml}</span>`;
+}
+
 function sortActivePinnedListNewestFirst(list) {
     if (!Array.isArray(list)) return list;
     return list.sort((a, b) => {
@@ -5914,6 +5987,10 @@ function renderActivePinnedBannerItem() {
         ? `<span class="pinned-banner-counter">${displayIndex + 1} / ${totalPins}</span>`
         : '';
 
+    const previewHtml = (activePin.countdownInfo && !activePin.deletedOrMissing)
+        ? buildPinnedCountdownBannerHtml(activePin.countdownInfo)
+        : escapeHTML(activePin.previewText || '');
+
     banner.style.display = 'flex';
     pinsContainer.innerHTML = `
         <div class="pinned-item" data-pin-msg-id="${escapeHTML(activePin.msgId)}">
@@ -5925,12 +6002,14 @@ function renderActivePinnedBannerItem() {
                         ${senderText ? `<span class="pinned-banner-from">· ${senderText}</span>` : ''}
                         ${counterHtml}
                     </div>
-                    <div class="pinned-banner-preview">${escapeHTML(activePin.previewText || '')}</div>
+                    <div class="pinned-banner-preview">${previewHtml}</div>
                 </div>
             </div>
             <button type="button" class="glass-btn-secondary unpin-dynamic-btn" style="display: ${hasPerms ? 'inline-flex' : 'none'}; padding: 4px 9px; font-size: 10.5px;">Unpin</button>
         </div>
     `;
+
+    updateAllCountdownCards();
 
     const unpinBtn = pinsContainer.querySelector('.unpin-dynamic-btn');
     if (unpinBtn) {
@@ -6014,6 +6093,7 @@ function updatePinnedMessageBanner(chatData, expectedChatId = currentChatId) {
             timestamp: Number(cachedPinData?.timestamp || 0),
             senderName: cachedPinData ? resolvePinnedSenderName(cachedPinData) : '',
             previewText: cachedPinData ? extractPinnedMessagePreview(cachedPinData) : 'Loading pinned message...',
+            countdownInfo: cachedPinData ? extractFirstPinnedCountdown(cachedPinData) : null,
             deletedOrMissing: false
         };
     });
@@ -6054,6 +6134,7 @@ function updatePinnedMessageBanner(chatData, expectedChatId = currentChatId) {
                 pinItem.timestamp = Number(mData?.timestamp || 0);
                 pinItem.senderName = resolvePinnedSenderName(mData);
                 pinItem.previewText = extractPinnedMessagePreview(mData);
+                pinItem.countdownInfo = extractFirstPinnedCountdown(mData);
                 pinItem.deletedOrMissing = false;
 
                 const sUid = mData?.sender_id || mData?.senderId || mData?.sender || mData?.uid || '';
@@ -6062,6 +6143,7 @@ function updatePinnedMessageBanner(chatData, expectedChatId = currentChatId) {
                 pinItem.deletedOrMissing = true;
                 pinItem.senderName = '';
                 pinItem.previewText = 'Original message deleted or expired';
+                pinItem.countdownInfo = null;
             }
 
             sortActivePinnedListNewestFirst(activePinnedList);
@@ -6075,6 +6157,7 @@ function updatePinnedMessageBanner(chatData, expectedChatId = currentChatId) {
             pinItem.deletedOrMissing = true;
             pinItem.senderName = '';
             pinItem.previewText = 'Original message deleted or expired';
+            pinItem.countdownInfo = null;
             renderActivePinnedBannerItem();
         });
     });
@@ -6111,7 +6194,7 @@ function attachTouchQuickActionsToggle(bubble, wrap) {
     bubble.addEventListener('click', (e) => {
         if (!window.matchMedia || !window.matchMedia('(hover: none), (pointer: coarse)').matches) return;
         if (suppressSwipeClick) return;
-        if (e.target.closest('a, button, input, select, textarea, .chat-embedded-image, .image-embed-wrapper, .reply-quote, .reaction-tag, .reaction-emoji, .expand-reactions-btn, .msg-quick-actions, .poll-option')) return;
+        if (e.target.closest('a, button, input, select, textarea, .chat-embedded-image, .image-embed-wrapper, .reply-quote, .reaction-tag, .reaction-pill, .reaction-emoji, .expand-reactions-btn, .msg-reactions-bar, .msg-quick-actions, .poll-option')) return;
         const wasOpen = wrap.classList.contains('msg-actions-open');
         window.closeTouchMessageActions(wasOpen ? null : wrap);
         wrap.classList.toggle('msg-actions-open', !wasOpen);
@@ -6134,7 +6217,7 @@ document.addEventListener('touchstart', (e) => {
 
     // Do not swipe system messages or when touching interactive controls
     if (msgBubble.closest('.system-msg')) return;
-    if (e.target.closest('button, a, input, select, textarea, .msg-quick-actions, .reaction-emoji, .expand-reactions-btn, .image-embed-wrapper, .chat-embedded-image')) return;
+    if (e.target.closest('button, a, input, select, textarea, .msg-quick-actions, .msg-reactions-bar, .reaction-emoji, .expand-reactions-btn, .image-embed-wrapper, .chat-embedded-image')) return;
 
     activeSwipeMessage = msgBubble;
     swipeStartX = e.touches[0].clientX;
@@ -7210,7 +7293,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.16';
+const CURRENT_APP_VERSION = '2.0.17';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -7254,7 +7337,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.16';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.17';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -11953,18 +12036,23 @@ function buildReactionsBar(messageId) {
         span.innerText = emoji;
         span.onclick = (e) => {
             e.stopPropagation();
+            if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
             toggleReaction(messageId, emoji);
         };
         reactionsBar.appendChild(span);
     });
 
     const expandBtn = document.createElement('button');
+    expandBtn.type = 'button';
     expandBtn.className = 'expand-reactions-btn';
-    expandBtn.innerHTML = '&#x203A;';
+    expandBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
     expandBtn.title = "More reactions";
+    expandBtn.setAttribute('aria-label', 'More reactions');
     expandBtn.onclick = async (e) => {
         e.stopPropagation();
+        if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
         const picker = document.getElementById('emoji-picker');
+        if (!picker) return;
         const isSameMessage = activeReactionMessageId === messageId;
         const isOpen = picker && picker.style.display !== 'none' && window.getComputedStyle(picker).display !== 'none';
 
@@ -11973,6 +12061,7 @@ function buildReactionsBar(messageId) {
         if (!isOpen || !isSameMessage) {
             const pm = document.getElementById('plus-menu');
             if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
+            if (typeof window.closeCountdownPickerPopover === 'function') window.closeCountdownPickerPopover();
             await renderEmojiPicker();
             picker.style.display = 'flex';
             picker.scrollTop = 0;
@@ -19368,6 +19457,7 @@ function buildPackStickerSendCard(sticker, pack) {
             const targetMsgId = activeReactionMessageId;
             activeReactionMessageId = null;
             if (emojiPicker) emojiPicker.style.display = 'none';
+            if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
             toggleReaction(targetMsgId, `stk_${sticker.id}`);
             return;
         }
@@ -20023,6 +20113,7 @@ async function renderEmojiPicker() {
                 if (activeReactionMessageId) {
                     toggleReaction(activeReactionMessageId, emoji);
                     activeReactionMessageId = null;
+                    if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
                 } else {
                     const input = document.getElementById('message-input');
                     input.value += emoji;
@@ -20091,6 +20182,7 @@ function buildInlineStickerCard(meta, usageCount, ownerCount) {
             const targetMsgId = activeReactionMessageId;
             activeReactionMessageId = null;
             if (emojiPicker) emojiPicker.style.display = 'none';
+            if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
             toggleReaction(targetMsgId, `stk_${meta.stickerId}`);
             return;
         }

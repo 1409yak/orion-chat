@@ -1,6 +1,6 @@
 {
-  "version": "2.0.16",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.16/bundle.zip",
-  "checksum": "fa08f7cbfd00328eb247230d7bb76dd648010b5d2be02fdc7b2dac50bea7ffed",
-  "notes": "Made sticker packs much bigger and easier to browse on PC, and slightly enlarged reaction emojis and sticker reactions!"
+  "version": "2.0.17",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.17/bundle.zip",
+  "checksum": "209543e56962798b34c1e9f47422c301a88beb50c559300ebb3b5c62194bc21d",
+  "notes": "Updated mobile reactions to use the new reaction picker, and pinned countdowns now tick live right inside the top pinned bar!"
 }

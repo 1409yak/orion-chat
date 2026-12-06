@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Unified New Mobile Reactions & Live Pinned Countdown Banner (v2.0.17):* Removed the legacy mobile emoji reaction UI and routed phones to the new Orion 2.0 quick-react bar and reaction picker (with responsive mobile positioning). Updated the pinned message banner to render live ticking countdowns (`Title · X days left` or `Title · Xd XXh XXm XXs`) synced with the shared 1-second ticker instead of static 'Countdown: Title' text.
+
 - *Larger PC Sticker Packs & Reaction Sizing (v2.0.16):* Enlarged desktop sticker picker dimensions, sticker grid tiles (84px–96px), pack card previews, and pack preview modals on PC while keeping mobile responsive. Slightly increased message reaction pills, reaction emojis (17px), custom sticker reactions (22px), and quick-react buttons for clear legibility.
 
 - *Click-to-Cycle Pinned Messages, Sender Attribution & No-Select Banner (v2.0.15):* Updated the pinned message banner to cycle newest-to-oldest on each click with smooth scroll-to-message and highlight pulse, added sender name attribution ('from [Name]') and pin index counter (`1 / N`), and applied `user-select: none` to prevent accidental text highlighting on rapid PC clicks.

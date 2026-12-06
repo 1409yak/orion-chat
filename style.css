@@ -1192,10 +1192,11 @@ body.orion-logged-out {
 /* Reaction Bar */
 .msg-reactions-bar {
     position: absolute;
-    top: -30px;
-    background: rgba(30, 30, 50, 0.95);
-    backdrop-filter: blur(10px);
-    border: 1px solid var(--glass-border);
+    top: -54px;
+    background: var(--o2-bg-elevated, var(--surface-floating, rgba(30, 30, 50, 0.96)));
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--o2-border-strong, var(--glass-border, rgba(255, 255, 255, 0.14)));
     border-radius: 999px;
     padding: 5px 10px;
     display: flex;
@@ -1203,19 +1204,19 @@ body.orion-logged-out {
     gap: 6px;
     opacity: 0;
     visibility: hidden;
-    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    pointer-events: none;
+    transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+    transform: translateY(4px);
     z-index: 100;
-    box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.44);
+    max-width: calc(100vw - 24px);
+    box-sizing: border-box;
+    user-select: none;
+    -webkit-user-select: none;
 }
 
-.sent .msg-reactions-bar { right: 0; }
-.rcv .msg-reactions-bar { left: 0; }
-
-.msg-wrapper:hover .msg-reactions-bar {
-    opacity: 1;
-    visibility: visible;
-    top: -38px;
-}
+.sent .msg-reactions-bar { right: 12px; left: auto; }
+.rcv .msg-reactions-bar { left: 12px; right: auto; }
 
 .reaction-emoji {
     cursor: pointer;
@@ -1228,20 +1229,22 @@ body.orion-logged-out {
     justify-content: center;
     border-radius: 50%;
     transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275), background 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
 }
-.reaction-emoji:hover {
-    transform: scale(1.22);
-    background: rgba(255, 255, 255, 0.09);
+.reaction-emoji:hover,
+.reaction-emoji:active {
+    transform: scale(1.2);
+    background: rgba(255, 255, 255, 0.1);
 }
 
 .expand-reactions-btn {
-    background: none;
-    border: none;
-    color: var(--text);
-    opacity: 0.65;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: var(--o2-text, var(--text, #ffffff));
+    opacity: 0.85;
     cursor: pointer;
     font-size: 18px;
-    width: 30px;
+    width: 34px;
     height: 34px;
     display: inline-flex;
     align-items: center;
@@ -1249,8 +1252,15 @@ body.orion-logged-out {
     padding: 0;
     margin-left: 2px;
     border-radius: 50%;
+    -webkit-tap-highlight-color: transparent;
+    transition: opacity 0.15s ease, background 0.15s ease, transform 0.12s ease;
 }
-.expand-reactions-btn:hover { opacity: 1; background: rgba(255, 255, 255, 0.08); }
+.expand-reactions-btn:hover,
+.expand-reactions-btn:active {
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.14);
+    transform: scale(1.06);
+}
 
 /* Displayed Reactions on Message */
 .msg-reactions-container {
@@ -3182,13 +3192,43 @@ body.theme-hacker .uv-banner { background: linear-gradient(135deg, #001a00, #003
         padding-bottom: 8px !important;
     }
     .emoji-picker-panel {
-        left: 8px !important;
-        right: 8px !important;
-        width: auto !important;
-        max-width: 360px !important;
+        left: 0 !important;
+        right: 0 !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
+        width: min(94vw, 380px) !important;
+        max-width: min(94vw, 380px) !important;
         bottom: calc(100% + 10px) !important;
-        max-height: min(340px, calc(var(--mobile-vvh, 100dvh) - 130px)) !important;
+        height: min(390px, calc(var(--mobile-vvh, 100dvh) - 130px)) !important;
+        max-height: min(390px, calc(var(--mobile-vvh, 100dvh) - 130px)) !important;
         z-index: 500 !important;
+        overscroll-behavior: contain;
+    }
+    .emoji-picker-panel .picker-tab-content {
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
+    }
+    #picker-tab-content-emojis {
+        grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)) !important;
+        gap: 6px !important;
+    }
+    .emoji-picker-panel #picker-tab-content-emojis span {
+        width: 38px !important;
+        height: 38px !important;
+        font-size: 23px !important;
+    }
+    #picker-tab-content-stickers .sticker-grid {
+        grid-template-columns: repeat(4, minmax(64px, 1fr)) !important;
+        gap: 8px !important;
+    }
+    #picker-tab-content-stickers .sticker-card,
+    .emoji-picker-panel .sticker-card {
+        width: 100% !important;
+        height: auto !important;
+        max-width: 80px !important;
+        max-height: 80px !important;
+        aspect-ratio: 1 !important;
+        padding: 5px !important;
     }
     #plus-menu {
         bottom: calc(100% + 10px) !important;
@@ -7046,6 +7086,68 @@ body:not(.liquid-glass):not(.theme-liquid-glass):not(.orion-beta) .glass-input-a
     min-width: 0;
 }
 
+.pinned-countdown-wrap {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    vertical-align: bottom;
+}
+
+.pinned-countdown-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+    flex: 0 1 auto;
+}
+
+.pinned-countdown-sep {
+    flex-shrink: 0;
+    opacity: 0.6;
+    white-space: pre;
+}
+
+.pinned-countdown-pill {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--o2-accent, var(--accent-color, var(--accent, #7c6aef))) 16%, rgba(255, 255, 255, 0.05));
+    border: 1px solid color-mix(in srgb, var(--o2-accent, var(--accent-color, var(--accent, #7c6aef))) 34%, rgba(255, 255, 255, 0.12));
+    color: color-mix(in srgb, var(--o2-accent, var(--accent-color, var(--accent, #7c6aef))) 82%, #ffffff);
+    white-space: nowrap;
+}
+
+.pinned-countdown-pill.is-today {
+    background: color-mix(in srgb, var(--o2-accent, var(--accent-color, var(--accent, #7c6aef))) 24%, rgba(255, 255, 255, 0.06));
+    border-color: color-mix(in srgb, var(--o2-accent, var(--accent-color, var(--accent, #7c6aef))) 56%, rgba(255, 255, 255, 0.16));
+}
+
+.pinned-countdown-pill.is-finished {
+    opacity: 0.72;
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.1);
+    color: rgba(255, 255, 255, 0.68);
+}
+
+body.theme-christmas .pinned-countdown-pill {
+    background: rgba(240, 201, 107, 0.14);
+    border-color: rgba(240, 201, 107, 0.36);
+    color: #f0c96b;
+}
+
+body.theme-christmas .pinned-countdown-pill.is-today {
+    background: rgba(224, 62, 79, 0.24);
+    border-color: rgba(240, 201, 107, 0.52);
+    color: #f0c96b;
+}
+
 .unpin-dynamic-btn {
     flex-shrink: 0;
 }
@@ -7687,7 +7789,17 @@ button:not(:disabled):active {
     }
 
     .msg-wrapper.msg-actions-open .msg-reactions-bar {
-        display: none;
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+        transform: translateY(0);
+        top: -54px;
+    }
+
+    #messages-container > .msg-wrapper:first-child.msg-actions-open .msg-reactions-bar,
+    #messages-container > .chat-date-divider:first-child + .msg-wrapper.msg-actions-open .msg-reactions-bar,
+    #load-older-messages-btn + .chat-date-divider + .msg-wrapper.msg-actions-open .msg-reactions-bar {
+        top: 40px;
     }
 }
 
