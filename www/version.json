@@ -1,6 +1,6 @@
 {
-  "version": "2.0.12",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.12/bundle.zip",
-  "checksum": "b174a4fcb0ae7c02c0f655863ef8409d7ece8485ef1b350624cf12f0bbb511bf",
-  "notes": "Added file, photo, and video previews above the message box so you can send captions with attachments, plus live upload percentage bars for all files!"
+  "version": "2.0.13",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.13/bundle.zip",
+  "checksum": "90b97c6a83acd80e60e1ab465feeb642deb623d52331cd70bcc85ff3bb447051",
+  "notes": "Fixed a CORS error when uploading screenshots and photos while keeping live upload progress bars for larger files!"
 }
