@@ -19,6 +19,18 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Staged Attachment Previews with Captions & Universal Upload Progress (v2.0.12):* Added a staged `#composer-attachment-tray` above `#message-input` for selected, pasted, and dropped images, videos, and files so users can preview/remove attachments and send them with a text caption in one message. Switched standard and chunked Drive uploads to `XMLHttpRequest` `upload.onprogress` so every file upload displays live percentage and a progress bar.
+
+- *Direct-to-Device File Downloads via Worker Streaming Proxy (v2.0.11):* Added streaming `GET /download-file/:fileId` route to `orion-fcm-worker` piping Drive API v3 `alt=media` with `Content-Disposition: attachment` and `Content-Length`. Updated all File Card and Photo download buttons in `app.js` to use `downloadOrionFile()`, downloading files straight to the device Downloads folder on PC and mobile without opening Google Drive or hitting virus-scan warning pages.
+
+- *Base Version 2.0.10 & Animated Login/Register Redesign (v2.0.10):* Bumped native app base version from `1.0` to `2.0.10` (`package.json`, `android/app/build.gradle`, Capacitor sync). Added `body.orion-logged-out` to strictly hide the primary nav rail/bottom bar on the login screen. Redesigned `#login-screen` with separated Log In and Register modes, sliding pill switcher, smooth field transitions, and dynamic greetings ('Welcome back' vs. 'Welcome to Orion').
+
+- *Live Group Invite Member Count Fix (v2.0.10):* Added `syncGroupMemberCount(groupId)` on group creation, join, leave, and invite generation, updated invite cards/previews to read the live `groups/${groupId}/memberCount` instead of a stale `1` fallback, and opened `auth != null` read access on `groups/$groupId/memberCount` in `database.rules.json`.
+
+- *Fixed OTA Update Check CORS Preflight Error (v2.0.9):* Removed custom `Cache-Control` and `Pragma` request headers from `fetchFreshVersionManifest` in `app.js` because `raw.githubusercontent.com` rejects CORS `OPTIONS` preflight requests. Retained `?t=&r=` query cache-busting and `cache: 'no-store'`.
+
+- *Group Invite Overhaul, Full Channel Visibility & Mobile Public URL Fix (v2.0.8):* Ensured invited members immediately see and access all channels in a group. Simplified group invitations to strictly two methods: direct in-app friend dropdown (auto-sending an invite link/card to their DM) and Share by Link. Replaced `window.location.origin` with `getOrionPublicOrigin()` so mobile Capacitor apps generate real public `https://` invite links instead of `localhost`, with in-app invite card click interception.
+
 - *Removed Redundant Video Download Overlay (v2.0.7):* Removed the custom top-right floating download button from chat video players on both PC and mobile, relying on the native HTML5 video player's built-in download control instead.
 
 - *Apps Script Upload Alignment & Video Payload Fix (v2.0.6):* Updated `APPS_SCRIPT_URL` in `app.js` to the active Web App `/exec` deployment, hardened `FileReader` base64 extraction and validation for `<= 20 MB` uploads, and added explicit resumable vs. standard upload error diagnostics (`Resumable upload init failed: ... — make sure Apps Script was redeployed on the active URL`). Updated `apps_script_update.gs` (`doPost(e)`) to safely parse JSON, `text/plain`, form-encoded bodies, and `e.parameter`, route `initResumableUpload` / `finalizeResumableUpload` immediately before base64 checks, and accept `base64`, `fileData`, or `data` with optional `data:...;base64,` prefix stripping.

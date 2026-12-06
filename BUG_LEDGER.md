@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Staged Attachment Previews with Captions & Universal Upload Progress (v2.0.12):* Added a staged `#composer-attachment-tray` above `#message-input` for selected, pasted, and dropped images, videos, and files so users can preview/remove attachments and send them with a text caption in one message. Switched standard and chunked Drive uploads to `XMLHttpRequest` `upload.onprogress` so every file upload displays live percentage and a progress bar.
+
 - *Direct-to-Device File Downloads via Worker Streaming Proxy (v2.0.11):* Added streaming `GET /download-file/:fileId` route to `orion-fcm-worker` piping Drive API v3 `alt=media` with `Content-Disposition: attachment` and `Content-Length`. Updated all File Card and Photo download buttons in `app.js` to use `downloadOrionFile()`, downloading files straight to the device Downloads folder on PC and mobile without opening Google Drive or hitting virus-scan warning pages.
 
 - *Base Version 2.0.10 & Animated Login/Register Redesign (v2.0.10):* Bumped native app base version from `1.0` to `2.0.10` (`package.json`, `android/app/build.gradle`, Capacitor sync). Added `body.orion-logged-out` to strictly hide the primary nav rail/bottom bar on the login screen. Redesigned `#login-screen` with separated Log In and Register modes, sliding pill switcher, smooth field transitions, and dynamic greetings ('Welcome back' vs. 'Welcome to Orion').

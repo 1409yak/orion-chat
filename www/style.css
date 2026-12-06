@@ -9755,14 +9755,21 @@ body.orion-desktop-platform #btn-clear-cache {
 }
 .upload-progress-bubble {
     display: inline-flex !important;
-    align-items: center;
-    gap: 10px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
     padding: 10px 14px !important;
-    min-width: 170px;
+    min-width: 205px;
+    max-width: min(320px, 100%);
     border-radius: 14px;
     background: rgba(255, 255, 255, 0.08);
     border: 1px solid rgba(255, 255, 255, 0.16);
-    animation: orionUploadPulse 1.6s ease-in-out infinite;
+}
+.upload-progress-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
 }
 .upload-ring-spinner {
     width: 16px;
@@ -9777,6 +9784,168 @@ body.orion-desktop-platform #btn-clear-cache {
     font-size: 13px;
     font-weight: 500;
     color: var(--text, #ffffff);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.upload-progress-track {
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    overflow: hidden;
+}
+.upload-progress-fill {
+    width: 0%;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent, #7c6aef);
+    transition: width 0.16s ease-out;
+}
+.msg-text-body.msg-media-caption {
+    margin-top: 6px;
+}
+
+/* Composer Staged Attachment Preview Tray */
+.composer-attachment-tray {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.14));
+    box-sizing: border-box;
+    max-width: 100%;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
+}
+.staged-attachment-item {
+    position: relative;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+}
+.staged-attachment-media {
+    position: relative;
+    width: 64px;
+    height: 64px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.staged-attachment-thumb {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: cover;
+    border-radius: 10px;
+}
+.staged-video-badge {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: rgba(8, 10, 16, 0.72);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+}
+.staged-file-pill {
+    height: 56px;
+    max-width: 210px;
+    min-width: 136px;
+    padding: 0 26px 0 10px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    box-sizing: border-box;
+}
+.staged-file-pill-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.09);
+    color: var(--text, #ffffff);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.staged-file-pill-meta {
+    min-width: 0;
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.staged-file-pill-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.25;
+    color: var(--text, #ffffff);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.staged-file-pill-size {
+    font-size: 11px;
+    line-height: 1.2;
+    color: var(--text, #ffffff);
+    opacity: 0.68;
+    white-space: nowrap;
+}
+.staged-attachment-remove {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: rgba(16, 18, 26, 0.92);
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    z-index: 2;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+    transition: transform 0.12s ease, background 0.12s ease;
+}
+.staged-attachment-remove:hover {
+    background: #ef4444;
+    transform: scale(1.06);
+}
+@media (max-width: 768px) {
+    .composer-attachment-tray {
+        padding: 8px 10px 6px;
+        margin-bottom: 6px;
+        gap: 8px;
+        border-radius: 12px;
+    }
+    .staged-attachment-remove {
+        width: 22px;
+        height: 22px;
+        top: -5px;
+        right: -5px;
+    }
 }
 
 /* Sleek Monochrome File Attachment Card */

@@ -2483,6 +2483,50 @@ body.orion-beta .upload-progress-bubble {
 body.orion-beta .upload-ring-spinner {
     border-top-color: var(--o2-accent);
 }
+body.orion-beta .upload-progress-fill {
+    background: var(--o2-accent);
+}
+body.orion-beta .composer-attachment-tray {
+    background: var(--o2-bg-elevated);
+    border-color: var(--o2-border-strong);
+    border-radius: 14px;
+}
+body.orion-beta .glass-main.o2-has-docked-preview .composer-attachment-tray {
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+    border-top: none;
+    margin-bottom: 6px;
+}
+body.orion-beta .glass-main.o2-has-docked-preview.o2-has-staged-attachments .input-wrapper {
+    border-top-left-radius: 14px;
+    border-top-right-radius: 14px;
+    border-top: 1px solid var(--o2-border-strong);
+}
+body.orion-beta .staged-file-pill {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: var(--o2-border-strong);
+}
+body.orion-beta .staged-file-pill-icon {
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--o2-text);
+}
+body.orion-beta .staged-file-pill-name {
+    color: var(--o2-text);
+}
+body.orion-beta .staged-file-pill-size {
+    color: var(--o2-text-muted);
+    opacity: 1;
+}
+@media (max-width: 768px) {
+    body.orion-beta .composer-attachment-tray {
+        margin: 0 0 6px 0;
+        padding: 8px 10px 6px;
+        border-radius: 12px;
+    }
+    body.orion-beta.mobile-keyboard-open .composer-attachment-tray {
+        margin-bottom: 4px;
+    }
+}
 body.orion-beta .chat-file-card {
     background: var(--o2-bg-elevated);
     border-color: var(--o2-border-strong);

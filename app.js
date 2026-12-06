@@ -6809,7 +6809,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.11';
+const CURRENT_APP_VERSION = '2.0.12';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -6853,7 +6853,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.11';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.12';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -7716,6 +7716,9 @@ onAuthStateChanged(auth, (user) => {
         window.myStickerPackIds.clear();
         currentChatId = null;
         currentChatData = null;
+        if (typeof window.clearStagedAttachments === 'function') {
+            window.clearStagedAttachments();
+        }
         window.currentUserData = null;
         if (typeof window.syncFileUploadAcceptAttribute === 'function') window.syncFileUploadAcceptAttribute();
         if (typeof detachAdminRequestsListener === 'function') detachAdminRequestsListener();
@@ -9913,6 +9916,9 @@ async function openChat(chatId, title) {
     const cacheEntry = getOrCreateChatCacheEntry(chatId);
 
     currentChatId = chatId;
+    if (typeof window.clearStagedAttachments === 'function') {
+        window.clearStagedAttachments();
+    }
     currentChatData = cacheEntry.chatData || allChatsStore.get(chatId) || null;
     currentChatCreatorId = currentChatData?.creatorId || null;
     closeSidebarDrawer();
@@ -11952,13 +11958,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
     }
 
     const { htmlContent, formatted } = buildFormattedMessageHtml(msg);
-
-    if (htmlContent || (formatted.imageUrls.length === 0 && !msg.videoUrl && !msg.fileUrl && msg.type !== 'file' && !formatted.youtubeId && !formatted.tiktokId && !formatted.tiktokShort && !formatted.instagramId && formatted.joinChatIds.length === 0)) {
-        const textNode = document.createElement('div');
-        textNode.className = 'msg-text-body';
-        textNode.innerHTML = htmlContent;
-        msgContent.appendChild(textNode);
-    }
+    const hasMediaAttachment = Boolean(formatted.imageUrls.length > 0 || msg.videoUrl || msg.fileUrl || msg.type === 'file');
 
     if (msg.metadata && msg.metadata.type === 'app_update' && !msg.text?.includes('[UPDATE_VERSION:')) {
         const updateVersion = msg.metadata.version || CURRENT_APP_VERSION;
@@ -12098,6 +12098,16 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
             });
         }
         msgContent.appendChild(fileCard);
+    }
+
+    if (htmlContent || (!hasMediaAttachment && !formatted.youtubeId && !formatted.tiktokId && !formatted.tiktokShort && !formatted.instagramId && formatted.joinChatIds.length === 0)) {
+        const textNode = document.createElement('div');
+        textNode.className = hasMediaAttachment ? 'msg-text-body msg-media-caption' : 'msg-text-body';
+        textNode.innerHTML = htmlContent;
+        const firstEmbed = !hasMediaAttachment
+            ? msgContent.querySelector('.image-embed-wrapper, .chat-video-wrapper, .drive-video-wrapper, .chat-file-card, .channel-update-card')
+            : null;
+        msgContent.insertBefore(textNode, firstEmbed || null);
     }
 
     if (formatted.youtubeId) {
@@ -12240,15 +12250,20 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
 
     if (newText !== prevText && msgContent) {
         const { htmlContent, formatted } = buildFormattedMessageHtml(msg);
+        const hasMediaAttachment = Boolean(formatted.imageUrls.length > 0 || msg.videoUrl || msg.fileUrl || msg.type === 'file');
         let textNode = msgContent.querySelector('.msg-text-body');
-        const shouldShowText = Boolean(htmlContent || (formatted.imageUrls.length === 0 && !msg.videoUrl && !msg.fileUrl && msg.type !== 'file' && !formatted.youtubeId && !formatted.tiktokId && !formatted.tiktokShort && !formatted.instagramId && formatted.joinChatIds.length === 0));
+        const shouldShowText = Boolean(htmlContent || (!hasMediaAttachment && !formatted.youtubeId && !formatted.tiktokId && !formatted.tiktokShort && !formatted.instagramId && formatted.joinChatIds.length === 0));
 
         if (shouldShowText) {
             if (!textNode) {
                 textNode = document.createElement('div');
-                textNode.className = 'msg-text-body';
-                const firstEmbed = msgContent.querySelector('.image-embed-wrapper, .chat-video-wrapper, .drive-video-wrapper, .chat-file-card, .yt-embed-wrapper, .tt-embed-wrapper, .ig-embed-wrapper, .join-card-embed, .channel-update-card');
-                msgContent.insertBefore(textNode, firstEmbed || null);
+                textNode.className = hasMediaAttachment ? 'msg-text-body msg-media-caption' : 'msg-text-body';
+                const insertBeforeTarget = hasMediaAttachment
+                    ? msgContent.querySelector('.yt-embed-wrapper, .tt-embed-wrapper, .ig-embed-wrapper, .join-card-embed')
+                    : msgContent.querySelector('.image-embed-wrapper, .chat-video-wrapper, .drive-video-wrapper, .chat-file-card, .yt-embed-wrapper, .tt-embed-wrapper, .ig-embed-wrapper, .join-card-embed, .channel-update-card');
+                msgContent.insertBefore(textNode, insertBeforeTarget || null);
+            } else {
+                textNode.classList.toggle('msg-media-caption', hasMediaAttachment);
             }
             textNode.innerHTML = htmlContent;
             if (window.twemoji) twemoji.parse(textNode);
@@ -13365,7 +13380,7 @@ async function uploadLargeFileResumable(file, folderType = 'chat', onProgress = 
         ? window.location.origin
         : '*';
 
-    if (typeof onProgress === 'function') onProgress(0);
+    if (typeof onProgress === 'function') onProgress(0, null);
 
     // Omit Content-Type header so fetch sends text/plain (avoids CORS OPTIONS preflight rejected by Apps Script)
     const initResp = await fetch(APPS_SCRIPT_URL, {
@@ -13397,7 +13412,7 @@ async function uploadLargeFileResumable(file, folderType = 'chat', onProgress = 
         const chunkRes = await uploadResumableChunkXhr(uploadUrl, chunk, start, end, file.size, (loadedBytes) => {
             if (typeof onProgress === 'function') {
                 const pct = Math.min(99, Math.max(0, Math.round(((start + loadedBytes) / file.size) * 100)));
-                onProgress(pct);
+                onProgress(pct, null);
             }
         });
 
@@ -13422,13 +13437,15 @@ async function uploadLargeFileResumable(file, folderType = 'chat', onProgress = 
             start = nextStart;
             if (typeof onProgress === 'function') {
                 const pct = Math.min(99, Math.max(0, Math.round((start / file.size) * 100)));
-                onProgress(pct);
+                onProgress(pct, null);
             }
             continue;
         }
 
         throw new Error(`Drive chunk upload failed (HTTP ${chunkRes.status})`);
     }
+
+    if (typeof onProgress === 'function') onProgress(99, 'Finalizing...');
 
     const finResp = await fetch(APPS_SCRIPT_URL, {
         method: 'POST',
@@ -13446,7 +13463,7 @@ async function uploadLargeFileResumable(file, folderType = 'chat', onProgress = 
         throw new Error(`Resumable upload finalize failed: ${reason} — make sure Apps Script was redeployed on the active URL`);
     }
 
-    if (typeof onProgress === 'function') onProgress(100);
+    if (typeof onProgress === 'function') onProgress(100, null);
 
     const fileId = finData.id || uploadedFileId;
     const rawUrl = finData.url || `https://drive.google.com/uc?export=download&id=${fileId}`;
@@ -13460,6 +13477,39 @@ async function uploadLargeFileResumable(file, folderType = 'chat', onProgress = 
     return rawUrl;
 }
 
+function uploadStandardPayloadXhr(url, bodyText, onProgress = null) {
+    return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', url, true);
+        // Omit Content-Type header so XHR sends text/plain (avoids CORS OPTIONS preflight rejected by Apps Script)
+        if (xhr.upload && typeof onProgress === 'function') {
+            xhr.upload.addEventListener('progress', (ev) => {
+                if (ev.lengthComputable && ev.total > 0) {
+                    const pct = Math.min(95, Math.max(1, Math.round((ev.loaded / ev.total) * 95)));
+                    onProgress(pct, null);
+                }
+            });
+            xhr.upload.addEventListener('load', () => {
+                onProgress(99, 'Finalizing...');
+            });
+        }
+        xhr.onload = () => {
+            if (xhr.status < 200 || xhr.status >= 300) {
+                reject(new Error(`Standard upload HTTP ${xhr.status}`));
+                return;
+            }
+            try {
+                resolve(JSON.parse(xhr.responseText || '{}'));
+            } catch (_) {
+                reject(new Error('Standard upload returned invalid JSON response'));
+            }
+        };
+        xhr.onerror = () => reject(new Error('Network error during standard upload'));
+        xhr.onabort = () => reject(new Error('Upload aborted'));
+        xhr.send(bodyText);
+    });
+}
+
 async function uploadMediaToDrive(file, folderType = 'chat', onProgress = null) {
     if (!file || typeof file.size !== 'number' || file.size === 0) {
         throw new Error('Standard upload failed: selected file is empty (0 bytes)');
@@ -13468,6 +13518,8 @@ async function uploadMediaToDrive(file, folderType = 'chat', onProgress = null) 
     if (file.size > RESUMABLE_UPLOAD_THRESHOLD_BYTES) {
         return await uploadLargeFileResumable(file, resolvedFolderType, onProgress);
     }
+
+    if (typeof onProgress === 'function') onProgress(0, null);
 
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -13488,22 +13540,12 @@ async function uploadMediaToDrive(file, folderType = 'chat', onProgress = null) 
                     mediaCategory: resolvedFolderType
                 };
 
-                // Omit Content-Type header so fetch sends text/plain (avoids CORS OPTIONS preflight rejected by Apps Script)
-                const response = await fetch(APPS_SCRIPT_URL, {
-                    method: 'POST',
-                    body: JSON.stringify(payload)
-                });
-
-                if (!response.ok) {
-                    throw new Error(`Standard upload HTTP ${response.status}`);
-                }
-
-                const data = await response.json();
+                const data = await uploadStandardPayloadXhr(APPS_SCRIPT_URL, JSON.stringify(payload), onProgress);
                 if (!data || data.success === false) {
                     throw new Error(`Standard upload failed: ${data?.error || 'Drive upload failed'}`);
                 }
 
-                if (typeof onProgress === 'function') onProgress(100);
+                if (typeof onProgress === 'function') onProgress(100, null);
 
                 const rawUrl = data.url || data.fileUrl || data.link || '';
                 const fileId = data.id || window.extractDriveFileId(rawUrl) || '';
@@ -13916,6 +13958,7 @@ async function sendMessage() {
     }
 
     const txt = input ? input.value.trim() : '';
+    const hasStaged = Array.isArray(stagedAttachments) && stagedAttachments.length > 0;
 
     // --- Anti-spam detection ---
     let isSpamDetected = false;
@@ -13925,19 +13968,21 @@ async function sendMessage() {
     let userRecentMessages = recentUserMessages.get(myUid) || [];
     const currentTime = Date.now();
 
-    userRecentMessages = userRecentMessages.filter(msg => currentTime - msg.timestamp < SPAM_IDENTICAL_MESSAGE_TIME_WINDOW_MS);
+    if (txt.length > 0) {
+        userRecentMessages = userRecentMessages.filter(msg => currentTime - msg.timestamp < SPAM_IDENTICAL_MESSAGE_TIME_WINDOW_MS);
 
-    let spamMatchCount = 0;
-    for (const prevMsg of userRecentMessages) {
-        const prevIsLowEffort = prevMsg.text.length > 1 && repeatedCharRegex.test(prevMsg.text);
-        if (prevMsg.text === txt || (isLowEffort && prevIsLowEffort)) {
-            spamMatchCount++;
+        let spamMatchCount = 0;
+        for (const prevMsg of userRecentMessages) {
+            const prevIsLowEffort = prevMsg.text.length > 1 && repeatedCharRegex.test(prevMsg.text);
+            if (prevMsg.text === txt || (isLowEffort && prevIsLowEffort)) {
+                spamMatchCount++;
+            }
         }
-    }
 
-    if (spamMatchCount >= SPAM_THRESHOLD) {
-        isSpamDetected = true;
-        console.warn(`Spam detected: Repetitive messaging by ${myUid} in chat ${currentChatId}`);
+        if (spamMatchCount >= SPAM_THRESHOLD) {
+            isSpamDetected = true;
+            console.warn(`Spam detected: Repetitive messaging by ${myUid} in chat ${currentChatId}`);
+        }
     }
 
     if (isSpamDetected) {
@@ -13952,7 +13997,7 @@ async function sendMessage() {
         return;
     }
 
-    if (!currentChatId || (!txt && !stickerToSend)) return;
+    if (!currentChatId || (!txt && !stickerToSend && !hasStaged)) return;
 
     if (currentChatId === 'channel_orion_updates') {
         const isSystemOrAdmin = myData?.role === 'admin' || myData?.role === 'system' || myUid === currentChatCreatorId;
@@ -13960,6 +14005,54 @@ async function sendMessage() {
             showNotification("Only system and administrators can post here.", "info");
             return;
         }
+    }
+
+    // Check if we are sending staged attachment(s) (with optional caption & reply)
+    if (hasStaged && !stickerToSend) {
+        if (currentEditingMessage) exitEditMode();
+
+        const destChatId = currentChatId;
+        const captionText = txt;
+        const attachmentsToSend = stagedAttachments.slice();
+        const replyToPayload = currentReplyMessage ? { ...currentReplyMessage } : null;
+
+        if (input) {
+            input.value = '';
+            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+        }
+        clearStagedAttachments();
+        exitReplyMode();
+        updateInputButtons();
+        if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('send');
+        const emojiPickerEl = document.getElementById('emoji-picker');
+        if (emojiPickerEl) emojiPickerEl.style.display = 'none';
+        closeAnimatedModal(document.getElementById('sticker-picker-modal'));
+
+        const feed = document.getElementById('messages-container');
+        if (feed) {
+            userPinnedToBottom = true;
+            unreadBelowCount = 0;
+            feed.scrollTop = feed.scrollHeight;
+            updateJumpToBottomButton(true);
+        }
+
+        for (let idx = 0; idx < attachmentsToSend.length; idx++) {
+            const att = attachmentsToSend[idx];
+            await sendStagedAttachmentMessage(att, {
+                destChatId,
+                captionText: idx === 0 ? captionText : '',
+                replyToPayload: idx === 0 ? replyToPayload : null
+            });
+        }
+
+        if (captionText) {
+            userRecentMessages.push({ text: captionText, timestamp: currentTime });
+            if (userRecentMessages.length > SPAM_MESSAGE_HISTORY_LENGTH) {
+                userRecentMessages.shift();
+            }
+            recentUserMessages.set(myUid, userRecentMessages);
+        }
+        return;
     }
 
     // Check if we are editing an existing message
@@ -14448,24 +14541,9 @@ window.pasteLastCopiedItem = async function() {
                 const ext = (imageType.split('/')[1] || 'png').replace(/[^a-z0-9]/gi, '');
                 const file = new File([blob], `pasted_${Date.now()}.${ext}`, { type: imageType });
 
-                // Route into the existing chat media upload function / file input
-                if (typeof handleMediaUpload === 'function') {
-                    await handleMediaUpload(file, 'Clipboard Paste');
-                } else {
-                    showNotification("Uploading pasted image...", "info");
-                    const driveUrl = await uploadMediaToDrive(file, 'chat');
-                    const msgRef = push(ref(db, `messages/${currentChatId}`));
-                    await update(msgRef, {
-                        sender: auth.currentUser.uid,
-                        sender_id: auth.currentUser.uid,
-                        sender_name: document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || "User",
-                        text: "",
-                        imageUrl: driveUrl,
-                        videoUrl: null,
-                        timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now(),
-                        createdAt: serverTimestamp()
-                    });
-                    showNotification("Sent!", "success");
+                // Stage pasted image in the composer preview tray
+                if (typeof stageAttachmentsForComposer === 'function') {
+                    stageAttachmentsForComposer([file], 'Clipboard Paste');
                 }
                 return;
             }
@@ -14522,8 +14600,10 @@ window.uploadPastedChatImage = async function(blob) {
         ? blob
         : new File([blob], `pasted_${Date.now()}.${ext || 'png'}`, { type: blob.type || 'image/png' });
 
-    console.log('[Clipboard] Uploading pasted image via handleMediaUpload:', namedFile.name, namedFile.size);
-    await handleMediaUpload(namedFile, 'Pasted Image');
+    console.log('[Clipboard] Staging pasted image into composer tray:', namedFile.name, namedFile.size);
+    if (typeof stageAttachmentsForComposer === 'function') {
+        stageAttachmentsForComposer([namedFile], 'Pasted Image');
+    }
 };
 window.handleChatPastedImage = window.uploadPastedChatImage;
 
@@ -14801,46 +14881,72 @@ messageInput.oninput = (e) => {
     autoResizeMessageInput();
 };
 
+function collectClipboardOrDroppedFiles(dataTransfer) {
+    if (!dataTransfer) return [];
+    const directFiles = dataTransfer.files && dataTransfer.files.length ? Array.from(dataTransfer.files) : [];
+    if (directFiles.length > 0) return directFiles;
+    if (dataTransfer.items && dataTransfer.items.length) {
+        return Array.from(dataTransfer.items)
+            .filter(item => item.kind === 'file')
+            .map(item => item.getAsFile())
+            .filter(Boolean);
+    }
+    return [];
+}
+
 window.addEventListener('paste', (event) => {
     const cd = event.clipboardData || window.clipboardData;
-    if (!cd) return;
+    const files = collectClipboardOrDroppedFiles(cd);
+    if (files.length === 0) return;
 
-    const files = cd.files && cd.files.length ? Array.from(cd.files) : [];
-    const itemFiles = cd.items
-        ? Array.from(cd.items).filter(i => i.type && i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean)
-        : [];
-    const imageFile = files.find(f => f.type && f.type.startsWith('image/')) || itemFiles[0];
+    const targetEl = event.target instanceof HTMLElement ? event.target : null;
+    if (targetEl && targetEl.id !== 'message-input' && targetEl.closest('.modal')) {
+        return;
+    }
 
-    if (imageFile) {
+    if (currentChatId) {
         event.preventDefault();
-        window.uploadPastedChatImage(imageFile);
+        stageAttachmentsForComposer(files, 'Paste');
     }
 }, true);
 
 document.addEventListener('beforeinput', (event) => {
-    if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length > 0) {
-        const imageFile = Array.from(event.dataTransfer.files).find(f => f.type && f.type.startsWith('image/'));
-        if (imageFile) {
-            event.preventDefault();
-            window.uploadPastedChatImage(imageFile);
-        }
+    const files = collectClipboardOrDroppedFiles(event.dataTransfer);
+    if (files.length > 0 && currentChatId) {
+        event.preventDefault();
+        stageAttachmentsForComposer(files, 'Paste');
     }
 }, true);
 
-function showUploadProgressBubble(mediaKind = 'photo') {
+let stagedAttachments = [];
+
+function getUploadProgressTargetLabel(fileName, mediaKind = 'file') {
+    if (mediaKind === 'photo' || mediaKind === false) return 'photo';
+    if (mediaKind === 'video' || mediaKind === true) return 'video';
+    const cleanName = String(fileName || '').trim();
+    return cleanName || 'file';
+}
+
+function showUploadProgressBubble(mediaKind = 'photo', fileName = '') {
     const feed = document.getElementById('messages-container');
     if (!feed) return null;
     if (typeof clearChatEmptyState === 'function') clearChatEmptyState(feed);
 
-    const label = mediaKind === true ? 'video' : (mediaKind === false ? 'photo' : (mediaKind || 'file'));
+    const targetLabel = getUploadProgressTargetLabel(fileName, mediaKind);
     const tempEl = document.createElement('div');
     tempEl.className = 'msg-wrapper sent own upload-progress-wrapper';
     tempEl.dataset.uploadTempId = `up_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    tempEl.dataset.targetLabel = targetLabel;
     tempEl.innerHTML = `
         <div class="msg-content-col">
             <div class="msg-bubble upload-progress-bubble">
-                <span class="upload-ring-spinner" aria-hidden="true"></span>
-                <span class="upload-progress-text">Uploading ${escapeHTML(label)}...</span>
+                <div class="upload-progress-header">
+                    <span class="upload-ring-spinner" aria-hidden="true"></span>
+                    <span class="upload-progress-text">Uploading ${escapeHTML(targetLabel)}... 0%</span>
+                </div>
+                <div class="upload-progress-track" aria-hidden="true">
+                    <div class="upload-progress-fill" style="width: 0%;"></div>
+                </div>
             </div>
         </div>
     `;
@@ -14849,15 +14955,25 @@ function showUploadProgressBubble(mediaKind = 'photo') {
     return tempEl;
 }
 
-function updateUploadProgressBubble(tempEl, pct, mediaKind = 'file') {
+function updateUploadProgressBubble(tempEl, pct, mediaKind = 'file', statusLabel = null, fileName = '') {
     if (!tempEl) return;
     const textEl = tempEl.querySelector('.upload-progress-text');
+    const fillEl = tempEl.querySelector('.upload-progress-fill');
+    const targetLabel = tempEl.dataset.targetLabel || getUploadProgressTargetLabel(fileName, mediaKind);
+    const clamped = (typeof pct === 'number' && Number.isFinite(pct))
+        ? Math.max(0, Math.min(100, Math.round(pct)))
+        : null;
+
+    if (fillEl && clamped !== null) {
+        fillEl.style.width = `${clamped}%`;
+    }
     if (!textEl) return;
-    if (typeof pct === 'number' && Number.isFinite(pct)) {
-        const clamped = Math.max(0, Math.min(100, Math.round(pct)));
-        textEl.textContent = `Uploading ${mediaKind}... ${clamped}%`;
+    if (statusLabel) {
+        textEl.textContent = clamped !== null ? `${statusLabel} ${clamped}%` : statusLabel;
+    } else if (clamped !== null) {
+        textEl.textContent = `Uploading ${targetLabel}... ${clamped}%`;
     } else {
-        textEl.textContent = `Uploading ${mediaKind}...`;
+        textEl.textContent = `Uploading ${targetLabel}...`;
     }
 }
 
@@ -14880,24 +14996,213 @@ function detectChatUploadMediaKind(file) {
     };
 }
 
-// Reusable media & file upload handler
-async function handleMediaUpload(file, sourceLabel = 'File') {
-    if (!file) return;
+function focusComposerInputSafe() {
+    const msgInputEl = document.getElementById('message-input');
+    if (!msgInputEl) return;
+    try {
+        msgInputEl.focus({ preventScroll: true });
+    } catch (_) {
+        msgInputEl.focus();
+    }
+}
+
+function renderComposerAttachmentTray() {
+    const tray = document.getElementById('composer-attachment-tray');
+    const chatContainer = document.getElementById('chat-container');
+    if (!tray) return;
+
+    tray.innerHTML = '';
+    if (!Array.isArray(stagedAttachments) || stagedAttachments.length === 0) {
+        tray.style.display = 'none';
+        if (chatContainer) chatContainer.classList.remove('o2-has-staged-attachments');
+        if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
+        return;
+    }
+
+    stagedAttachments.forEach((item) => {
+        const chip = document.createElement('div');
+        chip.className = 'staged-attachment-item';
+        chip.dataset.attachmentId = item.id;
+
+        if (item.kind.isImage && item.previewUrl) {
+            const mediaBox = document.createElement('div');
+            mediaBox.className = 'staged-attachment-media';
+            const img = document.createElement('img');
+            img.className = 'staged-attachment-thumb';
+            img.src = item.previewUrl;
+            img.alt = item.file.name || 'Staged photo';
+            mediaBox.appendChild(img);
+            chip.appendChild(mediaBox);
+        } else if (item.kind.isVideo && item.previewUrl) {
+            const mediaBox = document.createElement('div');
+            mediaBox.className = 'staged-attachment-media';
+            const video = document.createElement('video');
+            video.className = 'staged-attachment-thumb';
+            video.muted = true;
+            video.playsInline = true;
+            video.setAttribute('muted', '');
+            video.setAttribute('playsinline', '');
+            video.preload = 'metadata';
+            video.src = item.previewUrl;
+            video.addEventListener('loadedmetadata', () => {
+                try {
+                    if (video.duration && Number.isFinite(video.duration)) {
+                        video.currentTime = Math.min(0.1, video.duration * 0.05);
+                    }
+                } catch (_) {}
+            }, { once: true });
+
+            const playBadge = document.createElement('span');
+            playBadge.className = 'staged-video-badge';
+            playBadge.setAttribute('aria-hidden', 'true');
+            playBadge.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>`;
+
+            mediaBox.appendChild(video);
+            mediaBox.appendChild(playBadge);
+            chip.appendChild(mediaBox);
+        } else {
+            const pill = document.createElement('div');
+            pill.className = 'staged-file-pill';
+            const fileName = item.file.name || 'Attachment';
+            const fileSizeStr = formatStorageBytes(item.file.size || 0);
+            pill.innerHTML = `
+                <span class="staged-file-pill-icon" aria-hidden="true">${window.getOrionSvg('fileText', 18)}</span>
+                <span class="staged-file-pill-meta">
+                    <span class="staged-file-pill-name" title="${escapeHTML(fileName)}">${escapeHTML(fileName)}</span>
+                    <span class="staged-file-pill-size">${escapeHTML(fileSizeStr)}</span>
+                </span>
+            `;
+            chip.appendChild(pill);
+        }
+
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'staged-attachment-remove';
+        removeBtn.setAttribute('aria-label', `Remove ${item.file.name || 'attachment'}`);
+        removeBtn.title = 'Remove';
+        removeBtn.textContent = '×';
+        removeBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            removeStagedAttachment(item.id);
+        });
+        chip.appendChild(removeBtn);
+
+        tray.appendChild(chip);
+    });
+
+    tray.style.display = 'flex';
+    if (chatContainer) chatContainer.classList.add('o2-has-staged-attachments');
+    if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
+}
+
+function removeStagedAttachment(attachmentId) {
+    const idx = stagedAttachments.findIndex(item => item.id === attachmentId);
+    if (idx === -1) return;
+    const [removed] = stagedAttachments.splice(idx, 1);
+    if (removed?.previewUrl) {
+        try { URL.revokeObjectURL(removed.previewUrl); } catch (_) {}
+    }
+    renderComposerAttachmentTray();
+    updateInputButtons();
+}
+
+function clearStagedAttachments() {
+    if (Array.isArray(stagedAttachments)) {
+        stagedAttachments.forEach((item) => {
+            if (item?.previewUrl) {
+                try { URL.revokeObjectURL(item.previewUrl); } catch (_) {}
+            }
+        });
+    }
+    stagedAttachments = [];
+    renderComposerAttachmentTray();
+    updateInputButtons();
+}
+window.clearStagedAttachments = clearStagedAttachments;
+
+function stageAttachmentsForComposer(fileList, sourceLabel = 'File') {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (files.length === 0) return false;
+
     if (!currentChatId) {
         showNotification("Please select a chat first", "error");
-        return;
+        return false;
     }
 
     const maxSizeBytes = window.getUploadMaxSizeBytes();
     const maxSizeMB = window.getUploadMaxSizeMB();
-    if (file.size > maxSizeBytes) {
-        return showNotification(`File is too large! Max upload size for your account is ${maxSizeMB} MB.`, "error");
+    const allowAnyFile = window.isGlobalAdmin();
+    let stagedCount = 0;
+
+    for (const file of files) {
+        if (typeof file.size !== 'number' || file.size === 0) {
+            showNotification(`"${file.name || 'File'}" is empty (0 bytes).`, "error");
+            continue;
+        }
+        if (file.size > maxSizeBytes) {
+            showNotification(`File is too large! Max upload size for your account is ${maxSizeMB} MB.`, "error");
+            continue;
+        }
+
+        const kind = detectChatUploadMediaKind(file);
+        if (kind.isOtherFile && !allowAnyFile) {
+            showNotification("Only administrators can upload non-media files.", "error");
+            continue;
+        }
+
+        let previewUrl = null;
+        if (kind.isImage || kind.isVideo) {
+            try {
+                previewUrl = URL.createObjectURL(file);
+            } catch (_) {
+                previewUrl = null;
+            }
+        }
+
+        stagedAttachments.push({
+            id: `att_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+            file,
+            previewUrl,
+            kind
+        });
+        stagedCount++;
+        console.log(`[STAGE] ${sourceLabel} staged: ${file.name}, Size: ${(file.size / 1024 / 1024).toFixed(2)} MB`);
     }
 
-    console.log(`[UPLOAD] ${sourceLabel} selected: ${file.name}, Size: ${(file.size / 1024 / 1024).toFixed(2)} MB`);
+    if (stagedCount > 0) {
+        renderComposerAttachmentTray();
+        updateInputButtons();
+        focusComposerInputSafe();
+        return true;
+    }
+    return false;
+}
+window.stageAttachmentsForComposer = stageAttachmentsForComposer;
 
-    const initialKind = detectChatUploadMediaKind(file);
-    const uploadBubbleEl = showUploadProgressBubble(initialKind.label);
+async function sendStagedAttachmentMessage(stagedItem, { destChatId = currentChatId, captionText = '', replyToPayload = null } = {}) {
+    const file = stagedItem?.file || stagedItem;
+    if (!file) return;
+    if (!destChatId) {
+        showNotification("Please select a chat first", "error");
+        return;
+    }
+
+    const initialKind = stagedItem?.kind || detectChatUploadMediaKind(file);
+    let uploadBubbleEl = null;
+    let latestPct = 0;
+    let latestStatus = null;
+    let currentTargetLabel = getUploadProgressTargetLabel(file.name, initialKind.label);
+    let uploadFinished = false;
+
+    const revealTimer = setTimeout(() => {
+        if (uploadFinished || uploadBubbleEl) return;
+        uploadBubbleEl = showUploadProgressBubble(initialKind.label, file.name);
+        if (uploadBubbleEl) {
+            uploadBubbleEl.dataset.targetLabel = currentTargetLabel;
+            updateUploadProgressBubble(uploadBubbleEl, latestPct, initialKind.label, latestStatus, file.name);
+        }
+    }, 280);
 
     let selectedFile = file;
     try {
@@ -14922,12 +15227,23 @@ async function handleMediaUpload(file, sourceLabel = 'File') {
         }
 
         const finalKind = detectChatUploadMediaKind(selectedFile);
-        const driveUrl = await uploadMediaToDrive(selectedFile, 'chat', (pct) => {
-            updateUploadProgressBubble(uploadBubbleEl, pct, finalKind.label);
+        currentTargetLabel = getUploadProgressTargetLabel(selectedFile.name, finalKind.label);
+        if (uploadBubbleEl) {
+            uploadBubbleEl.dataset.targetLabel = currentTargetLabel;
+        }
+
+        const driveUrl = await uploadMediaToDrive(selectedFile, 'chat', (pct, statusLabel = null) => {
+            if (typeof pct === 'number' && Number.isFinite(pct)) {
+                latestPct = pct;
+            }
+            latestStatus = statusLabel || null;
+            if (uploadBubbleEl) {
+                updateUploadProgressBubble(uploadBubbleEl, latestPct, finalKind.label, latestStatus, selectedFile.name);
+            }
         });
 
-        const destChatId = currentChatId;
         const msgRef = push(ref(db, `messages/${destChatId}`));
+        const msgId = msgRef.key;
         const senderName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || "User";
         let identityName = senderName;
         try {
@@ -14940,17 +15256,23 @@ async function handleMediaUpload(file, sourceLabel = 'File') {
             console.warn('[UPLOAD] Could not fetch chat title for identity:', e);
         }
 
+        const localTimestamp = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
         const { isImage, isVideo, isOtherFile } = finalKind;
+        const cleanCaption = String(captionText || '').trim();
         const msgPayload = {
             sender: auth.currentUser.uid,
             sender_id: auth.currentUser.uid,
             sender_name: identityName,
-            text: "", // Force empty to prevent nested text bubble
+            text: cleanCaption,
             imageUrl: isImage ? driveUrl : null,
             videoUrl: isVideo ? driveUrl : null,
-            timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now(),
+            timestamp: localTimestamp,
             createdAt: serverTimestamp()
         };
+
+        if (replyToPayload) {
+            msgPayload.reply_to = replyToPayload;
+        }
 
         if (isOtherFile) {
             const uploadedFileId = window.extractDriveFileId(driveUrl) || '';
@@ -14967,7 +15289,18 @@ async function handleMediaUpload(file, sourceLabel = 'File') {
 
         await update(msgRef, msgPayload);
 
-        const lastMsgText = isImage ? "Sent an image" : (isVideo ? "Sent a video" : "Sent a file");
+        uploadFinished = true;
+        clearTimeout(revealTimer);
+        if (currentChatId === destChatId && msgId) {
+            renderMessage({ ...msgPayload, timestamp: localTimestamp }, false, msgId);
+        }
+        removeUploadProgressBubble(uploadBubbleEl);
+        uploadBubbleEl = null;
+
+        const mediaSummary = isImage ? "Sent an image" : (isVideo ? "Sent a video" : "Sent a file");
+        const lastMsgText = cleanCaption
+            ? `${isImage ? '[Photo]' : (isVideo ? '[Video]' : '[File]')} ${cleanCaption.length > 80 ? cleanCaption.slice(0, 77) + '...' : cleanCaption}`
+            : mediaSummary;
         const chatUpdates = {};
         chatUpdates[`/chats/${destChatId}/last_message`] = lastMsgText;
         chatUpdates[`/chats/${destChatId}/timestamp`] = serverTimestamp();
@@ -14976,8 +15309,18 @@ async function handleMediaUpload(file, sourceLabel = 'File') {
             const membersSnap = await get(ref(db, `members/${destChatId}`));
             const members = membersSnap.val();
             if (members) {
-                Object.keys(members).forEach(uid => { 
-                    if (uid !== auth.currentUser.uid) chatUpdates[`/unread/${uid}/${destChatId}`] = true; 
+                const isEveryoneMentioned = cleanCaption ? /@everyone\b/i.test(cleanCaption) : false;
+                Object.keys(members).forEach(uid => {
+                    if (uid !== auth.currentUser.uid) {
+                        chatUpdates[`/unread/${uid}/${destChatId}`] = true;
+                        if (cleanCaption) {
+                            const targetName = currentChatMemberNames.get(uid);
+                            const mentionRegex = targetName ? new RegExp(`@${targetName}\\b`, 'i') : null;
+                            if (isEveryoneMentioned || (mentionRegex && mentionRegex.test(cleanCaption))) {
+                                chatUpdates[`/mentions/${uid}/${destChatId}`] = increment(1);
+                            }
+                        }
+                    }
                 });
             }
             await update(ref(db), chatUpdates);
@@ -15007,8 +15350,28 @@ async function handleMediaUpload(file, sourceLabel = 'File') {
         console.error("Upload failed:", error);
         showNotification(error?.message ? `Upload failed: ${error.message}` : "Media upload failed", "error");
     } finally {
+        uploadFinished = true;
+        clearTimeout(revealTimer);
         removeUploadProgressBubble(uploadBubbleEl);
     }
+}
+
+// Reusable media & file upload handler (immediate upload entrypoint retained for compatibility)
+async function handleMediaUpload(file, sourceLabel = 'File') {
+    if (!file) return;
+    if (!currentChatId) {
+        showNotification("Please select a chat first", "error");
+        return;
+    }
+
+    const maxSizeBytes = window.getUploadMaxSizeBytes();
+    const maxSizeMB = window.getUploadMaxSizeMB();
+    if (file.size > maxSizeBytes) {
+        return showNotification(`File is too large! Max upload size for your account is ${maxSizeMB} MB.`, "error");
+    }
+
+    console.log(`[UPLOAD] ${sourceLabel} selected: ${file.name}, Size: ${(file.size / 1024 / 1024).toFixed(2)} MB`);
+    await sendStagedAttachmentMessage({ file, kind: detectChatUploadMediaKind(file) }, { destChatId: currentChatId });
 }
 
 const chatContainerDropTarget = document.getElementById('chat-container');
@@ -15018,35 +15381,22 @@ if (chatContainerDropTarget) {
             e.preventDefault();
         }
     });
-    chatContainerDropTarget.addEventListener('drop', async (e) => {
+    chatContainerDropTarget.addEventListener('drop', (e) => {
         const files = e.dataTransfer?.files;
         if (!files || files.length === 0) return;
-        const allowAnyFile = window.isGlobalAdmin();
-        const droppedFile = allowAnyFile
-            ? files[0]
-            : Array.from(files).find(f => f.type && (f.type.startsWith('image/') || f.type.startsWith('video/')));
-        if (droppedFile) {
-            e.preventDefault();
-            await handleMediaUpload(droppedFile, 'Drag & Drop');
-        }
+        e.preventDefault();
+        stageAttachmentsForComposer(files, 'Drag & Drop');
     });
 }
 
 const fileUploadInput = document.getElementById('file-upload-input');
 if (fileUploadInput) {
-    fileUploadInput.onchange = async (e) => {
-        const selectedFile = e.target.files[0];
-        if (!selectedFile) return;
-
-        const maxSizeBytes = window.getUploadMaxSizeBytes();
-        const maxSizeMB = window.getUploadMaxSizeMB();
-        if (selectedFile.size > maxSizeBytes) {
-            e.target.value = ''; // Reset the input
-            return showNotification(`File is too large! Max upload size for your account is ${maxSizeMB} MB.`, "error");
-        }
+    fileUploadInput.onchange = (e) => {
+        const selectedFiles = e.target.files ? Array.from(e.target.files) : [];
+        if (selectedFiles.length === 0) return;
 
         try {
-            await handleMediaUpload(selectedFile, 'File');
+            stageAttachmentsForComposer(selectedFiles, 'File');
         } finally {
             fileUploadInput.value = '';
         }
@@ -15105,11 +15455,11 @@ window.openPcCameraModal = async function() {
         canvas.height = video.videoHeight || 480;
         canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
 
-        canvas.toBlob(async (blob) => {
+        canvas.toBlob((blob) => {
             cleanup();
             if (!blob) return;
             const file = new File([blob], `camera_${Date.now()}.jpg`, { type: 'image/jpeg' });
-            await handleMediaUpload(file, 'Camera');
+            stageAttachmentsForComposer([file], 'Camera');
         }, 'image/jpeg', 0.9);
     };
 };
@@ -15129,19 +15479,12 @@ if (cameraBtn && cameraInput) {
     cameraBtn.onclick = triggerCameraCapture;
 }
 if (cameraInput) {
-    cameraInput.onchange = async (e) => {
-        const selectedFile = e.target.files[0];
-        if (!selectedFile) return;
-
-        const maxSizeBytes = window.getUploadMaxSizeBytes();
-        const maxSizeMB = window.getUploadMaxSizeMB();
-        if (selectedFile.size > maxSizeBytes) {
-            e.target.value = ''; // Reset the input
-            return showNotification(`File is too large! Max upload size for your account is ${maxSizeMB} MB.`, "error");
-        }
+    cameraInput.onchange = (e) => {
+        const selectedFiles = e.target.files ? Array.from(e.target.files) : [];
+        if (selectedFiles.length === 0) return;
 
         try {
-            await handleMediaUpload(selectedFile, 'Camera');
+            stageAttachmentsForComposer(selectedFiles, 'Camera');
         } finally {
             cameraInput.value = '';
         }
@@ -15184,10 +15527,11 @@ function updateInputButtons() {
 
     const isMobile = window.innerWidth <= 768;
     const hasText = input.value.trim().length > 0;
+    const hasStaged = Array.isArray(stagedAttachments) && stagedAttachments.length > 0;
 
-    if (hasText) {
+    if (hasText || hasStaged) {
         sendBtn.style.display = isMobile ? 'flex' : 'none';
-        if (isMobile && plusBtn) plusBtn.style.display = 'none';
+        if (isMobile && plusBtn) plusBtn.style.display = hasText ? 'none' : 'inline-flex';
         if (isMobile && cameraBtn) cameraBtn.style.display = 'none';
         if (stickerBtn) stickerBtn.style.display = 'none';
     } else {
