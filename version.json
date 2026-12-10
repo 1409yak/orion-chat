@@ -1,6 +1,6 @@
 {
-  "version": "2.0.23",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.23/bundle.zip",
-  "checksum": "c168c40e547a993f9560f3570eb073ea0f1528da66ee04ef45ffce1022e5c8fc",
-  "notes": "Added a dedicated Bug Reports chat so you can report issues directly inside Orion!"
+  "version": "2.0.24",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.24/bundle.zip",
+  "checksum": "f1cb38d36e0bad33392b3266ac61c206e9738dacd8a00de22ffa07f604d73ae4",
+  "notes": "Made Bug Reports private so you only see your own reports!"
 }
