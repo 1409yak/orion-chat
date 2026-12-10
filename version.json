@@ -1,6 +1,6 @@
 {
-  "version": "2.0.21",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.21/bundle.zip",
-  "checksum": "5602ef70c72a0e233b37426f8830f4b20d628dbf61bd690df211d52c02e63c0d",
-  "notes": "Removed the old reaction bar on mobile so only the new reaction picker appears!"
+  "version": "2.0.22",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.22/bundle.zip",
+  "checksum": "fc9a7e17d6b3036780892ed88a4c2301688a150f4a5811c247fd90fb114ac0d2",
+  "notes": "Protected group admins from being muted, moved the Emoji & Stickers menu to the right side, and made it draggable with saved position!"
 }
