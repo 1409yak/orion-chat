@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Styled `/quote` Command, Christmas-Locked Composer Snow Upgrade & World Flags Fix (v2.0.20):* Added `/quote <text> | <author>` command with styled editorial quote cards and clean sidebar/pinned previews. Strictly locked all composer snow/frost effects to the Christmas theme (cleaning up on theme switch) and upgraded the snowdrift micro-fall, frost shimmer, and send-puff animations. Fixed World Flags game skipping bugs by adding strict round locking, centralized timer cleanup, non-stacking listeners, Fisher-Yates shuffling, and safe image error handling.
+
 - *Christmas Theme Snowdrift Composer, Frosted Corners & Festive Animations (v2.0.19):* Added an Antigravity-inspired sculpted snowdrift cap on top of the chat composer with shimmer and send-puff animations, icy crystalline frost creeping into the left/right corners of the message box (brightening subtly on focus), and upgraded multi-depth drifting snowfall—strictly scoped to the Christmas theme and positioned outside flex flow for PC and mobile safety.
 
 - *Pinned Cycle Bottom-Reset & Higher Christmas Hat Placement (v2.0.18):* Reset `currentPinnedCycleIndex` to the latest pin whenever the user scrolls or jumps back to the bottom of the chat (while preserving consecutive cycling when browsing pins). Adjusted the Christmas Santa hat overlay slightly higher on avatars so it sits cleanly on the top edge without covering faces.

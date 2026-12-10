@@ -797,8 +797,73 @@ window.isChristmasReducedMotion = function() {
     return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 };
 
+window.cleanupChristmasComposerEffects = function() {
+    const wrapper = document.getElementById('message-input-wrapper');
+    if (!wrapper) return;
+    wrapper.querySelectorAll('.christmas-composer-frost, .christmas-snowdrift-cap, .christmas-composer-microsnow, .christmas-snow-puff-layer').forEach(el => el.remove());
+};
+
+window.syncChristmasComposerEffects = function(isChristmasActive = Boolean(document.body?.classList?.contains('theme-christmas'))) {
+    if (!isChristmasActive || !document.body?.classList?.contains('theme-christmas')) {
+        window.cleanupChristmasComposerEffects();
+        return;
+    }
+    const wrapper = document.getElementById('message-input-wrapper');
+    if (!wrapper) return;
+
+    const createLayer = (cls) => {
+        const el = document.createElement('div');
+        el.className = cls;
+        el.setAttribute('aria-hidden', 'true');
+        return el;
+    };
+
+    if (!wrapper.querySelector('.christmas-composer-frost')) {
+        wrapper.prepend(createLayer('christmas-composer-frost'));
+    }
+    if (!wrapper.querySelector('.christmas-snowdrift-cap')) {
+        wrapper.prepend(createLayer('christmas-snowdrift-cap'));
+    }
+    if (!wrapper.querySelector('.christmas-snow-puff-layer')) {
+        wrapper.prepend(createLayer('christmas-snow-puff-layer'));
+    }
+
+    let microLayer = wrapper.querySelector('.christmas-composer-microsnow');
+    if (!window.isChristmasReducedMotion()) {
+        if (!microLayer) {
+            microLayer = createLayer('christmas-composer-microsnow');
+            const microFlakeCount = 10;
+            for (let i = 0; i < microFlakeCount; i++) {
+                const flake = document.createElement('span');
+                flake.className = 'christmas-micro-flake';
+                const size = (1.8 + (i % 3) * 0.6 + Math.random() * 0.5).toFixed(1);
+                const leftPct = (5 + (i * (90 / microFlakeCount)) + (Math.random() * 5 - 2.5)).toFixed(1);
+                const sway = ((i % 2 === 0 ? 1 : -1) * (3 + Math.random() * 6)).toFixed(1);
+                const swayEnd = (Number(sway) * 0.65).toFixed(1);
+                const dur = (3.4 + Math.random() * 2.2).toFixed(2);
+                const delay = (-Math.random() * 5.0).toFixed(2);
+                flake.style.width = `${size}px`;
+                flake.style.height = `${size}px`;
+                flake.style.left = `${leftPct}%`;
+                flake.style.setProperty('--micro-sway', `${sway}px`);
+                flake.style.setProperty('--micro-sway-end', `${swayEnd}px`);
+                flake.style.setProperty('--micro-dur', `${dur}s`);
+                flake.style.setProperty('--micro-delay', `${delay}s`);
+                microLayer.appendChild(flake);
+            }
+            wrapper.prepend(microLayer);
+        }
+    } else if (microLayer) {
+        microLayer.remove();
+    }
+};
+
 window.triggerChristmasSnowCapEntrance = function() {
-    if (!document.body?.classList?.contains('theme-christmas')) return;
+    if (!document.body?.classList?.contains('theme-christmas')) {
+        window.cleanupChristmasComposerEffects();
+        return;
+    }
+    window.syncChristmasComposerEffects(true);
     if (window.isChristmasReducedMotion()) return;
     const cap = document.querySelector('#message-input-wrapper .christmas-snowdrift-cap');
     if (!cap) return;
@@ -808,8 +873,12 @@ window.triggerChristmasSnowCapEntrance = function() {
 };
 
 window.triggerChristmasSendSnowPuff = function() {
-    if (!document.body?.classList?.contains('theme-christmas')) return;
+    if (!document.body?.classList?.contains('theme-christmas')) {
+        window.cleanupChristmasComposerEffects();
+        return;
+    }
     if (window.isChristmasReducedMotion()) return;
+    window.syncChristmasComposerEffects(true);
     const layer = document.querySelector('#message-input-wrapper .christmas-snow-puff-layer');
     if (!layer) return;
 
@@ -817,15 +886,16 @@ window.triggerChristmasSendSnowPuff = function() {
         layer.firstElementChild?.remove();
     }
 
-    const flakeCount = 8;
+    const flakeCount = 10;
     for (let i = 0; i < flakeCount; i++) {
         const flake = document.createElement('span');
         flake.className = 'christmas-puff-flake';
-        const size = (3.5 + Math.random() * 3.0).toFixed(1);
-        const rightOffset = (14 + Math.random() * 76).toFixed(1);
-        const driftX = (-24 + Math.random() * 48).toFixed(1);
-        const driftY = (-16 - Math.random() * 24).toFixed(1);
-        const rot = (-160 + Math.random() * 320).toFixed(0);
+        const size = (3.0 + Math.random() * 3.5).toFixed(1);
+        const rightOffset = (12 + Math.random() * 88).toFixed(1);
+        const driftX = (-26 + Math.random() * 52).toFixed(1);
+        const driftY = (-18 - Math.random() * 24).toFixed(1);
+        const rot = (-180 + Math.random() * 360).toFixed(0);
+        const dur = Math.round(660 + Math.random() * 240);
         const delay = Math.round(Math.random() * 110);
 
         flake.style.width = `${size}px`;
@@ -834,13 +904,14 @@ window.triggerChristmasSendSnowPuff = function() {
         flake.style.setProperty('--puff-x', `${driftX}px`);
         flake.style.setProperty('--puff-y', `${driftY}px`);
         flake.style.setProperty('--puff-rot', `${rot}deg`);
+        flake.style.setProperty('--puff-dur', `${dur}ms`);
         flake.style.setProperty('--puff-delay', `${delay}ms`);
 
         const cleanup = () => {
             if (flake.parentNode) flake.remove();
         };
         flake.addEventListener('animationend', cleanup, { once: true });
-        setTimeout(cleanup, 850);
+        setTimeout(cleanup, dur + delay + 140);
         layer.appendChild(flake);
     }
 };
@@ -1384,6 +1455,14 @@ let activeLobbyPlayerRef = null;
 let gameStartedLocally = false;
 let canSkipPrize = false;
 let prizeTimeout = null;
+let flagsRoundTimerId = null;
+let flagsNextRoundTimeoutId = null;
+let flagsStealSkipDelayTimeoutId = null;
+let flagsIsRoundLocked = false;
+let flagsIsChestLocked = false;
+let flagsCurrentRoundId = 0;
+let flagsLastRenderedFinishedGameId = null;
+let flagsTimeoutFinishSubmitted = false;
 let availableFlags = [];
 let lobbyGameUnsub = null;
 let wordleGameUnsub = null;
@@ -1705,6 +1784,12 @@ async function setupGameLobby(gameType = 'flags', existingGameId = null) {
         flagsGameUnsub();
         flagsGameUnsub = null;
     }
+    if (typeof clearFlagsGameTimers === 'function') clearFlagsGameTimers();
+    flagsIsRoundLocked = false;
+    flagsIsChestLocked = false;
+    flagsCurrentRoundId++;
+    flagsLastRenderedFinishedGameId = null;
+    flagsTimeoutFinishSubmitted = false;
     if (activeLobbyPlayerRef) {
         try { await onDisconnect(activeLobbyPlayerRef).cancel(); } catch (_) {}
         activeLobbyPlayerRef = null;
@@ -1893,12 +1978,12 @@ async function setupGameLobby(gameType = 'flags', existingGameId = null) {
                 gameStartedLocally = true;
                 activeGameId = gameId;
                 activeGameChatId = chatId;
-                try { await onDisconnect(playerRef).cancel(); } catch (_) {}
-                if (activeLobbyPlayerRef === playerRef) activeLobbyPlayerRef = null;
                 if (lobbyGameUnsub) {
                     lobbyGameUnsub();
                     lobbyGameUnsub = null;
                 }
+                try { await onDisconnect(playerRef).cancel(); } catch (_) {}
+                if (activeLobbyPlayerRef === playerRef) activeLobbyPlayerRef = null;
                 const resolvedType = normalizeGameTypeKey(data.type || data.gameType || effectiveType);
                 if (resolvedType === 'wordle') {
                     closeAnimatedModal(document.getElementById('flag-game-lobby-modal'));
@@ -2030,9 +2115,7 @@ window.confirmCloseActiveGame = function(isActiveGame, onConfirmClose) {
     }
 };
 
-function performCloseFlagsGame() {
-    const ui = document.getElementById('flags-game-ui'); // Match your exact ID
-    if (ui) ui.style.display = 'none';
+function clearFlagsGameTimers() {
     if (window.flagsGameInterval) {
         clearInterval(window.flagsGameInterval);
         window.flagsGameInterval = null;
@@ -2041,10 +2124,75 @@ function performCloseFlagsGame() {
         clearInterval(gameTimerInterval);
         gameTimerInterval = null;
     }
+    if (flagsRoundTimerId) {
+        clearInterval(flagsRoundTimerId);
+        flagsRoundTimerId = null;
+    }
+    if (flagsNextRoundTimeoutId) {
+        clearTimeout(flagsNextRoundTimeoutId);
+        flagsNextRoundTimeoutId = null;
+    }
+    if (prizeTimeout) {
+        clearTimeout(prizeTimeout);
+        prizeTimeout = null;
+    }
+    if (flagsStealSkipDelayTimeoutId) {
+        clearTimeout(flagsStealSkipDelayTimeoutId);
+        flagsStealSkipDelayTimeoutId = null;
+    }
+    canSkipPrize = false;
+    flagsIsChestLocked = false;
+    const wrongOverlay = document.getElementById('wrong-notification');
+    if (wrongOverlay) wrongOverlay.style.display = 'none';
+}
+
+function shuffleFlagsArray(items) {
+    const arr = Array.isArray(items) ? [...items] : [];
+    for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+}
+
+function getValidatedCountriesList() {
+    return COUNTRIES_LIST.filter(item => item && typeof item.n === 'string' && item.n.trim() && typeof item.c === 'string' && /^[a-z]{2}$/i.test(item.c.trim()));
+}
+
+function refillFlagDeck(lastCountryCode = null) {
+    const valid = getValidatedCountriesList();
+    const shuffled = shuffleFlagsArray(valid);
+    if (lastCountryCode && shuffled.length > 1) {
+        const topCode = shuffled[shuffled.length - 1]?.c?.toLowerCase();
+        if (topCode === String(lastCountryCode).toLowerCase()) {
+            const swapIdx = Math.floor(Math.random() * (shuffled.length - 1));
+            [shuffled[shuffled.length - 1], shuffled[swapIdx]] = [shuffled[swapIdx], shuffled[shuffled.length - 1]];
+        }
+    }
+    availableFlags = shuffled;
+}
+
+function performCloseFlagsGame() {
+    const ui = document.getElementById('flags-game-ui'); // Match your exact ID
+    if (ui) ui.style.display = 'none';
+    clearFlagsGameTimers();
     if (flagsGameUnsub) {
         flagsGameUnsub();
         flagsGameUnsub = null;
     }
+    if (typeof clearFlagsGameTimers === 'function') clearFlagsGameTimers();
+    flagsIsRoundLocked = false;
+    flagsIsChestLocked = false;
+    flagsCurrentRoundId++;
+    flagsLastRenderedFinishedGameId = null;
+    flagsTimeoutFinishSubmitted = false;
+    flagsCurrentRoundId++;
+    flagsIsRoundLocked = false;
+    flagsIsChestLocked = false;
+    flagsLastRenderedFinishedGameId = null;
+    flagsTimeoutFinishSubmitted = false;
+    currentFlagTarget = null;
+    availableFlags = [];
     gameStartedLocally = false;
     activeFlagGameStatus = null;
     const screen = document.getElementById('flag-game-screen');
@@ -2106,11 +2254,36 @@ function startLocalGameUI(gameData, gameId = activeGameId, chatId = activeGameCh
         console.error('[Game] startLocalGameUI missing chatId or gameId:', { chatId, gameId });
         return;
     }
+    clearFlagsGameTimers();
+    if (flagsGameUnsub) {
+        flagsGameUnsub();
+        flagsGameUnsub = null;
+    }
+    if (typeof clearFlagsGameTimers === 'function') clearFlagsGameTimers();
+    flagsIsRoundLocked = false;
+    flagsIsChestLocked = false;
+    flagsCurrentRoundId++;
+    flagsLastRenderedFinishedGameId = null;
+    flagsTimeoutFinishSubmitted = false;
+    flagsIsRoundLocked = false;
+    flagsIsChestLocked = false;
+    flagsCurrentRoundId = 0;
+    flagsLastRenderedFinishedGameId = null;
+    flagsTimeoutFinishSubmitted = false;
+    currentFlagTarget = null;
+    gameStartedLocally = true;
+
     activeGameId = gameId;
     activeGameChatId = chatId;
     closeAnimatedModal(document.getElementById('flag-game-lobby-modal'));
     const flagScreen = document.getElementById('flag-game-screen');
-    if (flagScreen) flagScreen.style.display = 'flex';
+    if (flagScreen) {
+        if (typeof openAnimatedModal === 'function') {
+            openAnimatedModal(flagScreen);
+        } else {
+            flagScreen.style.display = 'flex';
+        }
+    }
     
     // Unlock input pointer events when a game starts
     const flagsUi = document.getElementById('flags-game-ui');
@@ -2136,36 +2309,45 @@ function startLocalGameUI(gameData, gameId = activeGameId, chatId = activeGameCh
     }
     const scoreDisplay = document.getElementById('flags-score-display');
     if (scoreDisplay) scoreDisplay.innerText = '$0';
-    
-    availableFlags = [...COUNTRIES_LIST]; // Refresh flag pool for session
+
+    resetChestsContainerUI();
+    refillFlagDeck(); // Fisher-Yates shuffle for session
     nextFlagRound();
-    
-    if (window.flagsGameInterval) clearInterval(window.flagsGameInterval);
-    if (gameTimerInterval) clearInterval(gameTimerInterval);
 
     let activeEndTime = (gameData && gameData.endTime) ? gameData.endTime : (Date.now() + 300000);
 
-    // Strict Timer Interval
-    window.flagsGameInterval = setInterval(async () => {
+    const updateTimerDisplay = async () => {
         const timeLeft = Math.max(0, Math.floor((activeEndTime - Date.now()) / 1000));
         const timerEl = document.getElementById('flags-timer');
         if (timerEl) timerEl.innerText = `${timeLeft}s`;
 
-        if (timeLeft <= 0 && gameData.status !== 'finished') {
-            // First client to hit 0 tells Firebase the game is strictly over
+        if (timeLeft <= 0 && gameData.status !== 'finished' && !flagsTimeoutFinishSubmitted) {
+            flagsTimeoutFinishSubmitted = true;
             clearInterval(window.flagsGameInterval);
-            await update(ref(db, `games/${chatId}/${gameId}`), { status: 'finished' });
+            window.flagsGameInterval = null;
+            gameTimerInterval = null;
+            flagsRoundTimerId = null;
+            try {
+                await runTransaction(ref(db, `games/${chatId}/${gameId}`), (curr) => {
+                    if (!curr || curr.status === 'finished') return curr;
+                    curr.status = 'finished';
+                    curr.finishedAt = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+                    return curr;
+                });
+            } catch (_) {
+                await update(ref(db, `games/${chatId}/${gameId}`), { status: 'finished' }).catch(() => {});
+            }
             if (gameData && gameData.inviteMsgId) {
-                update(ref(db, `messages/${chatId}/${gameData.inviteMsgId}`), { expired: true });
+                update(ref(db, `messages/${chatId}/${gameData.inviteMsgId}`), { expired: true }).catch(() => {});
             }
         }
-    }, 1000);
-    gameTimerInterval = window.flagsGameInterval;
+    };
+    updateTimerDisplay();
 
-    if (flagsGameUnsub) {
-        flagsGameUnsub();
-        flagsGameUnsub = null;
-    }
+    // Strict Timer Interval
+    window.flagsGameInterval = setInterval(updateTimerDisplay, 1000);
+    gameTimerInterval = window.flagsGameInterval;
+    flagsRoundTimerId = window.flagsGameInterval;
 
     let previousScore = undefined;
     const gameRef = ref(db, `games/${chatId}/${gameId}`);
@@ -2176,13 +2358,22 @@ function startLocalGameUI(gameData, gameId = activeGameId, chatId = activeGameCh
 
         // Add a strict status check at the top of your onValue listener
         if (currentData.status === 'finished') {
-            if (window.flagsGameInterval) clearInterval(window.flagsGameInterval);
-            if (gameTimerInterval) clearInterval(gameTimerInterval);
+            clearFlagsGameTimers();
+            if (flagsGameUnsub) {
+                const unsub = flagsGameUnsub;
+                flagsGameUnsub = null;
+                unsub();
+            }
+            flagsIsRoundLocked = true;
+            activeFlagGameStatus = 'finished';
+            gameStartedLocally = false;
             const flagsUi = document.getElementById('flags-game-ui');
             if (flagsUi) flagsUi.style.pointerEvents = 'none'; // Lock inputs instantly
-            gameStartedLocally = false;
-            openMatchPodiumView(gameId, chatId, currentData);
-            schedulePodiumCleanup(gameId, chatId);
+            if (flagsLastRenderedFinishedGameId !== gameId) {
+                flagsLastRenderedFinishedGameId = gameId;
+                openMatchPodiumView(gameId, chatId, currentData);
+                schedulePodiumCleanup(gameId, chatId);
+            }
             return; // Halt further game logic
         }
 
@@ -4460,57 +4651,182 @@ window.submitSpyFinalGuess = async function() {
     }
 };
 
-function nextFlagRound() {
-    if (availableFlags.length === 0) {
-        availableFlags = [...COUNTRIES_LIST];
-    }
-    const randomIndex = Math.floor(Math.random() * availableFlags.length);
-    const target = availableFlags.splice(randomIndex, 1)[0];
+function resetChestsContainerUI() {
+    const chestsContainer = document.getElementById('chests-container');
+    if (!chestsContainer) return;
+    const giftSvg = window.getOrionSvg('gift', 32);
+    chestsContainer.innerHTML = `
+        <div class="chest-box" data-chest-idx="0">${giftSvg}</div>
+        <div class="chest-box" data-chest-idx="1">${giftSvg}</div>
+        <div class="chest-box" data-chest-idx="2">${giftSvg}</div>
+    `;
+    chestsContainer.onclick = (e) => {
+        const box = e.target && e.target.closest ? e.target.closest('.chest-box') : null;
+        if (!box) return;
+        const idx = Number(box.dataset.chestIdx || 0);
+        window.pickChest(idx, e);
+    };
+    if (window.twemoji) twemoji.parse(chestsContainer);
+}
 
-    currentFlagTarget = target;
-    document.getElementById('flag-display').src = `https://flagcdn.com/w320/${target.c}.png`;
-    
-    const optionsArea = document.getElementById('flag-options');
-    optionsArea.innerHTML = '';
-    
-    const options = [target.n];
-    while(options.length < 4) {
-        const random = COUNTRIES_LIST[Math.floor(Math.random() * COUNTRIES_LIST.length)].n;
-        if (!options.includes(random)) options.push(random);
+function nextFlagRound() {
+    if (!gameStartedLocally || activeFlagGameStatus === 'finished') return;
+
+    if (flagsNextRoundTimeoutId) {
+        clearTimeout(flagsNextRoundTimeoutId);
+        flagsNextRoundTimeoutId = null;
     }
-    options.sort(() => Math.random() - 0.5);
+    if (prizeTimeout) {
+        clearTimeout(prizeTimeout);
+        prizeTimeout = null;
+    }
+    if (flagsStealSkipDelayTimeoutId) {
+        clearTimeout(flagsStealSkipDelayTimeoutId);
+        flagsStealSkipDelayTimeoutId = null;
+    }
+    canSkipPrize = false;
+    flagsIsChestLocked = false;
+
+    const wrongOverlay = document.getElementById('wrong-notification');
+    if (wrongOverlay) wrongOverlay.style.display = 'none';
+
+    const prevCode = currentFlagTarget?.c || null;
+    if (!Array.isArray(availableFlags) || availableFlags.length === 0) {
+        refillFlagDeck(prevCode);
+    }
+    const target = availableFlags.pop();
+    if (!target) return;
+
+    const roundId = ++flagsCurrentRoundId;
+    flagsIsRoundLocked = false;
+    currentFlagTarget = target;
+
+    const questionArea = document.getElementById('question-area');
+    const chestArea = document.getElementById('chest-area');
+    if (chestArea) chestArea.style.display = 'none';
+    if (questionArea) questionArea.style.display = 'block';
+
+    const oldFallback = document.getElementById('flag-image-fallback');
+    if (oldFallback) oldFallback.remove();
+
+    const flagImg = document.getElementById('flag-display');
+    if (flagImg) {
+        const primaryUrl = `https://flagcdn.com/w320/${target.c.toLowerCase()}.png`;
+        const backupUrl = `https://flagsapi.com/${target.c.toUpperCase()}/flat/64.png`;
+        let triedBackup = false;
+
+        flagImg.style.display = '';
+        flagImg.alt = 'Country flag';
+        flagImg.onload = () => {
+            if (roundId !== flagsCurrentRoundId) return;
+            const fb = document.getElementById('flag-image-fallback');
+            if (fb) fb.remove();
+            flagImg.style.display = '';
+        };
+        flagImg.onerror = () => {
+            if (roundId !== flagsCurrentRoundId) return;
+            if (!triedBackup) {
+                triedBackup = true;
+                flagImg.src = backupUrl;
+                return;
+            }
+            flagImg.style.display = 'none';
+            if (questionArea && !document.getElementById('flag-image-fallback')) {
+                const fb = document.createElement('div');
+                fb.id = 'flag-image-fallback';
+                fb.style.cssText = 'display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; height:180px; margin-bottom:30px; padding:16px; border-radius:12px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12);';
+                fb.innerHTML = `<span class="orion-ui-icon" style="opacity:0.8;">${window.getOrionSvg('flag', 36)}</span><span style="font-size:13px; opacity:0.8;">Flag image unavailable (${escapeHTML(target.c.toUpperCase())})</span>`;
+                const retryBtn = document.createElement('button');
+                retryBtn.type = 'button';
+                retryBtn.className = 'glass-btn-secondary';
+                retryBtn.style.cssText = 'padding:5px 12px; font-size:12px;';
+                retryBtn.textContent = 'Retry Image';
+                retryBtn.onclick = (ev) => {
+                    ev.stopPropagation();
+                    if (roundId !== flagsCurrentRoundId) return;
+                    triedBackup = false;
+                    fb.remove();
+                    flagImg.style.display = '';
+                    flagImg.src = `${primaryUrl}?r=${Date.now()}`;
+                };
+                fb.appendChild(retryBtn);
+                questionArea.insertBefore(fb, flagImg.nextSibling);
+            }
+        };
+        flagImg.src = primaryUrl;
+    }
+
+    const optionsArea = document.getElementById('flag-options');
+    if (!optionsArea) return;
+    optionsArea.innerHTML = '';
+
+    const validPool = getValidatedCountriesList();
+    const distractorCandidates = shuffleFlagsArray(validPool.filter(item => item.n !== target.n));
+    const options = shuffleFlagsArray([
+        target.n,
+        ...distractorCandidates.slice(0, 3).map(item => item.n)
+    ]);
 
     options.forEach(opt => {
         const btn = document.createElement('button');
+        btn.type = 'button';
         btn.className = 'game-option-btn';
         btn.innerText = opt;
-        btn.onclick = () => {
-            if (opt === target.n) {
-                document.getElementById('question-area').style.display = 'none';
-                document.getElementById('chest-area').style.display = 'block';
-                document.getElementById('chests-container').style.display = 'grid';
-                document.getElementById('prize-display').style.display = 'none';
-            } else {
-                // Fail State: Show Wrong Overlay
-                const wrongOverlay = document.getElementById('wrong-notification');
-                wrongOverlay.style.display = 'flex';
-                setTimeout(() => {
-                    wrongOverlay.style.display = 'none';
-                    nextFlagRound();
-                }, 2000);
-            }
-        };
+        btn.dataset.optionValue = opt;
         optionsArea.appendChild(btn);
     });
+
+    optionsArea.onclick = (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('.game-option-btn') : null;
+        if (!btn) return;
+        if (flagsIsRoundLocked || roundId !== flagsCurrentRoundId || !gameStartedLocally || activeFlagGameStatus === 'finished') {
+            return;
+        }
+        flagsIsRoundLocked = true;
+        optionsArea.querySelectorAll('.game-option-btn').forEach(b => { b.disabled = true; });
+
+        const chosen = btn.dataset.optionValue ?? btn.innerText;
+        if (chosen === target.n) {
+            resetChestsContainerUI();
+            if (questionArea) questionArea.style.display = 'none';
+            if (chestArea) chestArea.style.display = 'block';
+            const chestsContainer = document.getElementById('chests-container');
+            if (chestsContainer) chestsContainer.style.display = 'grid';
+            const prizeDisplay = document.getElementById('prize-display');
+            if (prizeDisplay) prizeDisplay.style.display = 'none';
+        } else {
+            if (wrongOverlay) wrongOverlay.style.display = 'flex';
+            if (flagsNextRoundTimeoutId) clearTimeout(flagsNextRoundTimeoutId);
+            flagsNextRoundTimeoutId = setTimeout(() => {
+                flagsNextRoundTimeoutId = null;
+                if (wrongOverlay) wrongOverlay.style.display = 'none';
+                if (roundId !== flagsCurrentRoundId || !gameStartedLocally || activeFlagGameStatus === 'finished') {
+                    return;
+                }
+                nextFlagRound();
+            }, 2000);
+        }
+    };
 }
 
 window.pickChest = async (idx, event) => {
     if (event) event.stopPropagation();
+    if (!gameStartedLocally || activeFlagGameStatus === 'finished') return;
     if (canSkipPrize) {
-        clearTimeout(prizeTimeout);
+        if (prizeTimeout) {
+            clearTimeout(prizeTimeout);
+            prizeTimeout = null;
+        }
+        if (flagsStealSkipDelayTimeoutId) {
+            clearTimeout(flagsStealSkipDelayTimeoutId);
+            flagsStealSkipDelayTimeoutId = null;
+        }
         finishChestRound();
         return;
     }
+    if (flagsIsChestLocked) return;
+    flagsIsChestLocked = true;
+    const roundAtPick = flagsCurrentRoundId;
 
     const outcomes = [
         "+10%", "+25%", "+50%", "2x", "3x", 
@@ -4522,13 +4838,17 @@ window.pickChest = async (idx, event) => {
     const rawResult = outcomes[Math.floor(Math.random() * outcomes.length)];
     const prizeDisplay = document.getElementById('prize-display');
     const chestsContainer = document.getElementById('chests-container');
-    const myUid = auth.currentUser.uid;
-    const myName = document.getElementById('current-user-name').innerText;
+    const myUid = auth.currentUser?.uid;
+    const myName = document.getElementById('current-user-name')?.innerText || 'Player';
     const chatId = activeGameChatId || currentChatId;
     const gameId = activeGameId;
-    if (!chatId || !gameId) return;
+    if (!chatId || !gameId || !myUid) {
+        flagsIsChestLocked = false;
+        return;
+    }
 
     const playerSnap = await get(ref(db, `games/${chatId}/${gameId}/players/${myUid}`));
+    if (roundAtPick !== flagsCurrentRoundId || !gameStartedLocally || activeFlagGameStatus === 'finished') return;
     const currentGold = playerSnap.val()?.gold || 0;
     
     let goldChange = 0;
@@ -4542,12 +4862,20 @@ window.pickChest = async (idx, event) => {
         const stealPercentStr = rawResult.includes("10") ? "10%" : "25%";
         
         const playersSnap = await get(ref(db, `games/${chatId}/${gameId}/players`));
+        if (roundAtPick !== flagsCurrentRoundId || !gameStartedLocally || activeFlagGameStatus === 'finished') return;
         const allPlayers = playersSnap.val() || {};
         const opponents = Object.keys(allPlayers).filter(uid => String(uid) !== String(myUid));
         
         if (opponents.length > 0) {
             // Pause automatic transitions to let user pick a victim
-            clearTimeout(prizeTimeout);
+            if (prizeTimeout) {
+                clearTimeout(prizeTimeout);
+                prizeTimeout = null;
+            }
+            if (flagsStealSkipDelayTimeoutId) {
+                clearTimeout(flagsStealSkipDelayTimeoutId);
+                flagsStealSkipDelayTimeoutId = null;
+            }
             canSkipPrize = false;
 
             chestsContainer.innerHTML = ''; // Clear chest emojis to show victim buttons
@@ -4555,8 +4883,10 @@ window.pickChest = async (idx, event) => {
             prizeDisplay.style.display = 'block';
             prizeDisplay.innerText = "CHOOSE A VICTIM";
 
+            let victimPicked = false;
             for (const uid of opponents) {
                 const btn = document.createElement('button');
+                btn.type = 'button';
                 btn.className = 'game-option-btn';
                 const victimName = getPlayerDisplayName(allPlayers[uid]);
                 btn.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('user', 15)}</span><span>${escapeHTML(victimName)}</span>`;
@@ -4566,6 +4896,12 @@ window.pickChest = async (idx, event) => {
                 btn.style.gap = '6px';
                 btn.onclick = async (e) => {
                     e.stopPropagation();
+                    if (victimPicked || roundAtPick !== flagsCurrentRoundId || !gameStartedLocally || activeFlagGameStatus === 'finished') {
+                        return;
+                    }
+                    victimPicked = true;
+                    chestsContainer.querySelectorAll('.game-option-btn').forEach(b => { b.disabled = true; });
+
                     const victimGold = allPlayers[uid].gold || 0;
                     const amountToSteal = Math.floor(victimGold * stealPercent);
                     const victimUid = uid;
@@ -4584,15 +4920,25 @@ window.pickChest = async (idx, event) => {
                     updates[`games/${chatId}/${gameId}/stats/lostToRobbers/${victimUid}`] = increment(stealAmount);
 
                     await update(ref(db), updates);
+                    if (roundAtPick !== flagsCurrentRoundId || !gameStartedLocally || activeFlagGameStatus === 'finished') return;
                     
                     chestsContainer.style.display = 'none';
                     prizeDisplay.innerText = `Stole ${stealPercentStr} from ${victimName}!`;
                     prizeDisplay.className = 'prize-display win';
                     
                     // Resume timing now that victim is selected
-                    setTimeout(() => { canSkipPrize = true; }, 1000);
+                    flagsStealSkipDelayTimeoutId = setTimeout(() => {
+                        flagsStealSkipDelayTimeoutId = null;
+                        if (roundAtPick === flagsCurrentRoundId && gameStartedLocally && activeFlagGameStatus !== 'finished') {
+                            canSkipPrize = true;
+                        }
+                    }, 1000);
+                    if (prizeTimeout) clearTimeout(prizeTimeout);
                     prizeTimeout = setTimeout(() => {
-                        finishChestRound();
+                        prizeTimeout = null;
+                        if (roundAtPick === flagsCurrentRoundId && gameStartedLocally && activeFlagGameStatus !== 'finished') {
+                            finishChestRound();
+                        }
                     }, 3000);
                 };
                 chestsContainer.appendChild(btn);
@@ -4630,38 +4976,50 @@ window.pickChest = async (idx, event) => {
             updates[`games/${chatId}/${gameId}/stats/earned/${auth.currentUser.uid}`] = increment(rewardAmount);
         }
         await update(ref(db), updates);
+        if (roundAtPick !== flagsCurrentRoundId || !gameStartedLocally || activeFlagGameStatus === 'finished') return;
     }
     
     // Timing logic
     canSkipPrize = true; // Allow immediate skip after result is shown
     
+    if (prizeTimeout) clearTimeout(prizeTimeout);
     prizeTimeout = setTimeout(() => {
-        finishChestRound();
+        prizeTimeout = null;
+        if (roundAtPick === flagsCurrentRoundId && gameStartedLocally && activeFlagGameStatus !== 'finished') {
+            finishChestRound();
+        }
     }, 3000); // Auto-next after 3s
 };
 
 function finishChestRound() {
+    if (prizeTimeout) {
+        clearTimeout(prizeTimeout);
+        prizeTimeout = null;
+    }
+    if (flagsStealSkipDelayTimeoutId) {
+        clearTimeout(flagsStealSkipDelayTimeoutId);
+        flagsStealSkipDelayTimeoutId = null;
+    }
     canSkipPrize = false;
-    document.getElementById('chest-area').style.display = 'none';
-    document.getElementById('question-area').style.display = 'block';
-    // Reset chest buttons for next round
-    const giftSvg = window.getOrionSvg('gift', 32);
-    document.getElementById('chests-container').innerHTML = `
-        <div class="chest-box" onclick="pickChest(0, event)">${giftSvg}</div>
-        <div class="chest-box" onclick="pickChest(1, event)">${giftSvg}</div>
-        <div class="chest-box" onclick="pickChest(2, event)">${giftSvg}</div>
-    `;
-    if (window.twemoji) twemoji.parse(document.getElementById('chests-container'));
+    flagsIsChestLocked = false;
+    if (!gameStartedLocally || activeFlagGameStatus === 'finished') return;
+    const chestArea = document.getElementById('chest-area');
+    const questionArea = document.getElementById('question-area');
+    if (chestArea) chestArea.style.display = 'none';
+    if (questionArea) questionArea.style.display = 'block';
+    resetChestsContainerUI();
     nextFlagRound();
 }
 
 // Click anywhere on the game screen to skip if allowed
-document.getElementById('flag-game-screen').onclick = () => {
-    if (canSkipPrize) {
-        clearTimeout(prizeTimeout);
-        finishChestRound();
-    }
-};
+const flagGameScreenEl = document.getElementById('flag-game-screen');
+if (flagGameScreenEl) {
+    flagGameScreenEl.onclick = () => {
+        if (canSkipPrize && gameStartedLocally && activeFlagGameStatus !== 'finished') {
+            finishChestRound();
+        }
+    };
+}
 
 // Game State
 let gameTimerInterval = null;
@@ -4941,6 +5299,47 @@ function sanitizeMojibakeEmoji(str) {
 
 const COUNTDOWN_TOKEN_REGEX = /\[countdown:(\d{4}-\d{2}-\d{2})(?:\s+(\d{2}:\d{2}))?(?:\|([^\r\n\]]{0,40}))?\]/g;
 
+function parseQuoteCommand(rawText) {
+    if (typeof rawText !== 'string') return null;
+    const trimmed = rawText.trim();
+    const cmdMatch = trimmed.match(/^\/quote(?:\s+([\s\S]*))?$/i);
+    if (!cmdMatch) return null;
+
+    const body = (cmdMatch[1] || '').trim();
+    if (!body) return { invalidEmpty: true };
+
+    // Natural quoted attribution: /quote "Quote text" - Author
+    const naturalMatch = body.match(/^["\u201C]([\s\S]*?)["\u201D]\s*[-\u2013\u2014]\s*(.+)$/);
+    if (naturalMatch) {
+        const quoteText = naturalMatch[1].trim();
+        const author = naturalMatch[2].trim();
+        if (!quoteText) return { invalidEmpty: true };
+        return { text: quoteText, author };
+    }
+
+    // Pipe attribution: /quote Quote text | Author
+    const pipeIdx = body.lastIndexOf('|');
+    if (pipeIdx !== -1) {
+        const quoteText = body.slice(0, pipeIdx).trim();
+        const author = body.slice(pipeIdx + 1).trim();
+        if (!quoteText) return { invalidEmpty: true };
+        return { text: quoteText, author };
+    }
+
+    return { text: body, author: '' };
+}
+window.parseQuoteCommand = parseQuoteCommand;
+
+function buildQuoteCardHtml(parsedQuote) {
+    if (!parsedQuote || parsedQuote.invalidEmpty || !parsedQuote.text) return '';
+    const safeQuote = escapeHTML(parsedQuote.text);
+    const safeAuthor = parsedQuote.author ? escapeHTML(parsedQuote.author) : '';
+    const authorHtml = safeAuthor
+        ? `<div class="orion-quote-author"><span class="orion-quote-dash" aria-hidden="true">&mdash;</span> ${safeAuthor}</div>`
+        : '';
+    return `<div class="orion-quote-card"><div class="orion-quote-text">${safeQuote}</div>${authorHtml}</div>`;
+}
+
 function parseCountdownToken(dateStr, timeStr, rawTitle) {
     if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
     const [y, m, d] = dateStr.split('-').map(Number);
@@ -5047,7 +5446,12 @@ function buildCountdownCardHtml(parsed) {
 
 function formatChatPreviewText(rawText) {
     if (!rawText) return '';
-    return String(rawText).replace(COUNTDOWN_TOKEN_REGEX, (match, dateStr, timeStr, rawTitle) => {
+    const textStr = String(rawText);
+    const parsedQuote = parseQuoteCommand(textStr);
+    if (parsedQuote && !parsedQuote.invalidEmpty) {
+        return `\u201C${parsedQuote.text.replace(/\s+/g, ' ').trim()}\u201D`;
+    }
+    return textStr.replace(COUNTDOWN_TOKEN_REGEX, (match, dateStr, timeStr, rawTitle) => {
         const parsed = parseCountdownToken(dateStr, timeStr, rawTitle);
         if (!parsed) return match;
         return parsed.title ? `Countdown: ${parsed.title}` : 'Countdown';
@@ -5185,6 +5589,19 @@ function linkifyAndEmbed(rawText) {
     let text = sanitizeMojibakeEmoji(safeRaw);
     if (text && text.startsWith('data:image/')) {
         return { html: "", youtubeId: null, tiktokId: null, tiktokShort: false, instagramId: null, imageUrls: [text], joinChatIds: [] };
+    }
+
+    const parsedQuote = parseQuoteCommand(text);
+    if (parsedQuote && !parsedQuote.invalidEmpty) {
+        return {
+            html: buildQuoteCardHtml(parsedQuote),
+            youtubeId: null,
+            tiktokId: null,
+            tiktokShort: false,
+            instagramId: null,
+            imageUrls: [],
+            joinChatIds: []
+        };
     }
 
     const countdownCards = [];
@@ -7394,7 +7811,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.19';
+const CURRENT_APP_VERSION = '2.0.20';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -7438,7 +7855,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.19';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.20';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -8069,6 +8486,10 @@ async function dismissKeyboard() {
 
 function openAnimatedModal(modalEl) {
     if (!modalEl) return;
+    if (modalEl._animatedCloseTimer) {
+        clearTimeout(modalEl._animatedCloseTimer);
+        modalEl._animatedCloseTimer = null;
+    }
     dismissKeyboard();
     modalEl.classList.remove('modal-closing');
     modalEl.style.display = 'flex';
@@ -8082,10 +8503,15 @@ function closeAnimatedModal(modalEl, onClosed) {
     if (modalEl.id === 'admin-panel-modal' && typeof detachAdminRequestsListener === 'function') {
         detachAdminRequestsListener();
     }
+    if (modalEl._animatedCloseTimer) {
+        clearTimeout(modalEl._animatedCloseTimer);
+        modalEl._animatedCloseTimer = null;
+    }
     dismissKeyboard();
     modalEl.classList.remove('modal-visible');
     modalEl.classList.add('modal-closing');
-    setTimeout(() => {
+    modalEl._animatedCloseTimer = setTimeout(() => {
+        modalEl._animatedCloseTimer = null;
         modalEl.style.display = 'none';
         modalEl.classList.remove('modal-closing');
         if (typeof onClosed === 'function') onClosed();
@@ -14601,6 +15027,16 @@ async function sendMessage(eventOrUnused = null, options = null) {
     const txt = hasOverrideText ? options.overrideText.trim() : (input ? input.value.trim() : '');
     const hasStaged = !hasOverrideText && Array.isArray(stagedAttachments) && stagedAttachments.length > 0;
 
+    if (!stickerToSend && !hasStaged && txt) {
+        const quoteCheck = parseQuoteCommand(txt);
+        if (quoteCheck && quoteCheck.invalidEmpty) {
+            if (typeof showNotification === 'function') {
+                showNotification('Usage: /quote Your quote | Optional Author', 'info');
+            }
+            return;
+        }
+    }
+
     // --- Anti-spam detection ---
     let isSpamDetected = false;
     const repeatedCharRegex = /^(.)\1+$/;
@@ -18266,7 +18702,11 @@ document.addEventListener('click', (e) => {
         if (themeId !== 'default') document.body.classList.add(`theme-${themeId}`);
         
         const overlay = document.getElementById('theme-overlay');
-        overlay.innerHTML = '';
+        if (overlay) overlay.innerHTML = '';
+
+        if (typeof window.syncChristmasComposerEffects === 'function') {
+            window.syncChristmasComposerEffects(themeId === 'christmas');
+        }
 
         // Map themes to specific animation types
         const particleThemes = ['winter', 'christmas', 'rainy-night', 'forest', 'autumn', 'spring', 'ocean', 'frutiger', 'desert', 'hacker'];
@@ -18364,6 +18804,7 @@ document.addEventListener('click', (e) => {
             container.appendChild(p);
             p.onanimationend = () => {
                 p.remove();
+                if (!document.body?.classList?.contains('theme-christmas')) return;
                 createParticle(container, themeId, depth, false);
             };
             return;

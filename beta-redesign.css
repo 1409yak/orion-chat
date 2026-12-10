@@ -2907,6 +2907,40 @@ body.orion-beta.theme-christmas .pinned-countdown-pill.is-today {
     color: #f0c96b;
 }
 
+body.orion-beta .orion-quote-card {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--o2-border, rgba(255, 255, 255, 0.1));
+    border-left: 3px solid var(--o2-accent, var(--accent, #7c6aef));
+    color: var(--o2-text, #f4f7f6);
+}
+
+body.orion-beta .orion-quote-card::before {
+    color: var(--o2-accent, var(--accent, #7c6aef));
+}
+
+body.orion-beta .orion-quote-text {
+    color: var(--o2-text, #f4f7f6);
+}
+
+body.orion-beta .orion-quote-author {
+    color: var(--o2-text-muted, rgba(255, 255, 255, 0.6));
+}
+
+body.orion-beta.theme-christmas .orion-quote-card {
+    background: linear-gradient(135deg, rgba(25, 51, 45, 0.72), rgba(20, 41, 36, 0.88));
+    border-color: rgba(240, 201, 107, 0.24);
+    border-left: 3px solid #f0c96b;
+}
+
+body.orion-beta.theme-christmas .orion-quote-card::before {
+    color: #e03e4f;
+    opacity: 0.34;
+}
+
+body.orion-beta.theme-christmas .orion-quote-author {
+    color: rgba(240, 201, 107, 0.86);
+}
+
 @media (min-width: 769px) {
     body.orion-beta .emoji-picker-panel {
         width: 440px;
