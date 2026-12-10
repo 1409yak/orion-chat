@@ -1591,24 +1591,6 @@ body.orion-beta .msg-wrapper.sent .msg-quick-actions {
     -webkit-backdrop-filter: none;
 }
 
-body.orion-beta .msg-reactions-bar,
-body.orion-beta .sent .msg-reactions-bar,
-body.orion-beta .rcv .msg-reactions-bar {
-    left: 14px;
-    right: auto;
-    background: var(--o2-bg-elevated);
-    border: 1px solid var(--o2-border-strong);
-    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-}
-
-body.orion-beta .expand-reactions-btn {
-    background: rgba(255, 255, 255, 0.06);
-    border-color: var(--o2-border-strong);
-    color: var(--o2-text);
-}
-
 /* ---------- Minimalist Docked Composer with Inline Actions ---------- */
 body.orion-beta #edit-preview-bar,
 body.orion-beta #reply-preview-bar {
@@ -2325,6 +2307,18 @@ body.orion-beta .o2-command-footer {
         pointer-events: auto !important;
         background: var(--o2-bg-sidebar) !important;
         border-left: 1px solid var(--o2-border-strong) !important;
+    }
+
+    body.orion-beta .msg-quick-actions,
+    body.orion-beta .msg-wrapper.sent .msg-quick-actions {
+        right: 12px !important;
+        max-width: min(94vw, calc(100vw - 24px));
+    }
+
+    body.orion-beta #messages-container > .msg-wrapper:first-child .msg-quick-actions,
+    body.orion-beta #messages-container > .chat-date-divider:first-child + .msg-wrapper .msg-quick-actions,
+    body.orion-beta #load-older-messages-btn + .chat-date-divider + .msg-wrapper .msg-quick-actions {
+        top: 4px;
     }
 }
 

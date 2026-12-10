@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Removed Legacy Mobile Reaction Bar (v2.0.21):* Audited and deleted the remaining old reaction bar markup, mobile long-press/action-menu injection code, and CSS so phones exclusively use the new Orion 2.0 reaction UI with no duplicate bars.
+
 - *Styled `/quote` Command, Christmas-Locked Composer Snow Upgrade & World Flags Fix (v2.0.20):* Added `/quote <text> | <author>` command with styled editorial quote cards and clean sidebar/pinned previews. Strictly locked all composer snow/frost effects to the Christmas theme (cleaning up on theme switch) and upgraded the snowdrift micro-fall, frost shimmer, and send-puff animations. Fixed World Flags game skipping bugs by adding strict round locking, centralized timer cleanup, non-stacking listeners, Fisher-Yates shuffling, and safe image error handling.
 
 - *Christmas Theme Snowdrift Composer, Frosted Corners & Festive Animations (v2.0.19):* Added an Antigravity-inspired sculpted snowdrift cap on top of the chat composer with shimmer and send-puff animations, icy crystalline frost creeping into the left/right corners of the message box (brightening subtly on focus), and upgraded multi-depth drifting snowfall—strictly scoped to the Christmas theme and positioned outside flex flow for PC and mobile safety.

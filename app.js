@@ -6712,10 +6712,17 @@ function attachTouchQuickActionsToggle(bubble, wrap) {
     bubble.addEventListener('click', (e) => {
         if (!window.matchMedia || !window.matchMedia('(hover: none), (pointer: coarse)').matches) return;
         if (suppressSwipeClick) return;
-        if (e.target.closest('a, button, input, select, textarea, .chat-embedded-image, .image-embed-wrapper, .reply-quote, .reaction-tag, .reaction-pill, .reaction-emoji, .expand-reactions-btn, .msg-reactions-bar, .msg-quick-actions, .poll-option')) return;
+        if (e.target.closest('a, button, input, select, textarea, .chat-embedded-image, .image-embed-wrapper, .reply-quote, .reaction-tag, .reaction-pill, .msg-quick-actions, .poll-option')) return;
         const wasOpen = wrap.classList.contains('msg-actions-open');
         window.closeTouchMessageActions(wasOpen ? null : wrap);
         wrap.classList.toggle('msg-actions-open', !wasOpen);
+    });
+    bubble.addEventListener('contextmenu', (e) => {
+        if (!window.matchMedia || !window.matchMedia('(hover: none), (pointer: coarse)').matches) return;
+        if (e.target.closest('a, button, input, select, textarea, .chat-embedded-image, .image-embed-wrapper, .poll-option')) return;
+        e.preventDefault();
+        window.closeTouchMessageActions(wrap);
+        wrap.classList.add('msg-actions-open');
     });
 }
 
@@ -6735,7 +6742,7 @@ document.addEventListener('touchstart', (e) => {
 
     // Do not swipe system messages or when touching interactive controls
     if (msgBubble.closest('.system-msg')) return;
-    if (e.target.closest('button, a, input, select, textarea, .msg-quick-actions, .msg-reactions-bar, .reaction-emoji, .expand-reactions-btn, .image-embed-wrapper, .chat-embedded-image')) return;
+    if (e.target.closest('button, a, input, select, textarea, .msg-quick-actions, .image-embed-wrapper, .chat-embedded-image')) return;
 
     activeSwipeMessage = msgBubble;
     swipeStartX = e.touches[0].clientX;
@@ -7811,7 +7818,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.20';
+const CURRENT_APP_VERSION = '2.0.21';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -7855,7 +7862,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.20';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.21';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -12567,54 +12574,6 @@ function syncReactionsContainerInPlace(container, messageId, reactionsMap) {
     }
 }
 
-function buildReactionsBar(messageId) {
-    const reactionsBar = document.createElement('div');
-    reactionsBar.className = 'msg-reactions-bar';
-    const defaultReactions = ["\u{1F44D}", "\u{2764}\u{FE0F}", "\u{1F602}", "\u{1F62E}", "\u{1F622}"];
-
-    defaultReactions.forEach(emoji => {
-        const span = document.createElement('span');
-        span.className = 'reaction-emoji';
-        span.innerText = emoji;
-        span.onclick = (e) => {
-            e.stopPropagation();
-            if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
-            toggleReaction(messageId, emoji);
-        };
-        reactionsBar.appendChild(span);
-    });
-
-    const expandBtn = document.createElement('button');
-    expandBtn.type = 'button';
-    expandBtn.className = 'expand-reactions-btn';
-    expandBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
-    expandBtn.title = "More reactions";
-    expandBtn.setAttribute('aria-label', 'More reactions');
-    expandBtn.onclick = async (e) => {
-        e.stopPropagation();
-        if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
-        const picker = document.getElementById('emoji-picker');
-        if (!picker) return;
-        const isSameMessage = activeReactionMessageId === messageId;
-        const isOpen = picker && picker.style.display !== 'none' && window.getComputedStyle(picker).display !== 'none';
-
-        activeReactionMessageId = isSameMessage && isOpen ? null : messageId;
-
-        if (!isOpen || !isSameMessage) {
-            const pm = document.getElementById('plus-menu');
-            if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
-            if (typeof window.closeCountdownPickerPopover === 'function') window.closeCountdownPickerPopover();
-            await renderEmojiPicker();
-            picker.style.display = 'flex';
-            picker.scrollTop = 0;
-        } else {
-            picker.style.display = 'none';
-        }
-    };
-    reactionsBar.appendChild(expandBtn);
-    return reactionsBar;
-}
-
 function buildFormattedMessageHtml(msg, formattedOverride = null) {
     const formatted = formattedOverride || linkifyAndEmbed(msg.text);
     let htmlContent = formatted.html;
@@ -12821,10 +12780,7 @@ function createMessageAvatarNode(senderUid, isSystem = false) {
     return avatarCol;
 }
 
-function assembleMessageWrapper(wrap, { messageId, msg, senderUid, isMe, isSystem, bubble, includeReactionsBar = true }) {
-    if (!isSystem && includeReactionsBar) {
-        wrap.appendChild(buildReactionsBar(messageId));
-    }
+function assembleMessageWrapper(wrap, { messageId, msg, senderUid, isMe, isSystem, bubble }) {
     if (!isSystem) {
         wrap.appendChild(buildQuickActionsBar(messageId, msg, bubble, wrap, isMe));
     }
@@ -13212,8 +13168,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         senderUid,
         isMe,
         isSystem,
-        bubble,
-        includeReactionsBar: true
+        bubble
     });
     if (window.twemoji) twemoji.parse(wrap);
     return wrap;
@@ -13512,8 +13467,7 @@ function populatePollMessageElement(wrap, msg, isConsecutive, messageId, isMe, i
         senderUid,
         isMe,
         isSystem: false,
-        bubble,
-        includeReactionsBar: false
+        bubble
     });
 
     if (window.twemoji) twemoji.parse(wrap);
@@ -13822,8 +13776,7 @@ function populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe
         senderUid,
         isMe,
         isSystem,
-        bubble,
-        includeReactionsBar: true
+        bubble
     });
     if (window.twemoji) twemoji.parse(wrap);
     return wrap;

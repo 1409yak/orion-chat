@@ -1189,79 +1189,6 @@ body.orion-logged-out {
     to { transform: scale(1); opacity: 1; }
 }
 
-/* Reaction Bar */
-.msg-reactions-bar {
-    position: absolute;
-    top: -54px;
-    background: var(--o2-bg-elevated, var(--surface-floating, rgba(30, 30, 50, 0.96)));
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid var(--o2-border-strong, var(--glass-border, rgba(255, 255, 255, 0.14)));
-    border-radius: 999px;
-    padding: 5px 10px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
-    transform: translateY(4px);
-    z-index: 100;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.44);
-    max-width: calc(100vw - 24px);
-    box-sizing: border-box;
-    user-select: none;
-    -webkit-user-select: none;
-}
-
-.sent .msg-reactions-bar { right: 12px; left: auto; }
-.rcv .msg-reactions-bar { left: 12px; right: auto; }
-
-.reaction-emoji {
-    cursor: pointer;
-    font-size: 20px;
-    width: 36px;
-    height: 36px;
-    line-height: 1;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 50%;
-    transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275), background 0.15s ease;
-    -webkit-tap-highlight-color: transparent;
-}
-.reaction-emoji:hover,
-.reaction-emoji:active {
-    transform: scale(1.2);
-    background: rgba(255, 255, 255, 0.1);
-}
-
-.expand-reactions-btn {
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    color: var(--o2-text, var(--text, #ffffff));
-    opacity: 0.85;
-    cursor: pointer;
-    font-size: 18px;
-    width: 34px;
-    height: 34px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    margin-left: 2px;
-    border-radius: 50%;
-    -webkit-tap-highlight-color: transparent;
-    transition: opacity 0.15s ease, background 0.15s ease, transform 0.12s ease;
-}
-.expand-reactions-btn:hover,
-.expand-reactions-btn:active {
-    opacity: 1;
-    background: rgba(255, 255, 255, 0.14);
-    transform: scale(1.06);
-}
-
 /* Displayed Reactions on Message */
 .msg-reactions-container {
     position: absolute;
@@ -2639,7 +2566,7 @@ body.theme-hacker .uv-banner { background: linear-gradient(135deg, #001a00, #003
     color: #ffd700;
     text-align: center;
 }
-.system-msg .msg-author, .system-msg .msg-timestamp, .system-msg .msg-quick-actions, .system-msg .msg-reactions-bar {
+.system-msg .msg-author, .system-msg .msg-timestamp, .system-msg .msg-quick-actions {
     display: none !important;
 }
 
@@ -3197,16 +3124,18 @@ body.theme-hacker .uv-banner { background: linear-gradient(135deg, #001a00, #003
         margin-left: auto !important;
         margin-right: auto !important;
         width: min(94vw, 380px) !important;
-        max-width: min(94vw, 380px) !important;
+        max-width: 94vw !important;
         bottom: calc(100% + 10px) !important;
         height: min(390px, calc(var(--mobile-vvh, 100dvh) - 130px)) !important;
         max-height: min(390px, calc(var(--mobile-vvh, 100dvh) - 130px)) !important;
         z-index: 500 !important;
         overscroll-behavior: contain;
+        box-sizing: border-box;
     }
     .emoji-picker-panel .picker-tab-content {
         overscroll-behavior: contain;
         -webkit-overflow-scrolling: touch;
+        touch-action: pan-y;
     }
     #picker-tab-content-emojis {
         grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)) !important;
@@ -7956,6 +7885,7 @@ button:not(:disabled):active {
     top: -16px;
     left: 10px;
     right: auto;
+    max-width: min(94vw, calc(100vw - 20px));
     display: flex;
     align-items: center;
     gap: 2px;
@@ -7971,6 +7901,8 @@ button:not(:disabled):active {
     pointer-events: none;
     transform: translateY(3px);
     transition: opacity 0.14s ease, transform 0.14s ease;
+    box-sizing: border-box;
+    overflow-x: auto;
 }
 
 /* Clamp top on the first visible message so hover pill never clips beneath sticky chat header */
@@ -7986,7 +7918,7 @@ button:not(:disabled):active {
     right: 10px;
 }
 
-/* Enable hover pill on desktop pointer devices; tap message on touch screens toggles .msg-actions-open */
+/* Enable hover pill on desktop pointer devices; tap or long-press message on touch screens toggles .msg-actions-open */
 @media (hover: hover) and (pointer: fine) {
     .msg-wrapper:hover .msg-quick-actions,
     .message:hover .msg-quick-actions,
@@ -7995,10 +7927,6 @@ button:not(:disabled):active {
         pointer-events: auto;
         transform: translateY(0);
     }
-
-    .msg-wrapper:hover .msg-reactions-bar {
-        display: none;
-    }
 }
 
 @media (hover: none), (pointer: coarse) {
@@ -8006,20 +7934,6 @@ button:not(:disabled):active {
         opacity: 1;
         pointer-events: auto;
         transform: translateY(0);
-    }
-
-    .msg-wrapper.msg-actions-open .msg-reactions-bar {
-        opacity: 1;
-        visibility: visible;
-        pointer-events: auto;
-        transform: translateY(0);
-        top: -54px;
-    }
-
-    #messages-container > .msg-wrapper:first-child.msg-actions-open .msg-reactions-bar,
-    #messages-container > .chat-date-divider:first-child + .msg-wrapper.msg-actions-open .msg-reactions-bar,
-    #load-older-messages-btn + .chat-date-divider + .msg-wrapper.msg-actions-open .msg-reactions-bar {
-        top: 40px;
     }
 }
 
