@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Group Admin Mute Protection & Draggable Right-Aligned Emoji/Stickers Picker (v2.0.22):* Blocked muting group admins across UI controls, client handlers, and Firebase RTDB rules. Moved the desktop Emoji & Stickers picker to the right side by default and added a viewport-clamped drag handle that persists and restores its last position via `localStorage` (double-click handle to reset).
+
 - *Removed Legacy Mobile Reaction Bar (v2.0.21):* Audited and deleted the remaining old reaction bar markup, mobile long-press/action-menu injection code, and CSS so phones exclusively use the new Orion 2.0 reaction UI with no duplicate bars.
 
 - *Styled `/quote` Command, Christmas-Locked Composer Snow Upgrade & World Flags Fix (v2.0.20):* Added `/quote <text> | <author>` command with styled editorial quote cards and clean sidebar/pinned previews. Strictly locked all composer snow/frost effects to the Christmas theme (cleaning up on theme switch) and upgraded the snowdrift micro-fall, frost shimmer, and send-puff animations. Fixed World Flags game skipping bugs by adding strict round locking, centralized timer cleanup, non-stacking listeners, Fisher-Yates shuffling, and safe image error handling.

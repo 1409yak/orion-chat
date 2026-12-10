@@ -2937,6 +2937,10 @@ body.orion-beta.theme-christmas .orion-quote-author {
 
 @media (min-width: 769px) {
     body.orion-beta .emoji-picker-panel {
+        right: 20px;
+        left: auto;
+        bottom: 84px;
+        top: auto;
         width: 440px;
         max-width: 92vw;
         height: 480px;

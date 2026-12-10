@@ -309,6 +309,48 @@ window.isGlobalAdmin = function(userData = window.currentUserData) {
     return userData.role === 'admin' || userData.isAdmin === true || String(userData.isAdmin).toLowerCase() === 'true';
 };
 
+window.isGroupAdmin = function(groupData, targetUid, extraContext = null) {
+    if (!targetUid) return false;
+    const uid = String(targetUid);
+    const hasAdminRole = (r) => {
+        const val = typeof r === 'string' ? r.trim().toLowerCase() : '';
+        return val === 'admin' || val === 'owner';
+    };
+
+    if (groupData && typeof groupData === 'object') {
+        if (groupData.creatorId === uid || groupData.owner === uid || groupData.createdBy === uid) {
+            return true;
+        }
+        if (groupData.admins && typeof groupData.admins === 'object' && Boolean(groupData.admins[uid])) {
+            return true;
+        }
+        if (groupData.roles && typeof groupData.roles === 'object' && hasAdminRole(groupData.roles[uid])) {
+            return true;
+        }
+        const gm = groupData.members && typeof groupData.members === 'object' ? groupData.members[uid] : null;
+        if (gm && typeof gm === 'object' && (hasAdminRole(gm.role) || gm.isAdmin === true || String(gm.isAdmin).toLowerCase() === 'true')) {
+            return true;
+        }
+    }
+
+    if (extraContext && typeof extraContext === 'object') {
+        if (extraContext.creatorId === uid || extraContext.owner === uid || extraContext.createdBy === uid) {
+            return true;
+        }
+        if (extraContext.chatData && (extraContext.chatData.creatorId === uid || extraContext.chatData.owner === uid || extraContext.chatData.createdBy === uid)) {
+            return true;
+        }
+        if (hasAdminRole(extraContext.memberRole)) {
+            return true;
+        }
+        const mEntry = extraContext.memberData && typeof extraContext.memberData === 'object' ? extraContext.memberData[uid] : null;
+        if (mEntry && typeof mEntry === 'object' && (hasAdminRole(mEntry.role) || mEntry.isAdmin === true || String(mEntry.isAdmin).toLowerCase() === 'true')) {
+            return true;
+        }
+    }
+    return false;
+};
+
 const STANDARD_UPLOAD_LIMIT_BYTES = 50 * 1024 * 1024;
 const ADMIN_UPLOAD_LIMIT_BYTES = 200 * 1024 * 1024;
 const RESUMABLE_UPLOAD_THRESHOLD_BYTES = 2 * 1024 * 1024;
@@ -6836,12 +6878,32 @@ window.addEventListener('click', (e) => {
 
 // Reusable function to apply mute
 async function applyMute(chatId, targetUid, durationMinutes, reason, currentMemberData) {
-    // Check if target user is a global admin
-    const userSnap = await get(ref(db, `users/${targetUid}`));
+    // Check if target user is a global admin or group admin
+    const [userSnap, chatSnap] = await Promise.all([
+        get(ref(db, `users/${targetUid}`)),
+        chatId ? get(ref(db, `chats/${chatId}`)).catch(() => null) : Promise.resolve(null)
+    ]);
     const userData = userSnap.val() || {};
     if (userData.role === 'admin' || userData.isAdmin === true || String(userData.isAdmin).toLowerCase() === "true") {
         console.log(`[applyMute] User ${targetUid} is a global admin and immune to muting.`);
-        return;
+        return false;
+    }
+
+    const chatData = chatSnap?.val() || (chatId === currentChatId ? currentChatData : null);
+    const groupId = chatData?.groupId || chatId;
+    let groupData = (groupId && groupId === (currentChatData?.groupId || currentChatId)) ? window.currentActiveGroupData : null;
+    if (groupId && !groupData) {
+        try {
+            const gSnap = await get(ref(db, `groups/${groupId}`));
+            groupData = gSnap.val() || null;
+        } catch (_) {}
+    }
+    if (window.isGroupAdmin(groupData, targetUid, { chatData, memberData: currentMemberData || currentChatMemberData })) {
+        console.log(`[applyMute] User ${targetUid} is a group admin and immune to muting.`);
+        if (typeof showNotification === 'function') {
+            showNotification("Group admins cannot be muted.", "error");
+        }
+        return false;
     }
 
     const mutedUntil = Date.now() + (durationMinutes * 60 * 1000);
@@ -7818,7 +7880,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.21';
+const CURRENT_APP_VERSION = '2.0.22';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -7862,7 +7924,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.21';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.22';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -9819,18 +9881,29 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
                 ));
             }
 
-            // Group Mute / Unmute (Global admins immune)
-            if (!isTargetGlobalAdmin) {
-                const groupId = currentChatData?.groupId || chatId;
-                let isMutedInGroup = false;
-                try {
-                    const gSnap = await get(ref(db, `groups/${groupId}/mutedUsers/${targetUid}`));
-                    if (gSnap.exists()) {
-                        const mVal = gSnap.val();
-                        isMutedInGroup = mVal === true || (mVal && typeof mVal === 'object' && mVal.mutedUntil > Date.now());
-                    }
-                } catch (e) {}
+            // Group Mute / Unmute (Global admins & Group admins immune)
+            const groupId = currentChatData?.groupId || chatId;
+            let groupDataForMute = (window.currentActiveGroupData && (currentChatData?.groupId || currentChatId) === groupId)
+                ? window.currentActiveGroupData
+                : null;
+            let isMutedInGroup = false;
+            try {
+                const gSnap = await get(ref(db, `groups/${groupId}`));
+                if (gSnap.exists()) {
+                    groupDataForMute = gSnap.val();
+                    const mVal = groupDataForMute?.mutedUsers?.[targetUid];
+                    isMutedInGroup = mVal === true || (mVal && typeof mVal === 'object' && mVal.mutedUntil > Date.now());
+                }
+            } catch (e) {}
 
+            const targetIsProtectedGroupAdmin = window.isGroupAdmin(groupDataForMute, targetUid, {
+                creatorId: groupCreatorId,
+                chatData: currentChatData,
+                memberData: currentChatMemberData,
+                memberRole: targetMemberRole
+            });
+
+            if (!isTargetGlobalAdmin && !targetIsProtectedGroupAdmin) {
                 const targetUsername = getDisplayName(userData);
                 modSection.appendChild(makeActionRow(
                     isMutedInGroup ? 'Unmute' : 'Mute User',
@@ -9938,11 +10011,20 @@ function openGroupRoleModal(targetUid, chatId, currentRole = 'member', targetNam
                 };
                 if (gid) {
                     updates[`groups/${gid}/roles/${targetUid}`] = role.id;
+                    if (role.id === 'admin') {
+                        updates[`groups/${gid}/mutedUsers/${targetUid}`] = null;
+                        updates[`members/${chatId}/${targetUid}/mutedUntil`] = null;
+                        updates[`members/${chatId}/${targetUid}/muteReason`] = null;
+                    }
                     try {
                         const groupChatsSnap = await get(query(ref(db, 'chats'), orderByChild('groupId'), equalTo(gid)));
                         groupChatsSnap.forEach(cSnap => {
                             if (cSnap.key) {
                                 updates[`members/${cSnap.key}/${targetUid}/role`] = role.id;
+                                if (role.id === 'admin') {
+                                    updates[`members/${cSnap.key}/${targetUid}/mutedUntil`] = null;
+                                    updates[`members/${cSnap.key}/${targetUid}/muteReason`] = null;
+                                }
                             }
                         });
                     } catch (_) {}
@@ -11140,14 +11222,19 @@ async function openChat(chatId, title) {
             activeGroupMuteOff();
             activeGroupMuteOff = null;
         }
+        window.currentActiveGroupData = null;
 
         if (isGroup && groupId) {
             activeGroupMuteOff = onValue(ref(db, `groups/${groupId}`), (groupSnap) => {
                 if (currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
                 const groupData = groupSnap.val() || {};
+                window.currentActiveGroupData = groupData;
                 updateGroupMuteUI(groupData, chatData);
             });
-            window.registerChatCleanup(activeGroupMuteOff);
+            window.registerChatCleanup(() => {
+                if (typeof activeGroupMuteOff === 'function') activeGroupMuteOff();
+                window.currentActiveGroupData = null;
+            });
         } else {
             updateGroupMuteUI(null, chatData);
         }
@@ -12631,9 +12718,13 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
             const pm = document.getElementById('plus-menu');
             if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
             activeReactionMessageId = messageId;
-            await renderEmojiPicker();
-            picker.style.display = 'flex';
-            picker.scrollTop = 0;
+            if (typeof window.openEmojiPickerPanel === 'function') {
+                await window.openEmojiPickerPanel(picker);
+            } else {
+                await renderEmojiPicker();
+                picker.style.display = 'flex';
+                picker.scrollTop = 0;
+            }
         }
     };
     bar.appendChild(reactBtn);
@@ -13797,7 +13888,9 @@ function updateGroupMuteUI(groupData, chatData = currentChatData) {
     const legacyBanner = document.getElementById('group-muted-banner');
     if (legacyBanner) legacyBanner.style.display = 'none';
 
-    let muteData = isGroup && groupData && groupData.mutedUsers && groupData.mutedUsers[auth.currentUser.uid];
+    const myUid = auth.currentUser.uid;
+    const amIProtectedAdmin = window.isGlobalAdmin() || window.isGroupAdmin(groupData, myUid, { chatData, memberData: currentChatMemberData });
+    let muteData = !amIProtectedAdmin && isGroup && groupData && groupData.mutedUsers && groupData.mutedUsers[myUid];
     if (muteData === true) {
         muteData = { mutedUntil: 4102444800000, reason: "Muted by a moderator" };
     }
@@ -13860,6 +13953,7 @@ function checkMuteStatus() {
         const chatData = snap.val();
         const isChannel = chatData?.isChannel === true;
         const isAdmin = myData?.role === 'admin' || myData?.role === 'system' || auth.currentUser.uid === chatData?.creatorId;
+        const amIProtectedGroupAdmin = window.isGlobalAdmin() || window.isGroupAdmin(window.currentActiveGroupData, myUid, { chatData, memberData: currentChatMemberData });
 
         if (currentChatId === 'channel_orion_updates') {
             if (!isAdmin) {
@@ -13876,7 +13970,7 @@ function checkMuteStatus() {
             sendBtn.disabled = true;
             input.placeholder = "Only admins can post in this channel";
             if (typingInd) typingInd.style.display = 'none';
-        } else if (myData && myData.mutedUntil && myData.mutedUntil > Date.now()) {
+        } else if (!amIProtectedGroupAdmin && myData && myData.mutedUntil && myData.mutedUntil > Date.now()) {
         const remaining = Math.ceil((myData.mutedUntil - Date.now()) / 60000);
         input.disabled = true;
         sendBtn.disabled = true;
@@ -13901,8 +13995,9 @@ function updateTypingStatus(isTyping) {
 
     if (isTyping) {
         const myData = currentChatMemberData?.[myUid];
-        if ((myData && myData.mutedUntil && myData.mutedUntil > Date.now()) ||
-            (window.currentGroupMuteData && window.currentGroupMuteData.mutedUntil > Date.now())) {
+        const amIProtectedAdmin = window.isGlobalAdmin() || window.isGroupAdmin(window.currentActiveGroupData, myUid, { chatData: currentChatData, memberData: currentChatMemberData });
+        if (!amIProtectedAdmin && ((myData && myData.mutedUntil && myData.mutedUntil > Date.now()) ||
+            (window.currentGroupMuteData && window.currentGroupMuteData.mutedUntil > Date.now()))) {
             return;
         }
         const now = Date.now();
@@ -14618,7 +14713,8 @@ async function sendImageMessage(imageData, targetChatId = null) {
 
     const isGroupChat = currentChatData?.isGroup === true || currentChatData?.type === 'group' || !!currentChatData?.groupId;
     const currentGroupId = currentChatData?.groupId || destChatId;
-    if (isGroupChat && currentGroupId) {
+    const amIProtectedUploadAdmin = window.isGlobalAdmin() || window.isGroupAdmin(window.currentActiveGroupData, auth.currentUser?.uid, { chatData: currentChatData, memberData: currentChatMemberData });
+    if (isGroupChat && currentGroupId && !amIProtectedUploadAdmin) {
         try {
             const gSnap = await get(ref(db, `groups/${currentGroupId}/mutedUsers/${auth.currentUser?.uid}`));
             if (gSnap.exists()) {
@@ -14952,13 +15048,14 @@ async function sendMessage(eventOrUnused = null, options = null) {
     const myUid = auth.currentUser?.uid;
     if (!myUid) return;
 
-    // Fast synchronous mute checks (member mute + cached group mute)
+    // Fast synchronous mute checks (member mute + cached group mute; group/global admins ignore stale records)
     const myData = currentChatMemberData?.[myUid];
-    if (myData && myData.mutedUntil && myData.mutedUntil > Date.now()) {
+    const amIProtectedSenderAdmin = window.isGlobalAdmin() || window.isGroupAdmin(window.currentActiveGroupData, myUid, { chatData: currentChatData, memberData: currentChatMemberData });
+    if (!amIProtectedSenderAdmin && myData && myData.mutedUntil && myData.mutedUntil > Date.now()) {
         showNotification("You are currently muted.", "error");
         return;
     }
-    if (window.currentGroupMuteData && window.currentGroupMuteData.mutedUntil > Date.now()) {
+    if (!amIProtectedSenderAdmin && window.currentGroupMuteData && window.currentGroupMuteData.mutedUntil > Date.now()) {
         const reasonStr = window.currentGroupMuteData.reason ? ` Reason: ${window.currentGroupMuteData.reason}` : '';
         showNotification(`You are muted.${reasonStr}`, "error");
         return;
@@ -19512,7 +19609,13 @@ async function openGroupInfoModal(chatId, chatData) {
                     ${m.isCreator ? '<span style="font-size: 11px; color: #ffd700; font-weight: 600;">Group Creator</span>' : (m.role === 'admin' ? '<span style="font-size: 11px; color: #ff4d6d; font-weight: 600;">Admin</span>' : '')}
                 </div>
             `;
-            if (canModerate && m.uid !== myUid && !m.isCreator && !m.isGlobalAdmin) {
+            const targetIsGroupAdmin = window.isGroupAdmin(groupData, m.uid, {
+                creatorId: chatData.creatorId,
+                chatData,
+                memberData: membersMap,
+                memberRole: m.role
+            });
+            if (canModerate && m.uid !== myUid && !m.isCreator && !m.isGlobalAdmin && !targetIsGroupAdmin) {
                 const muteEntry = mutedUsers[m.uid];
                 const isMuted = muteEntry === true || (muteEntry && typeof muteEntry === 'object' && muteEntry.mutedUntil > Date.now());
                 const muteBtn = document.createElement('button');
@@ -19804,7 +19907,18 @@ async function removeMemberFromGroup(chatId, memberUid) {
 
 /* ---------------- GROUP MODERATOR ACTIONS (MUTE) ---------------- */
 
-window.openMuteModal = function(groupId, targetUserId, targetUsername) {
+window.openMuteModal = async function(groupId, targetUserId, targetUsername) {
+    let groupData = (groupId && groupId === (currentChatData?.groupId || currentChatId)) ? window.currentActiveGroupData : null;
+    if (groupId) {
+        try {
+            const gSnap = await get(ref(db, `groups/${groupId}`));
+            if (gSnap.exists()) groupData = gSnap.val();
+        } catch (_) {}
+    }
+    if (window.isGroupAdmin(groupData, targetUserId, { chatData: currentChatData, memberData: currentChatMemberData })) {
+        showNotification("Group admins cannot be muted.", "error");
+        return;
+    }
     let modal = document.getElementById('mute-modal');
     if (modal) modal.remove();
 
@@ -19865,10 +19979,21 @@ window.confirmMute = async function(groupId, targetUserId) {
     const mutedUntil = Date.now() + durationMs;
 
     try {
-        const uSnap = await get(ref(db, `users/${targetUserId}`));
+        const [uSnap, gSnap] = await Promise.all([
+            get(ref(db, `users/${targetUserId}`)),
+            groupId ? get(ref(db, `groups/${groupId}`)).catch(() => null) : Promise.resolve(null)
+        ]);
         const uVal = uSnap.val() || {};
         if (uVal.role === 'admin' || uVal.isAdmin === true || String(uVal.isAdmin).toLowerCase() === "true") {
             showNotification("Global admins cannot be muted.", "error");
+            const modal = document.getElementById('mute-modal');
+            if (modal) modal.remove();
+            return;
+        }
+
+        const gVal = gSnap?.val() || null;
+        if (window.isGroupAdmin(gVal, targetUserId, { chatData: currentChatData, memberData: currentChatMemberData })) {
+            showNotification("Group admins cannot be muted.", "error");
             const modal = document.getElementById('mute-modal');
             if (modal) modal.remove();
             return;
@@ -20856,28 +20981,173 @@ async function renderPickerStickers() {
     hydrateLazyStickerImages(container);
 }
 
+const EMOJI_PICKER_POS_STORAGE_KEY = 'orion_emoji_sticker_picker_pos';
+let suppressEmojiPickerOutsideClick = false;
+
+function resetEmojiPickerInlinePosition(pickerEl = document.getElementById('emoji-picker')) {
+    if (!pickerEl) return;
+    pickerEl.style.position = '';
+    pickerEl.style.left = '';
+    pickerEl.style.top = '';
+    pickerEl.style.right = '';
+    pickerEl.style.bottom = '';
+}
+
+function clampEmojiPickerCoordinates(pickerEl, rawX, rawY, fallbackW = 440, fallbackH = 480) {
+    const rect = pickerEl ? pickerEl.getBoundingClientRect() : null;
+    const width = (rect && rect.width > 0) ? rect.width : fallbackW;
+    const height = (rect && rect.height > 0) ? rect.height : fallbackH;
+    const margin = 8;
+    const maxX = Math.max(margin, window.innerWidth - width - margin);
+    const maxY = Math.max(margin, window.innerHeight - height - margin);
+    return {
+        x: Math.min(Math.max(margin, rawX), maxX),
+        y: Math.min(Math.max(margin, rawY), maxY)
+    };
+}
+
+function applySavedEmojiPickerPosition(pickerEl = document.getElementById('emoji-picker')) {
+    if (!pickerEl) return;
+    if (window.innerWidth <= 768) {
+        resetEmojiPickerInlinePosition(pickerEl);
+        return;
+    }
+    let saved = null;
+    try {
+        const raw = localStorage.getItem(EMOJI_PICKER_POS_STORAGE_KEY);
+        if (raw) saved = JSON.parse(raw);
+    } catch (_) {}
+
+    if (saved && Number.isFinite(Number(saved.x)) && Number.isFinite(Number(saved.y))) {
+        pickerEl.style.position = 'fixed';
+        pickerEl.style.right = 'auto';
+        pickerEl.style.bottom = 'auto';
+        const clamped = clampEmojiPickerCoordinates(pickerEl, Number(saved.x), Number(saved.y));
+        pickerEl.style.left = `${Math.round(clamped.x)}px`;
+        pickerEl.style.top = `${Math.round(clamped.y)}px`;
+    } else {
+        resetEmojiPickerInlinePosition(pickerEl);
+    }
+}
+
+window.openEmojiPickerPanel = async function(pickerEl = document.getElementById('emoji-picker')) {
+    if (!pickerEl) return;
+    await renderEmojiPicker();
+    pickerEl.style.display = 'flex';
+    applySavedEmojiPickerPosition(pickerEl);
+    pickerEl.scrollTop = 0;
+};
+
 if (emojiBtn && emojiPicker) {
     emojiBtn.onclick = async (e) => {
         e.stopPropagation();
         activeReactionMessageId = null; // Reset to regular typing mode
-        if (emojiPicker.style.display === 'none') {
+        if (emojiPicker.style.display === 'none' || !emojiPicker.style.display) {
             const pm = document.getElementById('plus-menu');
             if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
             if (typeof window.closeCountdownPickerPopover === 'function') window.closeCountdownPickerPopover();
-            await renderEmojiPicker();
-            emojiPicker.style.display = 'flex';
+            await window.openEmojiPickerPanel(emojiPicker);
         } else {
             emojiPicker.style.display = 'none';
         }
     };
 
     document.addEventListener('click', () => {
+        if (suppressEmojiPickerOutsideClick) return;
         emojiPicker.style.display = 'none';
         activeReactionMessageId = null;
     });
 
     // Prevent clicks inside the picker from closing it (except on an emoji or sticker action)
     emojiPicker.onclick = (e) => e.stopPropagation();
+
+    const dragHandle = document.getElementById('emoji-picker-drag-handle');
+    if (dragHandle) {
+        let dragState = null;
+
+        dragHandle.addEventListener('pointerdown', (e) => {
+            if (window.innerWidth <= 768) return;
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            if (e.target && e.target.closest && e.target.closest('button, input, a, .glider-tab')) return;
+
+            e.preventDefault();
+            e.stopPropagation();
+
+            const rect = emojiPicker.getBoundingClientRect();
+            emojiPicker.style.position = 'fixed';
+            emojiPicker.style.left = `${Math.round(rect.left)}px`;
+            emojiPicker.style.top = `${Math.round(rect.top)}px`;
+            emojiPicker.style.right = 'auto';
+            emojiPicker.style.bottom = 'auto';
+            emojiPicker.classList.add('is-dragging');
+
+            dragState = {
+                startX: e.clientX,
+                startY: e.clientY,
+                origLeft: rect.left,
+                origTop: rect.top,
+                width: rect.width,
+                height: rect.height,
+                moved: false
+            };
+        });
+
+        window.addEventListener('pointermove', (e) => {
+            if (!dragState) return;
+            const dx = e.clientX - dragState.startX;
+            const dy = e.clientY - dragState.startY;
+            if (Math.abs(dx) > 2 || Math.abs(dy) > 2) dragState.moved = true;
+            const clamped = clampEmojiPickerCoordinates(
+                emojiPicker,
+                dragState.origLeft + dx,
+                dragState.origTop + dy,
+                dragState.width,
+                dragState.height
+            );
+            emojiPicker.style.left = `${Math.round(clamped.x)}px`;
+            emojiPicker.style.top = `${Math.round(clamped.y)}px`;
+        });
+
+        const finishPickerDrag = () => {
+            if (!dragState) return;
+            const wasMoved = dragState.moved;
+            dragState = null;
+            emojiPicker.classList.remove('is-dragging');
+
+            const rect = emojiPicker.getBoundingClientRect();
+            const clamped = clampEmojiPickerCoordinates(emojiPicker, rect.left, rect.top, rect.width, rect.height);
+            emojiPicker.style.left = `${Math.round(clamped.x)}px`;
+            emojiPicker.style.top = `${Math.round(clamped.y)}px`;
+
+            try {
+                localStorage.setItem(EMOJI_PICKER_POS_STORAGE_KEY, JSON.stringify({
+                    x: Math.round(clamped.x),
+                    y: Math.round(clamped.y)
+                }));
+            } catch (_) {}
+
+            if (wasMoved) {
+                suppressEmojiPickerOutsideClick = true;
+                setTimeout(() => { suppressEmojiPickerOutsideClick = false; }, 0);
+            }
+        };
+
+        window.addEventListener('pointerup', finishPickerDrag);
+        window.addEventListener('pointercancel', finishPickerDrag);
+
+        dragHandle.addEventListener('dblclick', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            try { localStorage.removeItem(EMOJI_PICKER_POS_STORAGE_KEY); } catch (_) {}
+            resetEmojiPickerInlinePosition(emojiPicker);
+        });
+    }
+
+    window.addEventListener('resize', () => {
+        if (emojiPicker.style.display !== 'none' && window.getComputedStyle(emojiPicker).display !== 'none') {
+            applySavedEmojiPickerPosition(emojiPicker);
+        }
+    });
 }
 
 // Modal Listeners for Sticker Pack preview & creation
@@ -21479,8 +21749,12 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             const pm = document.getElementById('plus-menu');
             if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
             if (typeof window.closeCountdownPickerPopover === 'function') window.closeCountdownPickerPopover();
-            await renderEmojiPicker();
-            picker.style.display = 'flex';
+            if (typeof window.openEmojiPickerPanel === 'function') {
+                await window.openEmojiPickerPanel(picker);
+            } else {
+                await renderEmojiPicker();
+                picker.style.display = 'flex';
+            }
         } else {
             picker.style.display = 'none';
         }

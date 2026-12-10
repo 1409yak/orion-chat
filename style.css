@@ -3137,6 +3137,9 @@ body.theme-hacker .uv-banner { background: linear-gradient(135deg, #001a00, #003
         -webkit-overflow-scrolling: touch;
         touch-action: pan-y;
     }
+    .emoji-picker-drag-handle {
+        display: none !important;
+    }
     #picker-tab-content-emojis {
         grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)) !important;
         gap: 6px !important;
@@ -3483,8 +3486,9 @@ body.theme-hacker .uv-banner { background: linear-gradient(135deg, #001a00, #003
 
 .emoji-picker-panel {
     position: absolute;
-    bottom: 85px;
-    left: 20px;
+    bottom: 84px;
+    right: 20px;
+    left: auto;
     background: rgba(20, 20, 40, 0.92);
     backdrop-filter: blur(25px);
     border: 1px solid var(--glass-border);
@@ -3498,6 +3502,10 @@ body.theme-hacker .uv-banner { background: linear-gradient(135deg, #001a00, #003
     z-index: 500;
     box-shadow: 0 10px 40px rgba(0,0,0,0.5);
     overflow: hidden;
+}
+
+.emoji-picker-drag-handle {
+    display: none;
 }
 
 .picker-glider-container {
@@ -11068,10 +11076,48 @@ textarea {
 /* Desktop Enlarged Sticker Packs, Picker & Preview Modal */
 @media (min-width: 769px) {
     .emoji-picker-panel {
+        right: 20px;
+        left: auto;
+        bottom: 84px;
+        top: auto;
         width: 440px;
         max-width: 92vw;
         height: 480px;
         max-height: 480px;
+    }
+
+    .emoji-picker-drag-handle {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        height: 18px;
+        margin: -4px 0 6px;
+        cursor: grab;
+        user-select: none;
+        -webkit-user-select: none;
+        touch-action: none;
+        flex-shrink: 0;
+    }
+
+    .emoji-picker-drag-handle:active,
+    .emoji-picker-panel.is-dragging .emoji-picker-drag-handle {
+        cursor: grabbing;
+    }
+
+    .emoji-picker-drag-pill {
+        width: 38px;
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.24);
+        transition: background 0.15s ease, width 0.15s ease;
+        pointer-events: none;
+    }
+
+    .emoji-picker-drag-handle:hover .emoji-picker-drag-pill,
+    .emoji-picker-panel.is-dragging .emoji-picker-drag-pill {
+        background: rgba(255, 255, 255, 0.46);
+        width: 48px;
     }
 
     #picker-tab-content-emojis {
