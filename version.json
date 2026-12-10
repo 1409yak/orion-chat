@@ -1,6 +1,6 @@
 {
-  "version": "2.0.20",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.20/bundle.zip",
-  "checksum": "4cd7f566262ada0cd3063d5beb9325013b921078b1280291899e61b7e14461f8",
-  "notes": "Added the /quote command, upgraded the Christmas message-box snow animations (strictly tied to the Christmas theme), and fixed World Flags skipping bugs!"
+  "version": "2.0.21",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.21/bundle.zip",
+  "checksum": "5602ef70c72a0e233b37426f8830f4b20d628dbf61bd690df211d52c02e63c0d",
+  "notes": "Removed the old reaction bar on mobile so only the new reaction picker appears!"
 }
