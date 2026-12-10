@@ -258,7 +258,9 @@ window.watchPollLive = function(chatId, msgId) {
     if (window._watchedPolls.has(watchKey)) return;
     window._watchedPolls.add(watchKey);
 
-    const pollRef = ref(db, `messages/${chatId}/${msgId}`);
+    const msgBasePath = getChatMessagesBasePath(chatId);
+    if (!msgBasePath) return;
+    const pollRef = ref(db, `${msgBasePath}/${msgId}`);
     const unsub = onValue(pollRef, (snap) => {
         if (chatId !== currentChatId) return;
         const cont = document.getElementById('messages-container');
@@ -6082,7 +6084,9 @@ async function deleteMessage(messageId) {
     const confirmed = await showConfirm("Delete Message", "Are you sure you want to delete this message?");
     if (confirmed) {
         try {
-            await remove(ref(db, `messages/${currentChatId}/${messageId}`));
+            const msgBasePath = getChatMessagesBasePath(currentChatId);
+            if (!msgBasePath) return;
+            await remove(ref(db, `${msgBasePath}/${messageId}`));
         } catch (err) {
             console.error("Error deleting message:", err);
             
@@ -6202,6 +6206,17 @@ function isSystemChannelId(chatId) {
 }
 window.isSystemChannelId = isSystemChannelId;
 
+const activeBugReportPreviewListeners = new Map();
+
+function getChatMessagesBasePath(chatId, uid = auth.currentUser?.uid) {
+    if (!chatId) return null;
+    if (chatId === BUG_REPORTS_CHANNEL_ID) {
+        return uid ? `bugReports/${uid}` : null;
+    }
+    return `messages/${chatId}`;
+}
+window.getChatMessagesBasePath = getChatMessagesBasePath;
+
 function getBugReportPlatformLabel() {
     if (window.Capacitor?.isNativePlatform?.()) {
         return window.Capacitor.getPlatform?.() || 'mobile';
@@ -6249,7 +6264,8 @@ function dispatchBugReportToAppsScript({ username, message }) {
 async function ensureBugReportsChannel(myUid) {
     if (!myUid) return;
     const channelId = BUG_REPORTS_CHANNEL_ID;
-    const subtitle = "Report bugs or glitches here — include what happened and what device you're on.";
+    const subtitle = "Private bug reports — only you and The Admin can see your messages here.";
+    const genericPreview = "🔒 Private bug reports — only you and The Admin can see your messages here.";
     try {
         const chatRef = ref(db, `chats/${channelId}`);
         const chatSnap = await get(chatRef);
@@ -6265,22 +6281,29 @@ async function ensureBugReportsChannel(myUid) {
                 readOnly: false,
                 creatorId: "system",
                 description: subtitle,
-                last_message: "🐞 Report bugs or glitches here — include what happened and what device you're on.",
+                last_message: genericPreview,
                 timestamp: serverTimestamp()
             }).catch(() => {});
         } else {
             const existing = chatSnap.val() || {};
-            if (existing.description !== subtitle || existing.title !== "Bug Reports") {
-                await update(chatRef, { title: "Bug Reports", name: "Bug Reports", description: subtitle, readOnly: false }).catch(() => {});
+            if (existing.description !== subtitle || existing.title !== "Bug Reports" || existing.last_message !== genericPreview) {
+                await update(chatRef, {
+                    title: "Bug Reports",
+                    name: "Bug Reports",
+                    description: subtitle,
+                    last_message: genericPreview,
+                    readOnly: false
+                }).catch(() => {});
             }
         }
         await set(ref(db, `user_chats/${myUid}/${channelId}`), true).catch(() => {});
 
-        const msgQuery = query(ref(db, `messages/${channelId}`), limitToLast(1));
+        const userBugBasePath = getChatMessagesBasePath(channelId, myUid);
+        const msgQuery = query(ref(db, userBugBasePath), limitToLast(1));
         const msgSnap = await get(msgQuery);
         if (!msgSnap.exists() || msgSnap.size === 0) {
-            const welcomeKey = push(ref(db, `messages/${channelId}`)).key;
-            await set(ref(db, `messages/${channelId}/${welcomeKey}`), {
+            const welcomeKey = push(ref(db, userBugBasePath)).key;
+            await set(ref(db, `${userBugBasePath}/${welcomeKey}`), {
                 sender_id: "system",
                 sender_name: "Orion System",
                 text: `🐞 Welcome to #bug-reports! ${subtitle}`,
@@ -6447,8 +6470,9 @@ async function unpinMessage(msgId) {
         showNotification("Message unpinned", "info");
 
         // Post-unpin deletion check (if older than 5 days)
-        const msgRef = ref(db, `messages/${currentChatId}/${msgId}`);
-        const snap = await get(msgRef);
+        const unpinBasePath = getChatMessagesBasePath(currentChatId);
+        const msgRef = unpinBasePath ? ref(db, `${unpinBasePath}/${msgId}`) : null;
+        const snap = msgRef ? await get(msgRef) : { exists: () => false };
         if (snap.exists()) {
             const msgData = snap.val();
             const msgCreatedAt = msgData?.createdAt || msgData?.timestamp;
@@ -6505,8 +6529,10 @@ async function jumpToPinnedMessage(pinMsgId) {
     }
 
     const expectedChatId = currentChatId;
+    const expectedBasePath = getChatMessagesBasePath(expectedChatId);
+    if (!expectedBasePath) return;
     try {
-        const snap = await get(ref(db, `messages/${expectedChatId}/${pinMsgId}`));
+        const snap = await get(ref(db, `${expectedBasePath}/${pinMsgId}`));
         if (currentChatId !== expectedChatId) return;
         if (!snap.exists()) {
             if (pinnedEntry) {
@@ -6526,7 +6552,7 @@ async function jumpToPinnedMessage(pinMsgId) {
         try {
             const rangeSnap = await get(
                 query(
-                    ref(db, `messages/${expectedChatId}`),
+                    ref(db, expectedBasePath),
                     orderByChild('timestamp'),
                     startAt(pinTs),
                     limitToFirst(80)
@@ -6786,7 +6812,9 @@ function updatePinnedMessageBanner(chatData, expectedChatId = currentChatId) {
             return;
         }
 
-        get(ref(db, `messages/${expectedChatId}/${pinItem.msgId}`)).then((snap) => {
+        const pinBasePath = getChatMessagesBasePath(expectedChatId);
+        if (!pinBasePath) return;
+        get(ref(db, `${pinBasePath}/${pinItem.msgId}`)).then((snap) => {
             if (fetchToken !== activePinnedBannerFetchToken || currentChatId !== expectedChatId) return;
             const activeMsgId = currentPinnedCycleIndex >= 0 ? activePinnedList[currentPinnedCycleIndex]?.msgId : null;
 
@@ -7828,7 +7856,9 @@ async function toggleReaction(messageId, emoji) {
     if (!currentChatId || !auth.currentUser || !emoji) return;
     const myUid = auth.currentUser.uid;
     const safeKey = String(emoji).replace(/[.#$\[\]/]/g, '_');
-    const reactionRef = ref(db, `messages/${currentChatId}/${messageId}/reactions/${safeKey}/${myUid}`);
+    const msgBasePath = getChatMessagesBasePath(currentChatId, myUid);
+    if (!msgBasePath) return;
+    const reactionRef = ref(db, `${msgBasePath}/${messageId}/reactions/${safeKey}/${myUid}`);
     
     try {
         const snap = await get(reactionRef);
@@ -7983,7 +8013,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.23';
+const CURRENT_APP_VERSION = '2.0.24';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -8027,7 +8057,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.23';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.24';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -10289,6 +10319,8 @@ function initApp(myUid) {
     activeUnreadListeners.clear();
     activeMentionListeners.forEach(offFunc => offFunc());
     activeMentionListeners.clear();
+    activeBugReportPreviewListeners.forEach(offFunc => offFunc());
+    activeBugReportPreviewListeners.clear();
     activeFriendsListListeners.forEach(offFunc => offFunc());
     activeFriendsListListeners.clear();
     activeGroupChannelWatchers.forEach(offFunc => offFunc());
@@ -10559,6 +10591,12 @@ function initApp(myUid) {
     onValue(ref(db, `unread/${myUid}`), (uSnap) => {
         globalUnreadMap = uSnap.val() || {};
         Object.keys(globalUnreadMap).forEach(cId => {
+            if (cId === BUG_REPORTS_CHANNEL_ID) {
+                delete globalUnreadMap[cId];
+                window.unreadChatIds.delete(cId);
+                remove(ref(db, `unread/${myUid}/${cId}`)).catch(() => {});
+                return;
+            }
             if (globalUnreadMap[cId]) {
                 if (window.isActivelyReadingChat(cId)) {
                     delete globalUnreadMap[cId];
@@ -10821,6 +10859,10 @@ async function renderChatLink(chatId, data, myUid) {
         }
     }
 
+    const isPrivateBugReports = chatId === BUG_REPORTS_CHANNEL_ID;
+    let privateBugLastMessage = "🔒 Private bug reports — only you and The Admin can see your messages here.";
+    let privateBugTimestamp = 0;
+
     // Function to update the UI of a single chat link
     const updateChatLinkUI = (isUnread, mentionCount) => {
         const isChannel = data.isChannel === true || data.type === 'channel' || data.isSystem === true || isSystemChannelId(chatId);
@@ -10850,7 +10892,12 @@ async function renderChatLink(chatId, data, myUid) {
             iconHtml = `<div class="avatar-sm chat-type-icon" style="opacity: 1; width: 32px; height: 32px; margin-right: 12px;"><img src="${escapeHTML(chatPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; object-fit: cover;"></div>`;
         }
 
-        const timePreview = data.timestamp ? formatSmartTimestamp(data.timestamp) : '';
+        const previewSource = isPrivateBugReports ? privateBugLastMessage : (data.last_message || '');
+        const effectiveTs = isPrivateBugReports ? (privateBugTimestamp || 0) : data.timestamp;
+        if (isPrivateBugReports) {
+            div.dataset.timestamp = effectiveTs || 0;
+        }
+        const timePreview = effectiveTs ? formatSmartTimestamp(effectiveTs) : '';
 
         div.innerHTML = `
             ${iconHtml}
@@ -10859,7 +10906,7 @@ async function renderChatLink(chatId, data, myUid) {
                     <strong>${escapeHTML(displayTitle)}</strong>
                     ${timePreview ? `<span class="chat-item-time">${timePreview}</span>` : ''}
                 </div>
-                <small style="opacity:0.5">${escapeHTML(formatChatPreviewText(data.last_message || ''))}</small>
+                <small style="opacity:0.5">${escapeHTML(formatChatPreviewText(previewSource))}</small>
             </div>
             ${indicator}
         `;
@@ -10868,7 +10915,7 @@ async function renderChatLink(chatId, data, myUid) {
 
     // Initial render
     chatLinkUiUpdaters.set(chatId, updateChatLinkUI);
-    updateChatLinkUI(Boolean(globalUnreadMap?.[chatId] || localPendingUnreadChatIds.has(chatId)), 0);
+    updateChatLinkUI(isPrivateBugReports ? false : Boolean(globalUnreadMap?.[chatId] || localPendingUnreadChatIds.has(chatId)), 0);
 
     // Set up real-time listeners for the unread status and mentions of this specific chat
     let localIsUnread = false;
@@ -10881,72 +10928,111 @@ async function renderChatLink(chatId, data, myUid) {
     const existingMentionOff = activeMentionListeners.get(chatId);
     if (existingMentionOff) existingMentionOff();
 
-    const unreadRef = ref(db, `unread/${myUid}/${chatId}`);
-    const mentionsRef = ref(db, `mentions/${myUid}/${chatId}`);
+    if (isPrivateBugReports) {
+        const existingBugOff = activeBugReportPreviewListeners.get(chatId);
+        if (existingBugOff) existingBugOff();
 
-    let isFirstUnreadEmit = true;
-    const unreadOff = onValue(unreadRef, (unreadSnap) => {
-        const prevIsUnread = localIsUnread;
-        localIsUnread = unreadSnap.exists();
-        const isInitial = isFirstUnreadEmit;
-        isFirstUnreadEmit = false;
+        // Ensure stale shared unread/mention badges from older builds never leak here
+        window.unreadChatIds.delete(chatId);
+        localPendingUnreadChatIds.delete(chatId);
+        delete globalUnreadMap[chatId];
+        remove(ref(db, `unread/${myUid}/${chatId}`)).catch(() => {});
+        remove(ref(db, `mentions/${myUid}/${chatId}`)).catch(() => {});
 
-        if (localIsUnread && window.isActivelyReadingChat(chatId)) {
-            localIsUnread = false;
-            localPendingUnreadChatIds.delete(chatId);
-            window.unreadChatIds.delete(chatId);
-            delete globalUnreadMap[chatId];
-            remove(unreadRef).catch(() => {});
-            updateChatLinkUI(false, localMentionCount);
-        } else {
-            if (localIsUnread) {
-                window.unreadChatIds.add(chatId);
-                globalUnreadMap[chatId] = true;
+        const bugPreviewQuery = query(ref(db, `bugReports/${myUid}`), orderByChild('timestamp'), limitToLast(1));
+        const bugPreviewOff = onValue(bugPreviewQuery, (bSnap) => {
+            let latestMsg = null;
+            bSnap.forEach((child) => {
+                latestMsg = child.val();
+            });
+            if (latestMsg && latestMsg.sender_id !== 'system') {
+                const rawPreview = latestMsg.text
+                    ? formatChatPreviewText(latestMsg.text)
+                    : (latestMsg.imageUrl ? '[Image]' : (latestMsg.videoUrl ? '[Video]' : '[Attachment]'));
+                privateBugLastMessage = rawPreview.length > 100 ? rawPreview.slice(0, 97) + '...' : rawPreview;
+                privateBugTimestamp = Number(latestMsg.timestamp || latestMsg.createdAt || 0);
             } else {
+                privateBugLastMessage = "🔒 Private bug reports — only you and The Admin can see your messages here.";
+                privateBugTimestamp = latestMsg ? Number(latestMsg.timestamp || latestMsg.createdAt || 0) : 0;
+            }
+            const existing = allChatsStore.get(chatId) || { id: chatId, ...data };
+            existing.last_message = privateBugLastMessage;
+            existing.timestamp = privateBugTimestamp;
+            existing.isUnread = false;
+            existing.mentionCount = 0;
+            allChatsStore.set(chatId, existing);
+            updateChatLinkUI(false, 0);
+            updateCategoryBadges(Array.from(allChatsStore.values()));
+        });
+        activeBugReportPreviewListeners.set(chatId, bugPreviewOff);
+    } else {
+        const unreadRef = ref(db, `unread/${myUid}/${chatId}`);
+        const mentionsRef = ref(db, `mentions/${myUid}/${chatId}`);
+
+        let isFirstUnreadEmit = true;
+        const unreadOff = onValue(unreadRef, (unreadSnap) => {
+            const prevIsUnread = localIsUnread;
+            localIsUnread = unreadSnap.exists();
+            const isInitial = isFirstUnreadEmit;
+            isFirstUnreadEmit = false;
+
+            if (localIsUnread && window.isActivelyReadingChat(chatId)) {
+                localIsUnread = false;
+                localPendingUnreadChatIds.delete(chatId);
+                window.unreadChatIds.delete(chatId);
                 delete globalUnreadMap[chatId];
-                if (!localPendingUnreadChatIds.has(chatId) && localMentionCount <= 0) {
-                    window.unreadChatIds.delete(chatId);
+                remove(unreadRef).catch(() => {});
+                updateChatLinkUI(false, localMentionCount);
+            } else {
+                if (localIsUnread) {
+                    window.unreadChatIds.add(chatId);
+                    globalUnreadMap[chatId] = true;
+                } else {
+                    delete globalUnreadMap[chatId];
+                    if (!localPendingUnreadChatIds.has(chatId) && localMentionCount <= 0) {
+                        window.unreadChatIds.delete(chatId);
+                    }
+                }
+                const effectiveUnread = Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId));
+                updateChatLinkUI(effectiveUnread, localMentionCount);
+                if (!isInitial && !prevIsUnread && localIsUnread) {
+                    notifyIncomingMessage({
+                        chatId,
+                        title: displayTitle,
+                        fallbackText: `New message in ${escapeHTML(displayTitle)}`
+                    });
                 }
             }
-            const effectiveUnread = Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId));
-            updateChatLinkUI(effectiveUnread, localMentionCount);
-            if (!isInitial && !prevIsUnread && localIsUnread) {
-                notifyIncomingMessage({
-                    chatId,
-                    title: displayTitle,
-                    fallbackText: `New message in ${escapeHTML(displayTitle)}`
-                });
+
+            const existing = allChatsStore.get(chatId) || { id: chatId, ...data };
+            existing.isUnread = Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId));
+            allChatsStore.set(chatId, existing);
+            updateCategoryBadges(Array.from(allChatsStore.values()));
+        });
+        activeUnreadListeners.set(chatId, unreadOff); // Store the off function
+
+        const mentionOff = onValue(mentionsRef, (mSnap) => {
+            localMentionCount = mSnap.val() || 0;
+            if (localMentionCount > 0 && window.isActivelyReadingChat(chatId)) {
+                localMentionCount = 0;
+                remove(mentionsRef).catch(() => {});
+                updateChatLinkUI(Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId)), 0);
+            } else {
+                if (localMentionCount > 0) {
+                    window.unreadChatIds.add(chatId);
+                } else if (!localIsUnread && !localPendingUnreadChatIds.has(chatId)) {
+                    window.unreadChatIds.delete(chatId);
+                }
+                updateChatLinkUI(Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId)), localMentionCount);
             }
-        }
 
-        const existing = allChatsStore.get(chatId) || { id: chatId, ...data };
-        existing.isUnread = Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId));
-        allChatsStore.set(chatId, existing);
-        updateCategoryBadges(Array.from(allChatsStore.values()));
-    });
-    activeUnreadListeners.set(chatId, unreadOff); // Store the off function
-
-    const mentionOff = onValue(mentionsRef, (mSnap) => {
-        localMentionCount = mSnap.val() || 0;
-        if (localMentionCount > 0 && window.isActivelyReadingChat(chatId)) {
-            localMentionCount = 0;
-            remove(mentionsRef).catch(() => {});
-            updateChatLinkUI(Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId)), 0);
-        } else {
-            if (localMentionCount > 0) {
-                window.unreadChatIds.add(chatId);
-            } else if (!localIsUnread && !localPendingUnreadChatIds.has(chatId)) {
-                window.unreadChatIds.delete(chatId);
-            }
-            updateChatLinkUI(Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId)), localMentionCount);
-        }
-
-        const existing = allChatsStore.get(chatId) || { id: chatId, ...data };
-        existing.mentionCount = localMentionCount;
-        allChatsStore.set(chatId, existing);
-        updateCategoryBadges(Array.from(allChatsStore.values()));
-    });
-    activeMentionListeners.set(chatId, mentionOff);
+            const existing = allChatsStore.get(chatId) || { id: chatId, ...data };
+            existing.mentionCount = localMentionCount;
+            allChatsStore.set(chatId, existing);
+            updateCategoryBadges(Array.from(allChatsStore.values()));
+        });
+        activeMentionListeners.set(chatId, mentionOff);
+    }
 
     div.onclick = () => openChat(chatId, displayTitle);
 
@@ -11391,7 +11477,7 @@ async function openChat(chatId, title) {
             }
 
             const defaultSysDesc = chatId === 'channel_bug_reports'
-                ? "Report bugs or glitches here — include what happened and what device you're on."
+                ? "Private bug reports — only you and The Admin can see your messages here."
                 : "Official system updates and announcements";
             const nextDesc = chatData.description || defaultSysDesc;
             if (chatDescriptionElem.innerText !== nextDesc) {
@@ -11620,7 +11706,9 @@ async function openChat(chatId, title) {
         }
     });
 
-    const mRef = ref(db, `messages/${chatId}`);
+    const msgBasePath = getChatMessagesBasePath(chatId);
+    if (!msgBasePath) return;
+    const mRef = ref(db, msgBasePath);
     const membersRef = ref(db, `members/${chatId}`);
 
     // Get initial data to ensure we have the creatorId for the members list
@@ -11757,7 +11845,7 @@ async function openChat(chatId, title) {
 
         try {
             const olderQuery = query(
-                ref(db, `messages/${chatId}`),
+                ref(db, msgBasePath),
                 orderByChild('timestamp'),
                 endBefore(prevOldestTs, prevOldestKey),
                 limitToLast(60)
@@ -11844,7 +11932,7 @@ async function openChat(chatId, title) {
     cont.addEventListener('scroll', onChatScroll, { passive: true });
     window.registerChatCleanup(() => cont.removeEventListener('scroll', onChatScroll));
 
-    const msgQuery = query(ref(db, `messages/${chatId}`), orderByChild('timestamp'), limitToLast(60));
+    const msgQuery = query(ref(db, msgBasePath), orderByChild('timestamp'), limitToLast(60));
 
     const markMessageViewedIfNeeded = (msgId, senderUid) => {
         if (!isSystemChannelId(chatId) && senderUid !== auth.currentUser?.uid && !viewedMessagesInSession.has(msgId)) {
@@ -11986,7 +12074,10 @@ async function openChat(chatId, title) {
             if (!removedId || activeChat !== chatId || openToken !== window._chatSwitchToken) return;
 
             try {
-                const checkSnap = await get(ref(db, `messages/${activeChat}/${removedId}`));
+                const checkBasePath = getChatMessagesBasePath(activeChat);
+                const checkSnap = checkBasePath
+                    ? await get(ref(db, `${checkBasePath}/${removedId}`))
+                    : { exists: () => false };
                 if (checkSnap.exists()) {
                     // Message was NOT deleted — it only slid out of the limitToLast(60) window.
                     // Keep it visible in the chat! If it's a poll, attach live poll sync so it keeps working.
@@ -13701,7 +13792,9 @@ async function openPollResultsModal(messageId, pollData) {
     let resolvedPoll = window.chatMessageCache?.get(currentChatId)?.messages?.get(messageId)?.poll || pollData;
     if (currentChatId && messageId) {
         try {
-            const liveSnap = await get(ref(db, `messages/${currentChatId}/${messageId}`));
+            const msgBasePath = getChatMessagesBasePath(currentChatId);
+    if (!msgBasePath) return;
+    const liveSnap = await get(ref(db, `${msgBasePath}/${messageId}`));
             if (liveSnap.exists()) {
                 const liveMsg = liveSnap.val();
                 if (liveMsg) {
@@ -13840,7 +13933,9 @@ async function togglePollVote(messageId, optionIndex) {
     const targetChatId = currentChatId;
     if (!targetChatId || !auth.currentUser) return;
     const myUid = auth.currentUser.uid;
-    const optionsRef = ref(db, `messages/${targetChatId}/${messageId}/poll/options`);
+    const msgBasePath = getChatMessagesBasePath(targetChatId, myUid);
+    if (!msgBasePath) return;
+    const optionsRef = ref(db, `${msgBasePath}/${messageId}/poll/options`);
 
     const snap = await get(optionsRef);
     const rawOptions = snap.val();
@@ -13886,7 +13981,7 @@ async function togglePollVote(messageId, optionIndex) {
     await update(optionsRef, updates);
 
     try {
-        const updatedSnap = await get(ref(db, `messages/${targetChatId}/${messageId}`));
+        const updatedSnap = await get(ref(db, `${msgBasePath}/${messageId}`));
         if (updatedSnap.exists() && currentChatId === targetChatId) {
             const updatedData = updatedSnap.val();
             if (cacheEntry?.messages) {
@@ -14885,19 +14980,24 @@ async function sendImageMessage(imageData, targetChatId = null) {
     await new Promise(r => setTimeout(r, 0));
 
     console.log('[UPLOAD] Generating database message key and metadata...');
-    const mKey = push(ref(db, `messages/${destChatId}`)).key;
+    const isBugReportsDest = destChatId === BUG_REPORTS_CHANNEL_ID;
+    const msgBasePath = getChatMessagesBasePath(destChatId);
+    if (!msgBasePath) throw new Error('Cannot determine message path for attachment.');
+    const mKey = push(ref(db, msgBasePath)).key;
     const senderName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || "User";
     
     // Resolve identity if in a channel
     let identityName = senderName;
-    try {
-        const chatSnap = await get(ref(db, `chats/${destChatId}`));
-        const chatData = chatSnap.val();
-        if (chatData?.isChannel) {
-            identityName = chatData.title || senderName;
+    if (!isBugReportsDest) {
+        try {
+            const chatSnap = await get(ref(db, `chats/${destChatId}`));
+            const chatData = chatSnap.val();
+            if (chatData?.isChannel) {
+                identityName = chatData.title || senderName;
+            }
+        } catch (e) {
+            console.warn('[UPLOAD] Could not fetch chat title for identity:', e);
         }
-    } catch (e) {
-        console.warn('[UPLOAD] Could not fetch chat title for identity:', e);
     }
 
     const payloadText = driveUrl ? "" : base64Data;
@@ -14905,7 +15005,7 @@ async function sendImageMessage(imageData, targetChatId = null) {
     const isVideo = !driveUrl ? false : (imageData.type ? imageData.type.startsWith('video/') : false);
 
     const updates = {};
-    updates[`/messages/${destChatId}/${mKey}`] = {
+    updates[`/${msgBasePath}/${mKey}`] = {
         sender: auth.currentUser.uid,
         sender_id: auth.currentUser.uid,
         sender_name: identityName,
@@ -14917,17 +15017,22 @@ async function sendImageMessage(imageData, targetChatId = null) {
     };
 
     const lastMsgText = isImage ? "Sent an image" : (isVideo ? "Sent a video" : "Sent a file");
-    updates[`/chats/${destChatId}/last_message`] = lastMsgText;
-    updates[`/chats/${destChatId}/timestamp`] = serverTimestamp();
+    if (!isBugReportsDest) {
+        updates[`/chats/${destChatId}/last_message`] = lastMsgText;
+        updates[`/chats/${destChatId}/timestamp`] = serverTimestamp();
+    }
 
     console.log('[UPLOAD] Fetching chat members for unread flags...');
     try {
-        const membersSnap = await get(ref(db, `members/${destChatId}`));
-        const members = membersSnap.val();
-        if (members) {
-            Object.keys(members).forEach(uid => { 
-                if (uid !== auth.currentUser.uid) updates[`/unread/${uid}/${destChatId}`] = true; 
-            });
+        let members = null;
+        if (!isBugReportsDest) {
+            const membersSnap = await get(ref(db, `members/${destChatId}`));
+            members = membersSnap.val();
+            if (members) {
+                Object.keys(members).forEach(uid => { 
+                    if (uid !== auth.currentUser.uid) updates[`/unread/${uid}/${destChatId}`] = true; 
+                });
+            }
         }
 
         console.log('[UPLOAD] Writing message payload to Firebase Realtime Database...');
@@ -15344,7 +15449,9 @@ async function sendMessage(eventOrUnused = null, options = null) {
     // Check if we are editing an existing message
     if (!hasOverrideText && currentEditingMessage && !stickerToSend) {
         try {
-            await update(ref(db, `messages/${currentChatId}/${currentEditingMessage}`), {
+            const editBasePath = getChatMessagesBasePath(currentChatId, myUid);
+            if (!editBasePath) return;
+            await update(ref(db, `${editBasePath}/${currentEditingMessage}`), {
                 text: txt,
                 edited_at: serverTimestamp()
             });
@@ -15364,7 +15471,9 @@ async function sendMessage(eventOrUnused = null, options = null) {
     }
 
     const destChatId = currentChatId;
-    const newMsgRef = push(ref(db, `messages/${destChatId}`));
+    const destBasePath = getChatMessagesBasePath(destChatId, myUid);
+    if (!destBasePath) return;
+    const newMsgRef = push(ref(db, destBasePath));
     const msgId = newMsgRef.key;
 
     const identityName = (currentChatData?.isChannel && destChatId !== BUG_REPORTS_CHANNEL_ID)
@@ -15494,45 +15603,47 @@ async function sendMessage(eventOrUnused = null, options = null) {
             lastMsg = previewTxt.length > 100 ? previewTxt.substring(0, 97) + "..." : previewTxt;
         }
 
-        const metaUpdates = {};
-        metaUpdates[`/chats/${destChatId}/last_message`] = lastMsg;
-        metaUpdates[`/chats/${destChatId}/timestamp`] = serverTimestamp();
+        if (destChatId !== BUG_REPORTS_CHANNEL_ID) {
+            const metaUpdates = {};
+            metaUpdates[`/chats/${destChatId}/last_message`] = lastMsg;
+            metaUpdates[`/chats/${destChatId}/timestamp`] = serverTimestamp();
 
-        let members = currentChatMemberData;
-        if (!members || Object.keys(members).length === 0) {
-            const membersSnap = await get(ref(db, `members/${destChatId}`));
-            members = membersSnap.val();
-        }
+            let members = currentChatMemberData;
+            if (!members || Object.keys(members).length === 0) {
+                const membersSnap = await get(ref(db, `members/${destChatId}`));
+                members = membersSnap.val();
+            }
 
-        if (members) {
-            const isEveryoneMentioned = /@everyone\b/i.test(txt);
-            Object.keys(members).forEach(uid => {
-                if (uid !== myUid) {
-                    metaUpdates[`/unread/${uid}/${destChatId}`] = true;
-                    const targetName = currentChatMemberNames.get(uid);
-                    const mentionRegex = targetName ? new RegExp(`@${targetName}\\b`, 'i') : null;
-                    if (isEveryoneMentioned || (mentionRegex && mentionRegex.test(txt))) {
-                        metaUpdates[`/mentions/${uid}/${destChatId}`] = increment(1);
+            if (members) {
+                const isEveryoneMentioned = /@everyone\b/i.test(txt);
+                Object.keys(members).forEach(uid => {
+                    if (uid !== myUid) {
+                        metaUpdates[`/unread/${uid}/${destChatId}`] = true;
+                        const targetName = currentChatMemberNames.get(uid);
+                        const mentionRegex = targetName ? new RegExp(`@${targetName}\\b`, 'i') : null;
+                        if (isEveryoneMentioned || (mentionRegex && mentionRegex.test(txt))) {
+                            metaUpdates[`/mentions/${uid}/${destChatId}`] = increment(1);
+                        }
                     }
-                }
-            });
-        }
+                });
+            }
 
-        update(ref(db), metaUpdates).catch(err => console.warn('[Chat] Metadata update error:', err));
+            update(ref(db), metaUpdates).catch(err => console.warn('[Chat] Metadata update error:', err));
 
-        if (members) {
-            const recipientUids = Object.keys(members).filter(uid => uid !== myUid);
-            recipientUids.forEach(async (rUid) => {
-                try {
-                    const userSnap = await get(ref(db, `users/${rUid}/fcmToken`));
-                    const recipientFcmToken = userSnap.val();
-                    if (recipientFcmToken) {
-                        sendPushNotification(recipientFcmToken, identityName, lastMsg, { chatId: destChatId });
+            if (members) {
+                const recipientUids = Object.keys(members).filter(uid => uid !== myUid);
+                recipientUids.forEach(async (rUid) => {
+                    try {
+                        const userSnap = await get(ref(db, `users/${rUid}/fcmToken`));
+                        const recipientFcmToken = userSnap.val();
+                        if (recipientFcmToken) {
+                            sendPushNotification(recipientFcmToken, identityName, lastMsg, { chatId: destChatId });
+                        }
+                    } catch (notifyErr) {
+                        console.error("[FCM Worker] Error notifying recipient:", rUid, notifyErr);
                     }
-                } catch (notifyErr) {
-                    console.error("[FCM Worker] Error notifying recipient:", rUid, notifyErr);
-                }
-            });
+                });
+            }
         }
     } catch (err) {
         console.error("[Chat] Failed to send message:", err);
@@ -15681,11 +15792,13 @@ function setupInputAreaListeners() {
                 return;
             }
 
-            const mKey = push(ref(db, `messages/${currentChatId}`)).key;
+            const pollBasePath = getChatMessagesBasePath(currentChatId);
+            if (!pollBasePath) return;
+            const mKey = push(ref(db, pollBasePath)).key;
             const senderName = document.getElementById('current-user-name').innerText;
             const updates = {};
 
-            updates[`/messages/${currentChatId}/${mKey}`] = {
+            updates[`/${pollBasePath}/${mKey}`] = {
                 sender_id: auth.currentUser.uid,
                 sender_name: senderName,
                 text: `[Poll] ${question}`,
@@ -15693,8 +15806,10 @@ function setupInputAreaListeners() {
                 createdAt: serverTimestamp(),
                 poll: { question: question, options: options.map(t => ({ text: t })) }
             };
-            updates[`/chats/${currentChatId}/last_message`] = `Poll: ${question}`;
-            updates[`/chats/${currentChatId}/timestamp`] = serverTimestamp();
+            if (currentChatId !== BUG_REPORTS_CHANNEL_ID) {
+                updates[`/chats/${currentChatId}/last_message`] = `Poll: ${question}`;
+                updates[`/chats/${currentChatId}/timestamp`] = serverTimestamp();
+            }
 
             await update(ref(db), updates);
             closeAnimatedModal(document.getElementById('poll-modal'));
@@ -16569,18 +16684,23 @@ async function sendStagedAttachmentMessage(stagedItem, { destChatId = currentCha
             }
         });
 
-        const msgRef = push(ref(db, `messages/${destChatId}`));
+        const isBugReportsDest = destChatId === BUG_REPORTS_CHANNEL_ID;
+        const msgBasePath = getChatMessagesBasePath(destChatId);
+        if (!msgBasePath) throw new Error('Cannot determine message path for media upload.');
+        const msgRef = push(ref(db, msgBasePath));
         const msgId = msgRef.key;
         const senderName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || "User";
         let identityName = senderName;
-        try {
-            const chatSnap = await get(ref(db, `chats/${destChatId}`));
-            const chatData = chatSnap.val();
-            if (chatData?.isChannel) {
-                identityName = chatData.title || senderName;
+        if (!isBugReportsDest) {
+            try {
+                const chatSnap = await get(ref(db, `chats/${destChatId}`));
+                const chatData = chatSnap.val();
+                if (chatData?.isChannel) {
+                    identityName = chatData.title || senderName;
+                }
+            } catch (e) {
+                console.warn('[UPLOAD] Could not fetch chat title for identity:', e);
             }
-        } catch (e) {
-            console.warn('[UPLOAD] Could not fetch chat title for identity:', e);
         }
 
         const localTimestamp = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
@@ -16628,48 +16748,58 @@ async function sendStagedAttachmentMessage(stagedItem, { destChatId = currentCha
         const lastMsgText = cleanCaption
             ? `${isImage ? '[Photo]' : (isVideo ? '[Video]' : '[File]')} ${cleanCaption.length > 80 ? cleanCaption.slice(0, 77) + '...' : cleanCaption}`
             : mediaSummary;
-        const chatUpdates = {};
-        chatUpdates[`/chats/${destChatId}/last_message`] = lastMsgText;
-        chatUpdates[`/chats/${destChatId}/timestamp`] = serverTimestamp();
 
-        try {
-            const membersSnap = await get(ref(db, `members/${destChatId}`));
-            const members = membersSnap.val();
-            if (members) {
-                const isEveryoneMentioned = cleanCaption ? /@everyone\b/i.test(cleanCaption) : false;
-                Object.keys(members).forEach(uid => {
-                    if (uid !== auth.currentUser.uid) {
-                        chatUpdates[`/unread/${uid}/${destChatId}`] = true;
-                        if (cleanCaption) {
-                            const targetName = currentChatMemberNames.get(uid);
-                            const mentionRegex = targetName ? new RegExp(`@${targetName}\\b`, 'i') : null;
-                            if (isEveryoneMentioned || (mentionRegex && mentionRegex.test(cleanCaption))) {
-                                chatUpdates[`/mentions/${uid}/${destChatId}`] = increment(1);
+        if (isBugReportsDest) {
+            markBugReportSentNow(auth.currentUser.uid);
+            dispatchBugReportToAppsScript({
+                username: identityName,
+                message: cleanCaption || `[Attachment: ${selectedFile.name || 'file'}]`
+            });
+            showNotification("Bug report logged for review!", "success");
+        } else {
+            const chatUpdates = {};
+            chatUpdates[`/chats/${destChatId}/last_message`] = lastMsgText;
+            chatUpdates[`/chats/${destChatId}/timestamp`] = serverTimestamp();
+
+            try {
+                const membersSnap = await get(ref(db, `members/${destChatId}`));
+                const members = membersSnap.val();
+                if (members) {
+                    const isEveryoneMentioned = cleanCaption ? /@everyone\b/i.test(cleanCaption) : false;
+                    Object.keys(members).forEach(uid => {
+                        if (uid !== auth.currentUser.uid) {
+                            chatUpdates[`/unread/${uid}/${destChatId}`] = true;
+                            if (cleanCaption) {
+                                const targetName = currentChatMemberNames.get(uid);
+                                const mentionRegex = targetName ? new RegExp(`@${targetName}\\b`, 'i') : null;
+                                if (isEveryoneMentioned || (mentionRegex && mentionRegex.test(cleanCaption))) {
+                                    chatUpdates[`/mentions/${uid}/${destChatId}`] = increment(1);
+                                }
                             }
                         }
-                    }
-                });
-            }
-            await update(ref(db), chatUpdates);
+                    });
+                }
+                await update(ref(db), chatUpdates);
 
-            if (members) {
-                const recipientUids = Object.keys(members).filter(uid => uid !== auth.currentUser.uid);
-                (async () => {
-                    for (const rUid of recipientUids) {
-                        try {
-                            const userSnap = await get(ref(db, `users/${rUid}/fcmToken`));
-                            const recipientFcmToken = userSnap.val();
-                            if (recipientFcmToken) {
-                                sendPushNotification(recipientFcmToken, identityName, lastMsgText, { chatId: destChatId });
+                if (members) {
+                    const recipientUids = Object.keys(members).filter(uid => uid !== auth.currentUser.uid);
+                    (async () => {
+                        for (const rUid of recipientUids) {
+                            try {
+                                const userSnap = await get(ref(db, `users/${rUid}/fcmToken`));
+                                const recipientFcmToken = userSnap.val();
+                                if (recipientFcmToken) {
+                                    sendPushNotification(recipientFcmToken, identityName, lastMsgText, { chatId: destChatId });
+                                }
+                            } catch (notifyErr) {
+                                console.error("[FCM Worker] Error notifying recipient for media:", rUid, notifyErr);
                             }
-                        } catch (notifyErr) {
-                            console.error("[FCM Worker] Error notifying recipient for media:", rUid, notifyErr);
                         }
-                    }
-                })().catch(err => console.warn('[UPLOAD] Background notification dispatch error:', err));
+                    })().catch(err => console.warn('[UPLOAD] Background notification dispatch error:', err));
+                }
+            } catch (dbErr) {
+                console.warn('[UPLOAD] Failed to update chat metadata/unread:', dbErr);
             }
-        } catch (dbErr) {
-            console.warn('[UPLOAD] Failed to update chat metadata/unread:', dbErr);
         }
 
         showNotification("Sent!", "success");
