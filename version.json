@@ -1,6 +1,6 @@
 {
-  "version": "2.0.22",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.22/bundle.zip",
-  "checksum": "fc9a7e17d6b3036780892ed88a4c2301688a150f4a5811c247fd90fb114ac0d2",
-  "notes": "Protected group admins from being muted, moved the Emoji & Stickers menu to the right side, and made it draggable with saved position!"
+  "version": "2.0.23",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.23/bundle.zip",
+  "checksum": "c168c40e547a993f9560f3570eb073ea0f1528da66ee04ef45ffce1022e5c8fc",
+  "notes": "Added a dedicated Bug Reports chat so you can report issues directly inside Orion!"
 }
