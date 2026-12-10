@@ -14,6 +14,7 @@ const PERMANENT_SUBFOLDERS = {
   group_pics: 'Group Pics'
 };
 const RETENTION_DAYS = 5;
+const BUG_DOC_ID = '1BkiYojJbO8j0fyIITIN5glI4IET_IsbcOqVzUaIXckM';
 
 function getOrCreateOrionMediaFolder() {
   const iter = DriveApp.getFoldersByName(ORION_MEDIA_FOLDER_NAME);
@@ -151,6 +152,7 @@ function parsePostRequestPayload(e) {
 /**
  * Handles file uploads from Orion Chat (`uploadMediaToDrive` & resumable chunked uploads).
  * Actions:
+ *  - logBugReport: { action: 'logBugReport', username, appVersion, platform, message }
  *  - initResumableUpload: { action: 'initResumableUpload', filename, mimeType, folderType, origin }
  *  - finalizeResumableUpload: { action: 'finalizeResumableUpload', fileId }
  *  - default (base64): { filename, mimeType, base64, folderType }
@@ -160,7 +162,40 @@ function parsePostRequestPayload(e) {
 function doPost(e) {
   try {
     const payload = parsePostRequestPayload(e);
-    const action = String(payload.action || (e && e.parameter && e.parameter.action) || '').trim();
+    let data = payload;
+    if (e && e.postData && typeof e.postData.contents === 'string') {
+      try {
+        const rawJson = JSON.parse(e.postData.contents);
+        if (rawJson && typeof rawJson === 'object' && !Array.isArray(rawJson)) {
+          data = Object.assign({}, payload, rawJson);
+        }
+      } catch (_) {}
+    }
+    const action = String(data.action || (e && e.parameter && e.parameter.action) || '').trim();
+
+    if (action === 'logBugReport') {
+      const doc = DocumentApp.openById(BUG_DOC_ID);
+      const body = doc.getBody();
+      const tz = Session.getScriptTimeZone() || 'UTC';
+      const timestamp = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm:ss z');
+      const safeUser = String(data.username || 'Unknown User').replace(/[\r\n]+/g, ' ').trim().slice(0, 64);
+      const safeVer = String(data.appVersion || 'unknown').replace(/[\r\n]+/g, ' ').trim().slice(0, 32);
+      const safePlat = String(data.platform || 'unknown').replace(/[\r\n]+/g, ' ').trim().slice(0, 32);
+      const cleanReport = String(data.message || '')
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+        .trim()
+        .slice(0, 1500);
+
+      body.appendHorizontalRule();
+      const headerPara = body.appendParagraph(`[${timestamp}] ${safeUser} (${safeVer} · ${safePlat})`);
+      headerPara.editAsText().setBold(true);
+      const reportPara = body.appendParagraph(cleanReport || '(empty report)');
+      reportPara.editAsText().setBold(false);
+      doc.saveAndClose();
+
+      return ContentService.createTextOutput(JSON.stringify({ ok: true }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
 
     if (action === 'initResumableUpload') {
       const resolved = resolveTargetMediaFolder(payload.folderType || payload.mediaCategory || 'chat');
@@ -314,7 +349,7 @@ function cleanupFirebaseMessages() {
         return;
       }
 
-      if (chatId === 'channel_orion_updates') return;
+      if (chatId === 'channel_orion_updates' || chatId === 'channel_bug_reports') return;
 
       const ts = Number(msg.timestamp || msg.createdAt || 0);
       if (ts > 0 && ts < cutoffMs) {

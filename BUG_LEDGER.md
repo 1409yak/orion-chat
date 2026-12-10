@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Bug Reports Channel (`#bug-reports`) & Apps Script Doc Logger (v2.0.23):* Added global `channel_bug_reports` (`Bug Reports`) alongside `channel_orion_updates` with `auth != null` read/write rules in `database.rules.json`, 60-second per-user cooldown and 1,500-character limit, non-blocking `text/plain` `logBugReport` POSTs to `APPS_SCRIPT_URL`, and updated `apps_script_update.gs` (`BUG_DOC_ID`) to append formatted entries to Google Docs.
+
 - *Group Admin Mute Protection & Draggable Right-Aligned Emoji/Stickers Picker (v2.0.22):* Blocked muting group admins across UI controls, client handlers, and Firebase RTDB rules. Moved the desktop Emoji & Stickers picker to the right side by default and added a viewport-clamped drag handle that persists and restores its last position via `localStorage` (double-click handle to reset).
 
 - *Removed Legacy Mobile Reaction Bar (v2.0.21):* Audited and deleted the remaining old reaction bar markup, mobile long-press/action-menu injection code, and CSS so phones exclusively use the new Orion 2.0 reaction UI with no duplicate bars.

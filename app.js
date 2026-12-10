@@ -504,7 +504,7 @@ window.markChatAsUnreadLocal = function(chatId) {
 };
 
 window.flushPendingViewedMessages = function(chatId) {
-    if (!chatId || chatId === 'channel_orion_updates') return;
+    if (!chatId || isSystemChannelId(chatId)) return;
     const myUid = (typeof auth !== 'undefined' && auth?.currentUser?.uid) || null;
     if (!myUid) return;
     const pending = pendingViewedMessagesByChat.get(chatId);
@@ -627,7 +627,7 @@ function updateCategoryBadges(allChats) {
         const isChannel = chat.isChannel === true || 
                           chat.type === 'channel' || 
                           chat.isSystem === true || 
-                          chatId === 'channel_orion_updates';
+                          isSystemChannelId(chatId);
                           
         const isGroup = !isChannel && (
             chat.isGroup === true || 
@@ -716,6 +716,7 @@ window.getOrionSvg = function(name, size = 16) {
         gem: '<path d="M6 3h12l4 6-10 13L2 9Z"></path><path d="M11 3 8 9l4 13 4-13-3-6"></path><path d="M2 9h20"></path>',
         rocket: '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"></path><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"></path>',
         sparkles: '<path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"></path>',
+        bug: '<path d="m8 2 1.88 1.88"></path><path d="M14.12 3.88 16 2"></path><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"></path><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"></path><path d="M12 20v-9"></path><path d="M6.53 9C4.6 8.8 3 7.1 3 5"></path><path d="M6 13H2"></path><path d="M3 21c0-2.1 1.7-3.9 3.8-4"></path><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"></path><path d="M22 13h-4"></path><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"></path>',
         zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>',
         megaphone: '<path d="m3 11 18-5v12L3 14v-3z"></path><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"></path>',
         pin: '<line x1="12" y1="17" x2="12" y2="22"></line><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"></path>',
@@ -1371,7 +1372,7 @@ function notifyIncomingMessage({ chatId, title, body, fallbackText }) {
     }
 
     const targetChatData = incomingChatId ? (allChatsStore.get(incomingChatId) || (incomingChatId === currentChatId ? currentChatData : null)) : null;
-    const isDm = incomingChatId ? (targetChatData ? !(targetChatData.isGroup || targetChatData.isChannel || targetChatData.type === 'channel' || incomingChatId === 'channel_orion_updates') : (incomingChatId !== 'channel_orion_updates')) : false;
+    const isDm = incomingChatId ? (targetChatData ? !(targetChatData.isGroup || targetChatData.isChannel || targetChatData.type === 'channel' || isSystemChannelId(incomingChatId)) : !isSystemChannelId(incomingChatId)) : false;
     if (isDm && notificationPrefs.dmNotifications === 'none') {
         return;
     }
@@ -6191,6 +6192,108 @@ async function ensureOrionUpdatesChannel(myUid) {
 }
 window.ensureOrionUpdatesChannel = ensureOrionUpdatesChannel;
 
+const BUG_REPORTS_CHANNEL_ID = 'channel_bug_reports';
+const BUG_REPORT_COOLDOWN_MS = 60000;
+const BUG_REPORT_MAX_CHARS = 1500;
+const lastBugReportSentAtByUid = new Map();
+
+function isSystemChannelId(chatId) {
+    return chatId === 'channel_orion_updates' || chatId === BUG_REPORTS_CHANNEL_ID;
+}
+window.isSystemChannelId = isSystemChannelId;
+
+function getBugReportPlatformLabel() {
+    if (window.Capacitor?.isNativePlatform?.()) {
+        return window.Capacitor.getPlatform?.() || 'mobile';
+    }
+    return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'mobile-web' : 'web';
+}
+
+function getRemainingBugReportCooldownSeconds(uid) {
+    if (!uid) return 0;
+    let lastAt = lastBugReportSentAtByUid.get(uid) || 0;
+    try {
+        const stored = Number(localStorage.getItem(`orion_last_bug_report_${uid}`) || 0);
+        if (Number.isFinite(stored) && stored > lastAt) lastAt = stored;
+    } catch (_) {}
+    const elapsed = Date.now() - lastAt;
+    if (elapsed >= BUG_REPORT_COOLDOWN_MS) return 0;
+    return Math.ceil((BUG_REPORT_COOLDOWN_MS - elapsed) / 1000);
+}
+
+function markBugReportSentNow(uid) {
+    if (!uid) return;
+    const now = Date.now();
+    lastBugReportSentAtByUid.set(uid, now);
+    try {
+        localStorage.setItem(`orion_last_bug_report_${uid}`, String(now));
+    } catch (_) {}
+}
+
+function dispatchBugReportToAppsScript({ username, message }) {
+    const cleanMessage = String(message || '').trim().slice(0, BUG_REPORT_MAX_CHARS);
+    if (!cleanMessage) return;
+    fetch(APPS_SCRIPT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+            action: 'logBugReport',
+            username: username || 'User',
+            appVersion: CURRENT_APP_VERSION,
+            platform: getBugReportPlatformLabel(),
+            message: cleanMessage
+        })
+    }).catch(err => console.warn('[BugReports] Background Apps Script log failed:', err));
+}
+
+async function ensureBugReportsChannel(myUid) {
+    if (!myUid) return;
+    const channelId = BUG_REPORTS_CHANNEL_ID;
+    const subtitle = "Report bugs or glitches here — include what happened and what device you're on.";
+    try {
+        const chatRef = ref(db, `chats/${channelId}`);
+        const chatSnap = await get(chatRef);
+        if (!chatSnap.exists()) {
+            await set(chatRef, {
+                id: channelId,
+                name: "Bug Reports",
+                title: "Bug Reports",
+                type: "channel",
+                isGroup: true,
+                isChannel: true,
+                isSystem: true,
+                readOnly: false,
+                creatorId: "system",
+                description: subtitle,
+                last_message: "🐞 Report bugs or glitches here — include what happened and what device you're on.",
+                timestamp: serverTimestamp()
+            }).catch(() => {});
+        } else {
+            const existing = chatSnap.val() || {};
+            if (existing.description !== subtitle || existing.title !== "Bug Reports") {
+                await update(chatRef, { title: "Bug Reports", name: "Bug Reports", description: subtitle, readOnly: false }).catch(() => {});
+            }
+        }
+        await set(ref(db, `user_chats/${myUid}/${channelId}`), true).catch(() => {});
+
+        const msgQuery = query(ref(db, `messages/${channelId}`), limitToLast(1));
+        const msgSnap = await get(msgQuery);
+        if (!msgSnap.exists() || msgSnap.size === 0) {
+            const welcomeKey = push(ref(db, `messages/${channelId}`)).key;
+            await set(ref(db, `messages/${channelId}/${welcomeKey}`), {
+                sender_id: "system",
+                sender_name: "Orion System",
+                text: `🐞 Welcome to #bug-reports! ${subtitle}`,
+                timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now(),
+                createdAt: Date.now()
+            }).catch(() => {});
+        }
+    } catch (err) {
+        console.warn("[Bug Reports] Error subscribing to channel:", err);
+    }
+}
+window.ensureBugReportsChannel = ensureBugReportsChannel;
+
 // --- Message Pinning with Role-Based Access ---
 function canCurrentUserPin(chatData = currentChatData) {
     const myUid = auth.currentUser?.uid;
@@ -7550,7 +7653,7 @@ async function openStickerPackPreview(stickerId, explicitPackId = null, fallback
                     tile.dataset.stickerId = s.id;
                     tile.innerHTML = `<img class="stk-lazy-img" src="${escapeHTML(thumbSrc)}" alt="Sticker" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.classList.add('is-loaded');this.parentElement&&this.parentElement.classList.add('is-loaded')" onerror="window.handleDriveImgError(this, '${escapeHTML(s.url)}', 220)">`;
                     tile.onclick = () => {
-                        if (currentChatId && currentChatId !== 'channel_orion_updates') {
+                        if (currentChatId && !isSystemChannelId(currentChatId)) {
                             currentStickerPickerMessageId = s.id;
                             currentStickerPickerPackId = pack.id;
                             currentStickerPickerUrl = s.url;
@@ -7880,7 +7983,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.22';
+const CURRENT_APP_VERSION = '2.0.23';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -7924,7 +8027,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.22';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.23';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -10166,8 +10269,9 @@ function startStickersCacheSync(myUid) {
 function initApp(myUid) {
     startStickersCacheSync(myUid);
 
-    // Ensure Orion Updates broadcast channel exists and user is subscribed
+    // Ensure Orion Updates & Bug Reports global channels exist and user is subscribed
     ensureOrionUpdatesChannel(myUid);
+    ensureBugReportsChannel(myUid);
 
     // Ensure mobile view starts on conversations/sidebar list
     document.body.classList.remove('chat-open');
@@ -10337,6 +10441,7 @@ function initApp(myUid) {
                 initialChatListPending.add(child.key);
             });
             initialChatListPending.add('channel_orion_updates');
+            initialChatListPending.add('channel_bug_reports');
             setTimeout(() => {
                 if (!_bootChatsHydrated) {
                     _bootChatsHydrated = true;
@@ -10378,27 +10483,29 @@ function initApp(myUid) {
             }
         });
 
-        // Ensure Orion Updates system broadcast channel is always included
-        currentChatIds.add('channel_orion_updates');
-        if (!activeChatDataListeners.has('channel_orion_updates')) {
-            const chatRef = ref(db, 'chats/channel_orion_updates');
-            const chatOff = onValue(chatRef, (csnap) => {
-                const data = csnap.val();
-                if (data) {
-                    const existing = allChatsStore.get('channel_orion_updates') || {};
-                    allChatsStore.set('channel_orion_updates', { ...existing, id: 'channel_orion_updates', ...data });
-                    renderChatLink('channel_orion_updates', data, myUid)
-                        .catch(console.error)
-                        .finally(() => markInitialChatHydrated('channel_orion_updates'));
-                    updateCategoryBadges(Array.from(allChatsStore.values()));
-                } else {
-                    markInitialChatHydrated('channel_orion_updates');
-                }
-            });
-            activeChatDataListeners.set('channel_orion_updates', chatOff);
-        } else {
-            markInitialChatHydrated('channel_orion_updates');
-        }
+        // Ensure Orion Updates & Bug Reports system channels are always included
+        ['channel_orion_updates', 'channel_bug_reports'].forEach((sysId) => {
+            currentChatIds.add(sysId);
+            if (!activeChatDataListeners.has(sysId)) {
+                const chatRef = ref(db, `chats/${sysId}`);
+                const chatOff = onValue(chatRef, (csnap) => {
+                    const data = csnap.val();
+                    if (data) {
+                        const existing = allChatsStore.get(sysId) || {};
+                        allChatsStore.set(sysId, { ...existing, id: sysId, ...data });
+                        renderChatLink(sysId, data, myUid)
+                            .catch(console.error)
+                            .finally(() => markInitialChatHydrated(sysId));
+                        updateCategoryBadges(Array.from(allChatsStore.values()));
+                    } else {
+                        markInitialChatHydrated(sysId);
+                    }
+                });
+                activeChatDataListeners.set(sysId, chatOff);
+            } else {
+                markInitialChatHydrated(sysId);
+            }
+        });
 
         // Clean up listeners and elements for chats that no longer exist
         Array.from(activeChatDataListeners.keys()).forEach(chatId => {
@@ -10698,11 +10805,11 @@ async function renderChatLink(chatId, data, myUid) {
     div.dataset.timestamp = data.timestamp || 0;
 
     // Determine displayTitle
-    let displayTitle = data.title || data.name || (chatId === 'channel_orion_updates' ? 'Orion Updates' : 'Chat');
+    let displayTitle = data.title || data.name || (chatId === 'channel_orion_updates' ? 'Orion Updates' : (chatId === 'channel_bug_reports' ? 'Bug Reports' : 'Chat'));
     let chatPic = window.toDisplayableDriveImageUrl(data.profilePic);
     const isSubChannel = !!data.groupId;
 
-    const isDmChat = !(data.isGroup || data.isChannel || data.type === 'channel' || data.groupId || chatId === 'channel_orion_updates');
+    const isDmChat = !(data.isGroup || data.isChannel || data.type === 'channel' || data.groupId || isSystemChannelId(chatId));
     if (isDmChat) {
         const parts = chatId.split('_');
         const partnerId = parts.length === 2 ? parts.find(id => id !== myUid) : null;
@@ -10716,7 +10823,7 @@ async function renderChatLink(chatId, data, myUid) {
 
     // Function to update the UI of a single chat link
     const updateChatLinkUI = (isUnread, mentionCount) => {
-        const isChannel = data.isChannel === true || data.type === 'channel' || data.isSystem === true || chatId === 'channel_orion_updates';
+        const isChannel = data.isChannel === true || data.type === 'channel' || data.isSystem === true || isSystemChannelId(chatId);
         const isDm = !isChannel && !data.isGroup && !data.groupId;
 
         div.className = 'chat-link' + (chatId === currentChatId ? ' active' : '') + (isSubChannel ? ' sub-channel' : '') + (isDm ? ' dm-link' : (isChannel ? ' channel-link' : ' group-link'));
@@ -10731,9 +10838,11 @@ async function renderChatLink(chatId, data, myUid) {
             }
         }
 
-        const iconMarkup = isChannel
-            ? window.getOrionSvg('megaphone', 15)
-            : (data.groupId ? window.getOrionSvg('hash', 15) : (!data.isGroup && !data.groupId ? window.getOrionSvg('user', 15) : ''));
+        const iconMarkup = chatId === 'channel_bug_reports'
+            ? window.getOrionSvg('bug', 15)
+            : (isChannel
+                ? window.getOrionSvg('megaphone', 15)
+                : (data.groupId ? window.getOrionSvg('hash', 15) : (!data.isGroup && !data.groupId ? window.getOrionSvg('user', 15) : '')));
         let iconHtml = iconMarkup ? `<span class="chat-type-icon orion-ui-icon">${iconMarkup}</span>` : '';
 
         // Only show chatPic on the link if it's a DM or a standalone group/channel
@@ -11093,6 +11202,14 @@ async function openChat(chatId, title) {
             sendBtn.disabled = true;
             input.placeholder = "Only system and administrators can post here";
         }
+    } else if (chatId === 'channel_bug_reports') {
+        const input = document.getElementById('message-input');
+        const sendBtn = document.getElementById('send-btn');
+        if (input && sendBtn) {
+            input.disabled = false;
+            sendBtn.disabled = false;
+            input.placeholder = "Report a bug or glitch (include device & steps)...";
+        }
     }
 
     // Update active state in UI immediately
@@ -11246,14 +11363,14 @@ async function openChat(chatId, title) {
         const headerMenuBtn = document.getElementById('chat-header-menu-btn');
         const chatMembersSidebar = document.getElementById('chat-members-sidebar');
 
-        const isChannelOrGroup = chatData.isGroup || chatData.isChannel || chatData.type === 'channel' || chatData.isSystem || chatId === 'channel_orion_updates';
+        const isChannelOrGroup = chatData.isGroup || chatData.isChannel || chatData.type === 'channel' || chatData.isSystem || isSystemChannelId(chatId);
         if (isChannelOrGroup) {
             const nextGroupTitle = chatData.title || chatData.name || title || '';
             if (chatTitleElem) {
                 if (chatTitleElem.innerText !== nextGroupTitle) {
                     chatTitleElem.innerText = nextGroupTitle;
                 }
-                const isSysChannel = chatId === 'channel_orion_updates';
+                const isSysChannel = isSystemChannelId(chatId);
                 if (!isSysChannel && isGroup) {
                     const canEditGroup = auth.currentUser?.uid === chatData.creatorId;
                     chatTitleElem.classList.add('is-group-clickable');
@@ -11273,14 +11390,17 @@ async function openChat(chatId, title) {
                 }
             }
 
-            const nextDesc = chatData.description || "Official system updates and announcements";
+            const defaultSysDesc = chatId === 'channel_bug_reports'
+                ? "Report bugs or glitches here — include what happened and what device you're on."
+                : "Official system updates and announcements";
+            const nextDesc = chatData.description || defaultSysDesc;
             if (chatDescriptionElem.innerText !== nextDesc) {
                 chatDescriptionElem.innerText = nextDesc;
             }
             chatDescriptionElem.style.color = '';
             chatDescriptionElem.style.display = 'block';
 
-            const isSysChannel = chatId === 'channel_orion_updates';
+            const isSysChannel = isSystemChannelId(chatId);
             if (openMembersBtn) openMembersBtn.style.display = isSysChannel ? 'none' : '';
             if (headerMenuBtn) headerMenuBtn.style.display = isSysChannel ? 'none' : '';
             if (chatMembersSidebar) chatMembersSidebar.style.display = isSysChannel ? 'none' : '';
@@ -11298,11 +11418,13 @@ async function openChat(chatId, title) {
                 const cachedPic = window.toDisplayableDriveImageUrl(chatData.profilePic || (chatData.groupId ? groupProfilePics.get(chatData.groupId) : null));
                 const desiredAvatarKey = cachedPic
                     ? `group-pic:${cachedPic}`
-                    : (chatId === 'channel_orion_updates' ? 'sys' : (chatData.groupId ? `group-fallback:${chatData.isChannel ? '1' : '0'}` : `chat-fallback:${chatData.isChannel ? '1' : '0'}`));
+                    : (chatId === 'channel_bug_reports' ? 'sys-bug' : (chatId === 'channel_orion_updates' ? 'sys' : (chatData.groupId ? `group-fallback:${chatData.isChannel ? '1' : '0'}` : `chat-fallback:${chatData.isChannel ? '1' : '0'}`)));
                 if (headerAvatar.dataset.renderedAvatarKey !== desiredAvatarKey) {
                     headerAvatar.dataset.renderedAvatarKey = desiredAvatarKey;
                     if (cachedPic) {
                         headerAvatar.innerHTML = `<img src="${escapeHTML(cachedPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`;
+                    } else if (chatId === 'channel_bug_reports') {
+                        headerAvatar.innerHTML = window.getOrionSvg('bug', 18);
                     } else if (chatId === 'channel_orion_updates') {
                         headerAvatar.innerHTML = window.getOrionSvg('shield', 18);
                     } else if (chatData.groupId) {
@@ -11506,7 +11628,7 @@ async function openChat(chatId, title) {
     if (currentChatId !== chatId || openToken !== currentChatOpenToken) return;
     currentChatCreatorId = chatSnap.val()?.creatorId;
 
-    if (chatId === 'channel_orion_updates') {
+    if (isSystemChannelId(chatId)) {
         currentChatMemberData = {};
     } else {
         activeMembersOff = onValue(membersRef, (msnap) => {
@@ -11725,7 +11847,7 @@ async function openChat(chatId, title) {
     const msgQuery = query(ref(db, `messages/${chatId}`), orderByChild('timestamp'), limitToLast(60));
 
     const markMessageViewedIfNeeded = (msgId, senderUid) => {
-        if (chatId !== 'channel_orion_updates' && senderUid !== auth.currentUser?.uid && !viewedMessagesInSession.has(msgId)) {
+        if (!isSystemChannelId(chatId) && senderUid !== auth.currentUser?.uid && !viewedMessagesInSession.has(msgId)) {
             viewedMessagesInSession.add(msgId);
             update(ref(db, `messages/${chatId}/${msgId}`), {
                 [`viewedBy/${auth.currentUser.uid}`]: true
@@ -11804,7 +11926,7 @@ async function openChat(chatId, title) {
                     window.markChatAsRead(chatId);
                 }
             } else {
-                if (chatId !== 'channel_orion_updates') {
+                if (!isSystemChannelId(chatId)) {
                     let pendingSet = pendingViewedMessagesByChat.get(chatId);
                     if (!pendingSet) {
                         pendingSet = new Set();
@@ -12540,7 +12662,7 @@ function attachLobbyCardListener(chatId, messageId, gameId, countBadge, joinBtn,
 function buildMessageTimestampHtml(msg) {
     const timeStr = formatSmartTimestamp(msg.timestamp);
     let viewCounterHtml = "";
-    const isDM = !(currentChatData?.isGroup || currentChatData?.isChannel || currentChatId === 'channel_orion_updates');
+    const isDM = !(currentChatData?.isGroup || currentChatData?.isChannel || isSystemChannelId(currentChatId));
     const viewCount = msg.viewedBy ? Object.keys(msg.viewedBy).length : (msg.views || 0);
 
     if (viewCount > 0) {
@@ -13000,7 +13122,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         };
         bubble.appendChild(joinBtn);
 
-        if (msgGameId && currentChatId && currentChatId !== 'channel_orion_updates' && countBadge) {
+        if (msgGameId && currentChatId && !isSystemChannelId(currentChatId) && countBadge) {
             attachLobbyCardListener(currentChatId, messageId, msgGameId, countBadge, joinBtn, inviteText, lobbyHeaderText);
             bubble.style.cursor = 'pointer';
             bubble.onclick = (e) => {
@@ -13965,7 +14087,11 @@ function checkMuteStatus() {
             }
         }
 
-        if (isChannel && !isAdmin) {
+        if (currentChatId === 'channel_bug_reports') {
+            input.disabled = false;
+            sendBtn.disabled = false;
+            input.placeholder = "Report a bug or glitch (include device & steps)...";
+        } else if (isChannel && !isAdmin) {
             input.disabled = true;
             sendBtn.disabled = true;
             input.placeholder = "Only admins can post in this channel";
@@ -13988,7 +14114,7 @@ let isCurrentlyTyping = false;
 let lastTypingWriteAt = 0;
 function updateTypingStatus(isTyping) {
     if (!currentChatId || !auth.currentUser) return;
-    if (currentChatId === 'channel_orion_updates') return;
+    if (isSystemChannelId(currentChatId)) return;
 
     const myUid = auth.currentUser.uid;
     const typingRef = ref(db, `typing/${currentChatId}/${myUid}`);
@@ -15134,6 +15260,25 @@ async function sendMessage(eventOrUnused = null, options = null) {
         }
     }
 
+    const isBugReportsChannel = currentChatId === BUG_REPORTS_CHANNEL_ID;
+    if (isBugReportsChannel) {
+        if (stickerToSend && !txt && !hasStaged) {
+            showNotification("Please describe the bug you're reporting.", "info");
+            return;
+        }
+        if (txt.length > BUG_REPORT_MAX_CHARS) {
+            showNotification(`Bug reports are limited to ${BUG_REPORT_MAX_CHARS} characters (${txt.length}/${BUG_REPORT_MAX_CHARS}).`, "error");
+            return;
+        }
+        if (!currentEditingMessage) {
+            const remainingSec = getRemainingBugReportCooldownSeconds(myUid);
+            if (remainingSec > 0) {
+                showNotification(`Please wait ${remainingSec}s before submitting another bug report.`, "info");
+                return;
+            }
+        }
+    }
+
     // Check if we are sending staged attachment(s) (with optional caption & reply)
     if (hasStaged && !stickerToSend) {
         if (currentEditingMessage) exitEditMode();
@@ -15176,6 +15321,16 @@ async function sendMessage(eventOrUnused = null, options = null) {
             });
         }
 
+        if (destChatId === BUG_REPORTS_CHANNEL_ID) {
+            const reporterName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User';
+            markBugReportSentNow(myUid);
+            dispatchBugReportToAppsScript({
+                username: reporterName,
+                message: captionText || `[Attachment: ${attachmentsToSend.map(a => a.name || 'file').join(', ')}]`
+            });
+            showNotification("Bug report logged for review!", "success");
+        }
+
         if (captionText) {
             userRecentMessages.push({ text: captionText, timestamp: currentTime });
             if (userRecentMessages.length > SPAM_MESSAGE_HISTORY_LENGTH) {
@@ -15212,7 +15367,7 @@ async function sendMessage(eventOrUnused = null, options = null) {
     const newMsgRef = push(ref(db, `messages/${destChatId}`));
     const msgId = newMsgRef.key;
 
-    const identityName = (currentChatData?.isChannel)
+    const identityName = (currentChatData?.isChannel && destChatId !== BUG_REPORTS_CHANNEL_ID)
         ? currentChatData.title
         : (document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User');
 
@@ -15299,6 +15454,15 @@ async function sendMessage(eventOrUnused = null, options = null) {
     // 3. Persist to Firebase
     try {
         await set(newMsgRef, payload);
+
+        if (destChatId === BUG_REPORTS_CHANNEL_ID) {
+            markBugReportSentNow(myUid);
+            dispatchBugReportToAppsScript({
+                username: identityName,
+                message: txt
+            });
+            showNotification("Bug report logged for review!", "success");
+        }
 
         if (stickerToSend) {
             const targetPackId = stickerPackIdToSend || findPackByStickerId(stickerToSend)?.id;
@@ -21827,6 +21991,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         const domTitle = linkEl ? linkEl.querySelector('.chat-info strong')?.textContent?.trim() : '';
         if (domTitle) return domTitle;
         if (chatId === 'channel_orion_updates') return 'Orion Updates';
+        if (chatId === 'channel_bug_reports') return 'Bug Reports';
         return chat?.title || chat?.name || 'Chat';
     }
 
@@ -21836,7 +22001,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
 
         const chatEntries = Array.from(allChatsStore.entries()).map(([chatId, chat]) => {
             const title = getChatDisplayTitleForPalette(chatId, chat);
-            const isChannel = chat.isChannel === true || chat.type === 'channel' || chat.isSystem === true || chatId === 'channel_orion_updates';
+            const isChannel = chat.isChannel === true || chat.type === 'channel' || chat.isSystem === true || isSystemChannelId(chatId);
             const isGroup = !isChannel && (chat.isGroup === true || !!chat.groupId);
             const kind = isChannel ? 'Channel' : (isGroup ? 'Group' : 'DM');
             const icon = isChannel
@@ -21858,7 +22023,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         });
 
         const actions = [];
-        if (currentChatId && currentChatId !== 'channel_orion_updates') {
+        if (currentChatId && !isSystemChannelId(currentChatId)) {
             actions.push(
                 { section: 'Actions', title: 'Launch Spy', meta: 'Game', icon: window.getOrionSvg('search', 15), run: () => setupGameLobby('spy') },
                 { section: 'Actions', title: 'Launch Doodle Dash', meta: 'Game', icon: window.getOrionSvg('palette', 15), run: () => setupGameLobby('doodle') },

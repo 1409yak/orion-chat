@@ -11,7 +11,7 @@
       ".indexOn": ["groupId"],
       "$chatId": {
         ".read": "auth != null",
-        ".write": "auth != null && (!data.exists() || data.child('creatorId').val() === auth.uid || root.child('members').child($chatId).child(auth.uid).exists() || (data.child('groupId').exists() && root.child('groups').child(data.child('groupId').val()).child('members').child(auth.uid).exists()) || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || $chatId === 'channel_orion_updates')"
+        ".write": "auth != null && (!data.exists() || data.child('creatorId').val() === auth.uid || root.child('members').child($chatId).child(auth.uid).exists() || (data.child('groupId').exists() && root.child('groups').child(data.child('groupId').val()).child('members').child(auth.uid).exists()) || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || $chatId === 'channel_orion_updates' || $chatId === 'channel_bug_reports')"
       }
     },
     "groups": {
