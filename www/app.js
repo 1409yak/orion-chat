@@ -7364,7 +7364,107 @@ window.closeTouchMessageActions = function(exceptWrap = null) {
         if (exceptWrap && w === exceptWrap) return;
         w.classList.remove('msg-actions-open');
     });
+    if (!exceptWrap && typeof window.closeDesktopContextQuickActions === 'function') {
+        window.closeDesktopContextQuickActions();
+    }
 };
+
+window.closeDesktopContextQuickActions = function() {
+    const existing = document.getElementById('orion-context-actions-pill');
+    if (existing) existing.remove();
+    if (document.body) {
+        document.body.classList.remove('orion-context-menu-open');
+    }
+};
+
+(function initDesktopContextQuickActions() {
+    const feedEl = document.getElementById('messages-container') || document.getElementById('chat-messages');
+    if (!feedEl) return;
+
+    const isDesktopMouseEnvironment = () => {
+        if (window.innerWidth <= 768) return false;
+        if (window.matchMedia && !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return false;
+        return true;
+    };
+
+    feedEl.addEventListener('contextmenu', (e) => {
+        if (!isDesktopMouseEnvironment()) return;
+        if (e.shiftKey) return;
+
+        const wrap = e.target.closest('.msg-wrapper:not(.system-msg)');
+        if (!wrap || !wrap._quickActionsContext) return;
+        if (e.target.closest('input, textarea, select')) return;
+
+        e.preventDefault();
+        e.stopPropagation();
+
+        window.closeDesktopContextQuickActions();
+        if (typeof window.closeTouchMessageActions === 'function') {
+            window.closeTouchMessageActions();
+        }
+
+        const ctx = wrap._quickActionsContext;
+        const pill = buildQuickActionsBar(ctx.messageId, ctx.msg, ctx.bubble, wrap, ctx.isMe);
+        if (!pill) return;
+
+        pill.id = 'orion-context-actions-pill';
+        pill.classList.add('msg-quick-actions--context');
+        pill.style.left = '0px';
+        pill.style.top = '0px';
+        document.body.appendChild(pill);
+        document.body.classList.add('orion-context-menu-open');
+
+        const rect = pill.getBoundingClientRect();
+        const edgeMargin = 8;
+        const maxLeft = Math.max(edgeMargin, window.innerWidth - rect.width - edgeMargin);
+        const maxTop = Math.max(edgeMargin, window.innerHeight - rect.height - edgeMargin);
+        const clampedX = Math.max(edgeMargin, Math.min(e.clientX, maxLeft));
+        const clampedY = Math.max(edgeMargin, Math.min(e.clientY, maxTop));
+
+        pill.style.left = `${Math.round(clampedX)}px`;
+        pill.style.top = `${Math.round(clampedY)}px`;
+
+        requestAnimationFrame(() => {
+            if (pill.parentNode) pill.classList.add('is-open');
+        });
+    });
+
+    feedEl.addEventListener('click', (e) => {
+        const mentionEl = e.target.closest('.orion-mention');
+        if (!mentionEl) return;
+        const mentionUid = mentionEl.dataset.uid || '';
+        const mentionRaw = mentionEl.dataset.mention || '';
+        const resolved = mentionUid
+            ? { uid: mentionUid }
+            : (mentionRaw ? findCachedUserByAuthorQuery(mentionRaw) : null);
+        if (resolved && resolved.uid) {
+            e.stopPropagation();
+            showUserProfile(resolved.uid, currentChatId, currentChatCreatorId);
+        }
+    });
+
+    feedEl.addEventListener('scroll', () => {
+        window.closeDesktopContextQuickActions();
+    }, { passive: true });
+
+    document.addEventListener('mousedown', (e) => {
+        const pill = document.getElementById('orion-context-actions-pill');
+        if (!pill) return;
+        if (e.button !== 0) return;
+        if (e.target.closest('#orion-context-actions-pill')) return;
+        window.closeDesktopContextQuickActions();
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            window.closeDesktopContextQuickActions();
+        }
+    });
+
+    window.addEventListener('resize', () => {
+        window.closeDesktopContextQuickActions();
+    });
+})();
 
 window.copyMessageText = function(text) {
     if (!text) return;
@@ -8523,7 +8623,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.26';
+const CURRENT_APP_VERSION = '2.0.27';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -8567,7 +8667,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.26';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.27';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -13468,6 +13568,116 @@ function syncReactionsContainerInPlace(container, messageId, reactionsMap) {
     }
 }
 
+function getSelfMentionIdentifiers() {
+    const ids = new Set();
+    const addId = (val) => {
+        const clean = String(val || '').trim().replace(/^@+/, '').toLowerCase();
+        if (clean) ids.add(clean);
+    };
+    addId(document.getElementById('current-user-name')?.innerText);
+    addId(window.currentUsername);
+    addId(window.currentUserData?.displayName);
+    addId(window.currentUserData?.username);
+    addId(auth.currentUser?.displayName);
+    if (auth.currentUser?.email) {
+        addId(String(auth.currentUser.email).split('@')[0]);
+    }
+    return ids;
+}
+
+function resolveMentionTarget(rawName) {
+    const clean = String(rawName || '').trim().replace(/^@+/, '');
+    const lower = clean.toLowerCase();
+    if (!lower) return { uid: '', isSelf: false };
+    const selfIds = getSelfMentionIdentifiers();
+    if (lower === 'everyone') {
+        return { uid: '', isSelf: true };
+    }
+    if (lower === 'here') {
+        return { uid: '', isSelf: false };
+    }
+    let uid = '';
+    if (currentChatMemberNames && currentChatMemberNames.size > 0) {
+        for (const [mUid, mName] of currentChatMemberNames.entries()) {
+            if (String(mName || '').trim().toLowerCase() === lower) {
+                uid = String(mUid);
+                break;
+            }
+        }
+    }
+    if (!uid) {
+        const matched = findCachedUserByAuthorQuery(clean);
+        if (matched?.uid) uid = String(matched.uid);
+    }
+    const isSelf = selfIds.has(lower) || Boolean(uid && auth.currentUser?.uid && uid === auth.currentUser.uid);
+    return { uid, isSelf };
+}
+
+function formatOrionMentionsInHtml(htmlContent) {
+    if (!htmlContent || !htmlContent.includes('@')) return htmlContent;
+
+    const memberEntries = [];
+    const seenLower = new Set();
+    if (currentChatMemberNames && currentChatMemberNames.size > 0) {
+        currentChatMemberNames.forEach((name, uid) => {
+            const cleanName = String(name || '').trim();
+            if (!cleanName) return;
+            const lower = cleanName.toLowerCase();
+            if (seenLower.has(lower)) return;
+            seenLower.add(lower);
+            memberEntries.push({ name: cleanName, escapedHtml: escapeHTML(cleanName), uid: String(uid) });
+        });
+    }
+    memberEntries.sort((a, b) => b.escapedHtml.length - a.escapedHtml.length);
+
+    const placeholders = [];
+    const createMentionSpan = (displayHtml, rawKey, uid, isSelf) => {
+        const cls = isSelf ? 'orion-mention orion-mention--self' : 'orion-mention';
+        const uidAttr = uid ? ` data-uid="${escapeHTML(uid)}"` : '';
+        return `<span class="${cls}" data-mention="${escapeHTML(rawKey)}"${uidAttr}>@${displayHtml}</span>`;
+    };
+
+    const segments = String(htmlContent).split(/(<[^>]+>)/g);
+    let insideAnchorOrCode = 0;
+
+    for (let i = 0; i < segments.length; i++) {
+        const seg = segments[i];
+        if (!seg) continue;
+        if (seg.startsWith('<') && seg.endsWith('>')) {
+            if (/^<(a|code|pre)\b/i.test(seg)) insideAnchorOrCode++;
+            else if (/^<\/(a|code|pre)>/i.test(seg) && insideAnchorOrCode > 0) insideAnchorOrCode--;
+            continue;
+        }
+        if (insideAnchorOrCode > 0 || !seg.includes('@')) continue;
+
+        let textSeg = seg;
+        // 1. Match known chat member names (including multi-word display names)
+        for (const member of memberEntries) {
+            const rxStr = member.escapedHtml.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const memberRx = new RegExp(`(^|[\\s(\\[{"'\\u2018\\u201C]|&quot;|&#039;|&gt;)@${rxStr}(?=$|[\\s.,!?;:)\\]}"'\\u2019\\u201D<]|&quot;|&#039;|&lt;)`, 'gi');
+            textSeg = textSeg.replace(memberRx, (full, prefix) => {
+                const { uid, isSelf } = resolveMentionTarget(member.name);
+                const idx = placeholders.length;
+                placeholders.push(createMentionSpan(member.escapedHtml, member.name, uid || member.uid, isSelf));
+                return `${prefix}ORIONMENTIONTOK${idx}END`;
+            });
+        }
+
+        // 2. Match @everyone, @here, and valid @username handles (never matching email addresses)
+        const genericRx = /(^|[\s(\[{"'\u2018\u201C]|&quot;|&#039;|&gt;)@([A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,30}[A-Za-z0-9_])?)(?=$|[\s.,!?;:)\]}"'\u2019\u201D<]|&quot;|&#039;|&lt;)/g;
+        textSeg = textSeg.replace(genericRx, (full, prefix, handle) => {
+            const { uid, isSelf } = resolveMentionTarget(handle);
+            const idx = placeholders.length;
+            placeholders.push(createMentionSpan(escapeHTML(handle), handle, uid, isSelf));
+            return `${prefix}ORIONMENTIONTOK${idx}END`;
+        });
+
+        segments[i] = textSeg.replace(/ORIONMENTIONTOK(\d+)END/g, (_, idx) => placeholders[Number(idx)] || '');
+    }
+
+    return segments.join('');
+}
+
 function buildFormattedMessageHtml(msg, formattedOverride = null) {
     if (msg && msg.quoteText) {
         return {
@@ -13521,14 +13731,7 @@ function buildFormattedMessageHtml(msg, formattedOverride = null) {
         htmlContent = "";
     }
 
-    if (currentChatMemberNames) {
-        currentChatMemberNames.forEach((name) => {
-            const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            const mentionRegex = new RegExp(`@${escapedName}\\b`, 'g');
-            htmlContent = htmlContent.replace(mentionRegex, `<span class="mention-pill">@${name}</span>`);
-        });
-    }
-    htmlContent = htmlContent.replace(/@everyone\b/gi, `<span class="mention-pill">@everyone</span>`);
+    htmlContent = formatOrionMentionsInHtml(htmlContent);
     return { htmlContent, formatted };
 }
 
@@ -13556,6 +13759,7 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
     reactBtn.onclick = async (e) => {
         e.stopPropagation();
         window.closeTouchMessageActions();
+        window.closeDesktopContextQuickActions();
         const picker = document.getElementById('emoji-picker');
         if (!picker) return;
         const isCurrentlyOpen = picker.style.display !== 'none' && window.getComputedStyle(picker).display !== 'none';
@@ -13587,6 +13791,7 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
     replyBtn.onclick = (e) => {
         e.stopPropagation();
         window.closeTouchMessageActions();
+        window.closeDesktopContextQuickActions();
         const replyText = bubble?._replyData?.text || msg.text || '';
         const senderName = msg.sender_name || bubble?.dataset?.senderName || 'User';
         const senderId = bubble?._replyData?.senderId || msg.sender_id || msg.sender || msg.senderId || wrap?.dataset?.senderId || null;
@@ -13606,6 +13811,7 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
         copyBtn.onclick = (e) => {
             e.stopPropagation();
             window.closeTouchMessageActions();
+            window.closeDesktopContextQuickActions();
             window.copyMessageText(msg.text);
         };
         bar.appendChild(copyBtn);
@@ -13622,6 +13828,7 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
         editBtn.onclick = (e) => {
             e.stopPropagation();
             window.closeTouchMessageActions();
+            window.closeDesktopContextQuickActions();
             editMessage(messageId, bubble?._replyData?.text || msg.text || '');
         };
         bar.appendChild(editBtn);
@@ -13638,6 +13845,7 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
         pinBtn.onclick = (e) => {
             e.stopPropagation();
             window.closeTouchMessageActions();
+            window.closeDesktopContextQuickActions();
             if (isMessageCurrentlyPinned(messageId)) {
                 unpinMessage(messageId);
             } else {
@@ -13658,6 +13866,7 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
         deleteBtn.onclick = (e) => {
             e.stopPropagation();
             window.closeTouchMessageActions();
+            window.closeDesktopContextQuickActions();
             deleteMessage(messageId);
         };
         bar.appendChild(deleteBtn);
@@ -13723,6 +13932,7 @@ function createMessageAvatarNode(senderUid, isSystem = false) {
 
 function assembleMessageWrapper(wrap, { messageId, msg, senderUid, isMe, isSystem, bubble }) {
     if (!isSystem) {
+        wrap._quickActionsContext = { messageId, msg, bubble, isMe };
         wrap.appendChild(buildQuickActionsBar(messageId, msg, bubble, wrap, isMe));
     }
 
@@ -14136,6 +14346,7 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
     const existingQuickBar = wrap.querySelector('.msg-quick-actions');
     const patchBubble = wrap.querySelector('.msg-bubble');
     if (existingQuickBar && !isSysPatch) {
+        wrap._quickActionsContext = { messageId, msg, bubble: patchBubble, isMe: isMePatch };
         existingQuickBar.replaceWith(buildQuickActionsBar(messageId, msg, patchBubble, wrap, isMePatch));
     }
 

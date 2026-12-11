@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Desktop Right-Click Message Menu & Subtle Mention Styling (v2.0.27):* Added viewport-clamped mouse right-click (`contextmenu`) triggering for the floating message action pill on desktop web (`Shift + Right-Click` preserves native menu). Added safe `@mention` parsing and understated theme-tinted pill styling (with a gentle warm highlight for self-mentions and `@everyone`).
+
 - *Fixed Christmas Snowfall Visibility, Special Commands Composer Menu & Mobile Photo/Video Camera Fix (v2.0.26):* Fixed the Christmas theme canvas snowfall by mounting on `document.body` at proper `z-index` with DPI sizing and strict theme-toggle lifecycle. Grouped Poll, Quote, Countdown, and Games into a 'Special Commands' menu inside the composer's `+` menu alongside File and Camera. Fixed the Android/mobile camera video-only bug by separating Take Photo (`accept='image/*' capture`) and Record Video (`accept='video/*' capture`) flows into the staged attachment tray.
 
 - *Christmas Snowfall Restoration, Widescreen `/quote` Cards, Mod Mute Rights & New Year 2027 Celebration (v2.0.25):* Restored detailed multi-depth falling snow tightly coupled to the Christmas theme alongside the composer snowdrift/frost. Redesigned `/quote` into a full widescreen 'Make it a Quote'-style card with grayscale faded avatar and reply-to-quote support. Verified Moderator mute/unmute rights for regular chat/group mutes while keeping system mutes and admin mute protection strictly locked. Added the New Year 2027 fireworks celebration (triggers once on first 2027 open or live at Jan 1, 2027 00:00 local time) with Orion Admin beta preview and 5-second midnight rollover simulator.

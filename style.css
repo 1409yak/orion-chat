@@ -8059,6 +8059,89 @@ button:not(:disabled):active {
     color: #fca5a5;
 }
 
+.msg-quick-actions.msg-quick-actions--context {
+    position: fixed !important;
+    right: auto !important;
+    bottom: auto !important;
+    margin: 0 !important;
+    z-index: 9500 !important;
+    opacity: 0 !important;
+    pointer-events: auto !important;
+    transform: scale(0.96) !important;
+    transform-origin: top left;
+    transition: opacity 0.12s cubic-bezier(0.22, 1, 0.36, 1), transform 0.12s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+}
+
+.msg-quick-actions.msg-quick-actions--context.is-open {
+    opacity: 1 !important;
+    transform: scale(1) !important;
+}
+
+body.orion-context-menu-open .msg-wrapper:hover .msg-quick-actions:not(.msg-quick-actions--context),
+body.orion-context-menu-open .message:hover .msg-quick-actions:not(.msg-quick-actions--context),
+body.orion-context-menu-open .message-row:hover .msg-quick-actions:not(.msg-quick-actions--context) {
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+
+/* Subtle @mention Pill Styling */
+.orion-mention,
+.mention-pill {
+    display: inline;
+    background: color-mix(in srgb, var(--accent-color, var(--accent, #60a5fa)) 14%, transparent);
+    color: var(--mention-color, #93c5fd);
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 5px;
+    transition: background 0.15s ease, color 0.15s ease;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+}
+
+.orion-mention:hover,
+.mention-pill:hover {
+    background: color-mix(in srgb, var(--accent-color, var(--accent, #60a5fa)) 24%, transparent);
+    cursor: pointer;
+}
+
+.orion-mention.orion-mention--self {
+    background: rgba(250, 204, 21, 0.14);
+    color: #fde68a;
+}
+
+.orion-mention.orion-mention--self:hover {
+    background: rgba(250, 204, 21, 0.24);
+}
+
+body.theme-christmas .orion-mention {
+    background: rgba(125, 211, 252, 0.14);
+    color: #bae6fd;
+}
+
+body.theme-christmas .orion-mention:hover {
+    background: rgba(125, 211, 252, 0.24);
+}
+
+body.theme-christmas .orion-mention.orion-mention--self {
+    background: rgba(240, 201, 107, 0.16);
+    color: #f7df9c;
+}
+
+body.theme-christmas .orion-mention.orion-mention--self:hover {
+    background: rgba(240, 201, 107, 0.26);
+}
+
+body.theme-retro .orion-mention {
+    background: rgba(11, 119, 233, 0.12);
+    color: #0b57d0;
+}
+
+body.theme-retro .orion-mention.orion-mention--self {
+    background: rgba(217, 119, 6, 0.16);
+    color: #92400e;
+}
+
 /* Unified Surface Tokens across Modals & Dropdowns */
 body:not(.theme-retro):not(.theme-amoled):not(.theme-hacker):not(.liquid-glass):not(.theme-liquid-glass):not(.orion-beta) .modal .modal-content,
 body:not(.theme-retro):not(.theme-amoled):not(.theme-hacker):not(.liquid-glass):not(.theme-liquid-glass):not(.orion-beta) .modal .glass-card,
