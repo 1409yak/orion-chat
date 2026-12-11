@@ -1296,20 +1296,23 @@ body:not(.orion-beta) .msg-wrapper:has(.msg-reactions-container) .msg-timestamp 
 .plus-popup,
 #attachment-options-menu {
     position: absolute;
-    background: rgba(15, 15, 25, 0.85);
+    background: rgba(15, 15, 25, 0.92);
     backdrop-filter: blur(25px);
+    -webkit-backdrop-filter: blur(25px);
     border: 1px solid var(--glass-border);
     border-radius: 16px;
-    padding: 5px;
+    padding: 8px;
     display: flex;
     flex-direction: column;
     white-space: normal;
-    gap: 5px;
+    gap: 6px;
     z-index: 501;
-    min-width: 100px;
-    max-width: calc(100vw - 40px);
+    min-width: 215px;
+    max-width: calc(100vw - 24px);
+    max-height: min(68vh, 460px);
+    overflow-y: auto;
     box-sizing: border-box;
-    box-shadow: 0 5px 20px rgba(0,0,0,0.4);
+    box-shadow: 0 12px 32px rgba(0,0,0,0.48);
     margin-left: 0;
 }
 
@@ -1319,8 +1322,26 @@ body:not(.orion-beta) .msg-wrapper:has(.msg-reactions-container) .msg-timestamp 
     bottom: 85px !important;
     top: auto !important;
     margin-left: 0 !important;
-    width: 160px;
+    width: 225px;
     z-index: 501;
+}
+
+.plus-menu-section-label {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.85px;
+    text-transform: uppercase;
+    opacity: 0.56;
+    padding: 6px 8px 2px;
+    margin-top: 2px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    user-select: none;
+}
+
+.plus-menu-section-label:first-child {
+    margin-top: 0;
+    padding-top: 2px;
+    border-top: none;
 }
 
 #plus-menu button,
@@ -1329,16 +1350,60 @@ body:not(.orion-beta) .msg-wrapper:has(.msg-reactions-container) .msg-timestamp 
     width: 100%;
     background: var(--glass-bright);
     border: 1px solid var(--glass-border);
-    border-radius: 12px;
+    border-radius: 11px;
     color: var(--text);
-    padding: 10px 14px;
-    font-size: 15px;
+    padding: 9px 12px;
+    font-size: 14px;
     font-weight: 600;
     white-space: normal;
     word-break: break-word;
     box-sizing: border-box;
-    transition: background 0.2s;
+    transition: background 0.16s ease, transform 0.12s ease;
     cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    text-align: left;
+}
+
+#camera-mode-popover {
+    position: absolute;
+    right: 20px;
+    bottom: 85px;
+    width: 205px;
+    max-width: calc(100vw - 24px);
+    padding: 8px;
+    border-radius: 16px;
+    background: rgba(15, 15, 25, 0.94);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    border: 1px solid var(--glass-border);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+    z-index: 503;
+    box-sizing: border-box;
+}
+
+#camera-mode-popover button {
+    width: 100%;
+    background: var(--glass-bright);
+    border: 1px solid var(--glass-border);
+    border-radius: 11px;
+    color: var(--text);
+    padding: 10px 12px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    text-align: left;
+}
+
+#camera-mode-popover button:hover {
+    background: rgba(255, 255, 255, 0.16);
 }
 
 #plus-menu button,
@@ -3162,11 +3227,12 @@ body.theme-hacker .uv-banner { background: linear-gradient(135deg, #001a00, #003
         aspect-ratio: 1 !important;
         padding: 5px !important;
     }
-    #plus-menu {
+    #plus-menu,
+    #camera-mode-popover {
         bottom: calc(100% + 10px) !important;
         right: 8px !important;
         left: auto !important;
-        z-index: 501 !important;
+        z-index: 503 !important;
     }
     body.liquid-glass .chat-input-bar,
     body.liquid-glass .glass-input-area {
@@ -3873,7 +3939,7 @@ body.theme-christmas #theme-overlay {
     width: 100vw;
     height: 100vh;
     pointer-events: none;
-    z-index: 2;
+    z-index: 90;
     display: block;
 }
 body:not(.theme-christmas) #christmas-snow-canvas {

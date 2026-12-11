@@ -889,37 +889,31 @@ window.cleanupChristmasComposerEffects = function() {
 
     function createSnowParticles(width, height) {
         const area = Math.max(320 * 480, width * height);
-        const targetCount = Math.min(180, Math.max(75, Math.round(area / 12500)));
+        const targetCount = Math.min(90, Math.max(65, Math.round(area / 18000)));
         const list = [];
-        const palette = [
-            '255, 255, 255',
-            '236, 246, 255',
-            '214, 228, 244'
-        ];
         for (let i = 0; i < targetCount; i++) {
             const layerRoll = Math.random();
             // 0 = far, 1 = mid, 2 = near
-            const depth = layerRoll < 0.45 ? 0 : (layerRoll < 0.82 ? 1 : 2);
+            const depth = layerRoll < 0.4 ? 0 : (layerRoll < 0.8 ? 1 : 2);
             const radius = depth === 0
-                ? (0.5 + Math.random() * 0.45)       // ~1.0px - 1.9px diameter
+                ? (1.2 + Math.random() * 0.55)       // 1.2px - 1.75px
                 : (depth === 1
-                    ? (0.95 + Math.random() * 0.45)  // ~1.9px - 2.8px diameter
-                    : (1.35 + Math.random() * 0.4)); // ~2.7px - 3.5px diameter
+                    ? (1.75 + Math.random() * 0.75)  // 1.75px - 2.5px
+                    : (2.5 + Math.random() * 0.9));  // 2.5px - 3.4px
             const baseOpacity = depth === 0
-                ? (0.28 + Math.random() * 0.25)
+                ? (0.45 + Math.random() * 0.14)
                 : (depth === 1
-                    ? (0.45 + Math.random() * 0.3)
-                    : (0.62 + Math.random() * 0.32));
+                    ? (0.58 + Math.random() * 0.16)
+                    : (0.7 + Math.random() * 0.15));
             const speedY = depth === 0
-                ? (16 + Math.random() * 14)
+                ? (18 + Math.random() * 14)
                 : (depth === 1
-                    ? (28 + Math.random() * 20)
-                    : (42 + Math.random() * 24));
-            const driftAmp = depth === 0 ? (6 + Math.random() * 8) : (depth === 1 ? (10 + Math.random() * 12) : (14 + Math.random() * 16));
+                    ? (30 + Math.random() * 18)
+                    : (44 + Math.random() * 22));
+            const driftAmp = depth === 0 ? (8 + Math.random() * 8) : (depth === 1 ? (12 + Math.random() * 12) : (16 + Math.random() * 16));
             const driftFreq = 0.35 + Math.random() * 0.65;
             const phase = Math.random() * Math.PI * 2;
             const twinklePhase = Math.random() * Math.PI * 2;
-            const color = palette[Math.floor(Math.random() * palette.length)];
             list.push({
                 x: Math.random() * width,
                 y: Math.random() * height,
@@ -930,7 +924,7 @@ window.cleanupChristmasComposerEffects = function() {
                 driftFreq,
                 phase,
                 twinklePhase,
-                color,
+                color: '235, 246, 255',
                 depth
             });
         }
@@ -942,8 +936,8 @@ window.cleanupChristmasComposerEffects = function() {
         snowDpr = Math.min(window.devicePixelRatio || 1, 2);
         snowWidth = Math.max(window.innerWidth || 0, document.documentElement?.clientWidth || 0, 320);
         snowHeight = Math.max(window.innerHeight || 0, document.documentElement?.clientHeight || 0, 320);
-        snowCanvas.width = Math.round(snowWidth * snowDpr);
-        snowCanvas.height = Math.round(snowHeight * snowDpr);
+        snowCanvas.width = Math.max(1, Math.round(snowWidth * snowDpr));
+        snowCanvas.height = Math.max(1, Math.round(snowHeight * snowDpr));
         snowCtx.setTransform(snowDpr, 0, 0, snowDpr, 0, 0);
         if (!snowParticles.length) {
             snowParticles = createSnowParticles(snowWidth, snowHeight);
@@ -952,6 +946,7 @@ window.cleanupChristmasComposerEffects = function() {
 
     function drawSnowFrame(nowSec, dtSec, isStatic) {
         if (!snowCtx || !snowCanvas) return;
+        if (!snowWidth || !snowHeight) sizeCanvas();
         snowCtx.clearRect(0, 0, snowWidth, snowHeight);
         const count = snowParticles.length;
         for (let i = 0; i < count; i++) {
@@ -968,9 +963,9 @@ window.cleanupChristmasComposerEffects = function() {
                 else if (p.x > snowWidth + 12) p.x = -10;
             }
             const twinkle = isStatic
-                ? 0.72
-                : (0.82 + 0.18 * Math.sin(nowSec * 1.4 + p.twinklePhase));
-            const alpha = Math.min(0.95, Math.max(0.14, p.baseOpacity * twinkle * (isStatic ? 0.65 : 1)));
+                ? 0.85
+                : (0.86 + 0.14 * Math.sin(nowSec * 1.4 + p.twinklePhase));
+            const alpha = Math.min(0.85, Math.max(0.45, p.baseOpacity * twinkle * (isStatic ? 0.72 : 1)));
             snowCtx.beginPath();
             snowCtx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
             snowCtx.fillStyle = `rgba(${p.color}, ${alpha.toFixed(3)})`;
@@ -1039,6 +1034,9 @@ window.cleanupChristmasComposerEffects = function() {
             canvas = document.createElement('canvas');
             canvas.id = 'christmas-snow-canvas';
             canvas.setAttribute('aria-hidden', 'true');
+            canvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:90;display:block;';
+            document.body.appendChild(canvas);
+        } else if (canvas.parentNode !== document.body) {
             document.body.appendChild(canvas);
         }
         snowCanvas = canvas;
@@ -1117,6 +1115,22 @@ window.cleanupChristmasComposerEffects = function() {
             window.stopChristmasSnowfall();
         }
     };
+
+    if (document.body && typeof MutationObserver !== 'undefined') {
+        const themeClassObserver = new MutationObserver(() => {
+            const isXmas = Boolean(document.body?.classList?.contains('theme-christmas'));
+            const hasCanvas = Boolean(document.getElementById('christmas-snow-canvas'));
+            if (isXmas && !hasCanvas) {
+                window.startChristmasSnowfall();
+            } else if (!isXmas && (hasCanvas || snowRafId !== null)) {
+                window.stopChristmasSnowfall();
+            }
+        });
+        themeClassObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+        if (document.body.classList.contains('theme-christmas')) {
+            window.startChristmasSnowfall();
+        }
+    }
 })();
 
 window.syncChristmasComposerEffects = function(isChristmasActive = Boolean(document.body?.classList?.contains('theme-christmas'))) {
@@ -8509,7 +8523,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.25';
+const CURRENT_APP_VERSION = '2.0.26';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -8553,7 +8567,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.25';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.26';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -16487,10 +16501,16 @@ function setupInputAreaListeners() {
     }
 }
 
-// --- Global Event Delegation for Paperclip Menu ---
+// --- Global Event Delegation for Paperclip / Special Commands Menu ---
+function closeCameraModePopover() {
+    const camPopover = document.getElementById('camera-mode-popover');
+    if (camPopover) camPopover.style.display = 'none';
+}
+window.closeCameraModePopover = closeCameraModePopover;
+
 document.addEventListener('click', (e) => {
-    // 1. Toggle the Paperclip Menu
-    const plusBtnClick = e.target.closest('#plus-btn');
+    // 1. Toggle the Paperclip / Plus Menu
+    const plusBtnClick = e.target.closest('#plus-btn') || e.target.closest('#o2-action-plus');
     const plusMenu = document.getElementById('plus-menu');
 
     if (plusBtnClick) {
@@ -16502,6 +16522,7 @@ document.addEventListener('click', (e) => {
                 plusMenu.style.display = 'flex';
                 const ep = document.getElementById('emoji-picker');
                 if (ep) ep.style.display = 'none';
+                closeCameraModePopover();
                 if (typeof window.closeCountdownPickerPopover === 'function') window.closeCountdownPickerPopover();
                 activeReactionMessageId = null;
             } else {
@@ -16514,11 +16535,24 @@ document.addEventListener('click', (e) => {
 
     // 2. Handle Menu Options dynamically
     if (e.target.closest('#camera-option-btn')) {
+        e.stopPropagation();
         if (plusMenu) {
             plusMenu.style.display = 'none';
             plusMenu.classList.add('hidden');
         }
         triggerCameraCapture();
+        return;
+    }
+
+    if (e.target.closest('#camera-take-photo-btn')) {
+        closeCameraModePopover();
+        document.getElementById('camera-photo-input')?.click();
+        return;
+    }
+
+    if (e.target.closest('#camera-record-video-btn')) {
+        closeCameraModePopover();
+        document.getElementById('camera-video-input')?.click();
         return;
     }
     
@@ -16548,6 +16582,32 @@ document.addEventListener('click', (e) => {
             const pollOpts = document.getElementById('poll-options-container');
             if (pollOpts) {
                 pollOpts.innerHTML = '<label>Options</label><input type="text" class="poll-option-input" placeholder="Option 1"><input type="text" class="poll-option-input" placeholder="Option 2">';
+            }
+        }
+        return;
+    }
+
+    if (e.target.closest('#quote-command-option')) {
+        if (plusMenu) {
+            plusMenu.style.display = 'none';
+            plusMenu.classList.add('hidden');
+        }
+        const msgInput = document.getElementById('message-input');
+        if (msgInput) {
+            const currentVal = msgInput.value || '';
+            if (!/^\s*\/quote\b/i.test(currentVal)) {
+                const trimmedLeft = currentVal.replace(/^\s+/, '');
+                msgInput.value = trimmedLeft ? `/quote ${trimmedLeft}` : '/quote ';
+            }
+            const endPos = msgInput.value.length;
+            try { msgInput.setSelectionRange(endPos, endPos); } catch (_) {}
+            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+            if (typeof updateInputButtons === 'function') updateInputButtons();
+            if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('input');
+            try {
+                msgInput.focus({ preventScroll: true });
+            } catch (_) {
+                msgInput.focus();
             }
         }
         return;
@@ -16583,12 +16643,15 @@ document.addEventListener('click', (e) => {
         return;
     }
 
-    // 3. Close menu when clicking outside
+    // 3. Close menus when clicking outside
     if (!e.target.closest('#plus-menu')) {
         if (plusMenu && (plusMenu.style.display !== 'none' || !plusMenu.classList.contains('hidden'))) {
             plusMenu.style.display = 'none';
             plusMenu.classList.add('hidden');
         }
+    }
+    if (!e.target.closest('#camera-mode-popover') && !e.target.closest('#o2-action-camera') && !e.target.closest('#camera-option-btn') && !e.target.closest('#camera-btn')) {
+        closeCameraModePopover();
     }
 });
 
@@ -17590,31 +17653,52 @@ window.openPcCameraModal = async function() {
 };
 
 function triggerCameraCapture() {
-    const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const isMobile = (typeof window.isMobilePlatform === 'function' && window.isMobilePlatform()) ||
+        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     if (!isMobile && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        if (typeof window.closeCameraModePopover === 'function') window.closeCameraModePopover();
         window.openPcCameraModal();
+        return;
+    }
+    const camPopover = document.getElementById('camera-mode-popover');
+    if (!camPopover) {
+        document.getElementById('camera-photo-input')?.click();
+        return;
+    }
+    const isOpening = camPopover.style.display === 'none' || getComputedStyle(camPopover).display === 'none';
+    if (isOpening) {
+        const pm = document.getElementById('plus-menu');
+        if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
+        const ep = document.getElementById('emoji-picker');
+        if (ep) ep.style.display = 'none';
+        if (typeof window.closeCountdownPickerPopover === 'function') window.closeCountdownPickerPopover();
+        camPopover.style.display = 'flex';
     } else {
-        document.getElementById('camera-input')?.click();
+        camPopover.style.display = 'none';
     }
 }
 
-const cameraInput = document.getElementById('camera-input');
 const cameraBtn = document.getElementById('camera-btn');
-if (cameraBtn && cameraInput) {
-    cameraBtn.onclick = triggerCameraCapture;
+if (cameraBtn) {
+    cameraBtn.onclick = (e) => {
+        e.stopPropagation();
+        triggerCameraCapture();
+    };
 }
-if (cameraInput) {
-    cameraInput.onchange = (e) => {
+['camera-photo-input', 'camera-video-input'].forEach((inputId) => {
+    const camInputEl = document.getElementById(inputId);
+    if (!camInputEl) return;
+    camInputEl.onchange = (e) => {
         const selectedFiles = e.target.files ? Array.from(e.target.files) : [];
         if (selectedFiles.length === 0) return;
 
         try {
             stageAttachmentsForComposer(selectedFiles, 'Camera');
         } finally {
-            cameraInput.value = '';
+            camInputEl.value = '';
         }
     };
-}
+});
 
 function updateInputButtons() {
     const banner = document.getElementById('group-muted-banner');
@@ -22707,12 +22791,16 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
 
     // Inline Composer Action Buttons
     document.getElementById('o2-action-files')?.addEventListener('click', () => {
+        const pm = document.getElementById('plus-menu');
+        if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
+        if (typeof window.closeCameraModePopover === 'function') window.closeCameraModePopover();
         if (typeof window.syncFileUploadAcceptAttribute === 'function') {
             window.syncFileUploadAcceptAttribute();
         }
         document.getElementById('file-upload-input')?.click();
     });
-    document.getElementById('o2-action-camera')?.addEventListener('click', () => {
+    document.getElementById('o2-action-camera')?.addEventListener('click', (e) => {
+        e.stopPropagation();
         if (typeof triggerCameraCapture === 'function') triggerCameraCapture();
     });
     (function setupComposerCountdownPicker() {
@@ -22874,6 +22962,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         if (picker.style.display === 'none' || !picker.style.display) {
             const pm = document.getElementById('plus-menu');
             if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
+            if (typeof window.closeCameraModePopover === 'function') window.closeCameraModePopover();
             if (typeof window.closeCountdownPickerPopover === 'function') window.closeCountdownPickerPopover();
             if (typeof window.openEmojiPickerPanel === 'function') {
                 await window.openEmojiPickerPanel(picker);
@@ -22884,22 +22973,6 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         } else {
             picker.style.display = 'none';
         }
-    });
-    document.getElementById('o2-action-poll')?.addEventListener('click', () => {
-        const pollModal = document.getElementById('poll-modal');
-        if (pollModal) {
-            pollModal.style.display = 'flex';
-            const pollQ = document.getElementById('poll-question');
-            if (pollQ) pollQ.value = '';
-            const pollOpts = document.getElementById('poll-options-container');
-            if (pollOpts) {
-                pollOpts.innerHTML = '<label>Options</label><input type="text" class="poll-option-input" placeholder="Option 1"><input type="text" class="poll-option-input" placeholder="Option 2">';
-            }
-        }
-    });
-    document.getElementById('o2-action-games')?.addEventListener('click', () => {
-        const gamesModal = document.getElementById('games-library-modal');
-        if (gamesModal) gamesModal.style.display = 'flex';
     });
 
     function syncBetaRedesignCard() {

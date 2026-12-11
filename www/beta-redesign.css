@@ -76,7 +76,7 @@ body.orion-beta.theme-christmas #christmas-snow-canvas {
     width: 100vw;
     height: 100vh;
     pointer-events: none;
-    z-index: 2;
+    z-index: 90;
 }
 body.orion-beta.theme-christmas .glass-main {
     background: transparent !important;
@@ -1821,6 +1821,7 @@ body.orion-beta #pc-camera-modal > div {
 
 body.orion-beta #plus-menu,
 body.orion-beta .plus-popup,
+body.orion-beta #camera-mode-popover,
 body.orion-beta .emoji-picker-panel,
 body.orion-beta #mention-dropdown {
     background: var(--o2-bg-elevated);
@@ -1829,6 +1830,18 @@ body.orion-beta #mention-dropdown {
     box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+}
+
+body.orion-beta #plus-menu button,
+body.orion-beta #camera-mode-popover button {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: var(--o2-border);
+    color: var(--o2-text);
+}
+
+body.orion-beta #plus-menu button:hover,
+body.orion-beta #camera-mode-popover button:hover {
+    background: var(--o2-bg-hover);
 }
 
 body.orion-beta .setting-card,
