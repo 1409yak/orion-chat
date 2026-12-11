@@ -3958,6 +3958,13 @@ body.theme-christmas #theme-overlay::before {
     background-size: 200% 100%;
     animation: orionWinterTopShimmer 14s ease-in-out infinite;
 }
+body.theme-christmas .glass-input-area,
+body.theme-christmas .chat-input-bar {
+    overflow: visible !important;
+    padding-top: 14px;
+    position: relative;
+    z-index: 20;
+}
 body.theme-christmas .input-wrapper {
     position: relative;
     overflow: visible !important;
@@ -3968,16 +3975,16 @@ body.theme-christmas .input-wrapper {
 }
 body.theme-christmas .input-wrapper:focus-within {
     border-color: rgba(215, 242, 255, 0.44);
-    box-shadow: inset 0 1px 0 rgba(242, 250, 255, 0.34), 0 0 26px rgba(170, 225, 255, 0.16);
+    box-shadow: inset 0 1px 0 rgba(242, 250, 255, 0.34), 0 0 28px rgba(170, 225, 255, 0.22);
 }
-.christmas-composer-frost,
-.christmas-snowdrift-cap,
+.orion-christmas-frost,
+.orion-christmas-snow-cap,
 .christmas-composer-microsnow,
 .christmas-micro-flake,
 .christmas-snow-puff-layer,
 .christmas-puff-flake,
-body:not(.theme-christmas) .christmas-composer-frost,
-body:not(.theme-christmas) .christmas-snowdrift-cap,
+body:not(.theme-christmas) .orion-christmas-frost,
+body:not(.theme-christmas) .orion-christmas-snow-cap,
 body:not(.theme-christmas) .christmas-composer-microsnow,
 body:not(.theme-christmas) .christmas-micro-flake,
 body:not(.theme-christmas) .christmas-snow-puff-layer,
@@ -3985,15 +3992,15 @@ body:not(.theme-christmas) .christmas-puff-flake {
     display: none !important;
     animation: none !important;
 }
-body.theme-christmas .input-wrapper > :not(.christmas-composer-frost):not(.christmas-snowdrift-cap):not(.christmas-composer-microsnow):not(.christmas-snow-puff-layer) {
+body.theme-christmas .input-wrapper > :not(.orion-christmas-frost):not(.orion-christmas-snow-cap):not(.christmas-composer-microsnow):not(.christmas-snow-puff-layer) {
     position: relative;
     z-index: 1;
 }
 @keyframes christmasFrostBreathe {
-    0%, 100% { opacity: 0.76; }
-    50% { opacity: 0.94; }
+    0%, 100% { opacity: 0.78; }
+    50% { opacity: 0.96; }
 }
-body.theme-christmas .christmas-composer-frost {
+body.theme-christmas .orion-christmas-frost {
     display: block;
     position: absolute;
     inset: 0;
@@ -4001,30 +4008,27 @@ body.theme-christmas .christmas-composer-frost {
     overflow: hidden;
     pointer-events: none;
     z-index: 0;
-    opacity: 0.85;
+    opacity: 0.88;
     transition: opacity 0.35s ease, filter 0.35s ease;
     animation: christmasFrostBreathe 7s ease-in-out infinite;
     background:
-        radial-gradient(ellipse 26% 135% at 0% 50%, rgba(215, 240, 255, 0.25) 0%, rgba(190, 228, 252, 0.1) 48%, transparent 78%),
-        radial-gradient(ellipse 26% 135% at 100% 50%, rgba(215, 240, 255, 0.25) 0%, rgba(190, 228, 252, 0.1) 48%, transparent 78%);
+        radial-gradient(ellipse 26% 140% at 0% 50%, rgba(215, 240, 255, 0.26) 0%, rgba(190, 228, 252, 0.11) 48%, transparent 78%),
+        radial-gradient(ellipse 26% 140% at 100% 50%, rgba(215, 240, 255, 0.26) 0%, rgba(190, 228, 252, 0.11) 48%, transparent 78%);
 }
-body.theme-christmas .christmas-composer-frost::before {
-    content: "";
+body.theme-christmas .orion-christmas-frost-svg {
     position: absolute;
     inset: 0;
-    border-radius: inherit;
+    width: 100%;
+    height: 100%;
+    display: block;
     pointer-events: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='72' viewBox='0 0 180 72'%3E%3Cg stroke='rgba(225,245,255,0.44)' stroke-width='0.9' fill='none' stroke-linecap='round'%3E%3Cpath d='M0 10 L18 18 L28 11 M18 18 L14 31 M6 42 L22 36 L34 45 M22 36 L26 54 M4 62 L19 58 L29 66'/%3E%3Cpath d='M180 12 L162 20 L151 12 M162 20 L166 34 M174 44 L158 37 L146 46 M158 37 L154 55 M176 61 L160 57 L149 65'/%3E%3C/g%3E%3Cg fill='rgba(235,248,255,0.58)'%3E%3Ccircle cx='9' cy='24' r='1.1'/%3E%3Ccircle cx='30' cy='26' r='0.9'/%3E%3Ccircle cx='12' cy='50' r='1.2'/%3E%3Ccircle cx='35' cy='56' r='0.8'/%3E%3Ccircle cx='171' cy='25' r='1.1'/%3E%3Ccircle cx='150' cy='27' r='0.9'/%3E%3Ccircle cx='168' cy='51' r='1.2'/%3E%3Ccircle cx='145' cy='56' r='0.8'/%3E%3C/g%3E%3C/svg%3E");
-    background-size: 100% 100%;
-    background-repeat: no-repeat;
-    -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,0.95) 0%, transparent 24%, transparent 76%, rgba(0,0,0,0.95) 100%);
-    mask-image: linear-gradient(90deg, rgba(0,0,0,0.95) 0%, transparent 24%, transparent 76%, rgba(0,0,0,0.95) 100%);
+    opacity: 0.85;
 }
 @keyframes christmasFrostPulse {
     0%, 100% { opacity: 0.94; filter: brightness(1.06); }
-    50% { opacity: 1; filter: brightness(1.16); }
+    50% { opacity: 1; filter: brightness(1.18); }
 }
-body.theme-christmas .input-wrapper:focus-within .christmas-composer-frost {
+body.theme-christmas .input-wrapper:focus-within .orion-christmas-frost {
     opacity: 1;
     animation: christmasFrostPulse 3.6s ease-in-out infinite;
 }
@@ -4034,42 +4038,39 @@ body.theme-christmas .input-wrapper:focus-within .christmas-composer-frost {
     100% { opacity: 1; transform: scaleY(1); }
 }
 @keyframes christmasSnowShimmer {
-    0%, 68% { transform: translateX(-115%); opacity: 0; }
-    78% { opacity: 0.92; }
-    92% { transform: translateX(120%); opacity: 0.85; }
+    0%, 66% { transform: translateX(-115%); opacity: 0; }
+    76% { opacity: 0.85; }
+    92% { transform: translateX(120%); opacity: 0.8; }
     100% { transform: translateX(120%); opacity: 0; }
 }
-body.theme-christmas .christmas-snowdrift-cap {
+body.theme-christmas .orion-christmas-snow-cap {
     display: block;
     position: absolute;
-    bottom: calc(100% - 2px);
+    bottom: calc(100% - 3px);
     left: 12px;
     right: 12px;
-    height: 13px;
+    height: 14px;
     pointer-events: none;
-    z-index: 4;
+    z-index: 20;
     overflow: hidden;
     transform-origin: bottom;
-    filter: drop-shadow(0 -2px 6px rgba(185, 228, 255, 0.36)) drop-shadow(0 1px 2px rgba(140, 200, 245, 0.22));
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 22' preserveAspectRatio='none'%3E%3Cpath d='M0,22 L0,16 C16,7 36,7 56,13 C78,19 102,4 132,9 C160,14 184,18 212,10 C240,3 268,6 296,14 C322,20 348,4 380,8 C410,12 436,18 464,10 C492,3 524,6 550,14 C570,19 586,11 600,15 L600,22 Z' fill='%23c4e0f7'/%3E%3Cpath d='M0,20 C18,9 38,8 58,13 C80,18 104,4 134,8 C162,12 186,16 214,9 C242,2 270,5 298,12 C324,18 350,3 382,7 C412,11 438,16 466,8 C494,2 526,5 552,12 C572,17 586,10 600,13 L600,18 C584,15 568,20 548,16 C522,10 492,7 464,13 C436,19 410,15 380,11 C350,7 322,20 296,16 C268,9 240,6 212,13 C184,19 162,17 134,12 C104,8 80,20 58,15 C38,11 18,10 0,20 Z' fill='%23e1f1ff'/%3E%3Cpath d='M12,15 C34,8 52,11 72,14 C104,5 128,8 158,12 C192,15 218,5 248,6 C276,7 300,15 330,11 C358,5 388,7 418,12 C446,15 474,5 504,7 C530,9 558,15 588,12' stroke='%23f7fbff' stroke-width='1.5' stroke-linecap='round' fill='none' opacity='0.9'/%3E%3C/svg%3E");
-    background-size: 100% 100%;
-    background-repeat: no-repeat;
+    filter: drop-shadow(0 -1px 5px rgba(190, 232, 255, 0.45));
 }
-body.theme-christmas .christmas-snowdrift-cap.is-snow-entering {
+body.theme-christmas .orion-christmas-snow-cap svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+body.theme-christmas .orion-christmas-snow-cap.is-snow-entering {
     animation: christmasSnowSettle 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
-body.theme-christmas .christmas-snowdrift-cap::after {
-    content: "";
+body.theme-christmas .orion-christmas-snow-shimmer {
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background: linear-gradient(108deg, transparent 28%, rgba(255, 255, 255, 0.88) 50%, transparent 72%);
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 22' preserveAspectRatio='none'%3E%3Cpath d='M0,22 L0,16 C16,7 36,7 56,13 C78,19 102,4 132,9 C160,14 184,18 212,10 C240,3 268,6 296,14 C322,20 348,4 380,8 C410,12 436,18 464,10 C492,3 524,6 550,14 C570,19 586,11 600,15 L600,22 Z' fill='%23000'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 22' preserveAspectRatio='none'%3E%3Cpath d='M0,22 L0,16 C16,7 36,7 56,13 C78,19 102,4 132,9 C160,14 184,18 212,10 C240,3 268,6 296,14 C322,20 348,4 380,8 C410,12 436,18 464,10 C492,3 524,6 550,14 C570,19 586,11 600,15 L600,22 Z' fill='%23000'/%3E%3C/svg%3E");
-    -webkit-mask-size: 100% 100%;
-    mask-size: 100% 100%;
-    -webkit-mask-repeat: no-repeat;
-    mask-repeat: no-repeat;
+    background: linear-gradient(108deg, transparent 32%, rgba(255, 255, 255, 0.72) 50%, transparent 68%);
+    mix-blend-mode: screen;
     animation: christmasSnowShimmer 6.5s ease-in-out infinite;
 }
 
@@ -4177,9 +4178,9 @@ body.theme-christmas #theme-overlay .particle.christmas-snow-flake.depth-near {
 
 @media (prefers-reduced-motion: reduce) {
     body.theme-christmas #theme-overlay::before,
-    body.theme-christmas .christmas-snowdrift-cap,
-    body.theme-christmas .christmas-snowdrift-cap::after,
-    body.theme-christmas .christmas-composer-frost,
+    body.theme-christmas .orion-christmas-snow-cap,
+    body.theme-christmas .orion-christmas-snow-shimmer,
+    body.theme-christmas .orion-christmas-frost,
     body.theme-christmas .christmas-composer-microsnow,
     body.theme-christmas .christmas-micro-flake,
     body.theme-christmas .christmas-puff-flake {
@@ -8004,17 +8005,7 @@ button:not(:disabled):active {
     right: 10px;
 }
 
-/* Enable hover pill on desktop pointer devices; tap or long-press message on touch screens toggles .msg-actions-open */
-@media (hover: hover) and (pointer: fine) {
-    .msg-wrapper:hover .msg-quick-actions,
-    .message:hover .msg-quick-actions,
-    .message-row:hover .msg-quick-actions {
-        opacity: 1;
-        pointer-events: auto;
-        transform: translateY(0);
-    }
-}
-
+/* Desktop uses right-click context menu (.msg-quick-actions--context); touch devices tap/long-press for .msg-actions-open */
 @media (hover: none), (pointer: coarse) {
     .msg-wrapper.msg-actions-open .msg-quick-actions {
         opacity: 1;
@@ -8076,13 +8067,6 @@ button:not(:disabled):active {
 .msg-quick-actions.msg-quick-actions--context.is-open {
     opacity: 1 !important;
     transform: scale(1) !important;
-}
-
-body.orion-context-menu-open .msg-wrapper:hover .msg-quick-actions:not(.msg-quick-actions--context),
-body.orion-context-menu-open .message:hover .msg-quick-actions:not(.msg-quick-actions--context),
-body.orion-context-menu-open .message-row:hover .msg-quick-actions:not(.msg-quick-actions--context) {
-    opacity: 0 !important;
-    pointer-events: none !important;
 }
 
 /* Subtle @mention Pill Styling */

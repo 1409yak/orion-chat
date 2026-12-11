@@ -866,7 +866,7 @@ window.isChristmasReducedMotion = function() {
 window.cleanupChristmasComposerEffects = function() {
     const wrapper = document.getElementById('message-input-wrapper');
     if (!wrapper) return;
-    wrapper.querySelectorAll('.christmas-composer-frost, .christmas-snowdrift-cap, .christmas-composer-microsnow, .christmas-snow-puff-layer').forEach(el => el.remove());
+    wrapper.querySelectorAll('.orion-christmas-frost, .orion-christmas-snow-cap, .christmas-composer-frost, .christmas-snowdrift-cap, .christmas-composer-microsnow, .christmas-snow-puff-layer').forEach(el => el.remove());
 };
 
 (function initChristmasCanvasSnowfall() {
@@ -1117,7 +1117,7 @@ window.cleanupChristmasComposerEffects = function() {
     };
 
     if (document.body && typeof MutationObserver !== 'undefined') {
-        const themeClassObserver = new MutationObserver(() => {
+        const syncAllChristmasDecorations = () => {
             const isXmas = Boolean(document.body?.classList?.contains('theme-christmas'));
             const hasCanvas = Boolean(document.getElementById('christmas-snow-canvas'));
             if (isXmas && !hasCanvas) {
@@ -1125,10 +1125,17 @@ window.cleanupChristmasComposerEffects = function() {
             } else if (!isXmas && (hasCanvas || snowRafId !== null)) {
                 window.stopChristmasSnowfall();
             }
-        });
+            if (typeof window.syncChristmasComposerEffects === 'function') {
+                window.syncChristmasComposerEffects(isXmas);
+            }
+        };
+        const themeClassObserver = new MutationObserver(syncAllChristmasDecorations);
         themeClassObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
         if (document.body.classList.contains('theme-christmas')) {
-            window.startChristmasSnowfall();
+            syncAllChristmasDecorations();
+        }
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', syncAllChristmasDecorations, { once: true });
         }
     }
 })();
@@ -1148,11 +1155,15 @@ window.syncChristmasComposerEffects = function(isChristmasActive = Boolean(docum
         return el;
     };
 
-    if (!wrapper.querySelector('.christmas-composer-frost')) {
-        wrapper.prepend(createLayer('christmas-composer-frost'));
+    if (!wrapper.querySelector('.orion-christmas-frost')) {
+        const frost = createLayer('orion-christmas-frost');
+        frost.innerHTML = `<svg class="orion-christmas-frost-svg" viewBox="0 0 180 72" preserveAspectRatio="none" aria-hidden="true"><g stroke="rgba(225,245,255,0.44)" stroke-width="0.9" fill="none" stroke-linecap="round"><path d="M0 10 L18 18 L28 11 M18 18 L14 31 M6 42 L22 36 L34 45 M22 36 L26 54 M4 62 L19 58 L29 66"/><path d="M180 12 L162 20 L151 12 M162 20 L166 34 M174 44 L158 37 L146 46 M158 37 L154 55 M176 61 L160 57 L149 65"/></g><g fill="rgba(235,248,255,0.6)"><circle cx="9" cy="24" r="1.1"/><circle cx="30" cy="26" r="0.9"/><circle cx="12" cy="50" r="1.2"/><circle cx="35" cy="56" r="0.8"/><circle cx="171" cy="25" r="1.1"/><circle cx="150" cy="27" r="0.9"/><circle cx="168" cy="51" r="1.2"/><circle cx="145" cy="56" r="0.8"/></g></svg>`;
+        wrapper.prepend(frost);
     }
-    if (!wrapper.querySelector('.christmas-snowdrift-cap')) {
-        wrapper.prepend(createLayer('christmas-snowdrift-cap'));
+    if (!wrapper.querySelector('.orion-christmas-snow-cap')) {
+        const cap = createLayer('orion-christmas-snow-cap');
+        cap.innerHTML = `<svg viewBox="0 0 600 18" preserveAspectRatio="none" aria-hidden="true"><path d="M0,18 L0,13 C18,5 38,5 58,11 C80,16 104,3 134,8 C162,12 186,15 214,8 C242,2 270,5 298,12 C324,17 350,3 382,7 C412,10 438,15 466,8 C494,2 526,5 552,12 C572,16 586,9 600,12 L600,18 Z" fill="#cde5f7"/><path d="M0,16 C18,7 38,6 58,11 C80,15 104,3 134,7 C162,10 186,13 214,7 C242,1 270,4 298,10 C324,15 350,2 382,6 C412,9 438,13 466,7 C494,1 526,4 552,10 C572,14 586,8 600,11 L600,15 C584,13 568,17 548,14 C522,9 492,6 464,11 C436,16 410,13 380,9 C350,6 322,17 296,13 C268,7 240,5 212,11 C184,16 162,14 134,10 C104,6 80,16 58,12 C38,9 18,8 0,16 Z" fill="#f2f9ff"/><path d="M12,12 C34,6 52,9 72,11 C104,4 128,7 158,10 C192,12 218,4 248,5 C276,6 300,12 330,9 C358,4 388,6 418,10 C446,12 474,4 504,6 C530,8 558,12 588,10" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" fill="none" opacity="0.92"/></svg><span class="orion-christmas-snow-shimmer" aria-hidden="true"></span>`;
+        wrapper.prepend(cap);
     }
     if (!wrapper.querySelector('.christmas-snow-puff-layer')) {
         wrapper.prepend(createLayer('christmas-snow-puff-layer'));
@@ -1195,7 +1206,7 @@ window.triggerChristmasSnowCapEntrance = function() {
     }
     window.syncChristmasComposerEffects(true);
     if (window.isChristmasReducedMotion()) return;
-    const cap = document.querySelector('#message-input-wrapper .christmas-snowdrift-cap');
+    const cap = document.querySelector('#message-input-wrapper .orion-christmas-snow-cap');
     if (!cap) return;
     cap.classList.remove('is-snow-entering');
     void cap.offsetWidth;
@@ -8623,7 +8634,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.27';
+const CURRENT_APP_VERSION = '2.0.28';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -8667,7 +8678,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.27';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.28';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {

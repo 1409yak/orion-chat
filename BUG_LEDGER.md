@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Removed Desktop Hover Action Menu & Fixed Christmas Message-Box Snow (v2.0.28):* Disabled the desktop hover trigger for the message action pill so it opens strictly on right-click (desktop) and long-press (mobile). Fixed the invisible Christmas composer snow by wiring inline SVG snowdrift cap and frosted corner overlays to the exact verified Christmas seasonal theme toggle and removing `overflow: hidden` clipping on the composer wrapper.
+
 - *Desktop Right-Click Message Menu & Subtle Mention Styling (v2.0.27):* Added viewport-clamped mouse right-click (`contextmenu`) triggering for the floating message action pill on desktop web (`Shift + Right-Click` preserves native menu). Added safe `@mention` parsing and understated theme-tinted pill styling (with a gentle warm highlight for self-mentions and `@everyone`).
 
 - *Fixed Christmas Snowfall Visibility, Special Commands Composer Menu & Mobile Photo/Video Camera Fix (v2.0.26):* Fixed the Christmas theme canvas snowfall by mounting on `document.body` at proper `z-index` with DPI sizing and strict theme-toggle lifecycle. Grouped Poll, Quote, Countdown, and Games into a 'Special Commands' menu inside the composer's `+` menu alongside File and Camera. Fixed the Android/mobile camera video-only bug by separating Take Photo (`accept='image/*' capture`) and Record Video (`accept='video/*' capture`) flows into the staged attachment tray.

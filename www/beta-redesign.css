@@ -101,6 +101,13 @@ body.orion-beta.theme-christmas .o2-rail-btn.active::before {
     background: #e03e4f;
     box-shadow: 0 0 8px rgba(240, 201, 107, 0.32);
 }
+body.orion-beta.theme-christmas .glass-input-area,
+body.orion-beta.theme-christmas .chat-input-bar {
+    overflow: visible !important;
+    padding-top: 14px !important;
+    position: relative;
+    z-index: 20;
+}
 body.orion-beta.theme-christmas .input-wrapper {
     position: relative;
     overflow: visible !important;
@@ -117,7 +124,7 @@ body.orion-beta.theme-christmas select:focus {
 }
 body.orion-beta.theme-christmas .input-wrapper:focus-within {
     border-color: rgba(215, 242, 255, 0.44) !important;
-    box-shadow: inset 0 1px 0 rgba(242, 250, 255, 0.34), 0 0 26px rgba(170, 225, 255, 0.16) !important;
+    box-shadow: inset 0 1px 0 rgba(242, 250, 255, 0.34), 0 0 28px rgba(170, 225, 255, 0.22) !important;
 }
 body.orion-beta.theme-christmas #reply-preview-bar,
 body.orion-beta.theme-christmas #edit-preview-bar {
@@ -2284,10 +2291,21 @@ body.orion-beta .o2-command-footer {
         border-top: none !important;
     }
 
+    body.orion-beta.theme-christmas .glass-input-area,
+    body.orion-beta.theme-christmas .chat-input-bar {
+        overflow: visible !important;
+        padding-top: 14px !important;
+    }
+
     body.orion-beta.mobile-keyboard-open .glass-input-area,
     body.orion-beta.mobile-keyboard-open .chat-input-bar {
         margin: 0 10px 6px !important;
         padding: 0 !important;
+    }
+
+    body.orion-beta.theme-christmas.mobile-keyboard-open .glass-input-area,
+    body.orion-beta.theme-christmas.mobile-keyboard-open .chat-input-bar {
+        padding-top: 14px !important;
     }
 
     body.orion-beta .input-wrapper {
