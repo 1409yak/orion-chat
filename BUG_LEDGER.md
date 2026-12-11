@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Refined Christmas Composer Snowdrift Curve & Crystalline Corner Frost (v2.0.30):* Replaced the smooth snow wave with a high-DPI bumpy snowdrift that tapers and curves down into the rounded composer corners, and upgraded the inner corner frost to a textured crystalline ice-needle and snow-speckle effect.
+
 - *Fixed Missing Christmas Message-Box Snow Cap & Frosted Corners (v2.0.29):* Wired `#orion-composer-snow-cap` (inline SVG snowdrift ridge) and `#orion-composer-frost` (inner icy corners) directly into the working Christmas snowfall lifecycle and anchored them onto `#message-input`'s actual rounded pill container with `overflow: visible` clearance.
 
 - *Removed Desktop Hover Action Menu & Fixed Christmas Message-Box Snow (v2.0.28):* Disabled the desktop hover trigger for the message action pill so it opens strictly on right-click (desktop) and long-press (mobile). Fixed the invisible Christmas composer snow by wiring inline SVG snowdrift cap and frosted corner overlays to the exact verified Christmas seasonal theme toggle and removing `overflow: hidden` clipping on the composer wrapper.

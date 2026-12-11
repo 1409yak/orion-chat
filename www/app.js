@@ -863,7 +863,251 @@ window.isChristmasReducedMotion = function() {
     return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 };
 
+let composerSnowResizeObserver = null;
+let composerSnowResizeTimer = null;
+
+function createDeterministicPrng(seed) {
+    let s = seed >>> 0;
+    return function() {
+        s = (s + 0x6D2B79F5) >>> 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function hashNoise1D(n) {
+    let x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+    return x - Math.floor(x);
+}
+
+function smoothValueNoise1D(x) {
+    const i = Math.floor(x);
+    const f = x - i;
+    const u = f * f * (3 - 2 * f);
+    return hashNoise1D(i) * (1 - u) + hashNoise1D(i + 1) * u;
+}
+
+function renderComposerSnowCapCanvas(cap, pill) {
+    const canvas = cap?.querySelector('#orion-composer-snow-cap-canvas');
+    if (!canvas || !pill) return;
+    const w = Math.max(120, Math.round(cap.clientWidth || (pill.clientWidth - 8)));
+    const h = Math.max(12, Math.round(cap.clientHeight || 14));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    let pillRadius = 16;
+    try {
+        pillRadius = parseFloat(window.getComputedStyle(pill).borderTopLeftRadius || '16') || 16;
+    } catch (_) {}
+    const taper = Math.min(26, Math.max(18, Math.round(pillRadius * 0.95)));
+    const step = 1.5;
+
+    const topPts = [];
+    const botPts = [];
+
+    for (let x = 0; x <= w; x += step) {
+        const clampedX = Math.min(w, x);
+        // Edge factor tapers smoothly to 0 across ~18-26px at both rounded corners
+        let edgeFactor = 1;
+        let cornerDrop = 0;
+        if (clampedX < taper) {
+            const t = clampedX / taper;
+            edgeFactor = Math.pow(Math.sin(t * Math.PI * 0.5), 1.35);
+            cornerDrop = Math.pow(1 - t, 1.85) * 4.2;
+        } else if (clampedX > w - taper) {
+            const t = (w - clampedX) / taper;
+            edgeFactor = Math.pow(Math.sin(t * Math.PI * 0.5), 1.35);
+            cornerDrop = Math.pow(1 - t, 1.85) * 4.2;
+        }
+
+        // Layered multi-frequency noise for organic bumpy/jagged piled snow (never a smooth wave)
+        const macroDrift = smoothValueNoise1D(clampedX / 68) * 3.1;
+        const medBumps = smoothValueNoise1D(clampedX / 15 + 17.3) * 2.2;
+        const smallBumps = smoothValueNoise1D(clampedX / 4.2 + 41.9) * 1.45;
+        const microJag = smoothValueNoise1D(clampedX / 2.1 + 83.1) * 0.85;
+
+        const baseThickness = 3.2 + macroDrift + medBumps + smallBumps + microJag; // ~5..10.8px
+        const thickness = baseThickness * edgeFactor;
+
+        const baseY = h - 0.5 + cornerDrop * 0.45;
+        const ridgeY = Math.max(0.8, Math.min(baseY, h - 1.2 - thickness + cornerDrop));
+
+        topPts.push({ x: clampedX, y: ridgeY });
+        botPts.push({ x: clampedX, y: Math.min(h, baseY) });
+    }
+    if (topPts[topPts.length - 1].x < w) {
+        topPts.push({ x: w, y: h });
+        botPts.push({ x: w, y: h });
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(topPts[0].x, botPts[0].y);
+    for (let i = 0; i < topPts.length; i++) {
+        ctx.lineTo(topPts[i].x, topPts[i].y);
+    }
+    for (let i = botPts.length - 1; i >= 0; i--) {
+        ctx.lineTo(botPts[i].x, botPts[i].y);
+    }
+    ctx.closePath();
+
+    const grad = ctx.createLinearGradient(0, 1, 0, h);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.45, '#f4f9ff');
+    grad.addColorStop(1, '#c6dff6');
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Subtle crisp snow crest highlight & micro ice-dust along ridge
+    ctx.save();
+    ctx.clip();
+    ctx.beginPath();
+    for (let i = 0; i < topPts.length; i++) {
+        if (i === 0) ctx.moveTo(topPts[i].x, topPts[i].y + 0.55);
+        else ctx.lineTo(topPts[i].x, topPts[i].y + 0.55);
+    }
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    // Underside cool ice shadow right above composer border
+    const underGrad = ctx.createLinearGradient(0, h - 3.5, 0, h);
+    underGrad.addColorStop(0, 'rgba(176, 212, 245, 0)');
+    underGrad.addColorStop(1, 'rgba(176, 212, 245, 0.58)');
+    ctx.fillStyle = underGrad;
+    ctx.fillRect(0, h - 3.5, w, 3.5);
+    ctx.restore();
+
+    const shimmerEl = cap.querySelector('#orion-composer-snow-shimmer');
+    if (shimmerEl) {
+        try {
+            const maskUrl = `url("${canvas.toDataURL('image/png')}")`;
+            shimmerEl.style.webkitMaskImage = maskUrl;
+            shimmerEl.style.maskImage = maskUrl;
+        } catch (_) {}
+    }
+}
+
+function renderComposerFrostCanvas(frost, pill) {
+    const canvas = frost?.querySelector('#orion-composer-frost-canvas');
+    if (!canvas || !pill) return;
+    const w = Math.max(140, Math.round(frost.clientWidth || pill.clientWidth));
+    const h = Math.max(36, Math.round(frost.clientHeight || pill.clientHeight));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    // Constrain frost strictly to outer 12%-16% corner zones so center typing area stays 100% clean
+    const cornerSpan = Math.min(84, Math.max(46, Math.round(w * 0.145)));
+    const rng = createDeterministicPrng(20261225);
+
+    const drawCornerSide = (isRight) => {
+        const edgeX = isRight ? w : 0;
+        const dir = isRight ? -1 : 1;
+
+        // 1. Soft frosted-glass mist anchored to left/right corners & curved top/bottom corners
+        const mistMid = ctx.createRadialGradient(edgeX, h * 0.5, 1, edgeX, h * 0.5, cornerSpan);
+        mistMid.addColorStop(0, 'rgba(215, 240, 255, 0.24)');
+        mistMid.addColorStop(0.5, 'rgba(215, 240, 255, 0.11)');
+        mistMid.addColorStop(1, 'rgba(215, 240, 255, 0)');
+        ctx.fillStyle = mistMid;
+        ctx.fillRect(isRight ? w - cornerSpan : 0, 0, cornerSpan, h);
+
+        [0, h].forEach(cornerY => {
+            const cGrad = ctx.createRadialGradient(edgeX, cornerY, 1, edgeX, cornerY, cornerSpan * 0.92);
+            cGrad.addColorStop(0, 'rgba(225, 245, 255, 0.26)');
+            cGrad.addColorStop(0.55, 'rgba(215, 240, 255, 0.08)');
+            cGrad.addColorStop(1, 'rgba(215, 240, 255, 0)');
+            ctx.fillStyle = cGrad;
+            ctx.fillRect(isRight ? w - cornerSpan : 0, 0, cornerSpan, h);
+        });
+
+        // 2. Delicate frosty ice-needles / veins radiating inward & along curved corners
+        const needleCount = Math.round(28 + h * 0.35);
+        ctx.lineCap = 'round';
+        for (let i = 0; i < needleCount; i++) {
+            const anchorToCorner = rng() < 0.62;
+            const startX = edgeX + dir * (rng() * 14);
+            const startY = anchorToCorner
+                ? (rng() < 0.5 ? rng() * (h * 0.38) : h - rng() * (h * 0.38))
+                : rng() * h;
+
+            const baseAngle = isRight
+                ? Math.PI + (rng() - 0.5) * 1.45
+                : (rng() - 0.5) * 1.45;
+            const segLen = 9 + rng() * (cornerSpan * 0.42);
+            const endX = startX + Math.cos(baseAngle) * segLen;
+            const endY = startY + Math.sin(baseAngle) * segLen;
+
+            const distNorm = Math.min(1, Math.abs(endX - edgeX) / cornerSpan);
+            const alpha = (0.16 + rng() * 0.16) * (1 - distNorm * 0.55);
+
+            const veinGrad = ctx.createLinearGradient(startX, startY, endX, endY);
+            veinGrad.addColorStop(0, `rgba(235, 248, 255, ${alpha.toFixed(3)})`);
+            veinGrad.addColorStop(1, 'rgba(235, 248, 255, 0)');
+
+            ctx.beginPath();
+            ctx.moveTo(startX, startY);
+            const midX = (startX + endX) * 0.5 + (rng() - 0.5) * 5;
+            const midY = (startY + endY) * 0.5 + (rng() - 0.5) * 5;
+            ctx.lineTo(midX, midY);
+            ctx.lineTo(endX, endY);
+            ctx.strokeStyle = veinGrad;
+            ctx.lineWidth = 0.65 + rng() * 0.45;
+            ctx.stroke();
+
+            // Fine crystalline side-spur needle
+            if (rng() < 0.55) {
+                const spurAngle = baseAngle + (rng() < 0.5 ? 0.52 : -0.52) + (rng() - 0.5) * 0.25;
+                const spurLen = segLen * (0.35 + rng() * 0.3);
+                ctx.beginPath();
+                ctx.moveTo(midX, midY);
+                ctx.lineTo(midX + Math.cos(spurAngle) * spurLen, midY + Math.sin(spurAngle) * spurLen);
+                ctx.strokeStyle = `rgba(235, 248, 255, ${(alpha * 0.72).toFixed(3)})`;
+                ctx.lineWidth = 0.6;
+                ctx.stroke();
+            }
+        }
+
+        // 3. Dense micro ice-speckles / snow dust clustered near outer curved edges
+        const speckleCount = Math.round(75 + h * 0.9);
+        for (let i = 0; i < speckleCount; i++) {
+            const inwardT = Math.pow(rng(), 2.2); // Heavily clustered near edge, tapering out by cornerSpan
+            const sx = edgeX + dir * (inwardT * cornerSpan);
+            const sy = rng() * h;
+            const radius = 0.55 + rng() * 0.65; // ~1px - 1.5px micro grain
+            const alpha = (0.14 + rng() * 0.26) * (1 - inwardT);
+            ctx.beginPath();
+            ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(238, 250, 255, ${alpha.toFixed(3)})`;
+            ctx.fill();
+        }
+    };
+
+    drawCornerSide(false);
+    drawCornerSide(true);
+}
+
 window.removeComposerChristmasSnow = function() {
+    if (composerSnowResizeObserver) {
+        try { composerSnowResizeObserver.disconnect(); } catch (_) {}
+        composerSnowResizeObserver = null;
+    }
+    if (composerSnowResizeTimer) {
+        clearTimeout(composerSnowResizeTimer);
+        composerSnowResizeTimer = null;
+    }
     document.querySelectorAll('#orion-composer-snow-cap, #orion-composer-frost, .christmas-composer-microsnow, .christmas-snow-puff-layer').forEach(el => el.remove());
     document.querySelectorAll('.orion-xmas-pill, #message-input-wrapper').forEach(pill => {
         pill.classList.remove('orion-xmas-pill');
@@ -904,21 +1148,68 @@ window.mountComposerChristmasSnow = function() {
         if (el.parentNode !== pill) el.remove();
     });
 
-    if (!pill.querySelector('#orion-composer-frost')) {
-        const frost = document.createElement('div');
+    let frost = pill.querySelector('#orion-composer-frost');
+    let needsFrostDraw = false;
+    if (!frost) {
+        frost = document.createElement('div');
         frost.id = 'orion-composer-frost';
         frost.setAttribute('aria-hidden', 'true');
-        frost.style.cssText = 'position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:0;display:block !important;background:radial-gradient(ellipse 18% 150% at 0% 50%, rgba(210, 238, 255, 0.28) 0%, rgba(210, 238, 255, 0.08) 55%, transparent 100%), radial-gradient(ellipse 18% 150% at 100% 50%, rgba(210, 238, 255, 0.28) 0%, rgba(210, 238, 255, 0.08) 55%, transparent 100%);box-shadow:inset 0 1px 0 rgba(230, 246, 255, 0.35), inset 14px 0 22px -12px rgba(200, 235, 255, 0.25), inset -14px 0 22px -12px rgba(200, 235, 255, 0.25);';
+        frost.style.cssText = 'position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:0;display:block !important;';
+        const frostCanvas = document.createElement('canvas');
+        frostCanvas.id = 'orion-composer-frost-canvas';
+        frostCanvas.style.cssText = 'display:block;width:100%;height:100%;pointer-events:none;';
+        frost.appendChild(frostCanvas);
         pill.prepend(frost);
+        needsFrostDraw = true;
     }
 
-    if (!pill.querySelector('#orion-composer-snow-cap')) {
-        const cap = document.createElement('div');
+    let cap = pill.querySelector('#orion-composer-snow-cap');
+    let needsCapDraw = false;
+    if (!cap) {
+        cap = document.createElement('div');
         cap.id = 'orion-composer-snow-cap';
         cap.setAttribute('aria-hidden', 'true');
-        cap.style.cssText = 'position:absolute;top:-9px;left:20px;right:20px;height:12px;pointer-events:none;z-index:30;display:block !important;opacity:1 !important;overflow:hidden;filter:drop-shadow(0 -1px 4px rgba(185, 228, 255, 0.5));';
-        cap.innerHTML = `<svg width="100%" height="100%" viewBox="0 0 800 16" preserveAspectRatio="none" aria-hidden="true"><path d="M0,16 L0,11 C28,3 62,4 94,10 C128,15 162,2 204,7 C244,12 280,14 320,7 C358,1 398,5 438,11 C474,16 512,2 556,6 C596,10 634,14 674,7 C712,1 756,5 800,11 L800,16 Z" fill="#c8e3f8"/><path d="M0,14 C28,5 62,5 94,10 C128,14 162,2 204,6 C244,10 280,12 320,6 C358,0 398,4 438,9 C474,14 512,1 556,5 C596,8 634,12 674,6 C712,0 756,4 800,9 L800,13 C756,9 712,6 674,11 C634,15 596,11 556,8 C512,5 474,16 438,12 C398,7 358,4 320,9 C280,14 244,13 204,9 C162,5 128,15 94,11 C62,8 28,7 0,14 Z" fill="#f0f8ff"/><path d="M14,10 C46,5 76,7 108,10 C148,3 184,6 226,9 C268,11 304,3 346,5 C388,6 420,11 462,8 C502,3 544,5 586,9 C626,11 664,3 706,5 C740,7 772,10 792,9" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round" fill="none" opacity="0.92"/></svg><span id="orion-composer-snow-shimmer" aria-hidden="true"></span>`;
+        cap.style.cssText = 'position:absolute;top:-10px;left:4px;right:4px;height:14px;pointer-events:none;z-index:30;display:block !important;opacity:1 !important;overflow:hidden;filter:drop-shadow(0 -1px 3px rgba(190, 228, 255, 0.35));';
+        const capCanvas = document.createElement('canvas');
+        capCanvas.id = 'orion-composer-snow-cap-canvas';
+        capCanvas.style.cssText = 'display:block;width:100%;height:100%;pointer-events:none;';
+        const shimmer = document.createElement('span');
+        shimmer.id = 'orion-composer-snow-shimmer';
+        shimmer.setAttribute('aria-hidden', 'true');
+        cap.appendChild(capCanvas);
+        cap.appendChild(shimmer);
         pill.prepend(cap);
+        needsCapDraw = true;
+    }
+
+    const currentW = pill.clientWidth || 0;
+    const currentH = pill.clientHeight || 0;
+    const sizeChanged = currentW > 0 && (Number(cap.dataset.lastPillW || 0) !== currentW || Number(frost.dataset.lastPillH || 0) !== currentH);
+
+    if (needsFrostDraw || needsCapDraw || sizeChanged) {
+        requestAnimationFrame(() => {
+            if (!document.body.contains(pill)) return;
+            cap.dataset.lastPillW = String(pill.clientWidth || 0);
+            frost.dataset.lastPillH = String(pill.clientHeight || 0);
+            renderComposerFrostCanvas(frost, pill);
+            renderComposerSnowCapCanvas(cap, pill);
+        });
+    }
+
+    if (!composerSnowResizeObserver && typeof ResizeObserver !== 'undefined') {
+        composerSnowResizeObserver = new ResizeObserver(() => {
+            if (composerSnowResizeTimer) clearTimeout(composerSnowResizeTimer);
+            composerSnowResizeTimer = setTimeout(() => {
+                const liveCap = document.getElementById('orion-composer-snow-cap');
+                const liveFrost = document.getElementById('orion-composer-frost');
+                const livePill = liveCap?.parentElement || liveFrost?.parentElement;
+                if (livePill && document.body.contains(livePill)) {
+                    if (liveFrost) renderComposerFrostCanvas(liveFrost, livePill);
+                    if (liveCap) renderComposerSnowCapCanvas(liveCap, livePill);
+                }
+            }, 60);
+        });
+        composerSnowResizeObserver.observe(pill);
     }
 
     if (!pill.querySelector('.christmas-snow-puff-layer')) {
@@ -8678,7 +8969,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.29';
+const CURRENT_APP_VERSION = '2.0.30';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -8722,7 +9013,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.29';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.30';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
