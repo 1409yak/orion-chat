@@ -3958,12 +3958,19 @@ body.theme-christmas #theme-overlay::before {
     background-size: 200% 100%;
     animation: orionWinterTopShimmer 14s ease-in-out infinite;
 }
-body.theme-christmas .glass-input-area,
-body.theme-christmas .chat-input-bar {
+.orion-xmas-footer {
     overflow: visible !important;
-    padding-top: 14px;
+    padding-top: 14px !important;
     position: relative;
     z-index: 20;
+}
+.orion-xmas-pill {
+    position: relative !important;
+    overflow: visible !important;
+}
+.orion-xmas-pill > :not(#orion-composer-snow-cap):not(#orion-composer-frost):not(.christmas-composer-microsnow):not(.christmas-snow-puff-layer) {
+    position: relative;
+    z-index: 2;
 }
 body.theme-christmas .input-wrapper {
     position: relative;
@@ -3977,60 +3984,27 @@ body.theme-christmas .input-wrapper:focus-within {
     border-color: rgba(215, 242, 255, 0.44);
     box-shadow: inset 0 1px 0 rgba(242, 250, 255, 0.34), 0 0 28px rgba(170, 225, 255, 0.22);
 }
-.orion-christmas-frost,
-.orion-christmas-snow-cap,
-.christmas-composer-microsnow,
-.christmas-micro-flake,
-.christmas-snow-puff-layer,
-.christmas-puff-flake,
-body:not(.theme-christmas) .orion-christmas-frost,
-body:not(.theme-christmas) .orion-christmas-snow-cap,
-body:not(.theme-christmas) .christmas-composer-microsnow,
-body:not(.theme-christmas) .christmas-micro-flake,
-body:not(.theme-christmas) .christmas-snow-puff-layer,
-body:not(.theme-christmas) .christmas-puff-flake {
-    display: none !important;
-    animation: none !important;
-}
-body.theme-christmas .input-wrapper > :not(.orion-christmas-frost):not(.orion-christmas-snow-cap):not(.christmas-composer-microsnow):not(.christmas-snow-puff-layer) {
-    position: relative;
-    z-index: 1;
-}
+
 @keyframes christmasFrostBreathe {
-    0%, 100% { opacity: 0.78; }
-    50% { opacity: 0.96; }
+    0%, 100% { opacity: 0.86; }
+    50% { opacity: 1; }
 }
-body.theme-christmas .orion-christmas-frost {
-    display: block;
+#orion-composer-frost {
+    display: block !important;
     position: absolute;
     inset: 0;
     border-radius: inherit;
     overflow: hidden;
     pointer-events: none;
     z-index: 0;
-    opacity: 0.88;
-    transition: opacity 0.35s ease, filter 0.35s ease;
-    animation: christmasFrostBreathe 7s ease-in-out infinite;
     background:
-        radial-gradient(ellipse 26% 140% at 0% 50%, rgba(215, 240, 255, 0.26) 0%, rgba(190, 228, 252, 0.11) 48%, transparent 78%),
-        radial-gradient(ellipse 26% 140% at 100% 50%, rgba(215, 240, 255, 0.26) 0%, rgba(190, 228, 252, 0.11) 48%, transparent 78%);
-}
-body.theme-christmas .orion-christmas-frost-svg {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    display: block;
-    pointer-events: none;
-    opacity: 0.85;
-}
-@keyframes christmasFrostPulse {
-    0%, 100% { opacity: 0.94; filter: brightness(1.06); }
-    50% { opacity: 1; filter: brightness(1.18); }
-}
-body.theme-christmas .input-wrapper:focus-within .orion-christmas-frost {
-    opacity: 1;
-    animation: christmasFrostPulse 3.6s ease-in-out infinite;
+        radial-gradient(ellipse 18% 150% at 0% 50%, rgba(210, 238, 255, 0.28) 0%, rgba(210, 238, 255, 0.08) 55%, transparent 100%),
+        radial-gradient(ellipse 18% 150% at 100% 50%, rgba(210, 238, 255, 0.28) 0%, rgba(210, 238, 255, 0.08) 55%, transparent 100%);
+    box-shadow:
+        inset 0 1px 0 rgba(230, 246, 255, 0.35),
+        inset 14px 0 22px -12px rgba(200, 235, 255, 0.25),
+        inset -14px 0 22px -12px rgba(200, 235, 255, 0.25);
+    animation: christmasFrostBreathe 7s ease-in-out infinite;
 }
 
 @keyframes christmasSnowSettle {
@@ -4043,29 +4017,30 @@ body.theme-christmas .input-wrapper:focus-within .orion-christmas-frost {
     92% { transform: translateX(120%); opacity: 0.8; }
     100% { transform: translateX(120%); opacity: 0; }
 }
-body.theme-christmas .orion-christmas-snow-cap {
-    display: block;
+#orion-composer-snow-cap {
+    display: block !important;
+    opacity: 1 !important;
     position: absolute;
-    bottom: calc(100% - 3px);
-    left: 12px;
-    right: 12px;
-    height: 14px;
+    top: -9px;
+    left: 20px;
+    right: 20px;
+    height: 12px;
     pointer-events: none;
-    z-index: 20;
+    z-index: 30;
     overflow: hidden;
     transform-origin: bottom;
-    filter: drop-shadow(0 -1px 5px rgba(190, 232, 255, 0.45));
+    filter: drop-shadow(0 -1px 4px rgba(185, 228, 255, 0.5));
 }
-body.theme-christmas .orion-christmas-snow-cap svg {
+#orion-composer-snow-cap svg {
     display: block;
     width: 100%;
     height: 100%;
     pointer-events: none;
 }
-body.theme-christmas .orion-christmas-snow-cap.is-snow-entering {
+#orion-composer-snow-cap.is-snow-entering {
     animation: christmasSnowSettle 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
-body.theme-christmas .orion-christmas-snow-shimmer {
+#orion-composer-snow-shimmer {
     position: absolute;
     inset: 0;
     pointer-events: none;
@@ -4074,7 +4049,7 @@ body.theme-christmas .orion-christmas-snow-shimmer {
     animation: christmasSnowShimmer 6.5s ease-in-out infinite;
 }
 
-body.theme-christmas .christmas-composer-microsnow {
+.christmas-composer-microsnow {
     display: block;
     position: absolute;
     bottom: calc(100% - 1px);
@@ -4102,7 +4077,7 @@ body.theme-christmas .christmas-composer-microsnow {
         transform: translate3d(var(--micro-sway-end, 4px), 25px, 0) scale(0.65);
     }
 }
-body.theme-christmas .christmas-micro-flake {
+.christmas-micro-flake {
     display: block;
     position: absolute;
     top: 0;
@@ -4114,7 +4089,7 @@ body.theme-christmas .christmas-micro-flake {
     will-change: transform, opacity;
 }
 
-body.theme-christmas .christmas-snow-puff-layer {
+.christmas-snow-puff-layer {
     display: block;
     position: absolute;
     inset: 0;
@@ -4136,7 +4111,7 @@ body.theme-christmas .christmas-snow-puff-layer {
         transform: translate3d(var(--puff-x, 12px), calc(var(--puff-y, -24px) * 0.62 + 8px), 0) scale(0.28) rotate(var(--puff-rot, 120deg));
     }
 }
-body.theme-christmas .christmas-puff-flake {
+.christmas-puff-flake {
     display: block;
     position: absolute;
     top: -4px;
@@ -4178,15 +4153,15 @@ body.theme-christmas #theme-overlay .particle.christmas-snow-flake.depth-near {
 
 @media (prefers-reduced-motion: reduce) {
     body.theme-christmas #theme-overlay::before,
-    body.theme-christmas .orion-christmas-snow-cap,
-    body.theme-christmas .orion-christmas-snow-shimmer,
-    body.theme-christmas .orion-christmas-frost,
-    body.theme-christmas .christmas-composer-microsnow,
-    body.theme-christmas .christmas-micro-flake,
-    body.theme-christmas .christmas-puff-flake {
+    #orion-composer-snow-cap,
+    #orion-composer-snow-shimmer,
+    #orion-composer-frost,
+    .christmas-composer-microsnow,
+    .christmas-micro-flake,
+    .christmas-puff-flake {
         animation: none !important;
     }
-    body.theme-christmas .christmas-composer-microsnow {
+    .christmas-composer-microsnow {
         display: none !important;
     }
     body.theme-christmas #theme-overlay .particle {

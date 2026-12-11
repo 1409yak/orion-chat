@@ -863,10 +863,101 @@ window.isChristmasReducedMotion = function() {
     return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 };
 
-window.cleanupChristmasComposerEffects = function() {
-    const wrapper = document.getElementById('message-input-wrapper');
-    if (!wrapper) return;
-    wrapper.querySelectorAll('.orion-christmas-frost, .orion-christmas-snow-cap, .christmas-composer-frost, .christmas-snowdrift-cap, .christmas-composer-microsnow, .christmas-snow-puff-layer').forEach(el => el.remove());
+window.removeComposerChristmasSnow = function() {
+    document.querySelectorAll('#orion-composer-snow-cap, #orion-composer-frost, .christmas-composer-microsnow, .christmas-snow-puff-layer').forEach(el => el.remove());
+    document.querySelectorAll('.orion-xmas-pill, #message-input-wrapper').forEach(pill => {
+        pill.classList.remove('orion-xmas-pill');
+        pill.style.removeProperty('overflow');
+        pill.style.removeProperty('position');
+    });
+    document.querySelectorAll('.orion-xmas-footer').forEach(footer => {
+        footer.classList.remove('orion-xmas-footer');
+        footer.style.removeProperty('overflow');
+        footer.style.removeProperty('padding-top');
+    });
+};
+
+window.mountComposerChristmasSnow = function() {
+    const inputEl = document.getElementById('message-input');
+    const pill = (inputEl && inputEl.closest('#message-input-wrapper, .input-wrapper')) || document.getElementById('message-input-wrapper');
+    if (!pill) return;
+
+    pill.classList.add('orion-xmas-pill');
+    pill.style.setProperty('position', 'relative', 'important');
+    pill.style.setProperty('overflow', 'visible', 'important');
+
+    const footer = pill.closest('.glass-input-area, .chat-input-bar') || pill.parentElement;
+    if (footer) {
+        footer.classList.add('orion-xmas-footer');
+        footer.style.setProperty('overflow', 'visible', 'important');
+        try {
+            const padTop = parseFloat(window.getComputedStyle(footer).paddingTop || '0');
+            if (!Number.isFinite(padTop) || padTop < 12) {
+                footer.style.setProperty('padding-top', '14px', 'important');
+            }
+        } catch (_) {
+            footer.style.setProperty('padding-top', '14px', 'important');
+        }
+    }
+
+    document.querySelectorAll('#orion-composer-snow-cap, #orion-composer-frost').forEach(el => {
+        if (el.parentNode !== pill) el.remove();
+    });
+
+    if (!pill.querySelector('#orion-composer-frost')) {
+        const frost = document.createElement('div');
+        frost.id = 'orion-composer-frost';
+        frost.setAttribute('aria-hidden', 'true');
+        frost.style.cssText = 'position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:0;display:block !important;background:radial-gradient(ellipse 18% 150% at 0% 50%, rgba(210, 238, 255, 0.28) 0%, rgba(210, 238, 255, 0.08) 55%, transparent 100%), radial-gradient(ellipse 18% 150% at 100% 50%, rgba(210, 238, 255, 0.28) 0%, rgba(210, 238, 255, 0.08) 55%, transparent 100%);box-shadow:inset 0 1px 0 rgba(230, 246, 255, 0.35), inset 14px 0 22px -12px rgba(200, 235, 255, 0.25), inset -14px 0 22px -12px rgba(200, 235, 255, 0.25);';
+        pill.prepend(frost);
+    }
+
+    if (!pill.querySelector('#orion-composer-snow-cap')) {
+        const cap = document.createElement('div');
+        cap.id = 'orion-composer-snow-cap';
+        cap.setAttribute('aria-hidden', 'true');
+        cap.style.cssText = 'position:absolute;top:-9px;left:20px;right:20px;height:12px;pointer-events:none;z-index:30;display:block !important;opacity:1 !important;overflow:hidden;filter:drop-shadow(0 -1px 4px rgba(185, 228, 255, 0.5));';
+        cap.innerHTML = `<svg width="100%" height="100%" viewBox="0 0 800 16" preserveAspectRatio="none" aria-hidden="true"><path d="M0,16 L0,11 C28,3 62,4 94,10 C128,15 162,2 204,7 C244,12 280,14 320,7 C358,1 398,5 438,11 C474,16 512,2 556,6 C596,10 634,14 674,7 C712,1 756,5 800,11 L800,16 Z" fill="#c8e3f8"/><path d="M0,14 C28,5 62,5 94,10 C128,14 162,2 204,6 C244,10 280,12 320,6 C358,0 398,4 438,9 C474,14 512,1 556,5 C596,8 634,12 674,6 C712,0 756,4 800,9 L800,13 C756,9 712,6 674,11 C634,15 596,11 556,8 C512,5 474,16 438,12 C398,7 358,4 320,9 C280,14 244,13 204,9 C162,5 128,15 94,11 C62,8 28,7 0,14 Z" fill="#f0f8ff"/><path d="M14,10 C46,5 76,7 108,10 C148,3 184,6 226,9 C268,11 304,3 346,5 C388,6 420,11 462,8 C502,3 544,5 586,9 C626,11 664,3 706,5 C740,7 772,10 792,9" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round" fill="none" opacity="0.92"/></svg><span id="orion-composer-snow-shimmer" aria-hidden="true"></span>`;
+        pill.prepend(cap);
+    }
+
+    if (!pill.querySelector('.christmas-snow-puff-layer')) {
+        const puffLayer = document.createElement('div');
+        puffLayer.className = 'christmas-snow-puff-layer';
+        puffLayer.setAttribute('aria-hidden', 'true');
+        pill.prepend(puffLayer);
+    }
+
+    let microLayer = pill.querySelector('.christmas-composer-microsnow');
+    if (!window.isChristmasReducedMotion()) {
+        if (!microLayer) {
+            microLayer = document.createElement('div');
+            microLayer.className = 'christmas-composer-microsnow';
+            microLayer.setAttribute('aria-hidden', 'true');
+            const microFlakeCount = 10;
+            for (let i = 0; i < microFlakeCount; i++) {
+                const flake = document.createElement('span');
+                flake.className = 'christmas-micro-flake';
+                const size = (1.8 + (i % 3) * 0.6 + Math.random() * 0.5).toFixed(1);
+                const leftPct = (5 + (i * (90 / microFlakeCount)) + (Math.random() * 5 - 2.5)).toFixed(1);
+                const sway = ((i % 2 === 0 ? 1 : -1) * (3 + Math.random() * 6)).toFixed(1);
+                const swayEnd = (Number(sway) * 0.65).toFixed(1);
+                const dur = (3.4 + Math.random() * 2.2).toFixed(2);
+                const delay = (-Math.random() * 5.0).toFixed(2);
+                flake.style.width = `${size}px`;
+                flake.style.height = `${size}px`;
+                flake.style.left = `${leftPct}%`;
+                flake.style.setProperty('--micro-sway', `${sway}px`);
+                flake.style.setProperty('--micro-sway-end', `${swayEnd}px`);
+                flake.style.setProperty('--micro-dur', `${dur}s`);
+                flake.style.setProperty('--micro-delay', `${delay}s`);
+                microLayer.appendChild(flake);
+            }
+            pill.prepend(microLayer);
+        }
+    } else if (microLayer) {
+        microLayer.remove();
+    }
 };
 
 (function initChristmasCanvasSnowfall() {
@@ -1022,12 +1113,25 @@ window.cleanupChristmasComposerEffects = function() {
         snowCtx = null;
         snowParticles = [];
         lastFrameTs = 0;
+        if (typeof window.removeComposerChristmasSnow === 'function') {
+            window.removeComposerChristmasSnow();
+        }
     };
 
     window.startChristmasSnowfall = function() {
         if (!document.body || !document.body.classList.contains('theme-christmas')) {
             window.stopChristmasSnowfall();
             return;
+        }
+        if (typeof window.mountComposerChristmasSnow === 'function') {
+            window.mountComposerChristmasSnow();
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', () => {
+                    if (document.getElementById('christmas-snow-canvas') || document.body?.classList?.contains('theme-christmas')) {
+                        window.mountComposerChristmasSnow();
+                    }
+                }, { once: true });
+            }
         }
         let canvas = document.getElementById('christmas-snow-canvas');
         if (!canvas) {
@@ -1124,9 +1228,8 @@ window.cleanupChristmasComposerEffects = function() {
                 window.startChristmasSnowfall();
             } else if (!isXmas && (hasCanvas || snowRafId !== null)) {
                 window.stopChristmasSnowfall();
-            }
-            if (typeof window.syncChristmasComposerEffects === 'function') {
-                window.syncChristmasComposerEffects(isXmas);
+            } else if (isXmas && typeof window.mountComposerChristmasSnow === 'function') {
+                window.mountComposerChristmasSnow();
             }
         };
         const themeClassObserver = new MutationObserver(syncAllChristmasDecorations);
@@ -1140,73 +1243,14 @@ window.cleanupChristmasComposerEffects = function() {
     }
 })();
 
-window.syncChristmasComposerEffects = function(isChristmasActive = Boolean(document.body?.classList?.contains('theme-christmas'))) {
-    if (!isChristmasActive || !document.body?.classList?.contains('theme-christmas')) {
-        window.cleanupChristmasComposerEffects();
-        return;
-    }
-    const wrapper = document.getElementById('message-input-wrapper');
-    if (!wrapper) return;
-
-    const createLayer = (cls) => {
-        const el = document.createElement('div');
-        el.className = cls;
-        el.setAttribute('aria-hidden', 'true');
-        return el;
-    };
-
-    if (!wrapper.querySelector('.orion-christmas-frost')) {
-        const frost = createLayer('orion-christmas-frost');
-        frost.innerHTML = `<svg class="orion-christmas-frost-svg" viewBox="0 0 180 72" preserveAspectRatio="none" aria-hidden="true"><g stroke="rgba(225,245,255,0.44)" stroke-width="0.9" fill="none" stroke-linecap="round"><path d="M0 10 L18 18 L28 11 M18 18 L14 31 M6 42 L22 36 L34 45 M22 36 L26 54 M4 62 L19 58 L29 66"/><path d="M180 12 L162 20 L151 12 M162 20 L166 34 M174 44 L158 37 L146 46 M158 37 L154 55 M176 61 L160 57 L149 65"/></g><g fill="rgba(235,248,255,0.6)"><circle cx="9" cy="24" r="1.1"/><circle cx="30" cy="26" r="0.9"/><circle cx="12" cy="50" r="1.2"/><circle cx="35" cy="56" r="0.8"/><circle cx="171" cy="25" r="1.1"/><circle cx="150" cy="27" r="0.9"/><circle cx="168" cy="51" r="1.2"/><circle cx="145" cy="56" r="0.8"/></g></svg>`;
-        wrapper.prepend(frost);
-    }
-    if (!wrapper.querySelector('.orion-christmas-snow-cap')) {
-        const cap = createLayer('orion-christmas-snow-cap');
-        cap.innerHTML = `<svg viewBox="0 0 600 18" preserveAspectRatio="none" aria-hidden="true"><path d="M0,18 L0,13 C18,5 38,5 58,11 C80,16 104,3 134,8 C162,12 186,15 214,8 C242,2 270,5 298,12 C324,17 350,3 382,7 C412,10 438,15 466,8 C494,2 526,5 552,12 C572,16 586,9 600,12 L600,18 Z" fill="#cde5f7"/><path d="M0,16 C18,7 38,6 58,11 C80,15 104,3 134,7 C162,10 186,13 214,7 C242,1 270,4 298,10 C324,15 350,2 382,6 C412,9 438,13 466,7 C494,1 526,4 552,10 C572,14 586,8 600,11 L600,15 C584,13 568,17 548,14 C522,9 492,6 464,11 C436,16 410,13 380,9 C350,6 322,17 296,13 C268,7 240,5 212,11 C184,16 162,14 134,10 C104,6 80,16 58,12 C38,9 18,8 0,16 Z" fill="#f2f9ff"/><path d="M12,12 C34,6 52,9 72,11 C104,4 128,7 158,10 C192,12 218,4 248,5 C276,6 300,12 330,9 C358,4 388,6 418,10 C446,12 474,4 504,6 C530,8 558,12 588,10" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" fill="none" opacity="0.92"/></svg><span class="orion-christmas-snow-shimmer" aria-hidden="true"></span>`;
-        wrapper.prepend(cap);
-    }
-    if (!wrapper.querySelector('.christmas-snow-puff-layer')) {
-        wrapper.prepend(createLayer('christmas-snow-puff-layer'));
-    }
-
-    let microLayer = wrapper.querySelector('.christmas-composer-microsnow');
-    if (!window.isChristmasReducedMotion()) {
-        if (!microLayer) {
-            microLayer = createLayer('christmas-composer-microsnow');
-            const microFlakeCount = 10;
-            for (let i = 0; i < microFlakeCount; i++) {
-                const flake = document.createElement('span');
-                flake.className = 'christmas-micro-flake';
-                const size = (1.8 + (i % 3) * 0.6 + Math.random() * 0.5).toFixed(1);
-                const leftPct = (5 + (i * (90 / microFlakeCount)) + (Math.random() * 5 - 2.5)).toFixed(1);
-                const sway = ((i % 2 === 0 ? 1 : -1) * (3 + Math.random() * 6)).toFixed(1);
-                const swayEnd = (Number(sway) * 0.65).toFixed(1);
-                const dur = (3.4 + Math.random() * 2.2).toFixed(2);
-                const delay = (-Math.random() * 5.0).toFixed(2);
-                flake.style.width = `${size}px`;
-                flake.style.height = `${size}px`;
-                flake.style.left = `${leftPct}%`;
-                flake.style.setProperty('--micro-sway', `${sway}px`);
-                flake.style.setProperty('--micro-sway-end', `${swayEnd}px`);
-                flake.style.setProperty('--micro-dur', `${dur}s`);
-                flake.style.setProperty('--micro-delay', `${delay}s`);
-                microLayer.appendChild(flake);
-            }
-            wrapper.prepend(microLayer);
-        }
-    } else if (microLayer) {
-        microLayer.remove();
-    }
-};
-
 window.triggerChristmasSnowCapEntrance = function() {
-    if (!document.body?.classList?.contains('theme-christmas')) {
-        window.cleanupChristmasComposerEffects();
+    if (!document.body?.classList?.contains('theme-christmas') && !document.getElementById('christmas-snow-canvas')) {
+        window.removeComposerChristmasSnow();
         return;
     }
-    window.syncChristmasComposerEffects(true);
+    window.mountComposerChristmasSnow();
     if (window.isChristmasReducedMotion()) return;
-    const cap = document.querySelector('#message-input-wrapper .orion-christmas-snow-cap');
+    const cap = document.getElementById('orion-composer-snow-cap');
     if (!cap) return;
     cap.classList.remove('is-snow-entering');
     void cap.offsetWidth;
@@ -1214,13 +1258,13 @@ window.triggerChristmasSnowCapEntrance = function() {
 };
 
 window.triggerChristmasSendSnowPuff = function() {
-    if (!document.body?.classList?.contains('theme-christmas')) {
-        window.cleanupChristmasComposerEffects();
+    if (!document.body?.classList?.contains('theme-christmas') && !document.getElementById('christmas-snow-canvas')) {
+        window.removeComposerChristmasSnow();
         return;
     }
     if (window.isChristmasReducedMotion()) return;
-    window.syncChristmasComposerEffects(true);
-    const layer = document.querySelector('#message-input-wrapper .christmas-snow-puff-layer');
+    window.mountComposerChristmasSnow();
+    const layer = document.querySelector('.orion-xmas-pill .christmas-snow-puff-layer, #message-input-wrapper .christmas-snow-puff-layer');
     if (!layer) return;
 
     while (layer.children.length > 24) {
@@ -8634,7 +8678,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.28';
+const CURRENT_APP_VERSION = '2.0.29';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -8678,7 +8722,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.28';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.29';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -20022,9 +20066,6 @@ document.addEventListener('click', (e) => {
         const overlay = document.getElementById('theme-overlay');
         if (overlay) overlay.innerHTML = '';
 
-        if (typeof window.syncChristmasComposerEffects === 'function') {
-            window.syncChristmasComposerEffects(themeId === 'christmas');
-        }
         if (typeof window.syncChristmasSnowfall === 'function') {
             window.syncChristmasSnowfall(themeId === 'christmas');
         }
