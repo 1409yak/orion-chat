@@ -258,7 +258,9 @@ window.watchPollLive = function(chatId, msgId) {
     if (window._watchedPolls.has(watchKey)) return;
     window._watchedPolls.add(watchKey);
 
-    const pollRef = ref(db, `messages/${chatId}/${msgId}`);
+    const msgBasePath = getChatMessagesBasePath(chatId);
+    if (!msgBasePath) return;
+    const pollRef = ref(db, `${msgBasePath}/${msgId}`);
     const unsub = onValue(pollRef, (snap) => {
         if (chatId !== currentChatId) return;
         const cont = document.getElementById('messages-container');
@@ -309,6 +311,48 @@ window.isGlobalAdmin = function(userData = window.currentUserData) {
     return userData.role === 'admin' || userData.isAdmin === true || String(userData.isAdmin).toLowerCase() === 'true';
 };
 
+window.isGroupAdmin = function(groupData, targetUid, extraContext = null) {
+    if (!targetUid) return false;
+    const uid = String(targetUid);
+    const hasAdminRole = (r) => {
+        const val = typeof r === 'string' ? r.trim().toLowerCase() : '';
+        return val === 'admin' || val === 'owner';
+    };
+
+    if (groupData && typeof groupData === 'object') {
+        if (groupData.creatorId === uid || groupData.owner === uid || groupData.createdBy === uid) {
+            return true;
+        }
+        if (groupData.admins && typeof groupData.admins === 'object' && Boolean(groupData.admins[uid])) {
+            return true;
+        }
+        if (groupData.roles && typeof groupData.roles === 'object' && hasAdminRole(groupData.roles[uid])) {
+            return true;
+        }
+        const gm = groupData.members && typeof groupData.members === 'object' ? groupData.members[uid] : null;
+        if (gm && typeof gm === 'object' && (hasAdminRole(gm.role) || gm.isAdmin === true || String(gm.isAdmin).toLowerCase() === 'true')) {
+            return true;
+        }
+    }
+
+    if (extraContext && typeof extraContext === 'object') {
+        if (extraContext.creatorId === uid || extraContext.owner === uid || extraContext.createdBy === uid) {
+            return true;
+        }
+        if (extraContext.chatData && (extraContext.chatData.creatorId === uid || extraContext.chatData.owner === uid || extraContext.chatData.createdBy === uid)) {
+            return true;
+        }
+        if (hasAdminRole(extraContext.memberRole)) {
+            return true;
+        }
+        const mEntry = extraContext.memberData && typeof extraContext.memberData === 'object' ? extraContext.memberData[uid] : null;
+        if (mEntry && typeof mEntry === 'object' && (hasAdminRole(mEntry.role) || mEntry.isAdmin === true || String(mEntry.isAdmin).toLowerCase() === 'true')) {
+            return true;
+        }
+    }
+    return false;
+};
+
 const STANDARD_UPLOAD_LIMIT_BYTES = 50 * 1024 * 1024;
 const ADMIN_UPLOAD_LIMIT_BYTES = 200 * 1024 * 1024;
 const RESUMABLE_UPLOAD_THRESHOLD_BYTES = 2 * 1024 * 1024;
@@ -340,7 +384,24 @@ window.canAccessBetaRedesign = function() {
 window.isGlobalModOrAdmin = function(userData = window.currentUserData) {
     if (!userData) return false;
     if (window.isGlobalAdmin(userData)) return true;
-    return userData.role === 'mod' || userData.role === 'moderator';
+    return userData.role === 'mod' ||
+        userData.role === 'moderator' ||
+        userData.isMod === true ||
+        String(userData.isMod).toLowerCase() === 'true';
+};
+
+window.isSystemMuteEntry = function(muteEntry) {
+    if (!muteEntry || typeof muteEntry !== 'object') return false;
+    return muteEntry.isSystem === true ||
+        muteEntry.isSystemMute === true ||
+        muteEntry.type === 'system' ||
+        muteEntry.mutedBy === 'system';
+};
+
+window.isActiveMuteEntry = function(muteEntry, now = Date.now()) {
+    if (!muteEntry) return false;
+    if (muteEntry === true) return true;
+    return typeof muteEntry === 'object' && Number(muteEntry.mutedUntil) > now;
 };
 
 window.canModerateChat = function(chatId = currentChatId, chatData = currentChatData) {
@@ -350,7 +411,11 @@ window.canModerateChat = function(chatId = currentChatId, chatData = currentChat
     const data = chatData || (chatId ? allChatsStore.get(chatId) : null);
     if (!data) return false;
     if (myUid === (data.creatorId || currentChatCreatorId)) return true;
-    const myRole = currentChatMemberData?.[myUid]?.role || data?.members?.[myUid]?.role || 'member';
+    const myRole = currentChatMemberData?.[myUid]?.role ||
+        window.currentActiveGroupData?.roles?.[myUid] ||
+        window.currentActiveGroupData?.members?.[myUid]?.role ||
+        data?.members?.[myUid]?.role ||
+        'member';
     return myRole === 'admin' || myRole === 'mod' || myRole === 'moderator';
 };
 
@@ -462,7 +527,7 @@ window.markChatAsUnreadLocal = function(chatId) {
 };
 
 window.flushPendingViewedMessages = function(chatId) {
-    if (!chatId || chatId === 'channel_orion_updates') return;
+    if (!chatId || isSystemChannelId(chatId)) return;
     const myUid = (typeof auth !== 'undefined' && auth?.currentUser?.uid) || null;
     if (!myUid) return;
     const pending = pendingViewedMessagesByChat.get(chatId);
@@ -585,7 +650,7 @@ function updateCategoryBadges(allChats) {
         const isChannel = chat.isChannel === true || 
                           chat.type === 'channel' || 
                           chat.isSystem === true || 
-                          chatId === 'channel_orion_updates';
+                          isSystemChannelId(chatId);
                           
         const isGroup = !isChannel && (
             chat.isGroup === true || 
@@ -674,6 +739,7 @@ window.getOrionSvg = function(name, size = 16) {
         gem: '<path d="M6 3h12l4 6-10 13L2 9Z"></path><path d="M11 3 8 9l4 13 4-13-3-6"></path><path d="M2 9h20"></path>',
         rocket: '<path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"></path><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"></path>',
         sparkles: '<path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"></path>',
+        bug: '<path d="m8 2 1.88 1.88"></path><path d="M14.12 3.88 16 2"></path><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"></path><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"></path><path d="M12 20v-9"></path><path d="M6.53 9C4.6 8.8 3 7.1 3 5"></path><path d="M6 13H2"></path><path d="M3 21c0-2.1 1.7-3.9 3.8-4"></path><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"></path><path d="M22 13h-4"></path><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"></path>',
         zap: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>',
         megaphone: '<path d="m3 11 18-5v12L3 14v-3z"></path><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"></path>',
         pin: '<line x1="12" y1="17" x2="12" y2="22"></line><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"></path>',
@@ -797,8 +863,323 @@ window.isChristmasReducedMotion = function() {
     return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 };
 
+window.cleanupChristmasComposerEffects = function() {
+    const wrapper = document.getElementById('message-input-wrapper');
+    if (!wrapper) return;
+    wrapper.querySelectorAll('.christmas-composer-frost, .christmas-snowdrift-cap, .christmas-composer-microsnow, .christmas-snow-puff-layer').forEach(el => el.remove());
+};
+
+(function initChristmasCanvasSnowfall() {
+    let snowRafId = null;
+    let snowCanvas = null;
+    let snowCtx = null;
+    let snowParticles = [];
+    let snowWidth = 0;
+    let snowHeight = 0;
+    let snowDpr = 1;
+    let lastFrameTs = 0;
+    let resizeHandler = null;
+    let visibilityHandler = null;
+    let motionMql = null;
+    let motionListener = null;
+
+    function isReducedMotion() {
+        return Boolean(window.isChristmasReducedMotion && window.isChristmasReducedMotion());
+    }
+
+    function createSnowParticles(width, height) {
+        const area = Math.max(320 * 480, width * height);
+        const targetCount = Math.min(180, Math.max(75, Math.round(area / 12500)));
+        const list = [];
+        const palette = [
+            '255, 255, 255',
+            '236, 246, 255',
+            '214, 228, 244'
+        ];
+        for (let i = 0; i < targetCount; i++) {
+            const layerRoll = Math.random();
+            // 0 = far, 1 = mid, 2 = near
+            const depth = layerRoll < 0.45 ? 0 : (layerRoll < 0.82 ? 1 : 2);
+            const radius = depth === 0
+                ? (0.5 + Math.random() * 0.45)       // ~1.0px - 1.9px diameter
+                : (depth === 1
+                    ? (0.95 + Math.random() * 0.45)  // ~1.9px - 2.8px diameter
+                    : (1.35 + Math.random() * 0.4)); // ~2.7px - 3.5px diameter
+            const baseOpacity = depth === 0
+                ? (0.28 + Math.random() * 0.25)
+                : (depth === 1
+                    ? (0.45 + Math.random() * 0.3)
+                    : (0.62 + Math.random() * 0.32));
+            const speedY = depth === 0
+                ? (16 + Math.random() * 14)
+                : (depth === 1
+                    ? (28 + Math.random() * 20)
+                    : (42 + Math.random() * 24));
+            const driftAmp = depth === 0 ? (6 + Math.random() * 8) : (depth === 1 ? (10 + Math.random() * 12) : (14 + Math.random() * 16));
+            const driftFreq = 0.35 + Math.random() * 0.65;
+            const phase = Math.random() * Math.PI * 2;
+            const twinklePhase = Math.random() * Math.PI * 2;
+            const color = palette[Math.floor(Math.random() * palette.length)];
+            list.push({
+                x: Math.random() * width,
+                y: Math.random() * height,
+                radius,
+                baseOpacity,
+                speedY,
+                driftAmp,
+                driftFreq,
+                phase,
+                twinklePhase,
+                color,
+                depth
+            });
+        }
+        return list;
+    }
+
+    function sizeCanvas() {
+        if (!snowCanvas || !snowCtx) return;
+        snowDpr = Math.min(window.devicePixelRatio || 1, 2);
+        snowWidth = Math.max(window.innerWidth || 0, document.documentElement?.clientWidth || 0, 320);
+        snowHeight = Math.max(window.innerHeight || 0, document.documentElement?.clientHeight || 0, 320);
+        snowCanvas.width = Math.round(snowWidth * snowDpr);
+        snowCanvas.height = Math.round(snowHeight * snowDpr);
+        snowCtx.setTransform(snowDpr, 0, 0, snowDpr, 0, 0);
+        if (!snowParticles.length) {
+            snowParticles = createSnowParticles(snowWidth, snowHeight);
+        }
+    }
+
+    function drawSnowFrame(nowSec, dtSec, isStatic) {
+        if (!snowCtx || !snowCanvas) return;
+        snowCtx.clearRect(0, 0, snowWidth, snowHeight);
+        const count = snowParticles.length;
+        for (let i = 0; i < count; i++) {
+            const p = snowParticles[i];
+            if (!isStatic) {
+                p.y += p.speedY * dtSec;
+                const swayVx = Math.cos(nowSec * p.driftFreq + p.phase) * p.driftAmp * 0.45;
+                p.x += swayVx * dtSec;
+                if (p.y - p.radius > snowHeight + 6) {
+                    p.y = -p.radius - 4 - Math.random() * 16;
+                    p.x = Math.random() * snowWidth;
+                }
+                if (p.x < -12) p.x = snowWidth + 10;
+                else if (p.x > snowWidth + 12) p.x = -10;
+            }
+            const twinkle = isStatic
+                ? 0.72
+                : (0.82 + 0.18 * Math.sin(nowSec * 1.4 + p.twinklePhase));
+            const alpha = Math.min(0.95, Math.max(0.14, p.baseOpacity * twinkle * (isStatic ? 0.65 : 1)));
+            snowCtx.beginPath();
+            snowCtx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+            snowCtx.fillStyle = `rgba(${p.color}, ${alpha.toFixed(3)})`;
+            snowCtx.fill();
+        }
+    }
+
+    function tick(ts) {
+        if (!document.body?.classList?.contains('theme-christmas')) {
+            window.stopChristmasSnowfall();
+            return;
+        }
+        if (isReducedMotion()) {
+            snowRafId = null;
+            drawSnowFrame(0, 0, true);
+            return;
+        }
+        if (document.hidden) {
+            lastFrameTs = ts;
+            snowRafId = requestAnimationFrame(tick);
+            return;
+        }
+        const dtSec = lastFrameTs ? Math.min(0.05, Math.max(0.001, (ts - lastFrameTs) / 1000)) : 0.016;
+        lastFrameTs = ts;
+        drawSnowFrame(ts / 1000, dtSec, false);
+        snowRafId = requestAnimationFrame(tick);
+    }
+
+    window.stopChristmasSnowfall = function() {
+        if (snowRafId !== null) {
+            cancelAnimationFrame(snowRafId);
+            snowRafId = null;
+        }
+        if (resizeHandler) {
+            window.removeEventListener('resize', resizeHandler);
+            resizeHandler = null;
+        }
+        if (visibilityHandler) {
+            document.removeEventListener('visibilitychange', visibilityHandler);
+            visibilityHandler = null;
+        }
+        if (motionMql && motionListener) {
+            if (typeof motionMql.removeEventListener === 'function') {
+                motionMql.removeEventListener('change', motionListener);
+            } else if (typeof motionMql.removeListener === 'function') {
+                motionMql.removeListener(motionListener);
+            }
+            motionMql = null;
+            motionListener = null;
+        }
+        const existing = document.getElementById('christmas-snow-canvas');
+        if (existing) existing.remove();
+        snowCanvas = null;
+        snowCtx = null;
+        snowParticles = [];
+        lastFrameTs = 0;
+    };
+
+    window.startChristmasSnowfall = function() {
+        if (!document.body || !document.body.classList.contains('theme-christmas')) {
+            window.stopChristmasSnowfall();
+            return;
+        }
+        let canvas = document.getElementById('christmas-snow-canvas');
+        if (!canvas) {
+            canvas = document.createElement('canvas');
+            canvas.id = 'christmas-snow-canvas';
+            canvas.setAttribute('aria-hidden', 'true');
+            document.body.appendChild(canvas);
+        }
+        snowCanvas = canvas;
+        snowCtx = canvas.getContext('2d');
+        if (!snowCtx) return;
+
+        sizeCanvas();
+        if (!snowParticles.length) {
+            snowParticles = createSnowParticles(snowWidth, snowHeight);
+        }
+
+        if (!resizeHandler) {
+            resizeHandler = () => {
+                if (!document.body?.classList?.contains('theme-christmas')) return;
+                const prevW = snowWidth || 1;
+                const prevH = snowHeight || 1;
+                sizeCanvas();
+                const scaleX = snowWidth / prevW;
+                const scaleY = snowHeight / prevH;
+                snowParticles.forEach(p => {
+                    p.x = Math.max(0, Math.min(snowWidth, p.x * scaleX));
+                    p.y = Math.max(0, Math.min(snowHeight, p.y * scaleY));
+                });
+                if (isReducedMotion()) {
+                    drawSnowFrame(0, 0, true);
+                }
+            };
+            window.addEventListener('resize', resizeHandler);
+        }
+
+        if (!visibilityHandler) {
+            visibilityHandler = () => {
+                if (!document.hidden) lastFrameTs = performance.now();
+            };
+            document.addEventListener('visibilitychange', visibilityHandler);
+        }
+
+        if (!motionMql && window.matchMedia) {
+            motionMql = window.matchMedia('(prefers-reduced-motion: reduce)');
+            motionListener = () => {
+                if (!document.body?.classList?.contains('theme-christmas')) return;
+                if (snowRafId !== null) {
+                    cancelAnimationFrame(snowRafId);
+                    snowRafId = null;
+                }
+                if (isReducedMotion()) {
+                    drawSnowFrame(0, 0, true);
+                } else {
+                    lastFrameTs = 0;
+                    snowRafId = requestAnimationFrame(tick);
+                }
+            };
+            if (typeof motionMql.addEventListener === 'function') {
+                motionMql.addEventListener('change', motionListener);
+            } else if (typeof motionMql.addListener === 'function') {
+                motionMql.addListener(motionListener);
+            }
+        }
+
+        if (isReducedMotion()) {
+            if (snowRafId !== null) {
+                cancelAnimationFrame(snowRafId);
+                snowRafId = null;
+            }
+            drawSnowFrame(0, 0, true);
+        } else if (snowRafId === null) {
+            lastFrameTs = 0;
+            snowRafId = requestAnimationFrame(tick);
+        }
+    };
+
+    window.syncChristmasSnowfall = function(isChristmasActive = Boolean(document.body?.classList?.contains('theme-christmas'))) {
+        if (isChristmasActive && document.body?.classList?.contains('theme-christmas')) {
+            window.startChristmasSnowfall();
+        } else {
+            window.stopChristmasSnowfall();
+        }
+    };
+})();
+
+window.syncChristmasComposerEffects = function(isChristmasActive = Boolean(document.body?.classList?.contains('theme-christmas'))) {
+    if (!isChristmasActive || !document.body?.classList?.contains('theme-christmas')) {
+        window.cleanupChristmasComposerEffects();
+        return;
+    }
+    const wrapper = document.getElementById('message-input-wrapper');
+    if (!wrapper) return;
+
+    const createLayer = (cls) => {
+        const el = document.createElement('div');
+        el.className = cls;
+        el.setAttribute('aria-hidden', 'true');
+        return el;
+    };
+
+    if (!wrapper.querySelector('.christmas-composer-frost')) {
+        wrapper.prepend(createLayer('christmas-composer-frost'));
+    }
+    if (!wrapper.querySelector('.christmas-snowdrift-cap')) {
+        wrapper.prepend(createLayer('christmas-snowdrift-cap'));
+    }
+    if (!wrapper.querySelector('.christmas-snow-puff-layer')) {
+        wrapper.prepend(createLayer('christmas-snow-puff-layer'));
+    }
+
+    let microLayer = wrapper.querySelector('.christmas-composer-microsnow');
+    if (!window.isChristmasReducedMotion()) {
+        if (!microLayer) {
+            microLayer = createLayer('christmas-composer-microsnow');
+            const microFlakeCount = 10;
+            for (let i = 0; i < microFlakeCount; i++) {
+                const flake = document.createElement('span');
+                flake.className = 'christmas-micro-flake';
+                const size = (1.8 + (i % 3) * 0.6 + Math.random() * 0.5).toFixed(1);
+                const leftPct = (5 + (i * (90 / microFlakeCount)) + (Math.random() * 5 - 2.5)).toFixed(1);
+                const sway = ((i % 2 === 0 ? 1 : -1) * (3 + Math.random() * 6)).toFixed(1);
+                const swayEnd = (Number(sway) * 0.65).toFixed(1);
+                const dur = (3.4 + Math.random() * 2.2).toFixed(2);
+                const delay = (-Math.random() * 5.0).toFixed(2);
+                flake.style.width = `${size}px`;
+                flake.style.height = `${size}px`;
+                flake.style.left = `${leftPct}%`;
+                flake.style.setProperty('--micro-sway', `${sway}px`);
+                flake.style.setProperty('--micro-sway-end', `${swayEnd}px`);
+                flake.style.setProperty('--micro-dur', `${dur}s`);
+                flake.style.setProperty('--micro-delay', `${delay}s`);
+                microLayer.appendChild(flake);
+            }
+            wrapper.prepend(microLayer);
+        }
+    } else if (microLayer) {
+        microLayer.remove();
+    }
+};
+
 window.triggerChristmasSnowCapEntrance = function() {
-    if (!document.body?.classList?.contains('theme-christmas')) return;
+    if (!document.body?.classList?.contains('theme-christmas')) {
+        window.cleanupChristmasComposerEffects();
+        return;
+    }
+    window.syncChristmasComposerEffects(true);
     if (window.isChristmasReducedMotion()) return;
     const cap = document.querySelector('#message-input-wrapper .christmas-snowdrift-cap');
     if (!cap) return;
@@ -808,8 +1189,12 @@ window.triggerChristmasSnowCapEntrance = function() {
 };
 
 window.triggerChristmasSendSnowPuff = function() {
-    if (!document.body?.classList?.contains('theme-christmas')) return;
+    if (!document.body?.classList?.contains('theme-christmas')) {
+        window.cleanupChristmasComposerEffects();
+        return;
+    }
     if (window.isChristmasReducedMotion()) return;
+    window.syncChristmasComposerEffects(true);
     const layer = document.querySelector('#message-input-wrapper .christmas-snow-puff-layer');
     if (!layer) return;
 
@@ -817,15 +1202,16 @@ window.triggerChristmasSendSnowPuff = function() {
         layer.firstElementChild?.remove();
     }
 
-    const flakeCount = 8;
+    const flakeCount = 10;
     for (let i = 0; i < flakeCount; i++) {
         const flake = document.createElement('span');
         flake.className = 'christmas-puff-flake';
-        const size = (3.5 + Math.random() * 3.0).toFixed(1);
-        const rightOffset = (14 + Math.random() * 76).toFixed(1);
-        const driftX = (-24 + Math.random() * 48).toFixed(1);
-        const driftY = (-16 - Math.random() * 24).toFixed(1);
-        const rot = (-160 + Math.random() * 320).toFixed(0);
+        const size = (3.0 + Math.random() * 3.5).toFixed(1);
+        const rightOffset = (12 + Math.random() * 88).toFixed(1);
+        const driftX = (-26 + Math.random() * 52).toFixed(1);
+        const driftY = (-18 - Math.random() * 24).toFixed(1);
+        const rot = (-180 + Math.random() * 360).toFixed(0);
+        const dur = Math.round(660 + Math.random() * 240);
         const delay = Math.round(Math.random() * 110);
 
         flake.style.width = `${size}px`;
@@ -834,13 +1220,14 @@ window.triggerChristmasSendSnowPuff = function() {
         flake.style.setProperty('--puff-x', `${driftX}px`);
         flake.style.setProperty('--puff-y', `${driftY}px`);
         flake.style.setProperty('--puff-rot', `${rot}deg`);
+        flake.style.setProperty('--puff-dur', `${dur}ms`);
         flake.style.setProperty('--puff-delay', `${delay}ms`);
 
         const cleanup = () => {
             if (flake.parentNode) flake.remove();
         };
         flake.addEventListener('animationend', cleanup, { once: true });
-        setTimeout(cleanup, 850);
+        setTimeout(cleanup, dur + delay + 140);
         layer.appendChild(flake);
     }
 };
@@ -1258,7 +1645,7 @@ function notifyIncomingMessage({ chatId, title, body, fallbackText }) {
     }
 
     const targetChatData = incomingChatId ? (allChatsStore.get(incomingChatId) || (incomingChatId === currentChatId ? currentChatData : null)) : null;
-    const isDm = incomingChatId ? (targetChatData ? !(targetChatData.isGroup || targetChatData.isChannel || targetChatData.type === 'channel' || incomingChatId === 'channel_orion_updates') : (incomingChatId !== 'channel_orion_updates')) : false;
+    const isDm = incomingChatId ? (targetChatData ? !(targetChatData.isGroup || targetChatData.isChannel || targetChatData.type === 'channel' || isSystemChannelId(incomingChatId)) : !isSystemChannelId(incomingChatId)) : false;
     if (isDm && notificationPrefs.dmNotifications === 'none') {
         return;
     }
@@ -1384,6 +1771,14 @@ let activeLobbyPlayerRef = null;
 let gameStartedLocally = false;
 let canSkipPrize = false;
 let prizeTimeout = null;
+let flagsRoundTimerId = null;
+let flagsNextRoundTimeoutId = null;
+let flagsStealSkipDelayTimeoutId = null;
+let flagsIsRoundLocked = false;
+let flagsIsChestLocked = false;
+let flagsCurrentRoundId = 0;
+let flagsLastRenderedFinishedGameId = null;
+let flagsTimeoutFinishSubmitted = false;
 let availableFlags = [];
 let lobbyGameUnsub = null;
 let wordleGameUnsub = null;
@@ -1705,6 +2100,12 @@ async function setupGameLobby(gameType = 'flags', existingGameId = null) {
         flagsGameUnsub();
         flagsGameUnsub = null;
     }
+    if (typeof clearFlagsGameTimers === 'function') clearFlagsGameTimers();
+    flagsIsRoundLocked = false;
+    flagsIsChestLocked = false;
+    flagsCurrentRoundId++;
+    flagsLastRenderedFinishedGameId = null;
+    flagsTimeoutFinishSubmitted = false;
     if (activeLobbyPlayerRef) {
         try { await onDisconnect(activeLobbyPlayerRef).cancel(); } catch (_) {}
         activeLobbyPlayerRef = null;
@@ -1893,12 +2294,12 @@ async function setupGameLobby(gameType = 'flags', existingGameId = null) {
                 gameStartedLocally = true;
                 activeGameId = gameId;
                 activeGameChatId = chatId;
-                try { await onDisconnect(playerRef).cancel(); } catch (_) {}
-                if (activeLobbyPlayerRef === playerRef) activeLobbyPlayerRef = null;
                 if (lobbyGameUnsub) {
                     lobbyGameUnsub();
                     lobbyGameUnsub = null;
                 }
+                try { await onDisconnect(playerRef).cancel(); } catch (_) {}
+                if (activeLobbyPlayerRef === playerRef) activeLobbyPlayerRef = null;
                 const resolvedType = normalizeGameTypeKey(data.type || data.gameType || effectiveType);
                 if (resolvedType === 'wordle') {
                     closeAnimatedModal(document.getElementById('flag-game-lobby-modal'));
@@ -2030,9 +2431,7 @@ window.confirmCloseActiveGame = function(isActiveGame, onConfirmClose) {
     }
 };
 
-function performCloseFlagsGame() {
-    const ui = document.getElementById('flags-game-ui'); // Match your exact ID
-    if (ui) ui.style.display = 'none';
+function clearFlagsGameTimers() {
     if (window.flagsGameInterval) {
         clearInterval(window.flagsGameInterval);
         window.flagsGameInterval = null;
@@ -2041,10 +2440,75 @@ function performCloseFlagsGame() {
         clearInterval(gameTimerInterval);
         gameTimerInterval = null;
     }
+    if (flagsRoundTimerId) {
+        clearInterval(flagsRoundTimerId);
+        flagsRoundTimerId = null;
+    }
+    if (flagsNextRoundTimeoutId) {
+        clearTimeout(flagsNextRoundTimeoutId);
+        flagsNextRoundTimeoutId = null;
+    }
+    if (prizeTimeout) {
+        clearTimeout(prizeTimeout);
+        prizeTimeout = null;
+    }
+    if (flagsStealSkipDelayTimeoutId) {
+        clearTimeout(flagsStealSkipDelayTimeoutId);
+        flagsStealSkipDelayTimeoutId = null;
+    }
+    canSkipPrize = false;
+    flagsIsChestLocked = false;
+    const wrongOverlay = document.getElementById('wrong-notification');
+    if (wrongOverlay) wrongOverlay.style.display = 'none';
+}
+
+function shuffleFlagsArray(items) {
+    const arr = Array.isArray(items) ? [...items] : [];
+    for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+}
+
+function getValidatedCountriesList() {
+    return COUNTRIES_LIST.filter(item => item && typeof item.n === 'string' && item.n.trim() && typeof item.c === 'string' && /^[a-z]{2}$/i.test(item.c.trim()));
+}
+
+function refillFlagDeck(lastCountryCode = null) {
+    const valid = getValidatedCountriesList();
+    const shuffled = shuffleFlagsArray(valid);
+    if (lastCountryCode && shuffled.length > 1) {
+        const topCode = shuffled[shuffled.length - 1]?.c?.toLowerCase();
+        if (topCode === String(lastCountryCode).toLowerCase()) {
+            const swapIdx = Math.floor(Math.random() * (shuffled.length - 1));
+            [shuffled[shuffled.length - 1], shuffled[swapIdx]] = [shuffled[swapIdx], shuffled[shuffled.length - 1]];
+        }
+    }
+    availableFlags = shuffled;
+}
+
+function performCloseFlagsGame() {
+    const ui = document.getElementById('flags-game-ui'); // Match your exact ID
+    if (ui) ui.style.display = 'none';
+    clearFlagsGameTimers();
     if (flagsGameUnsub) {
         flagsGameUnsub();
         flagsGameUnsub = null;
     }
+    if (typeof clearFlagsGameTimers === 'function') clearFlagsGameTimers();
+    flagsIsRoundLocked = false;
+    flagsIsChestLocked = false;
+    flagsCurrentRoundId++;
+    flagsLastRenderedFinishedGameId = null;
+    flagsTimeoutFinishSubmitted = false;
+    flagsCurrentRoundId++;
+    flagsIsRoundLocked = false;
+    flagsIsChestLocked = false;
+    flagsLastRenderedFinishedGameId = null;
+    flagsTimeoutFinishSubmitted = false;
+    currentFlagTarget = null;
+    availableFlags = [];
     gameStartedLocally = false;
     activeFlagGameStatus = null;
     const screen = document.getElementById('flag-game-screen');
@@ -2106,11 +2570,36 @@ function startLocalGameUI(gameData, gameId = activeGameId, chatId = activeGameCh
         console.error('[Game] startLocalGameUI missing chatId or gameId:', { chatId, gameId });
         return;
     }
+    clearFlagsGameTimers();
+    if (flagsGameUnsub) {
+        flagsGameUnsub();
+        flagsGameUnsub = null;
+    }
+    if (typeof clearFlagsGameTimers === 'function') clearFlagsGameTimers();
+    flagsIsRoundLocked = false;
+    flagsIsChestLocked = false;
+    flagsCurrentRoundId++;
+    flagsLastRenderedFinishedGameId = null;
+    flagsTimeoutFinishSubmitted = false;
+    flagsIsRoundLocked = false;
+    flagsIsChestLocked = false;
+    flagsCurrentRoundId = 0;
+    flagsLastRenderedFinishedGameId = null;
+    flagsTimeoutFinishSubmitted = false;
+    currentFlagTarget = null;
+    gameStartedLocally = true;
+
     activeGameId = gameId;
     activeGameChatId = chatId;
     closeAnimatedModal(document.getElementById('flag-game-lobby-modal'));
     const flagScreen = document.getElementById('flag-game-screen');
-    if (flagScreen) flagScreen.style.display = 'flex';
+    if (flagScreen) {
+        if (typeof openAnimatedModal === 'function') {
+            openAnimatedModal(flagScreen);
+        } else {
+            flagScreen.style.display = 'flex';
+        }
+    }
     
     // Unlock input pointer events when a game starts
     const flagsUi = document.getElementById('flags-game-ui');
@@ -2136,36 +2625,45 @@ function startLocalGameUI(gameData, gameId = activeGameId, chatId = activeGameCh
     }
     const scoreDisplay = document.getElementById('flags-score-display');
     if (scoreDisplay) scoreDisplay.innerText = '$0';
-    
-    availableFlags = [...COUNTRIES_LIST]; // Refresh flag pool for session
+
+    resetChestsContainerUI();
+    refillFlagDeck(); // Fisher-Yates shuffle for session
     nextFlagRound();
-    
-    if (window.flagsGameInterval) clearInterval(window.flagsGameInterval);
-    if (gameTimerInterval) clearInterval(gameTimerInterval);
 
     let activeEndTime = (gameData && gameData.endTime) ? gameData.endTime : (Date.now() + 300000);
 
-    // Strict Timer Interval
-    window.flagsGameInterval = setInterval(async () => {
+    const updateTimerDisplay = async () => {
         const timeLeft = Math.max(0, Math.floor((activeEndTime - Date.now()) / 1000));
         const timerEl = document.getElementById('flags-timer');
         if (timerEl) timerEl.innerText = `${timeLeft}s`;
 
-        if (timeLeft <= 0 && gameData.status !== 'finished') {
-            // First client to hit 0 tells Firebase the game is strictly over
+        if (timeLeft <= 0 && gameData.status !== 'finished' && !flagsTimeoutFinishSubmitted) {
+            flagsTimeoutFinishSubmitted = true;
             clearInterval(window.flagsGameInterval);
-            await update(ref(db, `games/${chatId}/${gameId}`), { status: 'finished' });
+            window.flagsGameInterval = null;
+            gameTimerInterval = null;
+            flagsRoundTimerId = null;
+            try {
+                await runTransaction(ref(db, `games/${chatId}/${gameId}`), (curr) => {
+                    if (!curr || curr.status === 'finished') return curr;
+                    curr.status = 'finished';
+                    curr.finishedAt = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+                    return curr;
+                });
+            } catch (_) {
+                await update(ref(db, `games/${chatId}/${gameId}`), { status: 'finished' }).catch(() => {});
+            }
             if (gameData && gameData.inviteMsgId) {
-                update(ref(db, `messages/${chatId}/${gameData.inviteMsgId}`), { expired: true });
+                update(ref(db, `messages/${chatId}/${gameData.inviteMsgId}`), { expired: true }).catch(() => {});
             }
         }
-    }, 1000);
-    gameTimerInterval = window.flagsGameInterval;
+    };
+    updateTimerDisplay();
 
-    if (flagsGameUnsub) {
-        flagsGameUnsub();
-        flagsGameUnsub = null;
-    }
+    // Strict Timer Interval
+    window.flagsGameInterval = setInterval(updateTimerDisplay, 1000);
+    gameTimerInterval = window.flagsGameInterval;
+    flagsRoundTimerId = window.flagsGameInterval;
 
     let previousScore = undefined;
     const gameRef = ref(db, `games/${chatId}/${gameId}`);
@@ -2176,13 +2674,22 @@ function startLocalGameUI(gameData, gameId = activeGameId, chatId = activeGameCh
 
         // Add a strict status check at the top of your onValue listener
         if (currentData.status === 'finished') {
-            if (window.flagsGameInterval) clearInterval(window.flagsGameInterval);
-            if (gameTimerInterval) clearInterval(gameTimerInterval);
+            clearFlagsGameTimers();
+            if (flagsGameUnsub) {
+                const unsub = flagsGameUnsub;
+                flagsGameUnsub = null;
+                unsub();
+            }
+            flagsIsRoundLocked = true;
+            activeFlagGameStatus = 'finished';
+            gameStartedLocally = false;
             const flagsUi = document.getElementById('flags-game-ui');
             if (flagsUi) flagsUi.style.pointerEvents = 'none'; // Lock inputs instantly
-            gameStartedLocally = false;
-            openMatchPodiumView(gameId, chatId, currentData);
-            schedulePodiumCleanup(gameId, chatId);
+            if (flagsLastRenderedFinishedGameId !== gameId) {
+                flagsLastRenderedFinishedGameId = gameId;
+                openMatchPodiumView(gameId, chatId, currentData);
+                schedulePodiumCleanup(gameId, chatId);
+            }
             return; // Halt further game logic
         }
 
@@ -4460,57 +4967,182 @@ window.submitSpyFinalGuess = async function() {
     }
 };
 
-function nextFlagRound() {
-    if (availableFlags.length === 0) {
-        availableFlags = [...COUNTRIES_LIST];
-    }
-    const randomIndex = Math.floor(Math.random() * availableFlags.length);
-    const target = availableFlags.splice(randomIndex, 1)[0];
+function resetChestsContainerUI() {
+    const chestsContainer = document.getElementById('chests-container');
+    if (!chestsContainer) return;
+    const giftSvg = window.getOrionSvg('gift', 32);
+    chestsContainer.innerHTML = `
+        <div class="chest-box" data-chest-idx="0">${giftSvg}</div>
+        <div class="chest-box" data-chest-idx="1">${giftSvg}</div>
+        <div class="chest-box" data-chest-idx="2">${giftSvg}</div>
+    `;
+    chestsContainer.onclick = (e) => {
+        const box = e.target && e.target.closest ? e.target.closest('.chest-box') : null;
+        if (!box) return;
+        const idx = Number(box.dataset.chestIdx || 0);
+        window.pickChest(idx, e);
+    };
+    if (window.twemoji) twemoji.parse(chestsContainer);
+}
 
-    currentFlagTarget = target;
-    document.getElementById('flag-display').src = `https://flagcdn.com/w320/${target.c}.png`;
-    
-    const optionsArea = document.getElementById('flag-options');
-    optionsArea.innerHTML = '';
-    
-    const options = [target.n];
-    while(options.length < 4) {
-        const random = COUNTRIES_LIST[Math.floor(Math.random() * COUNTRIES_LIST.length)].n;
-        if (!options.includes(random)) options.push(random);
+function nextFlagRound() {
+    if (!gameStartedLocally || activeFlagGameStatus === 'finished') return;
+
+    if (flagsNextRoundTimeoutId) {
+        clearTimeout(flagsNextRoundTimeoutId);
+        flagsNextRoundTimeoutId = null;
     }
-    options.sort(() => Math.random() - 0.5);
+    if (prizeTimeout) {
+        clearTimeout(prizeTimeout);
+        prizeTimeout = null;
+    }
+    if (flagsStealSkipDelayTimeoutId) {
+        clearTimeout(flagsStealSkipDelayTimeoutId);
+        flagsStealSkipDelayTimeoutId = null;
+    }
+    canSkipPrize = false;
+    flagsIsChestLocked = false;
+
+    const wrongOverlay = document.getElementById('wrong-notification');
+    if (wrongOverlay) wrongOverlay.style.display = 'none';
+
+    const prevCode = currentFlagTarget?.c || null;
+    if (!Array.isArray(availableFlags) || availableFlags.length === 0) {
+        refillFlagDeck(prevCode);
+    }
+    const target = availableFlags.pop();
+    if (!target) return;
+
+    const roundId = ++flagsCurrentRoundId;
+    flagsIsRoundLocked = false;
+    currentFlagTarget = target;
+
+    const questionArea = document.getElementById('question-area');
+    const chestArea = document.getElementById('chest-area');
+    if (chestArea) chestArea.style.display = 'none';
+    if (questionArea) questionArea.style.display = 'block';
+
+    const oldFallback = document.getElementById('flag-image-fallback');
+    if (oldFallback) oldFallback.remove();
+
+    const flagImg = document.getElementById('flag-display');
+    if (flagImg) {
+        const primaryUrl = `https://flagcdn.com/w320/${target.c.toLowerCase()}.png`;
+        const backupUrl = `https://flagsapi.com/${target.c.toUpperCase()}/flat/64.png`;
+        let triedBackup = false;
+
+        flagImg.style.display = '';
+        flagImg.alt = 'Country flag';
+        flagImg.onload = () => {
+            if (roundId !== flagsCurrentRoundId) return;
+            const fb = document.getElementById('flag-image-fallback');
+            if (fb) fb.remove();
+            flagImg.style.display = '';
+        };
+        flagImg.onerror = () => {
+            if (roundId !== flagsCurrentRoundId) return;
+            if (!triedBackup) {
+                triedBackup = true;
+                flagImg.src = backupUrl;
+                return;
+            }
+            flagImg.style.display = 'none';
+            if (questionArea && !document.getElementById('flag-image-fallback')) {
+                const fb = document.createElement('div');
+                fb.id = 'flag-image-fallback';
+                fb.style.cssText = 'display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; height:180px; margin-bottom:30px; padding:16px; border-radius:12px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12);';
+                fb.innerHTML = `<span class="orion-ui-icon" style="opacity:0.8;">${window.getOrionSvg('flag', 36)}</span><span style="font-size:13px; opacity:0.8;">Flag image unavailable (${escapeHTML(target.c.toUpperCase())})</span>`;
+                const retryBtn = document.createElement('button');
+                retryBtn.type = 'button';
+                retryBtn.className = 'glass-btn-secondary';
+                retryBtn.style.cssText = 'padding:5px 12px; font-size:12px;';
+                retryBtn.textContent = 'Retry Image';
+                retryBtn.onclick = (ev) => {
+                    ev.stopPropagation();
+                    if (roundId !== flagsCurrentRoundId) return;
+                    triedBackup = false;
+                    fb.remove();
+                    flagImg.style.display = '';
+                    flagImg.src = `${primaryUrl}?r=${Date.now()}`;
+                };
+                fb.appendChild(retryBtn);
+                questionArea.insertBefore(fb, flagImg.nextSibling);
+            }
+        };
+        flagImg.src = primaryUrl;
+    }
+
+    const optionsArea = document.getElementById('flag-options');
+    if (!optionsArea) return;
+    optionsArea.innerHTML = '';
+
+    const validPool = getValidatedCountriesList();
+    const distractorCandidates = shuffleFlagsArray(validPool.filter(item => item.n !== target.n));
+    const options = shuffleFlagsArray([
+        target.n,
+        ...distractorCandidates.slice(0, 3).map(item => item.n)
+    ]);
 
     options.forEach(opt => {
         const btn = document.createElement('button');
+        btn.type = 'button';
         btn.className = 'game-option-btn';
         btn.innerText = opt;
-        btn.onclick = () => {
-            if (opt === target.n) {
-                document.getElementById('question-area').style.display = 'none';
-                document.getElementById('chest-area').style.display = 'block';
-                document.getElementById('chests-container').style.display = 'grid';
-                document.getElementById('prize-display').style.display = 'none';
-            } else {
-                // Fail State: Show Wrong Overlay
-                const wrongOverlay = document.getElementById('wrong-notification');
-                wrongOverlay.style.display = 'flex';
-                setTimeout(() => {
-                    wrongOverlay.style.display = 'none';
-                    nextFlagRound();
-                }, 2000);
-            }
-        };
+        btn.dataset.optionValue = opt;
         optionsArea.appendChild(btn);
     });
+
+    optionsArea.onclick = (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('.game-option-btn') : null;
+        if (!btn) return;
+        if (flagsIsRoundLocked || roundId !== flagsCurrentRoundId || !gameStartedLocally || activeFlagGameStatus === 'finished') {
+            return;
+        }
+        flagsIsRoundLocked = true;
+        optionsArea.querySelectorAll('.game-option-btn').forEach(b => { b.disabled = true; });
+
+        const chosen = btn.dataset.optionValue ?? btn.innerText;
+        if (chosen === target.n) {
+            resetChestsContainerUI();
+            if (questionArea) questionArea.style.display = 'none';
+            if (chestArea) chestArea.style.display = 'block';
+            const chestsContainer = document.getElementById('chests-container');
+            if (chestsContainer) chestsContainer.style.display = 'grid';
+            const prizeDisplay = document.getElementById('prize-display');
+            if (prizeDisplay) prizeDisplay.style.display = 'none';
+        } else {
+            if (wrongOverlay) wrongOverlay.style.display = 'flex';
+            if (flagsNextRoundTimeoutId) clearTimeout(flagsNextRoundTimeoutId);
+            flagsNextRoundTimeoutId = setTimeout(() => {
+                flagsNextRoundTimeoutId = null;
+                if (wrongOverlay) wrongOverlay.style.display = 'none';
+                if (roundId !== flagsCurrentRoundId || !gameStartedLocally || activeFlagGameStatus === 'finished') {
+                    return;
+                }
+                nextFlagRound();
+            }, 2000);
+        }
+    };
 }
 
 window.pickChest = async (idx, event) => {
     if (event) event.stopPropagation();
+    if (!gameStartedLocally || activeFlagGameStatus === 'finished') return;
     if (canSkipPrize) {
-        clearTimeout(prizeTimeout);
+        if (prizeTimeout) {
+            clearTimeout(prizeTimeout);
+            prizeTimeout = null;
+        }
+        if (flagsStealSkipDelayTimeoutId) {
+            clearTimeout(flagsStealSkipDelayTimeoutId);
+            flagsStealSkipDelayTimeoutId = null;
+        }
         finishChestRound();
         return;
     }
+    if (flagsIsChestLocked) return;
+    flagsIsChestLocked = true;
+    const roundAtPick = flagsCurrentRoundId;
 
     const outcomes = [
         "+10%", "+25%", "+50%", "2x", "3x", 
@@ -4522,13 +5154,17 @@ window.pickChest = async (idx, event) => {
     const rawResult = outcomes[Math.floor(Math.random() * outcomes.length)];
     const prizeDisplay = document.getElementById('prize-display');
     const chestsContainer = document.getElementById('chests-container');
-    const myUid = auth.currentUser.uid;
-    const myName = document.getElementById('current-user-name').innerText;
+    const myUid = auth.currentUser?.uid;
+    const myName = document.getElementById('current-user-name')?.innerText || 'Player';
     const chatId = activeGameChatId || currentChatId;
     const gameId = activeGameId;
-    if (!chatId || !gameId) return;
+    if (!chatId || !gameId || !myUid) {
+        flagsIsChestLocked = false;
+        return;
+    }
 
     const playerSnap = await get(ref(db, `games/${chatId}/${gameId}/players/${myUid}`));
+    if (roundAtPick !== flagsCurrentRoundId || !gameStartedLocally || activeFlagGameStatus === 'finished') return;
     const currentGold = playerSnap.val()?.gold || 0;
     
     let goldChange = 0;
@@ -4542,12 +5178,20 @@ window.pickChest = async (idx, event) => {
         const stealPercentStr = rawResult.includes("10") ? "10%" : "25%";
         
         const playersSnap = await get(ref(db, `games/${chatId}/${gameId}/players`));
+        if (roundAtPick !== flagsCurrentRoundId || !gameStartedLocally || activeFlagGameStatus === 'finished') return;
         const allPlayers = playersSnap.val() || {};
         const opponents = Object.keys(allPlayers).filter(uid => String(uid) !== String(myUid));
         
         if (opponents.length > 0) {
             // Pause automatic transitions to let user pick a victim
-            clearTimeout(prizeTimeout);
+            if (prizeTimeout) {
+                clearTimeout(prizeTimeout);
+                prizeTimeout = null;
+            }
+            if (flagsStealSkipDelayTimeoutId) {
+                clearTimeout(flagsStealSkipDelayTimeoutId);
+                flagsStealSkipDelayTimeoutId = null;
+            }
             canSkipPrize = false;
 
             chestsContainer.innerHTML = ''; // Clear chest emojis to show victim buttons
@@ -4555,8 +5199,10 @@ window.pickChest = async (idx, event) => {
             prizeDisplay.style.display = 'block';
             prizeDisplay.innerText = "CHOOSE A VICTIM";
 
+            let victimPicked = false;
             for (const uid of opponents) {
                 const btn = document.createElement('button');
+                btn.type = 'button';
                 btn.className = 'game-option-btn';
                 const victimName = getPlayerDisplayName(allPlayers[uid]);
                 btn.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('user', 15)}</span><span>${escapeHTML(victimName)}</span>`;
@@ -4566,6 +5212,12 @@ window.pickChest = async (idx, event) => {
                 btn.style.gap = '6px';
                 btn.onclick = async (e) => {
                     e.stopPropagation();
+                    if (victimPicked || roundAtPick !== flagsCurrentRoundId || !gameStartedLocally || activeFlagGameStatus === 'finished') {
+                        return;
+                    }
+                    victimPicked = true;
+                    chestsContainer.querySelectorAll('.game-option-btn').forEach(b => { b.disabled = true; });
+
                     const victimGold = allPlayers[uid].gold || 0;
                     const amountToSteal = Math.floor(victimGold * stealPercent);
                     const victimUid = uid;
@@ -4584,15 +5236,25 @@ window.pickChest = async (idx, event) => {
                     updates[`games/${chatId}/${gameId}/stats/lostToRobbers/${victimUid}`] = increment(stealAmount);
 
                     await update(ref(db), updates);
+                    if (roundAtPick !== flagsCurrentRoundId || !gameStartedLocally || activeFlagGameStatus === 'finished') return;
                     
                     chestsContainer.style.display = 'none';
                     prizeDisplay.innerText = `Stole ${stealPercentStr} from ${victimName}!`;
                     prizeDisplay.className = 'prize-display win';
                     
                     // Resume timing now that victim is selected
-                    setTimeout(() => { canSkipPrize = true; }, 1000);
+                    flagsStealSkipDelayTimeoutId = setTimeout(() => {
+                        flagsStealSkipDelayTimeoutId = null;
+                        if (roundAtPick === flagsCurrentRoundId && gameStartedLocally && activeFlagGameStatus !== 'finished') {
+                            canSkipPrize = true;
+                        }
+                    }, 1000);
+                    if (prizeTimeout) clearTimeout(prizeTimeout);
                     prizeTimeout = setTimeout(() => {
-                        finishChestRound();
+                        prizeTimeout = null;
+                        if (roundAtPick === flagsCurrentRoundId && gameStartedLocally && activeFlagGameStatus !== 'finished') {
+                            finishChestRound();
+                        }
                     }, 3000);
                 };
                 chestsContainer.appendChild(btn);
@@ -4630,38 +5292,50 @@ window.pickChest = async (idx, event) => {
             updates[`games/${chatId}/${gameId}/stats/earned/${auth.currentUser.uid}`] = increment(rewardAmount);
         }
         await update(ref(db), updates);
+        if (roundAtPick !== flagsCurrentRoundId || !gameStartedLocally || activeFlagGameStatus === 'finished') return;
     }
     
     // Timing logic
     canSkipPrize = true; // Allow immediate skip after result is shown
     
+    if (prizeTimeout) clearTimeout(prizeTimeout);
     prizeTimeout = setTimeout(() => {
-        finishChestRound();
+        prizeTimeout = null;
+        if (roundAtPick === flagsCurrentRoundId && gameStartedLocally && activeFlagGameStatus !== 'finished') {
+            finishChestRound();
+        }
     }, 3000); // Auto-next after 3s
 };
 
 function finishChestRound() {
+    if (prizeTimeout) {
+        clearTimeout(prizeTimeout);
+        prizeTimeout = null;
+    }
+    if (flagsStealSkipDelayTimeoutId) {
+        clearTimeout(flagsStealSkipDelayTimeoutId);
+        flagsStealSkipDelayTimeoutId = null;
+    }
     canSkipPrize = false;
-    document.getElementById('chest-area').style.display = 'none';
-    document.getElementById('question-area').style.display = 'block';
-    // Reset chest buttons for next round
-    const giftSvg = window.getOrionSvg('gift', 32);
-    document.getElementById('chests-container').innerHTML = `
-        <div class="chest-box" onclick="pickChest(0, event)">${giftSvg}</div>
-        <div class="chest-box" onclick="pickChest(1, event)">${giftSvg}</div>
-        <div class="chest-box" onclick="pickChest(2, event)">${giftSvg}</div>
-    `;
-    if (window.twemoji) twemoji.parse(document.getElementById('chests-container'));
+    flagsIsChestLocked = false;
+    if (!gameStartedLocally || activeFlagGameStatus === 'finished') return;
+    const chestArea = document.getElementById('chest-area');
+    const questionArea = document.getElementById('question-area');
+    if (chestArea) chestArea.style.display = 'none';
+    if (questionArea) questionArea.style.display = 'block';
+    resetChestsContainerUI();
     nextFlagRound();
 }
 
 // Click anywhere on the game screen to skip if allowed
-document.getElementById('flag-game-screen').onclick = () => {
-    if (canSkipPrize) {
-        clearTimeout(prizeTimeout);
-        finishChestRound();
-    }
-};
+const flagGameScreenEl = document.getElementById('flag-game-screen');
+if (flagGameScreenEl) {
+    flagGameScreenEl.onclick = () => {
+        if (canSkipPrize && gameStartedLocally && activeFlagGameStatus !== 'finished') {
+            finishChestRound();
+        }
+    };
+}
 
 // Game State
 let gameTimerInterval = null;
@@ -4941,6 +5615,267 @@ function sanitizeMojibakeEmoji(str) {
 
 const COUNTDOWN_TOKEN_REGEX = /\[countdown:(\d{4}-\d{2}-\d{2})(?:\s+(\d{2}:\d{2}))?(?:\|([^\r\n\]]{0,40}))?\]/g;
 
+window.orionUsersDirectoryCache = window.orionUsersDirectoryCache || new Map();
+
+function formatOrionUserHandle(userData, fallbackName = '') {
+    const raw = (userData && (userData.username || userData.handle || userData.displayName || userData.name))
+        || (userData && userData.email ? String(userData.email).split('@')[0] : '')
+        || fallbackName
+        || '';
+    const cleaned = String(raw).trim().replace(/^@+/, '').replace(/\s+/g, '');
+    return cleaned ? `@${cleaned}` : '';
+}
+
+window.cacheOrionUserProfile = function(uid, userData) {
+    if (!uid || !userData || typeof userData !== 'object') return;
+    const displayName = getDisplayName(userData);
+    const username = String(userData.username || userData.displayName || displayName || '').trim();
+    const handle = formatOrionUserHandle(userData, displayName);
+    const avatar = userData.profilePic ? window.toDisplayableDriveImageUrl(userData.profilePic) : '';
+    window.orionUsersDirectoryCache.set(String(uid), {
+        uid: String(uid),
+        displayName,
+        username,
+        handle,
+        avatar
+    });
+};
+
+function parseQuoteCommand(rawText) {
+    if (typeof rawText !== 'string') return null;
+    const trimmed = rawText.trim();
+    const cmdMatch = trimmed.match(/^\/quote(?:\s+([\s\S]*))?$/i);
+    if (!cmdMatch) return null;
+
+    const body = (cmdMatch[1] || '').trim();
+    if (!body) return { invalidEmpty: true, emptyBody: true };
+
+    // Natural quoted attribution: /quote "Quote text" - Author
+    const naturalMatch = body.match(/^["\u201C]([\s\S]*?)["\u201D]\s*[-\u2013\u2014]\s*(.+)$/);
+    if (naturalMatch) {
+        const quoteText = naturalMatch[1].trim();
+        const author = naturalMatch[2].trim();
+        if (!quoteText) return { invalidEmpty: true };
+        return { text: quoteText, author };
+    }
+
+    // Pipe attribution: /quote Quote text | Author
+    const pipeIdx = body.lastIndexOf('|');
+    if (pipeIdx !== -1) {
+        const quoteText = body.slice(0, pipeIdx).trim();
+        const author = body.slice(pipeIdx + 1).trim();
+        if (!quoteText) return { invalidEmpty: true };
+        return { text: quoteText, author };
+    }
+
+    return { text: body, author: '' };
+}
+window.parseQuoteCommand = parseQuoteCommand;
+
+function buildQuoteInitials(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return '';
+    const parts = clean.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+        return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return clean.slice(0, 2).toUpperCase();
+}
+
+function findCachedUserByAuthorQuery(authorQuery) {
+    const raw = String(authorQuery || '').trim();
+    if (!raw) return null;
+    const needle = raw.toLowerCase();
+    const needleNoAt = needle.replace(/^@+/, '');
+
+    // Check currentUserData first
+    if (auth.currentUser?.uid && window.currentUserData) {
+        window.cacheOrionUserProfile(auth.currentUser.uid, window.currentUserData);
+    }
+
+    for (const entry of window.orionUsersDirectoryCache.values()) {
+        const dn = (entry.displayName || '').toLowerCase();
+        const un = (entry.username || '').toLowerCase();
+        const hd = (entry.handle || '').toLowerCase();
+        const hdNoAt = hd.replace(/^@+/, '');
+        if (
+            dn === needle || dn === needleNoAt ||
+            un === needle || un === needleNoAt ||
+            hd === needle || hdNoAt === needleNoAt
+        ) {
+            return entry;
+        }
+    }
+
+    // Check current chat member maps if not yet in directory cache
+    if (currentChatMemberNames && currentChatMemberNames.size > 0) {
+        for (const [uid, name] of currentChatMemberNames.entries()) {
+            const cleanName = String(name || '').trim().toLowerCase();
+            if (cleanName && (cleanName === needle || cleanName === needleNoAt)) {
+                const cached = window.orionUsersDirectoryCache.get(String(uid));
+                if (cached) return cached;
+                const pic = currentChatMemberPics?.get(uid) || '';
+                return {
+                    uid: String(uid),
+                    displayName: name,
+                    username: name,
+                    handle: formatOrionUserHandle(null, name),
+                    avatar: pic ? window.toDisplayableDriveImageUrl(pic) : ''
+                };
+            }
+        }
+    }
+    return null;
+}
+
+async function resolveQuotePayload({ rawText, replyMsg = null, senderUid = '', senderName = 'User' }) {
+    const parsed = parseQuoteCommand(rawText);
+    if (!parsed) return null;
+
+    const myUid = senderUid || auth.currentUser?.uid || '';
+    if (myUid && window.currentUserData) {
+        window.cacheOrionUserProfile(myUid, window.currentUserData);
+    }
+    const senderEntry = myUid ? window.orionUsersDirectoryCache.get(String(myUid)) : null;
+    const senderDisplayName = senderEntry?.displayName || senderName || getDisplayName(window.currentUserData || {}) || 'User';
+    const senderHandle = senderEntry?.handle || formatOrionUserHandle(window.currentUserData, senderDisplayName);
+    const senderAvatar = senderEntry?.avatar || (window.currentUserData?.profilePic ? window.toDisplayableDriveImageUrl(window.currentUserData.profilePic) : '') || (myUid && currentChatMemberPics?.get(myUid) ? window.toDisplayableDriveImageUrl(currentChatMemberPics.get(myUid)) : '');
+
+    let quoteText = '';
+    if (parsed.emptyBody) {
+        if (!replyMsg || !replyMsg.text) {
+            return { invalidEmpty: true };
+        }
+        const replyTxt = String(replyMsg.text).trim();
+        if (!replyTxt || replyTxt.startsWith('data:image/')) {
+            return { invalidEmpty: true };
+        }
+        // If replying to an existing /quote message, extract its inner quote text
+        const innerQuote = parseQuoteCommand(replyTxt);
+        quoteText = (innerQuote && !innerQuote.invalidEmpty && innerQuote.text) ? innerQuote.text : replyTxt;
+    } else if (parsed.invalidEmpty) {
+        return { invalidEmpty: true };
+    } else {
+        quoteText = parsed.text;
+    }
+
+    let quoteAuthorName = '';
+    let quoteAuthorHandle = '';
+    let quoteAuthorAvatar = '';
+
+    if (parsed.author) {
+        let matched = findCachedUserByAuthorQuery(parsed.author);
+        if (!matched) {
+            try {
+                const usersSnap = await get(ref(db, 'users'));
+                const usersObj = usersSnap.val() || {};
+                Object.entries(usersObj).forEach(([uId, uVal]) => {
+                    window.cacheOrionUserProfile(uId, uVal);
+                });
+                matched = findCachedUserByAuthorQuery(parsed.author);
+            } catch (_) {}
+        }
+        if (matched) {
+            quoteAuthorName = matched.displayName || parsed.author;
+            quoteAuthorHandle = matched.handle || '';
+            quoteAuthorAvatar = matched.avatar || '';
+        } else {
+            quoteAuthorName = parsed.author;
+            quoteAuthorHandle = '';
+            quoteAuthorAvatar = '';
+        }
+    } else if (replyMsg) {
+        const rUid = replyMsg.senderId ? String(replyMsg.senderId) : '';
+        let rEntry = rUid ? window.orionUsersDirectoryCache.get(rUid) : null;
+        if (!rEntry && rUid) {
+            try {
+                const rSnap = await get(ref(db, `users/${rUid}`));
+                if (rSnap.exists()) {
+                    window.cacheOrionUserProfile(rUid, rSnap.val());
+                    rEntry = window.orionUsersDirectoryCache.get(rUid);
+                }
+            } catch (_) {}
+        }
+        if (!rEntry && replyMsg.name) {
+            rEntry = findCachedUserByAuthorQuery(replyMsg.name);
+        }
+        quoteAuthorName = rEntry?.displayName || replyMsg.name || 'User';
+        quoteAuthorHandle = rEntry?.handle || formatOrionUserHandle(null, quoteAuthorName);
+        quoteAuthorAvatar = rEntry?.avatar || (rUid && currentChatMemberPics?.get(rUid) ? window.toDisplayableDriveImageUrl(currentChatMemberPics.get(rUid)) : '');
+    } else {
+        quoteAuthorName = senderDisplayName;
+        quoteAuthorHandle = senderHandle;
+        quoteAuthorAvatar = senderAvatar;
+    }
+
+    return {
+        quoteText,
+        quoteAuthorName,
+        quoteAuthorHandle,
+        quoteAuthorAvatar,
+        normalizedCommandText: `/quote ${quoteText}${quoteAuthorName ? ` | ${quoteAuthorName}` : ''}`
+    };
+}
+
+function buildQuoteCardHtml(quoteInput, fallbackContext = null) {
+    if (!quoteInput) return '';
+    let quoteText = '';
+    let authorName = '';
+    let authorHandle = '';
+    let authorAvatar = '';
+
+    if (quoteInput.quoteText) {
+        quoteText = String(quoteInput.quoteText);
+        authorName = String(quoteInput.quoteAuthorName || '');
+        authorHandle = String(quoteInput.quoteAuthorHandle || '');
+        authorAvatar = String(quoteInput.quoteAuthorAvatar || '');
+    } else if (!quoteInput.invalidEmpty && quoteInput.text) {
+        quoteText = String(quoteInput.text);
+        const authorQuery = quoteInput.author ? String(quoteInput.author) : '';
+        if (authorQuery) {
+            const matched = findCachedUserByAuthorQuery(authorQuery);
+            if (matched) {
+                authorName = matched.displayName || authorQuery;
+                authorHandle = matched.handle || '';
+                authorAvatar = matched.avatar || '';
+            } else {
+                authorName = authorQuery;
+            }
+        } else if (fallbackContext) {
+            const fbUid = fallbackContext.senderUid ? String(fallbackContext.senderUid) : '';
+            const fbEntry = fbUid ? window.orionUsersDirectoryCache.get(fbUid) : null;
+            authorName = fbEntry?.displayName || fallbackContext.senderName || '';
+            authorHandle = fbEntry?.handle || formatOrionUserHandle(null, authorName);
+            authorAvatar = fbEntry?.avatar || (fbUid && currentChatMemberPics?.get(fbUid) ? window.toDisplayableDriveImageUrl(currentChatMemberPics.get(fbUid)) : '');
+        }
+    } else {
+        return '';
+    }
+
+    const safeQuote = escapeHTML(quoteText);
+    const len = quoteText.length;
+    const lenClass = len > 160 ? 'is-len-xl' : (len > 95 ? 'is-len-lg' : (len > 48 ? 'is-len-md' : ''));
+    const safeAuthor = authorName ? escapeHTML(authorName) : '';
+    const safeHandle = authorHandle ? escapeHTML(authorHandle.startsWith('@') ? authorHandle : `@${authorHandle}`) : '';
+    const resolvedAvatar = authorAvatar ? window.toDisplayableDriveImageUrl(authorAvatar) : '';
+    const initials = escapeHTML(buildQuoteInitials(authorName || 'Orion'));
+    const fallbackIcon = typeof window.getOrionSvg === 'function' ? window.getOrionSvg('user', 42) : '';
+    const fallbackInner = initials ? initials : fallbackIcon;
+
+    const avatarMediaHtml = resolvedAvatar
+        ? `<img src="${escapeHTML(resolvedAvatar)}" class="orion-quote-avatar-img" alt="${safeAuthor || 'Quoted author'}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this, '${escapeHTML(authorAvatar)}'); if(this.dataset.driveFallbackTried==='1'){ this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex'; }"><div class="orion-quote-avatar-fallback" style="display:none;">${fallbackInner}</div>`
+        : `<div class="orion-quote-avatar-fallback">${fallbackInner}</div>`;
+
+    const authorHtml = safeAuthor
+        ? `<div class="orion-quote-author">- ${safeAuthor}</div>`
+        : '';
+    const handleHtml = safeHandle
+        ? `<div class="orion-quote-handle">${safeHandle}</div>`
+        : '';
+
+    return `<div class="orion-quote-card"><div class="orion-quote-avatar-pane" aria-hidden="true">${avatarMediaHtml}<div class="orion-quote-avatar-mask"></div></div><div class="orion-quote-body"><div class="orion-quote-text ${lenClass}">${safeQuote}</div>${authorHtml}${handleHtml}</div><div class="orion-quote-watermark" aria-hidden="true">Orion Quote</div></div>`;
+}
+
 function parseCountdownToken(dateStr, timeStr, rawTitle) {
     if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
     const [y, m, d] = dateStr.split('-').map(Number);
@@ -5047,7 +5982,12 @@ function buildCountdownCardHtml(parsed) {
 
 function formatChatPreviewText(rawText) {
     if (!rawText) return '';
-    return String(rawText).replace(COUNTDOWN_TOKEN_REGEX, (match, dateStr, timeStr, rawTitle) => {
+    const textStr = String(rawText);
+    const parsedQuote = parseQuoteCommand(textStr);
+    if (parsedQuote && !parsedQuote.invalidEmpty) {
+        return `\u201C${parsedQuote.text.replace(/\s+/g, ' ').trim()}\u201D`;
+    }
+    return textStr.replace(COUNTDOWN_TOKEN_REGEX, (match, dateStr, timeStr, rawTitle) => {
         const parsed = parseCountdownToken(dateStr, timeStr, rawTitle);
         if (!parsed) return match;
         return parsed.title ? `Countdown: ${parsed.title}` : 'Countdown';
@@ -5185,6 +6125,19 @@ function linkifyAndEmbed(rawText) {
     let text = sanitizeMojibakeEmoji(safeRaw);
     if (text && text.startsWith('data:image/')) {
         return { html: "", youtubeId: null, tiktokId: null, tiktokShort: false, instagramId: null, imageUrls: [text], joinChatIds: [] };
+    }
+
+    const parsedQuote = parseQuoteCommand(text);
+    if (parsedQuote && !parsedQuote.invalidEmpty) {
+        return {
+            html: buildQuoteCardHtml(parsedQuote),
+            youtubeId: null,
+            tiktokId: null,
+            tiktokShort: false,
+            instagramId: null,
+            imageUrls: [],
+            joinChatIds: []
+        };
     }
 
     const countdownCards = [];
@@ -5568,11 +6521,11 @@ async function editMessage(messageId, currentText) {
     input.setSelectionRange(currentText.length, currentText.length);
 }
 
-async function replyToMessage(messageId, text, senderName) {
+async function replyToMessage(messageId, text, senderName, senderId = null) {
     if (!currentChatId) return;
 
     exitEditMode(); // Can't edit and reply at once
-    currentReplyMessage = { id: messageId, text, name: senderName };
+    currentReplyMessage = { id: messageId, text, name: senderName, ...(senderId ? { senderId } : {}) };
 
     const previewBar = document.getElementById('reply-preview-bar');
     const previewText = document.getElementById('reply-preview-text');
@@ -5622,7 +6575,9 @@ async function deleteMessage(messageId) {
     const confirmed = await showConfirm("Delete Message", "Are you sure you want to delete this message?");
     if (confirmed) {
         try {
-            await remove(ref(db, `messages/${currentChatId}/${messageId}`));
+            const msgBasePath = getChatMessagesBasePath(currentChatId);
+            if (!msgBasePath) return;
+            await remove(ref(db, `${msgBasePath}/${messageId}`));
         } catch (err) {
             console.error("Error deleting message:", err);
             
@@ -5731,6 +6686,127 @@ async function ensureOrionUpdatesChannel(myUid) {
     }
 }
 window.ensureOrionUpdatesChannel = ensureOrionUpdatesChannel;
+
+const BUG_REPORTS_CHANNEL_ID = 'channel_bug_reports';
+const BUG_REPORT_COOLDOWN_MS = 60000;
+const BUG_REPORT_MAX_CHARS = 1500;
+const lastBugReportSentAtByUid = new Map();
+
+function isSystemChannelId(chatId) {
+    return chatId === 'channel_orion_updates' || chatId === BUG_REPORTS_CHANNEL_ID;
+}
+window.isSystemChannelId = isSystemChannelId;
+
+const activeBugReportPreviewListeners = new Map();
+
+function getChatMessagesBasePath(chatId, uid = auth.currentUser?.uid) {
+    if (!chatId) return null;
+    if (chatId === BUG_REPORTS_CHANNEL_ID) {
+        return uid ? `bugReports/${uid}` : null;
+    }
+    return `messages/${chatId}`;
+}
+window.getChatMessagesBasePath = getChatMessagesBasePath;
+
+function getBugReportPlatformLabel() {
+    if (window.Capacitor?.isNativePlatform?.()) {
+        return window.Capacitor.getPlatform?.() || 'mobile';
+    }
+    return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'mobile-web' : 'web';
+}
+
+function getRemainingBugReportCooldownSeconds(uid) {
+    if (!uid) return 0;
+    let lastAt = lastBugReportSentAtByUid.get(uid) || 0;
+    try {
+        const stored = Number(localStorage.getItem(`orion_last_bug_report_${uid}`) || 0);
+        if (Number.isFinite(stored) && stored > lastAt) lastAt = stored;
+    } catch (_) {}
+    const elapsed = Date.now() - lastAt;
+    if (elapsed >= BUG_REPORT_COOLDOWN_MS) return 0;
+    return Math.ceil((BUG_REPORT_COOLDOWN_MS - elapsed) / 1000);
+}
+
+function markBugReportSentNow(uid) {
+    if (!uid) return;
+    const now = Date.now();
+    lastBugReportSentAtByUid.set(uid, now);
+    try {
+        localStorage.setItem(`orion_last_bug_report_${uid}`, String(now));
+    } catch (_) {}
+}
+
+function dispatchBugReportToAppsScript({ username, message }) {
+    const cleanMessage = String(message || '').trim().slice(0, BUG_REPORT_MAX_CHARS);
+    if (!cleanMessage) return;
+    fetch(APPS_SCRIPT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+            action: 'logBugReport',
+            username: username || 'User',
+            appVersion: CURRENT_APP_VERSION,
+            platform: getBugReportPlatformLabel(),
+            message: cleanMessage
+        })
+    }).catch(err => console.warn('[BugReports] Background Apps Script log failed:', err));
+}
+
+async function ensureBugReportsChannel(myUid) {
+    if (!myUid) return;
+    const channelId = BUG_REPORTS_CHANNEL_ID;
+    const subtitle = "Private bug reports — only you and The Admin can see your messages here.";
+    const genericPreview = "🔒 Private bug reports — only you and The Admin can see your messages here.";
+    try {
+        const chatRef = ref(db, `chats/${channelId}`);
+        const chatSnap = await get(chatRef);
+        if (!chatSnap.exists()) {
+            await set(chatRef, {
+                id: channelId,
+                name: "Bug Reports",
+                title: "Bug Reports",
+                type: "channel",
+                isGroup: true,
+                isChannel: true,
+                isSystem: true,
+                readOnly: false,
+                creatorId: "system",
+                description: subtitle,
+                last_message: genericPreview,
+                timestamp: serverTimestamp()
+            }).catch(() => {});
+        } else {
+            const existing = chatSnap.val() || {};
+            if (existing.description !== subtitle || existing.title !== "Bug Reports" || existing.last_message !== genericPreview) {
+                await update(chatRef, {
+                    title: "Bug Reports",
+                    name: "Bug Reports",
+                    description: subtitle,
+                    last_message: genericPreview,
+                    readOnly: false
+                }).catch(() => {});
+            }
+        }
+        await set(ref(db, `user_chats/${myUid}/${channelId}`), true).catch(() => {});
+
+        const userBugBasePath = getChatMessagesBasePath(channelId, myUid);
+        const msgQuery = query(ref(db, userBugBasePath), limitToLast(1));
+        const msgSnap = await get(msgQuery);
+        if (!msgSnap.exists() || msgSnap.size === 0) {
+            const welcomeKey = push(ref(db, userBugBasePath)).key;
+            await set(ref(db, `${userBugBasePath}/${welcomeKey}`), {
+                sender_id: "system",
+                sender_name: "Orion System",
+                text: `🐞 Welcome to #bug-reports! ${subtitle}`,
+                timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now(),
+                createdAt: Date.now()
+            }).catch(() => {});
+        }
+    } catch (err) {
+        console.warn("[Bug Reports] Error subscribing to channel:", err);
+    }
+}
+window.ensureBugReportsChannel = ensureBugReportsChannel;
 
 // --- Message Pinning with Role-Based Access ---
 function canCurrentUserPin(chatData = currentChatData) {
@@ -5885,8 +6961,9 @@ async function unpinMessage(msgId) {
         showNotification("Message unpinned", "info");
 
         // Post-unpin deletion check (if older than 5 days)
-        const msgRef = ref(db, `messages/${currentChatId}/${msgId}`);
-        const snap = await get(msgRef);
+        const unpinBasePath = getChatMessagesBasePath(currentChatId);
+        const msgRef = unpinBasePath ? ref(db, `${unpinBasePath}/${msgId}`) : null;
+        const snap = msgRef ? await get(msgRef) : { exists: () => false };
         if (snap.exists()) {
             const msgData = snap.val();
             const msgCreatedAt = msgData?.createdAt || msgData?.timestamp;
@@ -5943,8 +7020,10 @@ async function jumpToPinnedMessage(pinMsgId) {
     }
 
     const expectedChatId = currentChatId;
+    const expectedBasePath = getChatMessagesBasePath(expectedChatId);
+    if (!expectedBasePath) return;
     try {
-        const snap = await get(ref(db, `messages/${expectedChatId}/${pinMsgId}`));
+        const snap = await get(ref(db, `${expectedBasePath}/${pinMsgId}`));
         if (currentChatId !== expectedChatId) return;
         if (!snap.exists()) {
             if (pinnedEntry) {
@@ -5964,7 +7043,7 @@ async function jumpToPinnedMessage(pinMsgId) {
         try {
             const rangeSnap = await get(
                 query(
-                    ref(db, `messages/${expectedChatId}`),
+                    ref(db, expectedBasePath),
                     orderByChild('timestamp'),
                     startAt(pinTs),
                     limitToFirst(80)
@@ -6224,7 +7303,9 @@ function updatePinnedMessageBanner(chatData, expectedChatId = currentChatId) {
             return;
         }
 
-        get(ref(db, `messages/${expectedChatId}/${pinItem.msgId}`)).then((snap) => {
+        const pinBasePath = getChatMessagesBasePath(expectedChatId);
+        if (!pinBasePath) return;
+        get(ref(db, `${pinBasePath}/${pinItem.msgId}`)).then((snap) => {
             if (fetchToken !== activePinnedBannerFetchToken || currentChatId !== expectedChatId) return;
             const activeMsgId = currentPinnedCycleIndex >= 0 ? activePinnedList[currentPinnedCycleIndex]?.msgId : null;
 
@@ -6295,10 +7376,17 @@ function attachTouchQuickActionsToggle(bubble, wrap) {
     bubble.addEventListener('click', (e) => {
         if (!window.matchMedia || !window.matchMedia('(hover: none), (pointer: coarse)').matches) return;
         if (suppressSwipeClick) return;
-        if (e.target.closest('a, button, input, select, textarea, .chat-embedded-image, .image-embed-wrapper, .reply-quote, .reaction-tag, .reaction-pill, .reaction-emoji, .expand-reactions-btn, .msg-reactions-bar, .msg-quick-actions, .poll-option')) return;
+        if (e.target.closest('a, button, input, select, textarea, .chat-embedded-image, .image-embed-wrapper, .reply-quote, .reaction-tag, .reaction-pill, .msg-quick-actions, .poll-option')) return;
         const wasOpen = wrap.classList.contains('msg-actions-open');
         window.closeTouchMessageActions(wasOpen ? null : wrap);
         wrap.classList.toggle('msg-actions-open', !wasOpen);
+    });
+    bubble.addEventListener('contextmenu', (e) => {
+        if (!window.matchMedia || !window.matchMedia('(hover: none), (pointer: coarse)').matches) return;
+        if (e.target.closest('a, button, input, select, textarea, .chat-embedded-image, .image-embed-wrapper, .poll-option')) return;
+        e.preventDefault();
+        window.closeTouchMessageActions(wrap);
+        wrap.classList.add('msg-actions-open');
     });
 }
 
@@ -6318,7 +7406,7 @@ document.addEventListener('touchstart', (e) => {
 
     // Do not swipe system messages or when touching interactive controls
     if (msgBubble.closest('.system-msg')) return;
-    if (e.target.closest('button, a, input, select, textarea, .msg-quick-actions, .msg-reactions-bar, .reaction-emoji, .expand-reactions-btn, .image-embed-wrapper, .chat-embedded-image')) return;
+    if (e.target.closest('button, a, input, select, textarea, .msg-quick-actions, .image-embed-wrapper, .chat-embedded-image')) return;
 
     activeSwipeMessage = msgBubble;
     swipeStartX = e.touches[0].clientX;
@@ -6370,15 +7458,16 @@ document.addEventListener('touchend', (e) => {
             }
 
             if (activeSwipeMessage._replyData) {
-                const { messageId, text, senderName } = activeSwipeMessage._replyData;
-                replyToMessage(messageId, text, senderName);
+                const { messageId, text, senderName, senderId } = activeSwipeMessage._replyData;
+                replyToMessage(messageId, text, senderName, senderId || null);
             } else {
                 const wrap = activeSwipeMessage.closest('.msg-wrapper');
                 const msgId = activeSwipeMessage.dataset.messageId || wrap?.id?.replace(/^msg-/, '');
                 const sName = activeSwipeMessage.dataset.senderName || wrap?.querySelector('.msg-author')?.innerText || 'User';
+                const sId = wrap?.dataset?.senderId || null;
                 const txt = activeSwipeMessage.dataset.text || activeSwipeMessage.querySelector('.msg-content')?.innerText || '';
                 if (msgId) {
-                    replyToMessage(msgId, txt, sName);
+                    replyToMessage(msgId, txt, sName, sId);
                 }
             }
         } else if (isSwipingRight) {
@@ -6412,12 +7501,32 @@ window.addEventListener('click', (e) => {
 
 // Reusable function to apply mute
 async function applyMute(chatId, targetUid, durationMinutes, reason, currentMemberData) {
-    // Check if target user is a global admin
-    const userSnap = await get(ref(db, `users/${targetUid}`));
+    // Check if target user is a global admin or group admin
+    const [userSnap, chatSnap] = await Promise.all([
+        get(ref(db, `users/${targetUid}`)),
+        chatId ? get(ref(db, `chats/${chatId}`)).catch(() => null) : Promise.resolve(null)
+    ]);
     const userData = userSnap.val() || {};
     if (userData.role === 'admin' || userData.isAdmin === true || String(userData.isAdmin).toLowerCase() === "true") {
         console.log(`[applyMute] User ${targetUid} is a global admin and immune to muting.`);
-        return;
+        return false;
+    }
+
+    const chatData = chatSnap?.val() || (chatId === currentChatId ? currentChatData : null);
+    const groupId = chatData?.groupId || chatId;
+    let groupData = (groupId && groupId === (currentChatData?.groupId || currentChatId)) ? window.currentActiveGroupData : null;
+    if (groupId && !groupData) {
+        try {
+            const gSnap = await get(ref(db, `groups/${groupId}`));
+            groupData = gSnap.val() || null;
+        } catch (_) {}
+    }
+    if (window.isGroupAdmin(groupData, targetUid, { chatData, memberData: currentMemberData || currentChatMemberData })) {
+        console.log(`[applyMute] User ${targetUid} is a group admin and immune to muting.`);
+        if (typeof showNotification === 'function') {
+            showNotification("Group admins cannot be muted.", "error");
+        }
+        return false;
     }
 
     const mutedUntil = Date.now() + (durationMinutes * 60 * 1000);
@@ -6426,7 +7535,11 @@ async function applyMute(chatId, targetUid, durationMinutes, reason, currentMemb
     updates[`/members/${chatId}/${targetUid}`] = {
         role: currentMemberData?.[targetUid]?.role || 'member', // Preserve existing role
         mutedUntil,
-        muteReason: reason
+        muteReason: reason,
+        mutedBy: 'system',
+        isSystem: true,
+        isSystemMute: true,
+        type: 'system'
     };
 
     const userName = getDisplayName(userData);
@@ -7064,7 +8177,7 @@ async function openStickerPackPreview(stickerId, explicitPackId = null, fallback
                     tile.dataset.stickerId = s.id;
                     tile.innerHTML = `<img class="stk-lazy-img" src="${escapeHTML(thumbSrc)}" alt="Sticker" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.classList.add('is-loaded');this.parentElement&&this.parentElement.classList.add('is-loaded')" onerror="window.handleDriveImgError(this, '${escapeHTML(s.url)}', 220)">`;
                     tile.onclick = () => {
-                        if (currentChatId && currentChatId !== 'channel_orion_updates') {
+                        if (currentChatId && !isSystemChannelId(currentChatId)) {
                             currentStickerPickerMessageId = s.id;
                             currentStickerPickerPackId = pack.id;
                             currentStickerPickerUrl = s.url;
@@ -7239,7 +8352,9 @@ async function toggleReaction(messageId, emoji) {
     if (!currentChatId || !auth.currentUser || !emoji) return;
     const myUid = auth.currentUser.uid;
     const safeKey = String(emoji).replace(/[.#$\[\]/]/g, '_');
-    const reactionRef = ref(db, `messages/${currentChatId}/${messageId}/reactions/${safeKey}/${myUid}`);
+    const msgBasePath = getChatMessagesBasePath(currentChatId, myUid);
+    if (!msgBasePath) return;
+    const reactionRef = ref(db, `${msgBasePath}/${messageId}/reactions/${safeKey}/${myUid}`);
     
     try {
         const snap = await get(reactionRef);
@@ -7394,7 +8509,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.19';
+const CURRENT_APP_VERSION = '2.0.25';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -7438,7 +8553,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.19';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.25';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -8069,6 +9184,10 @@ async function dismissKeyboard() {
 
 function openAnimatedModal(modalEl) {
     if (!modalEl) return;
+    if (modalEl._animatedCloseTimer) {
+        clearTimeout(modalEl._animatedCloseTimer);
+        modalEl._animatedCloseTimer = null;
+    }
     dismissKeyboard();
     modalEl.classList.remove('modal-closing');
     modalEl.style.display = 'flex';
@@ -8082,10 +9201,15 @@ function closeAnimatedModal(modalEl, onClosed) {
     if (modalEl.id === 'admin-panel-modal' && typeof detachAdminRequestsListener === 'function') {
         detachAdminRequestsListener();
     }
+    if (modalEl._animatedCloseTimer) {
+        clearTimeout(modalEl._animatedCloseTimer);
+        modalEl._animatedCloseTimer = null;
+    }
     dismissKeyboard();
     modalEl.classList.remove('modal-visible');
     modalEl.classList.add('modal-closing');
-    setTimeout(() => {
+    modalEl._animatedCloseTimer = setTimeout(() => {
+        modalEl._animatedCloseTimer = null;
         modalEl.style.display = 'none';
         modalEl.classList.remove('modal-closing');
         if (typeof onClosed === 'function') onClosed();
@@ -8274,6 +9398,29 @@ function maybeFinishBootHydration() {
     }
 }
 
+let systemMuteUnsub = null;
+window.currentSystemMuteData = null;
+
+function watchMySystemMute(uid) {
+    if (typeof systemMuteUnsub === 'function') {
+        systemMuteUnsub();
+        systemMuteUnsub = null;
+    }
+    if (!uid) {
+        window.currentSystemMuteData = null;
+        return;
+    }
+    systemMuteUnsub = onValue(ref(db, `systemMutes/${uid}`), (snap) => {
+        const val = snap.val();
+        window.currentSystemMuteData = (val && window.isActiveMuteEntry(val)) ? val : null;
+        if (typeof window.updateGroupMuteUI === 'function' && currentChatData) {
+            window.updateGroupMuteUI(window.currentActiveGroupData || null, currentChatData);
+        } else if (typeof checkMuteStatus === 'function' && currentChatId) {
+            checkMuteStatus();
+        }
+    });
+}
+
 onAuthStateChanged(auth, (user) => {
     if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
         window.Capacitor.Plugins.CapacitorUpdater.notifyAppReady();
@@ -8287,11 +9434,19 @@ onAuthStateChanged(auth, (user) => {
 
         initApp(user.uid);
         fetchMyProfile(user.uid);
+        watchMySystemMute(user.uid);
         setupPresence(user.uid);
         setupNotifications(user.uid);
         handleUrlJoin(); // Check for join link on auth
         handleChatUrlParam(); // NEW: Check for chat link from notification click
+        if (typeof window.initNewYear2027Watcher === 'function') {
+            window.initNewYear2027Watcher();
+        }
     } else {
+        if (typeof window.stopNewYear2027Watcher === 'function') {
+            window.stopNewYear2027Watcher();
+        }
+        watchMySystemMute(null);
         window.clearChatCleanups();
         if (window._skeletonTimer) { clearTimeout(window._skeletonTimer); window._skeletonTimer = null; }
         if (typeof stickerPacksUnsub === 'function') { stickerPacksUnsub(); stickerPacksUnsub = null; }
@@ -8812,6 +9967,7 @@ function fetchMyProfile(uid) {
             return;
         }
         window.currentUserData = { ...data, username: getDisplayName(data) };
+        window.cacheOrionUserProfile(uid, data);
 
         // Ensure email is in the database record if it's missing (helps others see the correct nickname)
         if (!data.email && auth.currentUser.email) {
@@ -9162,6 +10318,7 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
     const userData = snap.val();
 
     if (!userData) return;
+    window.cacheOrionUserProfile(targetUid, userData);
 
     const viewUserAvatarLg = document.getElementById('view-user-avatar-lg');
     if (userData.profilePic) {
@@ -9312,16 +10469,47 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
     actions.innerHTML = '';
 
     if (targetUid !== myUid) {
-        const myData = currentChatMemberData?.[myUid];
-        const amICreator = myUid === groupCreatorId;
+        let myData = currentChatMemberData?.[myUid];
+        let targetMemberData = currentChatMemberData?.[targetUid];
+        const groupId = chatInfo?.groupId || (chatId === currentChatId ? currentChatData?.groupId : null) || chatId;
+        let groupDataForMute = (window.currentActiveGroupData && (currentChatData?.groupId || currentChatId) === groupId)
+            ? window.currentActiveGroupData
+            : null;
+        let sysMuteData = null;
+
+        if (chatId && isGroupChat && (!myData || !targetMemberData)) {
+            try {
+                const mSnap = await get(ref(db, `members/${chatId}`));
+                const mVal = mSnap.val() || {};
+                if (!myData && mVal[myUid]) myData = mVal[myUid];
+                if (!targetMemberData && mVal[targetUid]) targetMemberData = mVal[targetUid];
+            } catch (_) {}
+        }
+
+        if (chatId && isGroupChat && groupId) {
+            try {
+                const gSnap = await get(ref(db, `groups/${groupId}`));
+                if (gSnap.exists()) {
+                    groupDataForMute = gSnap.val();
+                }
+            } catch (_) {}
+        }
+
+        try {
+            const sysSnap = await get(ref(db, `systemMutes/${targetUid}`));
+            if (sysSnap.exists()) sysMuteData = sysSnap.val();
+        } catch (_) {}
+
+        const resolvedCreatorId = groupCreatorId || chatInfo?.creatorId || groupDataForMute?.creatorId || groupDataForMute?.owner || groupDataForMute?.createdBy || null;
+        const amICreator = Boolean(resolvedCreatorId && myUid === resolvedCreatorId);
         const amIGlobalAdmin = window.isGlobalAdmin();
         const amIGlobalMod = window.isGlobalModOrAdmin();
-        const amIAdmin = myData?.role === 'admin' || amIGlobalAdmin;
-        const amIMod = myData?.role === 'mod' || myData?.role === 'moderator' || amIGlobalMod;
-        const targetIsCreator = targetUid === groupCreatorId;
-        const targetMemberData = currentChatMemberData?.[targetUid];
-        const targetMemberRole = targetMemberData?.role || 'member';
-        const targetIsGroupAdmin = targetMemberRole === 'admin';
+        const myGroupRole = myData?.role || groupDataForMute?.roles?.[myUid] || groupDataForMute?.members?.[myUid]?.role || 'member';
+        const amIAdmin = myGroupRole === 'admin' || myGroupRole === 'owner' || amIGlobalAdmin;
+        const amIMod = myGroupRole === 'mod' || myGroupRole === 'moderator' || amIGlobalMod;
+        const targetIsCreator = Boolean(resolvedCreatorId && targetUid === resolvedCreatorId);
+        const targetMemberRole = targetMemberData?.role || groupDataForMute?.roles?.[targetUid] || groupDataForMute?.members?.[targetUid]?.role || 'member';
+        const targetIsGroupAdmin = targetMemberRole === 'admin' || targetMemberRole === 'owner';
         const isTargetGlobalAdmin = userData.role === 'admin' || viewedIsAdmin;
 
         // ── Improved Helper: create a row button with the uv- system ──
@@ -9373,7 +10561,7 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
             
             // Discord-Style Role Assignment (Creator or Admin)
             if (amICreator || amIAdmin) {
-                const targetRole = targetMemberData?.role || 'member';
+                const targetRole = targetMemberRole || 'member';
                 const targetRoleInfo = getGroupRoleInfo(targetRole);
                 modSection.appendChild(makeActionRow(
                     `Role: ${targetRoleInfo.label}`,
@@ -9386,32 +10574,63 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
                 ));
             }
 
-            // Group Mute / Unmute (Global admins immune)
-            if (!isTargetGlobalAdmin) {
-                const groupId = currentChatData?.groupId || chatId;
-                let isMutedInGroup = false;
-                try {
-                    const gSnap = await get(ref(db, `groups/${groupId}/mutedUsers/${targetUid}`));
-                    if (gSnap.exists()) {
-                        const mVal = gSnap.val();
-                        isMutedInGroup = mVal === true || (mVal && typeof mVal === 'object' && mVal.mutedUntil > Date.now());
-                    }
-                } catch (e) {}
+            // Group Mute / Unmute (Global admins & Group admins immune; System Mutes locked to Orion Admin)
+            const mVal = groupDataForMute?.mutedUsers?.[targetUid];
+            const isMutedInGroup = window.isActiveMuteEntry(mVal);
+            const hasChatMemberMute = Boolean(targetMemberData && Number(targetMemberData.mutedUntil) > Date.now());
+            const isSystemMuteActive = window.isActiveMuteEntry(sysMuteData) ||
+                (isMutedInGroup && window.isSystemMuteEntry(mVal)) ||
+                (hasChatMemberMute && window.isSystemMuteEntry(targetMemberData));
+            const isRegularMuted = (isMutedInGroup && !window.isSystemMuteEntry(mVal)) ||
+                (hasChatMemberMute && !window.isSystemMuteEntry(targetMemberData));
 
+            const targetIsProtectedGroupAdmin = window.isGroupAdmin(groupDataForMute, targetUid, {
+                creatorId: resolvedCreatorId,
+                chatData: chatInfo || currentChatData,
+                memberData: currentChatMemberData,
+                memberRole: targetMemberRole
+            });
+
+            if (!isTargetGlobalAdmin && !targetIsProtectedGroupAdmin) {
                 const targetUsername = getDisplayName(userData);
-                modSection.appendChild(makeActionRow(
-                    isMutedInGroup ? 'Unmute' : 'Mute User',
-                    window.getOrionSvg(isMutedInGroup ? 'volume2' : 'volumeX', 16),
-                    false,
-                    async () => {
-                        closeAnimatedModal(document.getElementById('user-view-modal'));
-                        if (isMutedInGroup) {
-                            await window.unmuteUser(groupId, targetUid);
-                        } else {
-                            window.openMuteModal(groupId, targetUid, targetUsername);
-                        }
+                if (isSystemMuteActive) {
+                    if (amIGlobalAdmin) {
+                        modSection.appendChild(makeActionRow(
+                            'Lift System Mute',
+                            window.getOrionSvg('volume2', 16),
+                            false,
+                            async () => {
+                                closeAnimatedModal(document.getElementById('user-view-modal'));
+                                await window.liftSystemMute(targetUid, groupId, chatId);
+                            }
+                        ));
+                    } else {
+                        const sysRow = makeActionRow(
+                            'System Muted (Admin Only)',
+                            window.getOrionSvg('lock', 16),
+                            false,
+                            () => {
+                                showNotification("System mutes can only be edited or lifted by Orion Admins.", "info");
+                            }
+                        );
+                        sysRow.style.opacity = '0.68';
+                        modSection.appendChild(sysRow);
                     }
-                ));
+                } else {
+                    modSection.appendChild(makeActionRow(
+                        isRegularMuted ? 'Unmute' : 'Mute User',
+                        window.getOrionSvg(isRegularMuted ? 'volume2' : 'volumeX', 16),
+                        false,
+                        async () => {
+                            closeAnimatedModal(document.getElementById('user-view-modal'));
+                            if (isRegularMuted) {
+                                await window.unmuteUser(groupId, targetUid, chatId);
+                            } else {
+                                window.openMuteModal(groupId, targetUid, targetUsername);
+                            }
+                        }
+                    ));
+                }
             }
         }
 
@@ -9505,11 +10724,20 @@ function openGroupRoleModal(targetUid, chatId, currentRole = 'member', targetNam
                 };
                 if (gid) {
                     updates[`groups/${gid}/roles/${targetUid}`] = role.id;
+                    if (role.id === 'admin') {
+                        updates[`groups/${gid}/mutedUsers/${targetUid}`] = null;
+                        updates[`members/${chatId}/${targetUid}/mutedUntil`] = null;
+                        updates[`members/${chatId}/${targetUid}/muteReason`] = null;
+                    }
                     try {
                         const groupChatsSnap = await get(query(ref(db, 'chats'), orderByChild('groupId'), equalTo(gid)));
                         groupChatsSnap.forEach(cSnap => {
                             if (cSnap.key) {
                                 updates[`members/${cSnap.key}/${targetUid}/role`] = role.id;
+                                if (role.id === 'admin') {
+                                    updates[`members/${cSnap.key}/${targetUid}/mutedUntil`] = null;
+                                    updates[`members/${cSnap.key}/${targetUid}/muteReason`] = null;
+                                }
                             }
                         });
                     } catch (_) {}
@@ -9651,8 +10879,9 @@ function startStickersCacheSync(myUid) {
 function initApp(myUid) {
     startStickersCacheSync(myUid);
 
-    // Ensure Orion Updates broadcast channel exists and user is subscribed
+    // Ensure Orion Updates & Bug Reports global channels exist and user is subscribed
     ensureOrionUpdatesChannel(myUid);
+    ensureBugReportsChannel(myUid);
 
     // Ensure mobile view starts on conversations/sidebar list
     document.body.classList.remove('chat-open');
@@ -9670,6 +10899,8 @@ function initApp(myUid) {
     activeUnreadListeners.clear();
     activeMentionListeners.forEach(offFunc => offFunc());
     activeMentionListeners.clear();
+    activeBugReportPreviewListeners.forEach(offFunc => offFunc());
+    activeBugReportPreviewListeners.clear();
     activeFriendsListListeners.forEach(offFunc => offFunc());
     activeFriendsListListeners.clear();
     activeGroupChannelWatchers.forEach(offFunc => offFunc());
@@ -9822,6 +11053,7 @@ function initApp(myUid) {
                 initialChatListPending.add(child.key);
             });
             initialChatListPending.add('channel_orion_updates');
+            initialChatListPending.add('channel_bug_reports');
             setTimeout(() => {
                 if (!_bootChatsHydrated) {
                     _bootChatsHydrated = true;
@@ -9863,27 +11095,29 @@ function initApp(myUid) {
             }
         });
 
-        // Ensure Orion Updates system broadcast channel is always included
-        currentChatIds.add('channel_orion_updates');
-        if (!activeChatDataListeners.has('channel_orion_updates')) {
-            const chatRef = ref(db, 'chats/channel_orion_updates');
-            const chatOff = onValue(chatRef, (csnap) => {
-                const data = csnap.val();
-                if (data) {
-                    const existing = allChatsStore.get('channel_orion_updates') || {};
-                    allChatsStore.set('channel_orion_updates', { ...existing, id: 'channel_orion_updates', ...data });
-                    renderChatLink('channel_orion_updates', data, myUid)
-                        .catch(console.error)
-                        .finally(() => markInitialChatHydrated('channel_orion_updates'));
-                    updateCategoryBadges(Array.from(allChatsStore.values()));
-                } else {
-                    markInitialChatHydrated('channel_orion_updates');
-                }
-            });
-            activeChatDataListeners.set('channel_orion_updates', chatOff);
-        } else {
-            markInitialChatHydrated('channel_orion_updates');
-        }
+        // Ensure Orion Updates & Bug Reports system channels are always included
+        ['channel_orion_updates', 'channel_bug_reports'].forEach((sysId) => {
+            currentChatIds.add(sysId);
+            if (!activeChatDataListeners.has(sysId)) {
+                const chatRef = ref(db, `chats/${sysId}`);
+                const chatOff = onValue(chatRef, (csnap) => {
+                    const data = csnap.val();
+                    if (data) {
+                        const existing = allChatsStore.get(sysId) || {};
+                        allChatsStore.set(sysId, { ...existing, id: sysId, ...data });
+                        renderChatLink(sysId, data, myUid)
+                            .catch(console.error)
+                            .finally(() => markInitialChatHydrated(sysId));
+                        updateCategoryBadges(Array.from(allChatsStore.values()));
+                    } else {
+                        markInitialChatHydrated(sysId);
+                    }
+                });
+                activeChatDataListeners.set(sysId, chatOff);
+            } else {
+                markInitialChatHydrated(sysId);
+            }
+        });
 
         // Clean up listeners and elements for chats that no longer exist
         Array.from(activeChatDataListeners.keys()).forEach(chatId => {
@@ -9937,6 +11171,12 @@ function initApp(myUid) {
     onValue(ref(db, `unread/${myUid}`), (uSnap) => {
         globalUnreadMap = uSnap.val() || {};
         Object.keys(globalUnreadMap).forEach(cId => {
+            if (cId === BUG_REPORTS_CHANNEL_ID) {
+                delete globalUnreadMap[cId];
+                window.unreadChatIds.delete(cId);
+                remove(ref(db, `unread/${myUid}/${cId}`)).catch(() => {});
+                return;
+            }
             if (globalUnreadMap[cId]) {
                 if (window.isActivelyReadingChat(cId)) {
                     delete globalUnreadMap[cId];
@@ -10183,11 +11423,11 @@ async function renderChatLink(chatId, data, myUid) {
     div.dataset.timestamp = data.timestamp || 0;
 
     // Determine displayTitle
-    let displayTitle = data.title || data.name || (chatId === 'channel_orion_updates' ? 'Orion Updates' : 'Chat');
+    let displayTitle = data.title || data.name || (chatId === 'channel_orion_updates' ? 'Orion Updates' : (chatId === 'channel_bug_reports' ? 'Bug Reports' : 'Chat'));
     let chatPic = window.toDisplayableDriveImageUrl(data.profilePic);
     const isSubChannel = !!data.groupId;
 
-    const isDmChat = !(data.isGroup || data.isChannel || data.type === 'channel' || data.groupId || chatId === 'channel_orion_updates');
+    const isDmChat = !(data.isGroup || data.isChannel || data.type === 'channel' || data.groupId || isSystemChannelId(chatId));
     if (isDmChat) {
         const parts = chatId.split('_');
         const partnerId = parts.length === 2 ? parts.find(id => id !== myUid) : null;
@@ -10199,9 +11439,13 @@ async function renderChatLink(chatId, data, myUid) {
         }
     }
 
+    const isPrivateBugReports = chatId === BUG_REPORTS_CHANNEL_ID;
+    let privateBugLastMessage = "🔒 Private bug reports — only you and The Admin can see your messages here.";
+    let privateBugTimestamp = 0;
+
     // Function to update the UI of a single chat link
     const updateChatLinkUI = (isUnread, mentionCount) => {
-        const isChannel = data.isChannel === true || data.type === 'channel' || data.isSystem === true || chatId === 'channel_orion_updates';
+        const isChannel = data.isChannel === true || data.type === 'channel' || data.isSystem === true || isSystemChannelId(chatId);
         const isDm = !isChannel && !data.isGroup && !data.groupId;
 
         div.className = 'chat-link' + (chatId === currentChatId ? ' active' : '') + (isSubChannel ? ' sub-channel' : '') + (isDm ? ' dm-link' : (isChannel ? ' channel-link' : ' group-link'));
@@ -10216,9 +11460,11 @@ async function renderChatLink(chatId, data, myUid) {
             }
         }
 
-        const iconMarkup = isChannel
-            ? window.getOrionSvg('megaphone', 15)
-            : (data.groupId ? window.getOrionSvg('hash', 15) : (!data.isGroup && !data.groupId ? window.getOrionSvg('user', 15) : ''));
+        const iconMarkup = chatId === 'channel_bug_reports'
+            ? window.getOrionSvg('bug', 15)
+            : (isChannel
+                ? window.getOrionSvg('megaphone', 15)
+                : (data.groupId ? window.getOrionSvg('hash', 15) : (!data.isGroup && !data.groupId ? window.getOrionSvg('user', 15) : '')));
         let iconHtml = iconMarkup ? `<span class="chat-type-icon orion-ui-icon">${iconMarkup}</span>` : '';
 
         // Only show chatPic on the link if it's a DM or a standalone group/channel
@@ -10226,7 +11472,12 @@ async function renderChatLink(chatId, data, myUid) {
             iconHtml = `<div class="avatar-sm chat-type-icon" style="opacity: 1; width: 32px; height: 32px; margin-right: 12px;"><img src="${escapeHTML(chatPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; object-fit: cover;"></div>`;
         }
 
-        const timePreview = data.timestamp ? formatSmartTimestamp(data.timestamp) : '';
+        const previewSource = isPrivateBugReports ? privateBugLastMessage : (data.last_message || '');
+        const effectiveTs = isPrivateBugReports ? (privateBugTimestamp || 0) : data.timestamp;
+        if (isPrivateBugReports) {
+            div.dataset.timestamp = effectiveTs || 0;
+        }
+        const timePreview = effectiveTs ? formatSmartTimestamp(effectiveTs) : '';
 
         div.innerHTML = `
             ${iconHtml}
@@ -10235,7 +11486,7 @@ async function renderChatLink(chatId, data, myUid) {
                     <strong>${escapeHTML(displayTitle)}</strong>
                     ${timePreview ? `<span class="chat-item-time">${timePreview}</span>` : ''}
                 </div>
-                <small style="opacity:0.5">${escapeHTML(formatChatPreviewText(data.last_message || ''))}</small>
+                <small style="opacity:0.5">${escapeHTML(formatChatPreviewText(previewSource))}</small>
             </div>
             ${indicator}
         `;
@@ -10244,7 +11495,7 @@ async function renderChatLink(chatId, data, myUid) {
 
     // Initial render
     chatLinkUiUpdaters.set(chatId, updateChatLinkUI);
-    updateChatLinkUI(Boolean(globalUnreadMap?.[chatId] || localPendingUnreadChatIds.has(chatId)), 0);
+    updateChatLinkUI(isPrivateBugReports ? false : Boolean(globalUnreadMap?.[chatId] || localPendingUnreadChatIds.has(chatId)), 0);
 
     // Set up real-time listeners for the unread status and mentions of this specific chat
     let localIsUnread = false;
@@ -10257,72 +11508,111 @@ async function renderChatLink(chatId, data, myUid) {
     const existingMentionOff = activeMentionListeners.get(chatId);
     if (existingMentionOff) existingMentionOff();
 
-    const unreadRef = ref(db, `unread/${myUid}/${chatId}`);
-    const mentionsRef = ref(db, `mentions/${myUid}/${chatId}`);
+    if (isPrivateBugReports) {
+        const existingBugOff = activeBugReportPreviewListeners.get(chatId);
+        if (existingBugOff) existingBugOff();
 
-    let isFirstUnreadEmit = true;
-    const unreadOff = onValue(unreadRef, (unreadSnap) => {
-        const prevIsUnread = localIsUnread;
-        localIsUnread = unreadSnap.exists();
-        const isInitial = isFirstUnreadEmit;
-        isFirstUnreadEmit = false;
+        // Ensure stale shared unread/mention badges from older builds never leak here
+        window.unreadChatIds.delete(chatId);
+        localPendingUnreadChatIds.delete(chatId);
+        delete globalUnreadMap[chatId];
+        remove(ref(db, `unread/${myUid}/${chatId}`)).catch(() => {});
+        remove(ref(db, `mentions/${myUid}/${chatId}`)).catch(() => {});
 
-        if (localIsUnread && window.isActivelyReadingChat(chatId)) {
-            localIsUnread = false;
-            localPendingUnreadChatIds.delete(chatId);
-            window.unreadChatIds.delete(chatId);
-            delete globalUnreadMap[chatId];
-            remove(unreadRef).catch(() => {});
-            updateChatLinkUI(false, localMentionCount);
-        } else {
-            if (localIsUnread) {
-                window.unreadChatIds.add(chatId);
-                globalUnreadMap[chatId] = true;
+        const bugPreviewQuery = query(ref(db, `bugReports/${myUid}`), orderByChild('timestamp'), limitToLast(1));
+        const bugPreviewOff = onValue(bugPreviewQuery, (bSnap) => {
+            let latestMsg = null;
+            bSnap.forEach((child) => {
+                latestMsg = child.val();
+            });
+            if (latestMsg && latestMsg.sender_id !== 'system') {
+                const rawPreview = latestMsg.text
+                    ? formatChatPreviewText(latestMsg.text)
+                    : (latestMsg.imageUrl ? '[Image]' : (latestMsg.videoUrl ? '[Video]' : '[Attachment]'));
+                privateBugLastMessage = rawPreview.length > 100 ? rawPreview.slice(0, 97) + '...' : rawPreview;
+                privateBugTimestamp = Number(latestMsg.timestamp || latestMsg.createdAt || 0);
             } else {
+                privateBugLastMessage = "🔒 Private bug reports — only you and The Admin can see your messages here.";
+                privateBugTimestamp = latestMsg ? Number(latestMsg.timestamp || latestMsg.createdAt || 0) : 0;
+            }
+            const existing = allChatsStore.get(chatId) || { id: chatId, ...data };
+            existing.last_message = privateBugLastMessage;
+            existing.timestamp = privateBugTimestamp;
+            existing.isUnread = false;
+            existing.mentionCount = 0;
+            allChatsStore.set(chatId, existing);
+            updateChatLinkUI(false, 0);
+            updateCategoryBadges(Array.from(allChatsStore.values()));
+        });
+        activeBugReportPreviewListeners.set(chatId, bugPreviewOff);
+    } else {
+        const unreadRef = ref(db, `unread/${myUid}/${chatId}`);
+        const mentionsRef = ref(db, `mentions/${myUid}/${chatId}`);
+
+        let isFirstUnreadEmit = true;
+        const unreadOff = onValue(unreadRef, (unreadSnap) => {
+            const prevIsUnread = localIsUnread;
+            localIsUnread = unreadSnap.exists();
+            const isInitial = isFirstUnreadEmit;
+            isFirstUnreadEmit = false;
+
+            if (localIsUnread && window.isActivelyReadingChat(chatId)) {
+                localIsUnread = false;
+                localPendingUnreadChatIds.delete(chatId);
+                window.unreadChatIds.delete(chatId);
                 delete globalUnreadMap[chatId];
-                if (!localPendingUnreadChatIds.has(chatId) && localMentionCount <= 0) {
-                    window.unreadChatIds.delete(chatId);
+                remove(unreadRef).catch(() => {});
+                updateChatLinkUI(false, localMentionCount);
+            } else {
+                if (localIsUnread) {
+                    window.unreadChatIds.add(chatId);
+                    globalUnreadMap[chatId] = true;
+                } else {
+                    delete globalUnreadMap[chatId];
+                    if (!localPendingUnreadChatIds.has(chatId) && localMentionCount <= 0) {
+                        window.unreadChatIds.delete(chatId);
+                    }
+                }
+                const effectiveUnread = Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId));
+                updateChatLinkUI(effectiveUnread, localMentionCount);
+                if (!isInitial && !prevIsUnread && localIsUnread) {
+                    notifyIncomingMessage({
+                        chatId,
+                        title: displayTitle,
+                        fallbackText: `New message in ${escapeHTML(displayTitle)}`
+                    });
                 }
             }
-            const effectiveUnread = Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId));
-            updateChatLinkUI(effectiveUnread, localMentionCount);
-            if (!isInitial && !prevIsUnread && localIsUnread) {
-                notifyIncomingMessage({
-                    chatId,
-                    title: displayTitle,
-                    fallbackText: `New message in ${escapeHTML(displayTitle)}`
-                });
+
+            const existing = allChatsStore.get(chatId) || { id: chatId, ...data };
+            existing.isUnread = Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId));
+            allChatsStore.set(chatId, existing);
+            updateCategoryBadges(Array.from(allChatsStore.values()));
+        });
+        activeUnreadListeners.set(chatId, unreadOff); // Store the off function
+
+        const mentionOff = onValue(mentionsRef, (mSnap) => {
+            localMentionCount = mSnap.val() || 0;
+            if (localMentionCount > 0 && window.isActivelyReadingChat(chatId)) {
+                localMentionCount = 0;
+                remove(mentionsRef).catch(() => {});
+                updateChatLinkUI(Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId)), 0);
+            } else {
+                if (localMentionCount > 0) {
+                    window.unreadChatIds.add(chatId);
+                } else if (!localIsUnread && !localPendingUnreadChatIds.has(chatId)) {
+                    window.unreadChatIds.delete(chatId);
+                }
+                updateChatLinkUI(Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId)), localMentionCount);
             }
-        }
 
-        const existing = allChatsStore.get(chatId) || { id: chatId, ...data };
-        existing.isUnread = Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId));
-        allChatsStore.set(chatId, existing);
-        updateCategoryBadges(Array.from(allChatsStore.values()));
-    });
-    activeUnreadListeners.set(chatId, unreadOff); // Store the off function
-
-    const mentionOff = onValue(mentionsRef, (mSnap) => {
-        localMentionCount = mSnap.val() || 0;
-        if (localMentionCount > 0 && window.isActivelyReadingChat(chatId)) {
-            localMentionCount = 0;
-            remove(mentionsRef).catch(() => {});
-            updateChatLinkUI(Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId)), 0);
-        } else {
-            if (localMentionCount > 0) {
-                window.unreadChatIds.add(chatId);
-            } else if (!localIsUnread && !localPendingUnreadChatIds.has(chatId)) {
-                window.unreadChatIds.delete(chatId);
-            }
-            updateChatLinkUI(Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId)), localMentionCount);
-        }
-
-        const existing = allChatsStore.get(chatId) || { id: chatId, ...data };
-        existing.mentionCount = localMentionCount;
-        allChatsStore.set(chatId, existing);
-        updateCategoryBadges(Array.from(allChatsStore.values()));
-    });
-    activeMentionListeners.set(chatId, mentionOff);
+            const existing = allChatsStore.get(chatId) || { id: chatId, ...data };
+            existing.mentionCount = localMentionCount;
+            allChatsStore.set(chatId, existing);
+            updateCategoryBadges(Array.from(allChatsStore.values()));
+        });
+        activeMentionListeners.set(chatId, mentionOff);
+    }
 
     div.onclick = () => openChat(chatId, displayTitle);
 
@@ -10578,6 +11868,14 @@ async function openChat(chatId, title) {
             sendBtn.disabled = true;
             input.placeholder = "Only system and administrators can post here";
         }
+    } else if (chatId === 'channel_bug_reports') {
+        const input = document.getElementById('message-input');
+        const sendBtn = document.getElementById('send-btn');
+        if (input && sendBtn) {
+            input.disabled = false;
+            sendBtn.disabled = false;
+            input.placeholder = "Report a bug or glitch (include device & steps)...";
+        }
     }
 
     // Update active state in UI immediately
@@ -10707,14 +12005,19 @@ async function openChat(chatId, title) {
             activeGroupMuteOff();
             activeGroupMuteOff = null;
         }
+        window.currentActiveGroupData = null;
 
         if (isGroup && groupId) {
             activeGroupMuteOff = onValue(ref(db, `groups/${groupId}`), (groupSnap) => {
                 if (currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
                 const groupData = groupSnap.val() || {};
+                window.currentActiveGroupData = groupData;
                 updateGroupMuteUI(groupData, chatData);
             });
-            window.registerChatCleanup(activeGroupMuteOff);
+            window.registerChatCleanup(() => {
+                if (typeof activeGroupMuteOff === 'function') activeGroupMuteOff();
+                window.currentActiveGroupData = null;
+            });
         } else {
             updateGroupMuteUI(null, chatData);
         }
@@ -10726,14 +12029,14 @@ async function openChat(chatId, title) {
         const headerMenuBtn = document.getElementById('chat-header-menu-btn');
         const chatMembersSidebar = document.getElementById('chat-members-sidebar');
 
-        const isChannelOrGroup = chatData.isGroup || chatData.isChannel || chatData.type === 'channel' || chatData.isSystem || chatId === 'channel_orion_updates';
+        const isChannelOrGroup = chatData.isGroup || chatData.isChannel || chatData.type === 'channel' || chatData.isSystem || isSystemChannelId(chatId);
         if (isChannelOrGroup) {
             const nextGroupTitle = chatData.title || chatData.name || title || '';
             if (chatTitleElem) {
                 if (chatTitleElem.innerText !== nextGroupTitle) {
                     chatTitleElem.innerText = nextGroupTitle;
                 }
-                const isSysChannel = chatId === 'channel_orion_updates';
+                const isSysChannel = isSystemChannelId(chatId);
                 if (!isSysChannel && isGroup) {
                     const canEditGroup = auth.currentUser?.uid === chatData.creatorId;
                     chatTitleElem.classList.add('is-group-clickable');
@@ -10753,14 +12056,17 @@ async function openChat(chatId, title) {
                 }
             }
 
-            const nextDesc = chatData.description || "Official system updates and announcements";
+            const defaultSysDesc = chatId === 'channel_bug_reports'
+                ? "Private bug reports — only you and The Admin can see your messages here."
+                : "Official system updates and announcements";
+            const nextDesc = chatData.description || defaultSysDesc;
             if (chatDescriptionElem.innerText !== nextDesc) {
                 chatDescriptionElem.innerText = nextDesc;
             }
             chatDescriptionElem.style.color = '';
             chatDescriptionElem.style.display = 'block';
 
-            const isSysChannel = chatId === 'channel_orion_updates';
+            const isSysChannel = isSystemChannelId(chatId);
             if (openMembersBtn) openMembersBtn.style.display = isSysChannel ? 'none' : '';
             if (headerMenuBtn) headerMenuBtn.style.display = isSysChannel ? 'none' : '';
             if (chatMembersSidebar) chatMembersSidebar.style.display = isSysChannel ? 'none' : '';
@@ -10778,11 +12084,13 @@ async function openChat(chatId, title) {
                 const cachedPic = window.toDisplayableDriveImageUrl(chatData.profilePic || (chatData.groupId ? groupProfilePics.get(chatData.groupId) : null));
                 const desiredAvatarKey = cachedPic
                     ? `group-pic:${cachedPic}`
-                    : (chatId === 'channel_orion_updates' ? 'sys' : (chatData.groupId ? `group-fallback:${chatData.isChannel ? '1' : '0'}` : `chat-fallback:${chatData.isChannel ? '1' : '0'}`));
+                    : (chatId === 'channel_bug_reports' ? 'sys-bug' : (chatId === 'channel_orion_updates' ? 'sys' : (chatData.groupId ? `group-fallback:${chatData.isChannel ? '1' : '0'}` : `chat-fallback:${chatData.isChannel ? '1' : '0'}`)));
                 if (headerAvatar.dataset.renderedAvatarKey !== desiredAvatarKey) {
                     headerAvatar.dataset.renderedAvatarKey = desiredAvatarKey;
                     if (cachedPic) {
                         headerAvatar.innerHTML = `<img src="${escapeHTML(cachedPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`;
+                    } else if (chatId === 'channel_bug_reports') {
+                        headerAvatar.innerHTML = window.getOrionSvg('bug', 18);
                     } else if (chatId === 'channel_orion_updates') {
                         headerAvatar.innerHTML = window.getOrionSvg('shield', 18);
                     } else if (chatData.groupId) {
@@ -10978,7 +12286,9 @@ async function openChat(chatId, title) {
         }
     });
 
-    const mRef = ref(db, `messages/${chatId}`);
+    const msgBasePath = getChatMessagesBasePath(chatId);
+    if (!msgBasePath) return;
+    const mRef = ref(db, msgBasePath);
     const membersRef = ref(db, `members/${chatId}`);
 
     // Get initial data to ensure we have the creatorId for the members list
@@ -10986,7 +12296,7 @@ async function openChat(chatId, title) {
     if (currentChatId !== chatId || openToken !== currentChatOpenToken) return;
     currentChatCreatorId = chatSnap.val()?.creatorId;
 
-    if (chatId === 'channel_orion_updates') {
+    if (isSystemChannelId(chatId)) {
         currentChatMemberData = {};
     } else {
         activeMembersOff = onValue(membersRef, (msnap) => {
@@ -11115,7 +12425,7 @@ async function openChat(chatId, title) {
 
         try {
             const olderQuery = query(
-                ref(db, `messages/${chatId}`),
+                ref(db, msgBasePath),
                 orderByChild('timestamp'),
                 endBefore(prevOldestTs, prevOldestKey),
                 limitToLast(60)
@@ -11202,10 +12512,10 @@ async function openChat(chatId, title) {
     cont.addEventListener('scroll', onChatScroll, { passive: true });
     window.registerChatCleanup(() => cont.removeEventListener('scroll', onChatScroll));
 
-    const msgQuery = query(ref(db, `messages/${chatId}`), orderByChild('timestamp'), limitToLast(60));
+    const msgQuery = query(ref(db, msgBasePath), orderByChild('timestamp'), limitToLast(60));
 
     const markMessageViewedIfNeeded = (msgId, senderUid) => {
-        if (chatId !== 'channel_orion_updates' && senderUid !== auth.currentUser?.uid && !viewedMessagesInSession.has(msgId)) {
+        if (!isSystemChannelId(chatId) && senderUid !== auth.currentUser?.uid && !viewedMessagesInSession.has(msgId)) {
             viewedMessagesInSession.add(msgId);
             update(ref(db, `messages/${chatId}/${msgId}`), {
                 [`viewedBy/${auth.currentUser.uid}`]: true
@@ -11284,7 +12594,7 @@ async function openChat(chatId, title) {
                     window.markChatAsRead(chatId);
                 }
             } else {
-                if (chatId !== 'channel_orion_updates') {
+                if (!isSystemChannelId(chatId)) {
                     let pendingSet = pendingViewedMessagesByChat.get(chatId);
                     if (!pendingSet) {
                         pendingSet = new Set();
@@ -11344,7 +12654,10 @@ async function openChat(chatId, title) {
             if (!removedId || activeChat !== chatId || openToken !== window._chatSwitchToken) return;
 
             try {
-                const checkSnap = await get(ref(db, `messages/${activeChat}/${removedId}`));
+                const checkBasePath = getChatMessagesBasePath(activeChat);
+                const checkSnap = checkBasePath
+                    ? await get(ref(db, `${checkBasePath}/${removedId}`))
+                    : { exists: () => false };
                 if (checkSnap.exists()) {
                     // Message was NOT deleted — it only slid out of the limitToLast(60) window.
                     // Keep it visible in the chat! If it's a poll, attach live poll sync so it keeps working.
@@ -12020,7 +13333,7 @@ function attachLobbyCardListener(chatId, messageId, gameId, countBadge, joinBtn,
 function buildMessageTimestampHtml(msg) {
     const timeStr = formatSmartTimestamp(msg.timestamp);
     let viewCounterHtml = "";
-    const isDM = !(currentChatData?.isGroup || currentChatData?.isChannel || currentChatId === 'channel_orion_updates');
+    const isDM = !(currentChatData?.isGroup || currentChatData?.isChannel || isSystemChannelId(currentChatId));
     const viewCount = msg.viewedBy ? Object.keys(msg.viewedBy).length : (msg.views || 0);
 
     if (viewCount > 0) {
@@ -12141,55 +13454,49 @@ function syncReactionsContainerInPlace(container, messageId, reactionsMap) {
     }
 }
 
-function buildReactionsBar(messageId) {
-    const reactionsBar = document.createElement('div');
-    reactionsBar.className = 'msg-reactions-bar';
-    const defaultReactions = ["\u{1F44D}", "\u{2764}\u{FE0F}", "\u{1F602}", "\u{1F62E}", "\u{1F622}"];
-
-    defaultReactions.forEach(emoji => {
-        const span = document.createElement('span');
-        span.className = 'reaction-emoji';
-        span.innerText = emoji;
-        span.onclick = (e) => {
-            e.stopPropagation();
-            if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
-            toggleReaction(messageId, emoji);
-        };
-        reactionsBar.appendChild(span);
-    });
-
-    const expandBtn = document.createElement('button');
-    expandBtn.type = 'button';
-    expandBtn.className = 'expand-reactions-btn';
-    expandBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>';
-    expandBtn.title = "More reactions";
-    expandBtn.setAttribute('aria-label', 'More reactions');
-    expandBtn.onclick = async (e) => {
-        e.stopPropagation();
-        if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
-        const picker = document.getElementById('emoji-picker');
-        if (!picker) return;
-        const isSameMessage = activeReactionMessageId === messageId;
-        const isOpen = picker && picker.style.display !== 'none' && window.getComputedStyle(picker).display !== 'none';
-
-        activeReactionMessageId = isSameMessage && isOpen ? null : messageId;
-
-        if (!isOpen || !isSameMessage) {
-            const pm = document.getElementById('plus-menu');
-            if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
-            if (typeof window.closeCountdownPickerPopover === 'function') window.closeCountdownPickerPopover();
-            await renderEmojiPicker();
-            picker.style.display = 'flex';
-            picker.scrollTop = 0;
-        } else {
-            picker.style.display = 'none';
-        }
-    };
-    reactionsBar.appendChild(expandBtn);
-    return reactionsBar;
-}
-
 function buildFormattedMessageHtml(msg, formattedOverride = null) {
+    if (msg && msg.quoteText) {
+        return {
+            htmlContent: buildQuoteCardHtml({
+                quoteText: msg.quoteText,
+                quoteAuthorName: msg.quoteAuthorName || '',
+                quoteAuthorHandle: msg.quoteAuthorHandle || '',
+                quoteAuthorAvatar: msg.quoteAuthorAvatar || ''
+            }),
+            formatted: {
+                html: '',
+                youtubeId: null,
+                tiktokId: null,
+                tiktokShort: false,
+                instagramId: null,
+                imageUrls: [],
+                joinChatIds: [],
+                isQuoteCard: true
+            }
+        };
+    }
+
+    const senderUid = msg?.sender_id || msg?.sender || msg?.senderId || '';
+    const parsedLegacyQuote = parseQuoteCommand(msg?.text);
+    if (parsedLegacyQuote && !parsedLegacyQuote.invalidEmpty) {
+        return {
+            htmlContent: buildQuoteCardHtml(parsedLegacyQuote, {
+                senderUid,
+                senderName: msg?.sender_name || msg?.senderName || ''
+            }),
+            formatted: {
+                html: '',
+                youtubeId: null,
+                tiktokId: null,
+                tiktokShort: false,
+                instagramId: null,
+                imageUrls: [],
+                joinChatIds: [],
+                isQuoteCard: true
+            }
+        };
+    }
+
     const formatted = formattedOverride || linkifyAndEmbed(msg.text);
     let htmlContent = formatted.html;
 
@@ -12246,9 +13553,13 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
             const pm = document.getElementById('plus-menu');
             if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
             activeReactionMessageId = messageId;
-            await renderEmojiPicker();
-            picker.style.display = 'flex';
-            picker.scrollTop = 0;
+            if (typeof window.openEmojiPickerPanel === 'function') {
+                await window.openEmojiPickerPanel(picker);
+            } else {
+                await renderEmojiPicker();
+                picker.style.display = 'flex';
+                picker.scrollTop = 0;
+            }
         }
     };
     bar.appendChild(reactBtn);
@@ -12264,7 +13575,8 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
         window.closeTouchMessageActions();
         const replyText = bubble?._replyData?.text || msg.text || '';
         const senderName = msg.sender_name || bubble?.dataset?.senderName || 'User';
-        replyToMessage(messageId, replyText, senderName);
+        const senderId = bubble?._replyData?.senderId || msg.sender_id || msg.sender || msg.senderId || wrap?.dataset?.senderId || null;
+        replyToMessage(messageId, replyText, senderName, senderId);
         if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
     };
     bar.appendChild(replyBtn);
@@ -12395,10 +13707,7 @@ function createMessageAvatarNode(senderUid, isSystem = false) {
     return avatarCol;
 }
 
-function assembleMessageWrapper(wrap, { messageId, msg, senderUid, isMe, isSystem, bubble, includeReactionsBar = true }) {
-    if (!isSystem && includeReactionsBar) {
-        wrap.appendChild(buildReactionsBar(messageId));
-    }
+function assembleMessageWrapper(wrap, { messageId, msg, senderUid, isMe, isSystem, bubble }) {
     if (!isSystem) {
         wrap.appendChild(buildQuickActionsBar(messageId, msg, bubble, wrap, isMe));
     }
@@ -12474,8 +13783,9 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         : '';
     bubble._replyData = {
         messageId,
-        text: msg.text || replyFallbackText,
-        senderName: msg.sender_name || (isMe ? (auth.currentUser?.displayName || 'You') : 'User')
+        text: msg.quoteText || msg.text || replyFallbackText,
+        senderName: msg.sender_name || (isMe ? (auth.currentUser?.displayName || 'You') : 'User'),
+        senderId: senderUid || null
     };
 
     // Game Invite Link
@@ -12527,7 +13837,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         };
         bubble.appendChild(joinBtn);
 
-        if (msgGameId && currentChatId && currentChatId !== 'channel_orion_updates' && countBadge) {
+        if (msgGameId && currentChatId && !isSystemChannelId(currentChatId) && countBadge) {
             attachLobbyCardListener(currentChatId, messageId, msgGameId, countBadge, joinBtn, inviteText, lobbyHeaderText);
             bubble.style.cursor = 'pointer';
             bubble.onclick = (e) => {
@@ -12580,6 +13890,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
     }
 
     const { htmlContent, formatted } = buildFormattedMessageHtml(msg);
+    bubble.classList.toggle('orion-quote-bubble', Boolean(formatted.isQuoteCard));
     const hasMediaAttachment = Boolean(formatted.imageUrls.length > 0 || msg.videoUrl || msg.fileUrl || msg.type === 'file');
 
     if (msg.metadata && msg.metadata.type === 'app_update' && !msg.text?.includes('[UPDATE_VERSION:')) {
@@ -12786,8 +14097,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         senderUid,
         isMe,
         isSystem,
-        bubble,
-        includeReactionsBar: true
+        bubble
     });
     if (window.twemoji) twemoji.parse(wrap);
     return wrap;
@@ -12872,6 +14182,7 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
 
     if (newText !== prevText && msgContent) {
         const { htmlContent, formatted } = buildFormattedMessageHtml(msg);
+        if (patchBubble) patchBubble.classList.toggle('orion-quote-bubble', Boolean(formatted.isQuoteCard));
         const hasMediaAttachment = Boolean(formatted.imageUrls.length > 0 || msg.videoUrl || msg.fileUrl || msg.type === 'file');
         let textNode = msgContent.querySelector('.msg-text-body');
         const shouldShowText = Boolean(htmlContent || (!hasMediaAttachment && !formatted.youtubeId && !formatted.tiktokId && !formatted.tiktokShort && !formatted.instagramId && formatted.joinChatIds.length === 0));
@@ -13086,8 +14397,7 @@ function populatePollMessageElement(wrap, msg, isConsecutive, messageId, isMe, i
         senderUid,
         isMe,
         isSystem: false,
-        bubble,
-        includeReactionsBar: false
+        bubble
     });
 
     if (window.twemoji) twemoji.parse(wrap);
@@ -13108,7 +14418,9 @@ async function openPollResultsModal(messageId, pollData) {
     let resolvedPoll = window.chatMessageCache?.get(currentChatId)?.messages?.get(messageId)?.poll || pollData;
     if (currentChatId && messageId) {
         try {
-            const liveSnap = await get(ref(db, `messages/${currentChatId}/${messageId}`));
+            const msgBasePath = getChatMessagesBasePath(currentChatId);
+    if (!msgBasePath) return;
+    const liveSnap = await get(ref(db, `${msgBasePath}/${messageId}`));
             if (liveSnap.exists()) {
                 const liveMsg = liveSnap.val();
                 if (liveMsg) {
@@ -13247,7 +14559,9 @@ async function togglePollVote(messageId, optionIndex) {
     const targetChatId = currentChatId;
     if (!targetChatId || !auth.currentUser) return;
     const myUid = auth.currentUser.uid;
-    const optionsRef = ref(db, `messages/${targetChatId}/${messageId}/poll/options`);
+    const msgBasePath = getChatMessagesBasePath(targetChatId, myUid);
+    if (!msgBasePath) return;
+    const optionsRef = ref(db, `${msgBasePath}/${messageId}/poll/options`);
 
     const snap = await get(optionsRef);
     const rawOptions = snap.val();
@@ -13293,7 +14607,7 @@ async function togglePollVote(messageId, optionIndex) {
     await update(optionsRef, updates);
 
     try {
-        const updatedSnap = await get(ref(db, `messages/${targetChatId}/${messageId}`));
+        const updatedSnap = await get(ref(db, `${msgBasePath}/${messageId}`));
         if (updatedSnap.exists() && currentChatId === targetChatId) {
             const updatedData = updatedSnap.val();
             if (cacheEntry?.messages) {
@@ -13396,8 +14710,7 @@ function populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe
         senderUid,
         isMe,
         isSystem,
-        bubble,
-        includeReactionsBar: true
+        bubble
     });
     if (window.twemoji) twemoji.parse(wrap);
     return wrap;
@@ -13418,16 +14731,23 @@ function updateGroupMuteUI(groupData, chatData = currentChatData) {
     const legacyBanner = document.getElementById('group-muted-banner');
     if (legacyBanner) legacyBanner.style.display = 'none';
 
-    let muteData = isGroup && groupData && groupData.mutedUsers && groupData.mutedUsers[auth.currentUser.uid];
+    const myUid = auth.currentUser.uid;
+    const amIProtectedAdmin = window.isGlobalAdmin() || window.isGroupAdmin(groupData, myUid, { chatData, memberData: currentChatMemberData });
+    let muteData = !amIProtectedAdmin && isGroup && groupData && groupData.mutedUsers && groupData.mutedUsers[myUid];
     if (muteData === true) {
         muteData = { mutedUntil: 4102444800000, reason: "Muted by a moderator" };
     }
+    const sysMuteData = !window.isGlobalAdmin() && window.isActiveMuteEntry(window.currentSystemMuteData)
+        ? window.currentSystemMuteData
+        : null;
+    const effectiveMuteData = sysMuteData || (window.isActiveMuteEntry(muteData) ? muteData : null);
 
-    if (muteData && typeof muteData === 'object' && muteData.mutedUntil > Date.now()) {
-        window.currentGroupMuteData = muteData;
+    if (effectiveMuteData && typeof effectiveMuteData === 'object' && effectiveMuteData.mutedUntil > Date.now()) {
+        window.currentGroupMuteData = effectiveMuteData;
+        const isSys = Boolean(sysMuteData || window.isSystemMuteEntry(effectiveMuteData));
         // User is currently muted
-        const dateStr = new Date(muteData.mutedUntil).toLocaleString();
-        const timeStr = muteData.mutedUntil > 4000000000000 ? "Permanently" : `until ${dateStr}`;
+        const dateStr = new Date(effectiveMuteData.mutedUntil).toLocaleString();
+        const timeStr = effectiveMuteData.mutedUntil > 4000000000000 ? "Permanently" : `until ${dateStr}`;
 
         // Hide chat input and show banner
         if (inputWrapper) inputWrapper.style.display = 'none';
@@ -13440,7 +14760,8 @@ function updateGroupMuteUI(groupData, chatData = currentChatData) {
             const chatContainer = document.getElementById('chat-container') || document.querySelector('.chat-container') || document.querySelector('.glass-main');
             if (chatContainer) chatContainer.appendChild(banner);
         }
-        banner.innerHTML = `<span style="display:inline-flex; align-items:center; justify-content:center; gap:6px;"><span class="orion-ui-icon">${window.getOrionSvg('ban', 15)}</span><span>You are muted <strong>${timeStr}</strong></span></span><br><span style="opacity:0.8">Reason: ${escapeHTML(muteData.reason || "No reason provided")}</span>`;
+        const muteLabel = isSys ? 'You are system muted' : 'You are muted';
+        banner.innerHTML = `<span style="display:inline-flex; align-items:center; justify-content:center; gap:6px;"><span class="orion-ui-icon">${window.getOrionSvg('ban', 15)}</span><span>${muteLabel} <strong>${timeStr}</strong></span></span><br><span style="opacity:0.8">Reason: ${escapeHTML(effectiveMuteData.reason || "No reason provided")}</span>`;
 
         const typingInd = document.getElementById('typing-indicator');
         if (typingInd) typingInd.style.display = 'none';
@@ -13481,6 +14802,7 @@ function checkMuteStatus() {
         const chatData = snap.val();
         const isChannel = chatData?.isChannel === true;
         const isAdmin = myData?.role === 'admin' || myData?.role === 'system' || auth.currentUser.uid === chatData?.creatorId;
+        const amIProtectedGroupAdmin = window.isGlobalAdmin() || window.isGroupAdmin(window.currentActiveGroupData, myUid, { chatData, memberData: currentChatMemberData });
 
         if (currentChatId === 'channel_orion_updates') {
             if (!isAdmin) {
@@ -13492,12 +14814,16 @@ function checkMuteStatus() {
             }
         }
 
-        if (isChannel && !isAdmin) {
+        if (currentChatId === 'channel_bug_reports') {
+            input.disabled = false;
+            sendBtn.disabled = false;
+            input.placeholder = "Report a bug or glitch (include device & steps)...";
+        } else if (isChannel && !isAdmin) {
             input.disabled = true;
             sendBtn.disabled = true;
             input.placeholder = "Only admins can post in this channel";
             if (typingInd) typingInd.style.display = 'none';
-        } else if (myData && myData.mutedUntil && myData.mutedUntil > Date.now()) {
+        } else if (!amIProtectedGroupAdmin && myData && myData.mutedUntil && myData.mutedUntil > Date.now()) {
         const remaining = Math.ceil((myData.mutedUntil - Date.now()) / 60000);
         input.disabled = true;
         sendBtn.disabled = true;
@@ -13515,15 +14841,17 @@ let isCurrentlyTyping = false;
 let lastTypingWriteAt = 0;
 function updateTypingStatus(isTyping) {
     if (!currentChatId || !auth.currentUser) return;
-    if (currentChatId === 'channel_orion_updates') return;
+    if (isSystemChannelId(currentChatId)) return;
 
     const myUid = auth.currentUser.uid;
     const typingRef = ref(db, `typing/${currentChatId}/${myUid}`);
 
     if (isTyping) {
         const myData = currentChatMemberData?.[myUid];
-        if ((myData && myData.mutedUntil && myData.mutedUntil > Date.now()) ||
-            (window.currentGroupMuteData && window.currentGroupMuteData.mutedUntil > Date.now())) {
+        const amIProtectedAdmin = window.isGlobalAdmin() || window.isGroupAdmin(window.currentActiveGroupData, myUid, { chatData: currentChatData, memberData: currentChatMemberData });
+        if ((!window.isGlobalAdmin() && window.isActiveMuteEntry(window.currentSystemMuteData)) ||
+            (!amIProtectedAdmin && ((myData && myData.mutedUntil && myData.mutedUntil > Date.now()) ||
+            (window.currentGroupMuteData && window.currentGroupMuteData.mutedUntil > Date.now())))) {
             return;
         }
         const now = Date.now();
@@ -14239,7 +15567,8 @@ async function sendImageMessage(imageData, targetChatId = null) {
 
     const isGroupChat = currentChatData?.isGroup === true || currentChatData?.type === 'group' || !!currentChatData?.groupId;
     const currentGroupId = currentChatData?.groupId || destChatId;
-    if (isGroupChat && currentGroupId) {
+    const amIProtectedUploadAdmin = window.isGlobalAdmin() || window.isGroupAdmin(window.currentActiveGroupData, auth.currentUser?.uid, { chatData: currentChatData, memberData: currentChatMemberData });
+    if (isGroupChat && currentGroupId && !amIProtectedUploadAdmin) {
         try {
             const gSnap = await get(ref(db, `groups/${currentGroupId}/mutedUsers/${auth.currentUser?.uid}`));
             if (gSnap.exists()) {
@@ -14284,19 +15613,24 @@ async function sendImageMessage(imageData, targetChatId = null) {
     await new Promise(r => setTimeout(r, 0));
 
     console.log('[UPLOAD] Generating database message key and metadata...');
-    const mKey = push(ref(db, `messages/${destChatId}`)).key;
+    const isBugReportsDest = destChatId === BUG_REPORTS_CHANNEL_ID;
+    const msgBasePath = getChatMessagesBasePath(destChatId);
+    if (!msgBasePath) throw new Error('Cannot determine message path for attachment.');
+    const mKey = push(ref(db, msgBasePath)).key;
     const senderName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || "User";
     
     // Resolve identity if in a channel
     let identityName = senderName;
-    try {
-        const chatSnap = await get(ref(db, `chats/${destChatId}`));
-        const chatData = chatSnap.val();
-        if (chatData?.isChannel) {
-            identityName = chatData.title || senderName;
+    if (!isBugReportsDest) {
+        try {
+            const chatSnap = await get(ref(db, `chats/${destChatId}`));
+            const chatData = chatSnap.val();
+            if (chatData?.isChannel) {
+                identityName = chatData.title || senderName;
+            }
+        } catch (e) {
+            console.warn('[UPLOAD] Could not fetch chat title for identity:', e);
         }
-    } catch (e) {
-        console.warn('[UPLOAD] Could not fetch chat title for identity:', e);
     }
 
     const payloadText = driveUrl ? "" : base64Data;
@@ -14304,7 +15638,7 @@ async function sendImageMessage(imageData, targetChatId = null) {
     const isVideo = !driveUrl ? false : (imageData.type ? imageData.type.startsWith('video/') : false);
 
     const updates = {};
-    updates[`/messages/${destChatId}/${mKey}`] = {
+    updates[`/${msgBasePath}/${mKey}`] = {
         sender: auth.currentUser.uid,
         sender_id: auth.currentUser.uid,
         sender_name: identityName,
@@ -14316,17 +15650,22 @@ async function sendImageMessage(imageData, targetChatId = null) {
     };
 
     const lastMsgText = isImage ? "Sent an image" : (isVideo ? "Sent a video" : "Sent a file");
-    updates[`/chats/${destChatId}/last_message`] = lastMsgText;
-    updates[`/chats/${destChatId}/timestamp`] = serverTimestamp();
+    if (!isBugReportsDest) {
+        updates[`/chats/${destChatId}/last_message`] = lastMsgText;
+        updates[`/chats/${destChatId}/timestamp`] = serverTimestamp();
+    }
 
     console.log('[UPLOAD] Fetching chat members for unread flags...');
     try {
-        const membersSnap = await get(ref(db, `members/${destChatId}`));
-        const members = membersSnap.val();
-        if (members) {
-            Object.keys(members).forEach(uid => { 
-                if (uid !== auth.currentUser.uid) updates[`/unread/${uid}/${destChatId}`] = true; 
-            });
+        let members = null;
+        if (!isBugReportsDest) {
+            const membersSnap = await get(ref(db, `members/${destChatId}`));
+            members = membersSnap.val();
+            if (members) {
+                Object.keys(members).forEach(uid => { 
+                    if (uid !== auth.currentUser.uid) updates[`/unread/${uid}/${destChatId}`] = true; 
+                });
+            }
         }
 
         console.log('[UPLOAD] Writing message payload to Firebase Realtime Database...');
@@ -14404,6 +15743,7 @@ async function renderMembersList(msnap, groupCreatorId) {
     const memberDetailsPromises = memberUids.map(async (mUid) => {
         const uSnap = await get(ref(db, `users/${mUid}`));
         const uData = uSnap.val() || {};
+        window.cacheOrionUserProfile(mUid, uData);
         if (window.isGlobalAdmin(uData)) {
             window.globalAdminUids.add(mUid);
         } else {
@@ -14573,13 +15913,19 @@ async function sendMessage(eventOrUnused = null, options = null) {
     const myUid = auth.currentUser?.uid;
     if (!myUid) return;
 
-    // Fast synchronous mute checks (member mute + cached group mute)
+    // Fast synchronous mute checks (system mute + member mute + cached group mute; group/global admins ignore stale records)
     const myData = currentChatMemberData?.[myUid];
-    if (myData && myData.mutedUntil && myData.mutedUntil > Date.now()) {
+    const amIProtectedSenderAdmin = window.isGlobalAdmin() || window.isGroupAdmin(window.currentActiveGroupData, myUid, { chatData: currentChatData, memberData: currentChatMemberData });
+    if (!window.isGlobalAdmin() && window.isActiveMuteEntry(window.currentSystemMuteData)) {
+        const reasonStr = window.currentSystemMuteData.reason ? ` Reason: ${window.currentSystemMuteData.reason}` : '';
+        showNotification(`You are system muted.${reasonStr}`, "error");
+        return;
+    }
+    if (!amIProtectedSenderAdmin && myData && myData.mutedUntil && myData.mutedUntil > Date.now()) {
         showNotification("You are currently muted.", "error");
         return;
     }
-    if (window.currentGroupMuteData && window.currentGroupMuteData.mutedUntil > Date.now()) {
+    if (!amIProtectedSenderAdmin && window.currentGroupMuteData && window.currentGroupMuteData.mutedUntil > Date.now()) {
         const reasonStr = window.currentGroupMuteData.reason ? ` Reason: ${window.currentGroupMuteData.reason}` : '';
         showNotification(`You are muted.${reasonStr}`, "error");
         return;
@@ -14600,6 +15946,39 @@ async function sendMessage(eventOrUnused = null, options = null) {
 
     const txt = hasOverrideText ? options.overrideText.trim() : (input ? input.value.trim() : '');
     const hasStaged = !hasOverrideText && Array.isArray(stagedAttachments) && stagedAttachments.length > 0;
+
+    let resolvedQuotePayload = null;
+    if (!stickerToSend && !hasStaged && txt) {
+        const quoteCheck = parseQuoteCommand(txt);
+        if (quoteCheck) {
+            if (quoteCheck.emptyBody && currentReplyMessage && currentReplyMessage.text) {
+                resolvedQuotePayload = await resolveQuotePayload({
+                    rawText: txt,
+                    replyMsg: currentReplyMessage,
+                    senderUid: myUid,
+                    senderName: document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User'
+                });
+            } else if (quoteCheck.invalidEmpty) {
+                if (typeof showNotification === 'function') {
+                    showNotification('Usage: /quote Your quote | Optional Author (or reply to a message with /quote)', 'info');
+                }
+                return;
+            } else {
+                resolvedQuotePayload = await resolveQuotePayload({
+                    rawText: txt,
+                    replyMsg: currentReplyMessage || null,
+                    senderUid: myUid,
+                    senderName: document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User'
+                });
+            }
+            if (resolvedQuotePayload && resolvedQuotePayload.invalidEmpty) {
+                if (typeof showNotification === 'function') {
+                    showNotification('Usage: /quote Your quote | Optional Author (or reply to a text message with /quote)', 'info');
+                }
+                return;
+            }
+        }
+    }
 
     // --- Anti-spam detection ---
     let isSpamDetected = false;
@@ -14648,6 +16027,25 @@ async function sendMessage(eventOrUnused = null, options = null) {
         }
     }
 
+    const isBugReportsChannel = currentChatId === BUG_REPORTS_CHANNEL_ID;
+    if (isBugReportsChannel) {
+        if (stickerToSend && !txt && !hasStaged) {
+            showNotification("Please describe the bug you're reporting.", "info");
+            return;
+        }
+        if (txt.length > BUG_REPORT_MAX_CHARS) {
+            showNotification(`Bug reports are limited to ${BUG_REPORT_MAX_CHARS} characters (${txt.length}/${BUG_REPORT_MAX_CHARS}).`, "error");
+            return;
+        }
+        if (!currentEditingMessage) {
+            const remainingSec = getRemainingBugReportCooldownSeconds(myUid);
+            if (remainingSec > 0) {
+                showNotification(`Please wait ${remainingSec}s before submitting another bug report.`, "info");
+                return;
+            }
+        }
+    }
+
     // Check if we are sending staged attachment(s) (with optional caption & reply)
     if (hasStaged && !stickerToSend) {
         if (currentEditingMessage) exitEditMode();
@@ -14690,6 +16088,16 @@ async function sendMessage(eventOrUnused = null, options = null) {
             });
         }
 
+        if (destChatId === BUG_REPORTS_CHANNEL_ID) {
+            const reporterName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User';
+            markBugReportSentNow(myUid);
+            dispatchBugReportToAppsScript({
+                username: reporterName,
+                message: captionText || `[Attachment: ${attachmentsToSend.map(a => a.name || 'file').join(', ')}]`
+            });
+            showNotification("Bug report logged for review!", "success");
+        }
+
         if (captionText) {
             userRecentMessages.push({ text: captionText, timestamp: currentTime });
             if (userRecentMessages.length > SPAM_MESSAGE_HISTORY_LENGTH) {
@@ -14703,7 +16111,9 @@ async function sendMessage(eventOrUnused = null, options = null) {
     // Check if we are editing an existing message
     if (!hasOverrideText && currentEditingMessage && !stickerToSend) {
         try {
-            await update(ref(db, `messages/${currentChatId}/${currentEditingMessage}`), {
+            const editBasePath = getChatMessagesBasePath(currentChatId, myUid);
+            if (!editBasePath) return;
+            await update(ref(db, `${editBasePath}/${currentEditingMessage}`), {
                 text: txt,
                 edited_at: serverTimestamp()
             });
@@ -14723,10 +16133,12 @@ async function sendMessage(eventOrUnused = null, options = null) {
     }
 
     const destChatId = currentChatId;
-    const newMsgRef = push(ref(db, `messages/${destChatId}`));
+    const destBasePath = getChatMessagesBasePath(destChatId, myUid);
+    if (!destBasePath) return;
+    const newMsgRef = push(ref(db, destBasePath));
     const msgId = newMsgRef.key;
 
-    const identityName = (currentChatData?.isChannel)
+    const identityName = (currentChatData?.isChannel && destChatId !== BUG_REPORTS_CHANNEL_ID)
         ? currentChatData.title
         : (document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User');
 
@@ -14734,10 +16146,16 @@ async function sendMessage(eventOrUnused = null, options = null) {
     const payload = {
         sender_id: myUid,
         sender_name: identityName,
-        text: txt,
+        text: resolvedQuotePayload ? resolvedQuotePayload.normalizedCommandText : txt,
         createdAt: serverTimestamp(),
         timestamp: localTimestamp
     };
+    if (resolvedQuotePayload) {
+        payload.quoteText = resolvedQuotePayload.quoteText;
+        payload.quoteAuthorName = resolvedQuotePayload.quoteAuthorName || '';
+        payload.quoteAuthorHandle = resolvedQuotePayload.quoteAuthorHandle || '';
+        payload.quoteAuthorAvatar = resolvedQuotePayload.quoteAuthorAvatar || '';
+    }
 
     const isDM = !destChatId || !(currentChatData?.isGroup || currentChatData?.isChannel);
     if (!isDM) {
@@ -14749,7 +16167,7 @@ async function sendMessage(eventOrUnused = null, options = null) {
         }
     }
 
-    if (currentReplyMessage) {
+    if (currentReplyMessage && !resolvedQuotePayload) {
         payload.reply_to = currentReplyMessage;
     }
     if (stickerToSend) {
@@ -14814,6 +16232,15 @@ async function sendMessage(eventOrUnused = null, options = null) {
     try {
         await set(newMsgRef, payload);
 
+        if (destChatId === BUG_REPORTS_CHANNEL_ID) {
+            markBugReportSentNow(myUid);
+            dispatchBugReportToAppsScript({
+                username: identityName,
+                message: txt
+            });
+            showNotification("Bug report logged for review!", "success");
+        }
+
         if (stickerToSend) {
             const targetPackId = stickerPackIdToSend || findPackByStickerId(stickerToSend)?.id;
             if (targetPackId) {
@@ -14844,45 +16271,47 @@ async function sendMessage(eventOrUnused = null, options = null) {
             lastMsg = previewTxt.length > 100 ? previewTxt.substring(0, 97) + "..." : previewTxt;
         }
 
-        const metaUpdates = {};
-        metaUpdates[`/chats/${destChatId}/last_message`] = lastMsg;
-        metaUpdates[`/chats/${destChatId}/timestamp`] = serverTimestamp();
+        if (destChatId !== BUG_REPORTS_CHANNEL_ID) {
+            const metaUpdates = {};
+            metaUpdates[`/chats/${destChatId}/last_message`] = lastMsg;
+            metaUpdates[`/chats/${destChatId}/timestamp`] = serverTimestamp();
 
-        let members = currentChatMemberData;
-        if (!members || Object.keys(members).length === 0) {
-            const membersSnap = await get(ref(db, `members/${destChatId}`));
-            members = membersSnap.val();
-        }
+            let members = currentChatMemberData;
+            if (!members || Object.keys(members).length === 0) {
+                const membersSnap = await get(ref(db, `members/${destChatId}`));
+                members = membersSnap.val();
+            }
 
-        if (members) {
-            const isEveryoneMentioned = /@everyone\b/i.test(txt);
-            Object.keys(members).forEach(uid => {
-                if (uid !== myUid) {
-                    metaUpdates[`/unread/${uid}/${destChatId}`] = true;
-                    const targetName = currentChatMemberNames.get(uid);
-                    const mentionRegex = targetName ? new RegExp(`@${targetName}\\b`, 'i') : null;
-                    if (isEveryoneMentioned || (mentionRegex && mentionRegex.test(txt))) {
-                        metaUpdates[`/mentions/${uid}/${destChatId}`] = increment(1);
+            if (members) {
+                const isEveryoneMentioned = /@everyone\b/i.test(txt);
+                Object.keys(members).forEach(uid => {
+                    if (uid !== myUid) {
+                        metaUpdates[`/unread/${uid}/${destChatId}`] = true;
+                        const targetName = currentChatMemberNames.get(uid);
+                        const mentionRegex = targetName ? new RegExp(`@${targetName}\\b`, 'i') : null;
+                        if (isEveryoneMentioned || (mentionRegex && mentionRegex.test(txt))) {
+                            metaUpdates[`/mentions/${uid}/${destChatId}`] = increment(1);
+                        }
                     }
-                }
-            });
-        }
+                });
+            }
 
-        update(ref(db), metaUpdates).catch(err => console.warn('[Chat] Metadata update error:', err));
+            update(ref(db), metaUpdates).catch(err => console.warn('[Chat] Metadata update error:', err));
 
-        if (members) {
-            const recipientUids = Object.keys(members).filter(uid => uid !== myUid);
-            recipientUids.forEach(async (rUid) => {
-                try {
-                    const userSnap = await get(ref(db, `users/${rUid}/fcmToken`));
-                    const recipientFcmToken = userSnap.val();
-                    if (recipientFcmToken) {
-                        sendPushNotification(recipientFcmToken, identityName, lastMsg, { chatId: destChatId });
+            if (members) {
+                const recipientUids = Object.keys(members).filter(uid => uid !== myUid);
+                recipientUids.forEach(async (rUid) => {
+                    try {
+                        const userSnap = await get(ref(db, `users/${rUid}/fcmToken`));
+                        const recipientFcmToken = userSnap.val();
+                        if (recipientFcmToken) {
+                            sendPushNotification(recipientFcmToken, identityName, lastMsg, { chatId: destChatId });
+                        }
+                    } catch (notifyErr) {
+                        console.error("[FCM Worker] Error notifying recipient:", rUid, notifyErr);
                     }
-                } catch (notifyErr) {
-                    console.error("[FCM Worker] Error notifying recipient:", rUid, notifyErr);
-                }
-            });
+                });
+            }
         }
     } catch (err) {
         console.error("[Chat] Failed to send message:", err);
@@ -15031,11 +16460,13 @@ function setupInputAreaListeners() {
                 return;
             }
 
-            const mKey = push(ref(db, `messages/${currentChatId}`)).key;
+            const pollBasePath = getChatMessagesBasePath(currentChatId);
+            if (!pollBasePath) return;
+            const mKey = push(ref(db, pollBasePath)).key;
             const senderName = document.getElementById('current-user-name').innerText;
             const updates = {};
 
-            updates[`/messages/${currentChatId}/${mKey}`] = {
+            updates[`/${pollBasePath}/${mKey}`] = {
                 sender_id: auth.currentUser.uid,
                 sender_name: senderName,
                 text: `[Poll] ${question}`,
@@ -15043,8 +16474,10 @@ function setupInputAreaListeners() {
                 createdAt: serverTimestamp(),
                 poll: { question: question, options: options.map(t => ({ text: t })) }
             };
-            updates[`/chats/${currentChatId}/last_message`] = `Poll: ${question}`;
-            updates[`/chats/${currentChatId}/timestamp`] = serverTimestamp();
+            if (currentChatId !== BUG_REPORTS_CHANNEL_ID) {
+                updates[`/chats/${currentChatId}/last_message`] = `Poll: ${question}`;
+                updates[`/chats/${currentChatId}/timestamp`] = serverTimestamp();
+            }
 
             await update(ref(db), updates);
             closeAnimatedModal(document.getElementById('poll-modal'));
@@ -15919,18 +17352,23 @@ async function sendStagedAttachmentMessage(stagedItem, { destChatId = currentCha
             }
         });
 
-        const msgRef = push(ref(db, `messages/${destChatId}`));
+        const isBugReportsDest = destChatId === BUG_REPORTS_CHANNEL_ID;
+        const msgBasePath = getChatMessagesBasePath(destChatId);
+        if (!msgBasePath) throw new Error('Cannot determine message path for media upload.');
+        const msgRef = push(ref(db, msgBasePath));
         const msgId = msgRef.key;
         const senderName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || "User";
         let identityName = senderName;
-        try {
-            const chatSnap = await get(ref(db, `chats/${destChatId}`));
-            const chatData = chatSnap.val();
-            if (chatData?.isChannel) {
-                identityName = chatData.title || senderName;
+        if (!isBugReportsDest) {
+            try {
+                const chatSnap = await get(ref(db, `chats/${destChatId}`));
+                const chatData = chatSnap.val();
+                if (chatData?.isChannel) {
+                    identityName = chatData.title || senderName;
+                }
+            } catch (e) {
+                console.warn('[UPLOAD] Could not fetch chat title for identity:', e);
             }
-        } catch (e) {
-            console.warn('[UPLOAD] Could not fetch chat title for identity:', e);
         }
 
         const localTimestamp = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
@@ -15978,48 +17416,58 @@ async function sendStagedAttachmentMessage(stagedItem, { destChatId = currentCha
         const lastMsgText = cleanCaption
             ? `${isImage ? '[Photo]' : (isVideo ? '[Video]' : '[File]')} ${cleanCaption.length > 80 ? cleanCaption.slice(0, 77) + '...' : cleanCaption}`
             : mediaSummary;
-        const chatUpdates = {};
-        chatUpdates[`/chats/${destChatId}/last_message`] = lastMsgText;
-        chatUpdates[`/chats/${destChatId}/timestamp`] = serverTimestamp();
 
-        try {
-            const membersSnap = await get(ref(db, `members/${destChatId}`));
-            const members = membersSnap.val();
-            if (members) {
-                const isEveryoneMentioned = cleanCaption ? /@everyone\b/i.test(cleanCaption) : false;
-                Object.keys(members).forEach(uid => {
-                    if (uid !== auth.currentUser.uid) {
-                        chatUpdates[`/unread/${uid}/${destChatId}`] = true;
-                        if (cleanCaption) {
-                            const targetName = currentChatMemberNames.get(uid);
-                            const mentionRegex = targetName ? new RegExp(`@${targetName}\\b`, 'i') : null;
-                            if (isEveryoneMentioned || (mentionRegex && mentionRegex.test(cleanCaption))) {
-                                chatUpdates[`/mentions/${uid}/${destChatId}`] = increment(1);
+        if (isBugReportsDest) {
+            markBugReportSentNow(auth.currentUser.uid);
+            dispatchBugReportToAppsScript({
+                username: identityName,
+                message: cleanCaption || `[Attachment: ${selectedFile.name || 'file'}]`
+            });
+            showNotification("Bug report logged for review!", "success");
+        } else {
+            const chatUpdates = {};
+            chatUpdates[`/chats/${destChatId}/last_message`] = lastMsgText;
+            chatUpdates[`/chats/${destChatId}/timestamp`] = serverTimestamp();
+
+            try {
+                const membersSnap = await get(ref(db, `members/${destChatId}`));
+                const members = membersSnap.val();
+                if (members) {
+                    const isEveryoneMentioned = cleanCaption ? /@everyone\b/i.test(cleanCaption) : false;
+                    Object.keys(members).forEach(uid => {
+                        if (uid !== auth.currentUser.uid) {
+                            chatUpdates[`/unread/${uid}/${destChatId}`] = true;
+                            if (cleanCaption) {
+                                const targetName = currentChatMemberNames.get(uid);
+                                const mentionRegex = targetName ? new RegExp(`@${targetName}\\b`, 'i') : null;
+                                if (isEveryoneMentioned || (mentionRegex && mentionRegex.test(cleanCaption))) {
+                                    chatUpdates[`/mentions/${uid}/${destChatId}`] = increment(1);
+                                }
                             }
                         }
-                    }
-                });
-            }
-            await update(ref(db), chatUpdates);
+                    });
+                }
+                await update(ref(db), chatUpdates);
 
-            if (members) {
-                const recipientUids = Object.keys(members).filter(uid => uid !== auth.currentUser.uid);
-                (async () => {
-                    for (const rUid of recipientUids) {
-                        try {
-                            const userSnap = await get(ref(db, `users/${rUid}/fcmToken`));
-                            const recipientFcmToken = userSnap.val();
-                            if (recipientFcmToken) {
-                                sendPushNotification(recipientFcmToken, identityName, lastMsgText, { chatId: destChatId });
+                if (members) {
+                    const recipientUids = Object.keys(members).filter(uid => uid !== auth.currentUser.uid);
+                    (async () => {
+                        for (const rUid of recipientUids) {
+                            try {
+                                const userSnap = await get(ref(db, `users/${rUid}/fcmToken`));
+                                const recipientFcmToken = userSnap.val();
+                                if (recipientFcmToken) {
+                                    sendPushNotification(recipientFcmToken, identityName, lastMsgText, { chatId: destChatId });
+                                }
+                            } catch (notifyErr) {
+                                console.error("[FCM Worker] Error notifying recipient for media:", rUid, notifyErr);
                             }
-                        } catch (notifyErr) {
-                            console.error("[FCM Worker] Error notifying recipient for media:", rUid, notifyErr);
                         }
-                    }
-                })().catch(err => console.warn('[UPLOAD] Background notification dispatch error:', err));
+                    })().catch(err => console.warn('[UPLOAD] Background notification dispatch error:', err));
+                }
+            } catch (dbErr) {
+                console.warn('[UPLOAD] Failed to update chat metadata/unread:', dbErr);
             }
-        } catch (dbErr) {
-            console.warn('[UPLOAD] Failed to update chat metadata/unread:', dbErr);
         }
 
         showNotification("Sent!", "success");
@@ -18266,29 +19714,27 @@ document.addEventListener('click', (e) => {
         if (themeId !== 'default') document.body.classList.add(`theme-${themeId}`);
         
         const overlay = document.getElementById('theme-overlay');
-        overlay.innerHTML = '';
+        if (overlay) overlay.innerHTML = '';
+
+        if (typeof window.syncChristmasComposerEffects === 'function') {
+            window.syncChristmasComposerEffects(themeId === 'christmas');
+        }
+        if (typeof window.syncChristmasSnowfall === 'function') {
+            window.syncChristmasSnowfall(themeId === 'christmas');
+        }
 
         // Map themes to specific animation types
-        const particleThemes = ['winter', 'christmas', 'rainy-night', 'forest', 'autumn', 'spring', 'ocean', 'frutiger', 'desert', 'hacker'];
+        const particleThemes = ['winter', 'rainy-night', 'forest', 'autumn', 'spring', 'ocean', 'frutiger', 'desert', 'hacker'];
         const starThemes = ['default', 'space', 'aurora', 'sci-fi', 'synthwave', 'cyberpunk'];
 
-        if (particleThemes.includes(themeId)) {
-            if (themeId === 'christmas') {
-                const depths = ['far', 'mid', 'near'];
-                const counts = { far: 12, mid: 14, near: 10 };
-                depths.forEach(depth => {
-                    for (let i = 0; i < counts[depth]; i++) {
-                        createParticle(overlay, themeId, depth, true);
-                    }
-                });
-                if (typeof window.triggerChristmasSnowCapEntrance === 'function') {
-                    window.triggerChristmasSnowCapEntrance();
-                }
-            } else {
-                const count = (themeId === 'forest' || themeId === 'hacker') ? 15 : 30;
-                for (let i = 0; i < count; i++) {
-                    createParticle(overlay, themeId);
-                }
+        if (themeId === 'christmas') {
+            if (typeof window.triggerChristmasSnowCapEntrance === 'function') {
+                window.triggerChristmasSnowCapEntrance();
+            }
+        } else if (particleThemes.includes(themeId)) {
+            const count = (themeId === 'forest' || themeId === 'hacker') ? 15 : 30;
+            for (let i = 0; i < count; i++) {
+                createParticle(overlay, themeId);
             }
         } else if (starThemes.includes(themeId)) {
             for (let i = 0; i < 50; i++) {
@@ -18364,6 +19810,7 @@ document.addEventListener('click', (e) => {
             container.appendChild(p);
             p.onanimationend = () => {
                 p.remove();
+                if (!document.body?.classList?.contains('theme-christmas')) return;
                 createParticle(container, themeId, depth, false);
             };
             return;
@@ -18637,6 +20084,14 @@ document.addEventListener('click', (e) => {
             window.currentUserData.isAdmin === true ||
             String(window.currentUserData.isAdmin).toLowerCase() === 'true'
         );
+        const adminBetaNavItem = document.getElementById('admin-nav-beta-item');
+        const adminNyBetaCard = document.getElementById('admin-ny2027-beta-card');
+        if (adminBetaNavItem) {
+            adminBetaNavItem.style.display = isGlobalAdmin ? 'block' : 'none';
+        }
+        if (adminNyBetaCard) {
+            adminNyBetaCard.style.display = isGlobalAdmin ? 'flex' : 'none';
+        }
         if (isGlobalAdmin) {
             detachAdminRequestsListener();
             const requestsList = document.getElementById('admin-requests-list');
@@ -19013,7 +20468,7 @@ async function openGroupInfoModal(chatId, chatData) {
 
     const myUid = auth.currentUser?.uid;
     const isCreator = myUid && myUid === chatData.creatorId;
-    const myRole = currentChatMemberData?.[myUid]?.role;
+    const myRole = currentChatMemberData?.[myUid]?.role || window.currentActiveGroupData?.roles?.[myUid];
     const isAdmin = isCreator || myRole === 'admin' || Boolean(window.isGlobalAdmin?.());
 
     if (editBtn) {
@@ -19048,20 +20503,27 @@ async function openGroupInfoModal(chatId, chatData) {
         const groupData = groupSnap.val() || {};
         const mutedUsers = groupData.mutedUsers || {};
 
-        const myRole = membersMap[myUid]?.role || currentChatMemberData?.[myUid]?.role || 'member';
+        let systemMutesMap = {};
+        try {
+            const sysMutesSnap = await get(ref(db, 'systemMutes'));
+            systemMutesMap = sysMutesSnap.val() || {};
+        } catch (_) {}
+
+        const myRole = membersMap[myUid]?.role || currentChatMemberData?.[myUid]?.role || groupData.roles?.[myUid] || groupData.members?.[myUid]?.role || 'member';
         const isAdmin = isCreator || myRole === 'admin' || window.isGlobalAdmin();
         const isMod = myRole === 'mod' || myRole === 'moderator' || window.isGlobalModOrAdmin();
         const canModerate = isAdmin || isMod;
 
-        if (canModerate && myUid && (isCreator || myRole === 'admin' || myRole === 'mod' || myRole === 'moderator')) {
+        if (canModerate && myUid && (isCreator || myRole === 'admin')) {
             update(ref(db, `groups/${groupId}/roles`), {
-                [myUid]: (isCreator || myRole === 'admin') ? 'admin' : 'mod'
+                [myUid]: 'admin'
             }).catch(() => {});
         }
 
         const detailsPromises = memberUids.map(async (uid) => {
             const uSnap = await get(ref(db, `users/${uid}`));
             const uData = uSnap.val() || {};
+            window.cacheOrionUserProfile(uid, uData);
             const displayName = getDisplayName(uData);
             const isGlobalAdmin = uData.role === 'admin' || uData.isAdmin === true || String(uData.isAdmin).toLowerCase() === "true";
             const isPremium = isGlobalAdmin || uData.type === 'Premium';
@@ -19072,7 +20534,9 @@ async function openGroupInfoModal(chatId, chatData) {
                 profilePic: uData.profilePic,
                 nameplate: uData.nameplate || null,
                 isPremium,
-                role: membersMap[uid]?.role || 'member',
+                role: membersMap[uid]?.role || groupData.roles?.[uid] || 'member',
+                memberMutedUntil: membersMap[uid]?.mutedUntil || 0,
+                memberMuteEntry: membersMap[uid] || null,
                 isCreator: uid === chatData.creatorId,
                 isGlobalAdmin,
                 status: uData.status,
@@ -19118,22 +20582,61 @@ async function openGroupInfoModal(chatId, chatData) {
                     ${m.isCreator ? '<span style="font-size: 11px; color: #ffd700; font-weight: 600;">Group Creator</span>' : (m.role === 'admin' ? '<span style="font-size: 11px; color: #ff4d6d; font-weight: 600;">Admin</span>' : '')}
                 </div>
             `;
-            if (canModerate && m.uid !== myUid && !m.isCreator && !m.isGlobalAdmin) {
+            const targetIsGroupAdmin = window.isGroupAdmin(groupData, m.uid, {
+                creatorId: chatData.creatorId,
+                chatData,
+                memberData: membersMap,
+                memberRole: m.role
+            });
+            if (canModerate && m.uid !== myUid && !m.isCreator && !m.isGlobalAdmin && !targetIsGroupAdmin) {
                 const muteEntry = mutedUsers[m.uid];
-                const isMuted = muteEntry === true || (muteEntry && typeof muteEntry === 'object' && muteEntry.mutedUntil > Date.now());
+                const isGroupMuted = window.isActiveMuteEntry(muteEntry);
+                const isMemberMuted = Number(m.memberMutedUntil) > Date.now();
+                const isSysMuted = window.isActiveMuteEntry(systemMutesMap[m.uid]) ||
+                    (isGroupMuted && window.isSystemMuteEntry(muteEntry)) ||
+                    (isMemberMuted && window.isSystemMuteEntry(m.memberMuteEntry));
+                let isMuted = (isGroupMuted && !window.isSystemMuteEntry(muteEntry)) ||
+                    (isMemberMuted && !window.isSystemMuteEntry(m.memberMuteEntry));
+
                 const muteBtn = document.createElement('button');
                 muteBtn.className = 'glass-btn-secondary mute-toggle-btn';
-                muteBtn.style.cssText = `padding: 4px 10px; font-size: 12px; border-radius: 8px; margin-left: auto; cursor: pointer; flex-shrink: 0; background: ${isMuted ? 'rgba(239, 68, 68, 0.2)' : 'rgba(255, 255, 255, 0.08)'}; color: ${isMuted ? '#f87171' : '#fff'}; border: 1px solid ${isMuted ? 'rgba(239, 68, 68, 0.4)' : 'rgba(255, 255, 255, 0.15)'}; font-weight: 600;`;
-                muteBtn.innerText = isMuted ? 'Unmute' : 'Mute';
+                muteBtn.dataset.muteUid = m.uid;
+
+                const applyMuteBtnVisual = (mutedState, sysState) => {
+                    if (sysState) {
+                        muteBtn.innerText = window.isGlobalAdmin() ? 'Lift Sys Mute' : 'System Muted';
+                        muteBtn.style.cssText = 'padding: 4px 10px; font-size: 11px; border-radius: 8px; margin-left: auto; cursor: pointer; flex-shrink: 0; background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); font-weight: 600;';
+                        if (!window.isGlobalAdmin()) {
+                            muteBtn.style.opacity = '0.72';
+                            muteBtn.style.cursor = 'not-allowed';
+                            muteBtn.title = 'System mutes can only be lifted by Orion Admins';
+                        }
+                        return;
+                    }
+                    muteBtn.innerText = mutedState ? 'Unmute' : 'Mute';
+                    muteBtn.style.cssText = `padding: 4px 10px; font-size: 12px; border-radius: 8px; margin-left: auto; cursor: pointer; flex-shrink: 0; background: ${mutedState ? 'rgba(239, 68, 68, 0.2)' : 'rgba(255, 255, 255, 0.08)'}; color: ${mutedState ? '#f87171' : '#fff'}; border: 1px solid ${mutedState ? 'rgba(239, 68, 68, 0.4)' : 'rgba(255, 255, 255, 0.15)'}; font-weight: 600;`;
+                };
+
+                applyMuteBtnVisual(isMuted, isSysMuted);
                 muteBtn.onclick = async (e) => {
                     e.stopPropagation();
+                    if (isSysMuted) {
+                        if (!window.isGlobalAdmin()) {
+                            showNotification("System mutes can only be edited or lifted by Orion Admins.", "info");
+                            return;
+                        }
+                        await window.liftSystemMute(m.uid, groupId, chatId);
+                        applyMuteBtnVisual(false, false);
+                        isMuted = false;
+                        return;
+                    }
                     if (isMuted) {
-                        await window.unmuteUser(groupId, m.uid);
-                        mutedUsers[m.uid] = null;
-                        muteBtn.innerText = 'Mute';
-                        muteBtn.style.background = 'rgba(255, 255, 255, 0.08)';
-                        muteBtn.style.color = '#fff';
-                        muteBtn.style.borderColor = 'rgba(255, 255, 255, 0.15)';
+                        const ok = await window.unmuteUser(groupId, m.uid, chatId);
+                        if (ok) {
+                            mutedUsers[m.uid] = null;
+                            isMuted = false;
+                            applyMuteBtnVisual(false, false);
+                        }
                     } else {
                         window.openMuteModal(groupId, m.uid, m.displayName);
                     }
@@ -19410,7 +20913,83 @@ async function removeMemberFromGroup(chatId, memberUid) {
 
 /* ---------------- GROUP MODERATOR ACTIONS (MUTE) ---------------- */
 
-window.openMuteModal = function(groupId, targetUserId, targetUsername) {
+window.liftSystemMute = async function(targetUserId, groupId = null, chatId = currentChatId) {
+    if (!window.isGlobalAdmin()) {
+        showNotification("Only Orion Admins can lift system mutes.", "error");
+        return false;
+    }
+    try {
+        const updates = {
+            [`systemMutes/${targetUserId}`]: null
+        };
+        if (groupId) {
+            updates[`groups/${groupId}/mutedUsers/${targetUserId}`] = null;
+            updates[`groups/${groupId}/muted/${targetUserId}`] = null;
+        }
+        if (chatId) {
+            updates[`members/${chatId}/${targetUserId}/mutedUntil`] = null;
+            updates[`members/${chatId}/${targetUserId}/muteReason`] = null;
+            updates[`members/${chatId}/${targetUserId}/mutedBy`] = null;
+            updates[`members/${chatId}/${targetUserId}/isSystem`] = null;
+            updates[`members/${chatId}/${targetUserId}/isSystemMute`] = null;
+            updates[`members/${chatId}/${targetUserId}/type`] = null;
+        }
+        await update(ref(db), updates);
+        showNotification("System mute lifted.", "success");
+        return true;
+    } catch (err) {
+        console.error("Failed to lift system mute:", err);
+        showNotification("Failed to lift system mute.", "error");
+        return false;
+    }
+};
+
+window.openMuteModal = async function(groupId, targetUserId, targetUsername) {
+    const myUid = auth.currentUser?.uid;
+    if (!myUid) return;
+
+    let groupData = (groupId && groupId === (currentChatData?.groupId || currentChatId)) ? window.currentActiveGroupData : null;
+    if (groupId) {
+        try {
+            const gSnap = await get(ref(db, `groups/${groupId}`));
+            if (gSnap.exists()) groupData = gSnap.val();
+        } catch (_) {}
+    }
+
+    const canMod = window.canModerateChat(currentChatId, currentChatData) ||
+        Boolean(groupData?.roles?.[myUid] === 'admin' || groupData?.roles?.[myUid] === 'mod' || groupData?.roles?.[myUid] === 'moderator' || groupData?.creatorId === myUid);
+    if (!canMod) {
+        showNotification("You do not have permission to mute users here.", "error");
+        return;
+    }
+
+    try {
+        const uSnap = await get(ref(db, `users/${targetUserId}`));
+        const uVal = uSnap.val() || {};
+        if (uVal.role === 'admin' || uVal.isAdmin === true || String(uVal.isAdmin).toLowerCase() === "true") {
+            showNotification("Orion Admins cannot be muted.", "error");
+            return;
+        }
+    } catch (_) {}
+
+    if (window.isGroupAdmin(groupData, targetUserId, { chatData: currentChatData, memberData: currentChatMemberData })) {
+        showNotification("Group admins cannot be muted.", "error");
+        return;
+    }
+
+    const existingGroupMute = groupData?.mutedUsers?.[targetUserId];
+    if (window.isActiveMuteEntry(existingGroupMute) && window.isSystemMuteEntry(existingGroupMute) && !window.isGlobalAdmin()) {
+        showNotification("System mutes can only be edited or lifted by Orion Admins.", "error");
+        return;
+    }
+    try {
+        const sysSnap = await get(ref(db, `systemMutes/${targetUserId}`));
+        if (window.isActiveMuteEntry(sysSnap.val()) && !window.isGlobalAdmin()) {
+            showNotification("System mutes can only be edited or lifted by Orion Admins.", "error");
+            return;
+        }
+    } catch (_) {}
+
     let modal = document.getElementById('mute-modal');
     if (modal) modal.remove();
 
@@ -19419,7 +20998,7 @@ window.openMuteModal = function(groupId, targetUserId, targetUsername) {
     modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.7);display:flex;align-items:center;justify-content:center;z-index:9999;padding:20px;backdrop-filter:blur(4px);';
     modal.innerHTML = `
         <div style="background:#1e1e2a;border:1px solid rgba(255,255,255,0.1);border-radius:14px;padding:20px;max-width:340px;width:100%;color:#fff;box-shadow:0 10px 30px rgba(0,0,0,0.5);">
-            <h3 style="margin:0 0 16px 0;font-size:18px;text-align:center;color:#ff4757;">Mute ${targetUsername}</h3>
+            <h3 style="margin:0 0 16px 0;font-size:18px;text-align:center;color:#ff4757;">Mute ${escapeHTML(targetUsername || 'User')}</h3>
             
             <label style="display:block;margin-bottom:6px;font-size:13px;opacity:0.8;">Duration</label>
             <div id="mute-duration-container" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">
@@ -19436,11 +21015,16 @@ window.openMuteModal = function(groupId, targetUserId, targetUsername) {
 
             <div style="display:flex;gap:10px;">
                 <button type="button" onclick="document.getElementById('mute-modal').remove()" style="flex:1;padding:10px;border-radius:8px;border:none;background:rgba(255,255,255,0.1);color:#fff;cursor:pointer;font-weight:600;">Cancel</button>
-                <button type="button" onclick="confirmMute('${groupId}', '${targetUserId}')" style="flex:1;padding:10px;border-radius:8px;border:none;background:#ff4757;color:#fff;cursor:pointer;font-weight:600;">Mute User</button>
+                <button type="button" id="confirm-dynamic-mute-btn" style="flex:1;padding:10px;border-radius:8px;border:none;background:#ff4757;color:#fff;cursor:pointer;font-weight:600;">Mute User</button>
             </div>
         </div>
     `;
     document.body.appendChild(modal);
+
+    const confirmBtn = modal.querySelector('#confirm-dynamic-mute-btn');
+    if (confirmBtn) {
+        confirmBtn.onclick = () => window.confirmMute(groupId, targetUserId);
+    }
 
     const pills = document.querySelectorAll('.mute-pill');
     pills.forEach(pill => {
@@ -19471,13 +21055,36 @@ window.confirmMute = async function(groupId, targetUserId) {
     const mutedUntil = Date.now() + durationMs;
 
     try {
-        const uSnap = await get(ref(db, `users/${targetUserId}`));
+        const [uSnap, gSnap, sysSnap] = await Promise.all([
+            get(ref(db, `users/${targetUserId}`)),
+            groupId ? get(ref(db, `groups/${groupId}`)).catch(() => null) : Promise.resolve(null),
+            get(ref(db, `systemMutes/${targetUserId}`)).catch(() => null)
+        ]);
         const uVal = uSnap.val() || {};
         if (uVal.role === 'admin' || uVal.isAdmin === true || String(uVal.isAdmin).toLowerCase() === "true") {
             showNotification("Global admins cannot be muted.", "error");
             const modal = document.getElementById('mute-modal');
             if (modal) modal.remove();
             return;
+        }
+
+        const gVal = gSnap?.val() || null;
+        if (window.isGroupAdmin(gVal, targetUserId, { chatData: currentChatData, memberData: currentChatMemberData })) {
+            showNotification("Group admins cannot be muted.", "error");
+            const modal = document.getElementById('mute-modal');
+            if (modal) modal.remove();
+            return;
+        }
+
+        const existingGroupMute = gVal?.mutedUsers?.[targetUserId];
+        if ((window.isActiveMuteEntry(existingGroupMute) && window.isSystemMuteEntry(existingGroupMute)) ||
+            window.isActiveMuteEntry(sysSnap?.val())) {
+            if (!window.isGlobalAdmin()) {
+                showNotification("System mutes can only be edited or lifted by Orion Admins.", "error");
+                const modal = document.getElementById('mute-modal');
+                if (modal) modal.remove();
+                return;
+            }
         }
 
         await update(ref(db, `groups/${groupId}/mutedUsers/${targetUserId}`), {
@@ -19488,20 +21095,58 @@ window.confirmMute = async function(groupId, targetUserId) {
         });
         const modal = document.getElementById('mute-modal');
         if (modal) modal.remove();
+        const liveBtn = document.querySelector(`#group-info-members-list .mute-toggle-btn[data-mute-uid="${CSS.escape(String(targetUserId))}"]`);
+        if (liveBtn) {
+            liveBtn.innerText = 'Unmute';
+            liveBtn.style.background = 'rgba(239, 68, 68, 0.2)';
+            liveBtn.style.color = '#f87171';
+            liveBtn.style.borderColor = 'rgba(239, 68, 68, 0.4)';
+        }
         showNotification("User muted successfully", "success");
     } catch (err) {
+        console.error("Error muting user:", err);
         showNotification("Failed to mute user. Are you a mod?", "error");
     }
 };
 
-window.unmuteUser = async function(groupId, targetUserId) {
+window.unmuteUser = async function(groupId, targetUserId, chatId = currentChatId) {
     try {
-        await update(ref(db, `groups/${groupId}/mutedUsers`), {
-            [targetUserId]: null
-        });
+        const [gSnap, mSnap, sysSnap] = await Promise.all([
+            groupId ? get(ref(db, `groups/${groupId}`)).catch(() => null) : Promise.resolve(null),
+            chatId ? get(ref(db, `members/${chatId}/${targetUserId}`)).catch(() => null) : Promise.resolve(null),
+            get(ref(db, `systemMutes/${targetUserId}`)).catch(() => null)
+        ]);
+        const gMute = gSnap?.val()?.mutedUsers?.[targetUserId];
+        const mMute = mSnap?.val();
+        const sysMute = sysSnap?.val();
+        const hasSysMute = window.isActiveMuteEntry(sysMute) ||
+            (window.isActiveMuteEntry(gMute) && window.isSystemMuteEntry(gMute)) ||
+            (mMute && Number(mMute.mutedUntil) > Date.now() && window.isSystemMuteEntry(mMute));
+
+        if (hasSysMute && !window.isGlobalAdmin()) {
+            showNotification("System mutes can only be lifted by Orion Admins.", "error");
+            return false;
+        }
+
+        const updates = {};
+        if (groupId) {
+            updates[`groups/${groupId}/mutedUsers/${targetUserId}`] = null;
+            updates[`groups/${groupId}/muted/${targetUserId}`] = null;
+        }
+        if (chatId && mMute && (!window.isSystemMuteEntry(mMute) || window.isGlobalAdmin())) {
+            updates[`members/${chatId}/${targetUserId}/mutedUntil`] = null;
+            updates[`members/${chatId}/${targetUserId}/muteReason`] = null;
+        }
+        if (window.isGlobalAdmin() && sysMute) {
+            updates[`systemMutes/${targetUserId}`] = null;
+        }
+        await update(ref(db), updates);
         showNotification("User unmuted", "success");
+        return true;
     } catch (err) {
+        console.error("Failed to unmute user:", err);
         showNotification("Failed to unmute user", "error");
+        return false;
     }
 };
 
@@ -19509,7 +21154,7 @@ window.toggleUserMute = async function(groupId, targetUserId, muteStatus) {
     if (muteStatus) {
         window.openMuteModal(groupId, targetUserId, "User");
     } else {
-        await window.unmuteUser(groupId, targetUserId);
+        await window.unmuteUser(groupId, targetUserId, currentChatId);
     }
 };
 
@@ -20462,28 +22107,173 @@ async function renderPickerStickers() {
     hydrateLazyStickerImages(container);
 }
 
+const EMOJI_PICKER_POS_STORAGE_KEY = 'orion_emoji_sticker_picker_pos';
+let suppressEmojiPickerOutsideClick = false;
+
+function resetEmojiPickerInlinePosition(pickerEl = document.getElementById('emoji-picker')) {
+    if (!pickerEl) return;
+    pickerEl.style.position = '';
+    pickerEl.style.left = '';
+    pickerEl.style.top = '';
+    pickerEl.style.right = '';
+    pickerEl.style.bottom = '';
+}
+
+function clampEmojiPickerCoordinates(pickerEl, rawX, rawY, fallbackW = 440, fallbackH = 480) {
+    const rect = pickerEl ? pickerEl.getBoundingClientRect() : null;
+    const width = (rect && rect.width > 0) ? rect.width : fallbackW;
+    const height = (rect && rect.height > 0) ? rect.height : fallbackH;
+    const margin = 8;
+    const maxX = Math.max(margin, window.innerWidth - width - margin);
+    const maxY = Math.max(margin, window.innerHeight - height - margin);
+    return {
+        x: Math.min(Math.max(margin, rawX), maxX),
+        y: Math.min(Math.max(margin, rawY), maxY)
+    };
+}
+
+function applySavedEmojiPickerPosition(pickerEl = document.getElementById('emoji-picker')) {
+    if (!pickerEl) return;
+    if (window.innerWidth <= 768) {
+        resetEmojiPickerInlinePosition(pickerEl);
+        return;
+    }
+    let saved = null;
+    try {
+        const raw = localStorage.getItem(EMOJI_PICKER_POS_STORAGE_KEY);
+        if (raw) saved = JSON.parse(raw);
+    } catch (_) {}
+
+    if (saved && Number.isFinite(Number(saved.x)) && Number.isFinite(Number(saved.y))) {
+        pickerEl.style.position = 'fixed';
+        pickerEl.style.right = 'auto';
+        pickerEl.style.bottom = 'auto';
+        const clamped = clampEmojiPickerCoordinates(pickerEl, Number(saved.x), Number(saved.y));
+        pickerEl.style.left = `${Math.round(clamped.x)}px`;
+        pickerEl.style.top = `${Math.round(clamped.y)}px`;
+    } else {
+        resetEmojiPickerInlinePosition(pickerEl);
+    }
+}
+
+window.openEmojiPickerPanel = async function(pickerEl = document.getElementById('emoji-picker')) {
+    if (!pickerEl) return;
+    await renderEmojiPicker();
+    pickerEl.style.display = 'flex';
+    applySavedEmojiPickerPosition(pickerEl);
+    pickerEl.scrollTop = 0;
+};
+
 if (emojiBtn && emojiPicker) {
     emojiBtn.onclick = async (e) => {
         e.stopPropagation();
         activeReactionMessageId = null; // Reset to regular typing mode
-        if (emojiPicker.style.display === 'none') {
+        if (emojiPicker.style.display === 'none' || !emojiPicker.style.display) {
             const pm = document.getElementById('plus-menu');
             if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
             if (typeof window.closeCountdownPickerPopover === 'function') window.closeCountdownPickerPopover();
-            await renderEmojiPicker();
-            emojiPicker.style.display = 'flex';
+            await window.openEmojiPickerPanel(emojiPicker);
         } else {
             emojiPicker.style.display = 'none';
         }
     };
 
     document.addEventListener('click', () => {
+        if (suppressEmojiPickerOutsideClick) return;
         emojiPicker.style.display = 'none';
         activeReactionMessageId = null;
     });
 
     // Prevent clicks inside the picker from closing it (except on an emoji or sticker action)
     emojiPicker.onclick = (e) => e.stopPropagation();
+
+    const dragHandle = document.getElementById('emoji-picker-drag-handle');
+    if (dragHandle) {
+        let dragState = null;
+
+        dragHandle.addEventListener('pointerdown', (e) => {
+            if (window.innerWidth <= 768) return;
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            if (e.target && e.target.closest && e.target.closest('button, input, a, .glider-tab')) return;
+
+            e.preventDefault();
+            e.stopPropagation();
+
+            const rect = emojiPicker.getBoundingClientRect();
+            emojiPicker.style.position = 'fixed';
+            emojiPicker.style.left = `${Math.round(rect.left)}px`;
+            emojiPicker.style.top = `${Math.round(rect.top)}px`;
+            emojiPicker.style.right = 'auto';
+            emojiPicker.style.bottom = 'auto';
+            emojiPicker.classList.add('is-dragging');
+
+            dragState = {
+                startX: e.clientX,
+                startY: e.clientY,
+                origLeft: rect.left,
+                origTop: rect.top,
+                width: rect.width,
+                height: rect.height,
+                moved: false
+            };
+        });
+
+        window.addEventListener('pointermove', (e) => {
+            if (!dragState) return;
+            const dx = e.clientX - dragState.startX;
+            const dy = e.clientY - dragState.startY;
+            if (Math.abs(dx) > 2 || Math.abs(dy) > 2) dragState.moved = true;
+            const clamped = clampEmojiPickerCoordinates(
+                emojiPicker,
+                dragState.origLeft + dx,
+                dragState.origTop + dy,
+                dragState.width,
+                dragState.height
+            );
+            emojiPicker.style.left = `${Math.round(clamped.x)}px`;
+            emojiPicker.style.top = `${Math.round(clamped.y)}px`;
+        });
+
+        const finishPickerDrag = () => {
+            if (!dragState) return;
+            const wasMoved = dragState.moved;
+            dragState = null;
+            emojiPicker.classList.remove('is-dragging');
+
+            const rect = emojiPicker.getBoundingClientRect();
+            const clamped = clampEmojiPickerCoordinates(emojiPicker, rect.left, rect.top, rect.width, rect.height);
+            emojiPicker.style.left = `${Math.round(clamped.x)}px`;
+            emojiPicker.style.top = `${Math.round(clamped.y)}px`;
+
+            try {
+                localStorage.setItem(EMOJI_PICKER_POS_STORAGE_KEY, JSON.stringify({
+                    x: Math.round(clamped.x),
+                    y: Math.round(clamped.y)
+                }));
+            } catch (_) {}
+
+            if (wasMoved) {
+                suppressEmojiPickerOutsideClick = true;
+                setTimeout(() => { suppressEmojiPickerOutsideClick = false; }, 0);
+            }
+        };
+
+        window.addEventListener('pointerup', finishPickerDrag);
+        window.addEventListener('pointercancel', finishPickerDrag);
+
+        dragHandle.addEventListener('dblclick', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            try { localStorage.removeItem(EMOJI_PICKER_POS_STORAGE_KEY); } catch (_) {}
+            resetEmojiPickerInlinePosition(emojiPicker);
+        });
+    }
+
+    window.addEventListener('resize', () => {
+        if (emojiPicker.style.display !== 'none' && window.getComputedStyle(emojiPicker).display !== 'none') {
+            applySavedEmojiPickerPosition(emojiPicker);
+        }
+    });
 }
 
 // Modal Listeners for Sticker Pack preview & creation
@@ -21085,8 +22875,12 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             const pm = document.getElementById('plus-menu');
             if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
             if (typeof window.closeCountdownPickerPopover === 'function') window.closeCountdownPickerPopover();
-            await renderEmojiPicker();
-            picker.style.display = 'flex';
+            if (typeof window.openEmojiPickerPanel === 'function') {
+                await window.openEmojiPickerPanel(picker);
+            } else {
+                await renderEmojiPicker();
+                picker.style.display = 'flex';
+            }
         } else {
             picker.style.display = 'none';
         }
@@ -21159,6 +22953,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         const domTitle = linkEl ? linkEl.querySelector('.chat-info strong')?.textContent?.trim() : '';
         if (domTitle) return domTitle;
         if (chatId === 'channel_orion_updates') return 'Orion Updates';
+        if (chatId === 'channel_bug_reports') return 'Bug Reports';
         return chat?.title || chat?.name || 'Chat';
     }
 
@@ -21168,7 +22963,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
 
         const chatEntries = Array.from(allChatsStore.entries()).map(([chatId, chat]) => {
             const title = getChatDisplayTitleForPalette(chatId, chat);
-            const isChannel = chat.isChannel === true || chat.type === 'channel' || chat.isSystem === true || chatId === 'channel_orion_updates';
+            const isChannel = chat.isChannel === true || chat.type === 'channel' || chat.isSystem === true || isSystemChannelId(chatId);
             const isGroup = !isChannel && (chat.isGroup === true || !!chat.groupId);
             const kind = isChannel ? 'Channel' : (isGroup ? 'Group' : 'DM');
             const icon = isChannel
@@ -21190,7 +22985,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         });
 
         const actions = [];
-        if (currentChatId && currentChatId !== 'channel_orion_updates') {
+        if (currentChatId && !isSystemChannelId(currentChatId)) {
             actions.push(
                 { section: 'Actions', title: 'Launch Spy', meta: 'Game', icon: window.getOrionSvg('search', 15), run: () => setupGameLobby('spy') },
                 { section: 'Actions', title: 'Launch Doodle Dash', meta: 'Game', icon: window.getOrionSvg('palette', 15), run: () => setupGameLobby('doodle') },
@@ -21351,4 +23146,416 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         bootMainUi = localStorage.getItem('orion_ui_mode') !== 'classic';
     } catch (_) {}
     applyBetaRedesignState(bootMainUi);
+})();
+
+/* ---------------- NEW YEAR 2027 CELEBRATION & ADMIN BETA ---------------- */
+(function initNewYear2027System() {
+    const NY2027_SEEN_KEY = 'orion_ny2027_seen';
+    let nyRafId = null;
+    let nyCleanupTimer = null;
+    let nyAutoFadeTimer = null;
+    let nyBootTimer = null;
+    let nyMidnightTimeout = null;
+    let nyMidnightInterval = null;
+    let nySimInterval = null;
+    let nyResizeHandler = null;
+
+    function stopActiveCelebration() {
+        if (nyRafId !== null) {
+            cancelAnimationFrame(nyRafId);
+            nyRafId = null;
+        }
+        if (nyAutoFadeTimer) {
+            clearTimeout(nyAutoFadeTimer);
+            nyAutoFadeTimer = null;
+        }
+        if (nyCleanupTimer) {
+            clearTimeout(nyCleanupTimer);
+            nyCleanupTimer = null;
+        }
+        if (nyResizeHandler) {
+            window.removeEventListener('resize', nyResizeHandler);
+            nyResizeHandler = null;
+        }
+        const existing = document.getElementById('orion-ny2027-overlay');
+        if (existing) existing.remove();
+    }
+
+    function stopSimulatedRollover() {
+        if (nySimInterval) {
+            clearInterval(nySimInterval);
+            nySimInterval = null;
+        }
+        const simPill = document.getElementById('orion-ny2027-sim-pill');
+        if (simPill) simPill.remove();
+    }
+
+    window.triggerNewYear2027Celebration = function({ isBetaTest = false } = {}) {
+        stopActiveCelebration();
+        if (!document.body) return;
+
+        const overlay = document.createElement('div');
+        overlay.id = 'orion-ny2027-overlay';
+        overlay.className = 'orion-ny2027-overlay';
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'false');
+        overlay.setAttribute('aria-label', 'Happy New Year 2027');
+
+        const betaPillHtml = isBetaTest
+            ? `<div class="orion-ny2027-beta-pill">ADMIN BETA PREVIEW</div>`
+            : '';
+
+        overlay.innerHTML = `
+            <canvas id="orion-ny2027-canvas" class="orion-ny2027-canvas" aria-hidden="true"></canvas>
+            ${betaPillHtml}
+            <div class="orion-ny2027-card">
+                <div class="orion-ny2027-year-badge">2027 Celebration</div>
+                <h2 class="orion-ny2027-title">Happy New Year 2027!</h2>
+                <p class="orion-ny2027-subtitle">Wishing you an amazing year ahead on Orion.</p>
+                <button type="button" id="orion-ny2027-dismiss-btn" class="orion-ny2027-dismiss-btn">Celebrate / Dismiss</button>
+            </div>
+        `;
+        document.body.appendChild(overlay);
+        requestAnimationFrame(() => overlay.classList.add('is-visible'));
+
+        const dismissCelebration = () => {
+            if (!overlay.parentNode) return;
+            overlay.classList.add('is-fading-out');
+            overlay.classList.remove('is-visible');
+            if (nyAutoFadeTimer) {
+                clearTimeout(nyAutoFadeTimer);
+                nyAutoFadeTimer = null;
+            }
+            if (nyCleanupTimer) clearTimeout(nyCleanupTimer);
+            nyCleanupTimer = setTimeout(() => {
+                stopActiveCelebration();
+            }, 600);
+        };
+
+        const dismissBtn = overlay.querySelector('#orion-ny2027-dismiss-btn');
+        if (dismissBtn) {
+            dismissBtn.onclick = dismissCelebration;
+        }
+
+        const canvas = overlay.querySelector('#orion-ny2027-canvas');
+        const ctx = canvas ? canvas.getContext('2d') : null;
+        if (canvas && ctx) {
+            let width = window.innerWidth || 1024;
+            let height = window.innerHeight || 768;
+            let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+            const resize = () => {
+                dpr = Math.min(window.devicePixelRatio || 1, 2);
+                width = Math.max(window.innerWidth || 0, document.documentElement?.clientWidth || 0, 320);
+                height = Math.max(window.innerHeight || 0, document.documentElement?.clientHeight || 0, 320);
+                canvas.width = Math.round(width * dpr);
+                canvas.height = Math.round(height * dpr);
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            };
+            resize();
+            nyResizeHandler = resize;
+            window.addEventListener('resize', nyResizeHandler);
+
+            const colors = ['#fde68a', '#f6d365', '#67e8f9', '#fff7d6', '#fda4af', '#c4b5fd'];
+            const rockets = [];
+            const sparks = [];
+            const confetti = [];
+            const reducedMotion = Boolean(window.isChristmasReducedMotion && window.isChristmasReducedMotion());
+
+            for (let i = 0; i < (reducedMotion ? 45 : 90); i++) {
+                confetti.push({
+                    x: Math.random() * width,
+                    y: reducedMotion ? Math.random() * height : (-20 - Math.random() * height * 0.7),
+                    vx: (Math.random() - 0.5) * 38,
+                    vy: 55 + Math.random() * 75,
+                    w: 5 + Math.random() * 6,
+                    h: 3 + Math.random() * 4,
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    phase: Math.random() * Math.PI * 2,
+                    spin: 2.5 + Math.random() * 4.5,
+                    alpha: 0.75 + Math.random() * 0.25
+                });
+            }
+
+            const explode = (x, y, baseColor) => {
+                const count = 48 + Math.floor(Math.random() * 20);
+                const useRing = Math.random() > 0.55;
+                for (let i = 0; i < count; i++) {
+                    const angle = useRing ? ((Math.PI * 2 * i) / count) : (Math.random() * Math.PI * 2);
+                    const speed = useRing ? (115 + Math.random() * 45) : (40 + Math.random() * 195);
+                    sparks.push({
+                        x,
+                        y,
+                        px: x,
+                        py: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        color: Math.random() > 0.3 ? baseColor : colors[Math.floor(Math.random() * colors.length)],
+                        life: 0,
+                        maxLife: 0.95 + Math.random() * 0.75,
+                        size: 1.5 + Math.random() * 1.8
+                    });
+                }
+            };
+
+            const launchRocket = () => {
+                rockets.push({
+                    x: width * (0.14 + Math.random() * 0.72),
+                    y: height + 10,
+                    vx: (Math.random() - 0.5) * 55,
+                    vy: -(height * (0.62 + Math.random() * 0.25)),
+                    targetY: height * (0.14 + Math.random() * 0.34),
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    trail: []
+                });
+            };
+
+            if (reducedMotion) {
+                explode(width * 0.28, height * 0.28, '#fde68a');
+                explode(width * 0.72, height * 0.25, '#67e8f9');
+                ctx.clearRect(0, 0, width, height);
+                confetti.forEach(c => {
+                    ctx.fillStyle = c.color;
+                    ctx.globalAlpha = c.alpha * 0.75;
+                    ctx.fillRect(c.x, c.y, c.w, c.h);
+                });
+                sparks.forEach(s => {
+                    ctx.fillStyle = s.color;
+                    ctx.globalAlpha = 0.85;
+                    ctx.beginPath();
+                    ctx.arc(s.x + s.vx * 0.3, s.y + s.vy * 0.3, s.size, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+                ctx.globalAlpha = 1;
+            } else {
+                launchRocket();
+                launchRocket();
+                let nextLaunchAt = 450;
+                const startMs = performance.now();
+                let lastMs = startMs;
+
+                const frame = (now) => {
+                    if (!document.getElementById('orion-ny2027-overlay')) {
+                        nyRafId = null;
+                        return;
+                    }
+                    const elapsed = now - startMs;
+                    const dt = Math.min(0.05, Math.max(0.001, (now - lastMs) / 1000));
+                    lastMs = now;
+
+                    if (elapsed < 7600 && elapsed >= nextLaunchAt) {
+                        launchRocket();
+                        if (Math.random() > 0.45) launchRocket();
+                        nextLaunchAt = elapsed + 520 + Math.random() * 520;
+                    }
+
+                    ctx.clearRect(0, 0, width, height);
+
+                    // Rockets & trails
+                    for (let i = rockets.length - 1; i >= 0; i--) {
+                        const r = rockets[i];
+                        r.trail.push({ x: r.x, y: r.y });
+                        if (r.trail.length > 7) r.trail.shift();
+                        r.x += r.vx * dt;
+                        r.y += r.vy * dt;
+                        r.vy += 180 * dt;
+
+                        for (let t = 0; t < r.trail.length; t++) {
+                            const pt = r.trail[t];
+                            ctx.fillStyle = r.color;
+                            ctx.globalAlpha = ((t + 1) / r.trail.length) * 0.55;
+                            ctx.beginPath();
+                            ctx.arc(pt.x, pt.y, 1.8, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                        ctx.fillStyle = '#ffffff';
+                        ctx.globalAlpha = 0.95;
+                        ctx.beginPath();
+                        ctx.arc(r.x, r.y, 2.2, 0, Math.PI * 2);
+                        ctx.fill();
+
+                        if (r.y <= r.targetY || r.vy >= -40) {
+                            explode(r.x, r.y, r.color);
+                            rockets.splice(i, 1);
+                        }
+                    }
+
+                    // Sparkle bursts
+                    for (let i = sparks.length - 1; i >= 0; i--) {
+                        const s = sparks[i];
+                        s.life += dt;
+                        if (s.life >= s.maxLife) {
+                            sparks.splice(i, 1);
+                            continue;
+                        }
+                        s.px = s.x;
+                        s.py = s.y;
+                        s.vx *= Math.pow(0.24, dt);
+                        s.vy = s.vy * Math.pow(0.24, dt) + 125 * dt;
+                        s.x += s.vx * dt;
+                        s.y += s.vy * dt;
+
+                        const alpha = Math.max(0, 1 - s.life / s.maxLife);
+                        ctx.strokeStyle = s.color;
+                        ctx.lineWidth = s.size;
+                        ctx.lineCap = 'round';
+                        ctx.globalAlpha = alpha;
+                        ctx.beginPath();
+                        ctx.moveTo(s.px, s.py);
+                        ctx.lineTo(s.x, s.y);
+                        ctx.stroke();
+                    }
+
+                    // Champagne & gold confetti
+                    for (let i = 0; i < confetti.length; i++) {
+                        const c = confetti[i];
+                        c.phase += c.spin * dt;
+                        c.x += (c.vx + Math.sin(c.phase) * 26) * dt;
+                        c.y += c.vy * dt;
+                        if (c.y > height + 16 && elapsed < 7800) {
+                            c.y = -12;
+                            c.x = Math.random() * width;
+                        }
+                        if (c.x < -16) c.x = width + 14;
+                        else if (c.x > width + 16) c.x = -14;
+
+                        ctx.save();
+                        ctx.translate(c.x, c.y);
+                        ctx.rotate(Math.sin(c.phase * 0.6) * 0.7);
+                        ctx.scale(Math.max(0.22, Math.abs(Math.cos(c.phase))), 1);
+                        ctx.fillStyle = c.color;
+                        ctx.globalAlpha = c.alpha * (elapsed > 8200 ? Math.max(0, 1 - (elapsed - 8200) / 1300) : 1);
+                        ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+                        ctx.restore();
+                    }
+
+                    ctx.globalAlpha = 1;
+                    nyRafId = requestAnimationFrame(frame);
+                };
+                nyRafId = requestAnimationFrame(frame);
+            }
+        }
+
+        // Smoothly fade out and clean up after ~9.5s
+        nyAutoFadeTimer = setTimeout(dismissCelebration, 9500);
+    };
+
+    window.stopNewYear2027Watcher = function() {
+        if (nyBootTimer) {
+            clearTimeout(nyBootTimer);
+            nyBootTimer = null;
+        }
+        if (nyMidnightTimeout) {
+            clearTimeout(nyMidnightTimeout);
+            nyMidnightTimeout = null;
+        }
+        if (nyMidnightInterval) {
+            clearInterval(nyMidnightInterval);
+            nyMidnightInterval = null;
+        }
+        stopSimulatedRollover();
+    };
+
+    window.initNewYear2027Watcher = function() {
+        window.stopNewYear2027Watcher();
+        let alreadySeen = false;
+        try {
+            alreadySeen = Boolean(localStorage.getItem(NY2027_SEEN_KEY));
+        } catch (_) {}
+        if (alreadySeen) return;
+
+        const now = new Date();
+        const currentYear = now.getFullYear();
+
+        if (currentYear === 2027) {
+            nyBootTimer = setTimeout(() => {
+                if (!auth.currentUser) return;
+                try {
+                    if (localStorage.getItem(NY2027_SEEN_KEY)) return;
+                    localStorage.setItem(NY2027_SEEN_KEY, 'true');
+                } catch (_) {}
+                window.triggerNewYear2027Celebration({ isBetaTest: false });
+            }, 800);
+            return;
+        }
+
+        if (currentYear < 2027) {
+            const target2027Ms = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
+            const fireAtMidnight = () => {
+                window.stopNewYear2027Watcher();
+                if (!auth.currentUser) return;
+                try {
+                    if (localStorage.getItem(NY2027_SEEN_KEY)) return;
+                    localStorage.setItem(NY2027_SEEN_KEY, 'true');
+                } catch (_) {}
+                window.triggerNewYear2027Celebration({ isBetaTest: false });
+            };
+
+            const scheduleCheck = () => {
+                const diff = target2027Ms - Date.now();
+                if (diff <= 0) {
+                    fireAtMidnight();
+                    return;
+                }
+                if (diff <= 60000) {
+                    if (!nyMidnightInterval) {
+                        nyMidnightInterval = setInterval(() => {
+                            if (Date.now() >= target2027Ms) {
+                                fireAtMidnight();
+                            }
+                        }, 250);
+                    }
+                    return;
+                }
+                // Clamp setTimeout to 24 days (~2^31-1 ms safe range) and re-arm closer to midnight
+                const waitMs = Math.min(diff - 30000, 2000000000);
+                nyMidnightTimeout = setTimeout(scheduleCheck, Math.max(1000, waitMs));
+            };
+            scheduleCheck();
+        }
+    };
+
+    const previewBtn = document.getElementById('admin-preview-ny2027-btn');
+    if (previewBtn) {
+        previewBtn.onclick = () => {
+            if (!window.isGlobalAdmin()) return;
+            closeAnimatedModal(document.getElementById('admin-panel-modal'));
+            window.triggerNewYear2027Celebration({ isBetaTest: true });
+        };
+    }
+
+    const simBtn = document.getElementById('admin-sim-ny2027-btn');
+    if (simBtn) {
+        simBtn.onclick = () => {
+            if (!window.isGlobalAdmin()) return;
+            closeAnimatedModal(document.getElementById('admin-panel-modal'));
+            stopSimulatedRollover();
+
+            let sec = 55;
+            const pill = document.createElement('div');
+            pill.id = 'orion-ny2027-sim-pill';
+            pill.className = 'orion-ny2027-sim-pill';
+            pill.innerHTML = `
+                <span style="font-weight:700; color:#e2e8f0;">Dec 31 · Test Rollover</span>
+                <span class="orion-ny2027-sim-clock" id="orion-ny2027-sim-clock">23:59:55</span>
+                <button type="button" class="orion-ny2027-sim-cancel" id="orion-ny2027-sim-cancel">Cancel</button>
+            `;
+            document.body.appendChild(pill);
+
+            const clockEl = pill.querySelector('#orion-ny2027-sim-clock');
+            const cancelEl = pill.querySelector('#orion-ny2027-sim-cancel');
+            if (cancelEl) cancelEl.onclick = stopSimulatedRollover;
+
+            nySimInterval = setInterval(() => {
+                sec += 1;
+                if (sec < 60) {
+                    if (clockEl) clockEl.textContent = `23:59:${String(sec).padStart(2, '0')}`;
+                } else {
+                    if (clockEl) clockEl.textContent = '00:00:00';
+                    stopSimulatedRollover();
+                    window.triggerNewYear2027Celebration({ isBetaTest: true });
+                }
+            }, 1000);
+        };
+    }
 })();

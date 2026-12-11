@@ -1026,6 +1026,7 @@
                         <span id="admin-requests-badge" style="display: none; background: #ff4b2b; color: #ffffff; font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 999px; line-height: 1.2; box-shadow: 0 0 8px rgba(255, 75, 43, 0.4);">0</span>
                     </div>
                     <div class="admin-nav-item" data-tab="stats">Statistics</div>
+                    <div class="admin-nav-item" id="admin-nav-beta-item" data-tab="beta" style="display: none;">Admin Beta</div>
                 </div>
                 <div class="premium-main">
                     <div id="admin-tab-users" class="admin-tab-content">
@@ -1055,6 +1056,21 @@
                                 <div class="orion-ui-icon" style="color: #ffd700;"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"></path></svg></div>
                                 <div style="font-size: 20px; margin: 10px 0; color: #ffd700;" id="stat-premium-users">0</div>
                                 <div>Premium Users</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="admin-tab-beta" class="admin-tab-content" style="display: none;">
+                        <h4 style="margin-top: 0;">Admin Beta Features</h4>
+                        <div id="admin-ny2027-beta-card" class="admin-beta-test-card" style="display: none;">
+                            <div class="admin-beta-test-header">
+                                <span class="admin-beta-pill">ORION ADMIN BETA</span>
+                                <h5>New Year 2027 (Admin Beta)</h5>
+                                <p>Test the full-screen New Year 2027 fireworks &amp; champagne confetti experience and verify the exact midnight rollover transition without locking your account's <code>orion_ny2027_seen</code> flag.</p>
+                            </div>
+                            <div class="admin-beta-test-actions">
+                                <button type="button" id="admin-preview-ny2027-btn" class="glass-btn-primary">Preview 2027 Animation Now</button>
+                                <button type="button" id="admin-sim-ny2027-btn" class="glass-btn-secondary">Simulate Midnight Rollover (5s)</button>
                             </div>
                         </div>
                     </div>
@@ -1093,7 +1109,7 @@
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.24</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.25</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">

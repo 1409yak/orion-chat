@@ -384,7 +384,24 @@ window.canAccessBetaRedesign = function() {
 window.isGlobalModOrAdmin = function(userData = window.currentUserData) {
     if (!userData) return false;
     if (window.isGlobalAdmin(userData)) return true;
-    return userData.role === 'mod' || userData.role === 'moderator';
+    return userData.role === 'mod' ||
+        userData.role === 'moderator' ||
+        userData.isMod === true ||
+        String(userData.isMod).toLowerCase() === 'true';
+};
+
+window.isSystemMuteEntry = function(muteEntry) {
+    if (!muteEntry || typeof muteEntry !== 'object') return false;
+    return muteEntry.isSystem === true ||
+        muteEntry.isSystemMute === true ||
+        muteEntry.type === 'system' ||
+        muteEntry.mutedBy === 'system';
+};
+
+window.isActiveMuteEntry = function(muteEntry, now = Date.now()) {
+    if (!muteEntry) return false;
+    if (muteEntry === true) return true;
+    return typeof muteEntry === 'object' && Number(muteEntry.mutedUntil) > now;
 };
 
 window.canModerateChat = function(chatId = currentChatId, chatData = currentChatData) {
@@ -394,7 +411,11 @@ window.canModerateChat = function(chatId = currentChatId, chatData = currentChat
     const data = chatData || (chatId ? allChatsStore.get(chatId) : null);
     if (!data) return false;
     if (myUid === (data.creatorId || currentChatCreatorId)) return true;
-    const myRole = currentChatMemberData?.[myUid]?.role || data?.members?.[myUid]?.role || 'member';
+    const myRole = currentChatMemberData?.[myUid]?.role ||
+        window.currentActiveGroupData?.roles?.[myUid] ||
+        window.currentActiveGroupData?.members?.[myUid]?.role ||
+        data?.members?.[myUid]?.role ||
+        'member';
     return myRole === 'admin' || myRole === 'mod' || myRole === 'moderator';
 };
 
@@ -847,6 +868,256 @@ window.cleanupChristmasComposerEffects = function() {
     if (!wrapper) return;
     wrapper.querySelectorAll('.christmas-composer-frost, .christmas-snowdrift-cap, .christmas-composer-microsnow, .christmas-snow-puff-layer').forEach(el => el.remove());
 };
+
+(function initChristmasCanvasSnowfall() {
+    let snowRafId = null;
+    let snowCanvas = null;
+    let snowCtx = null;
+    let snowParticles = [];
+    let snowWidth = 0;
+    let snowHeight = 0;
+    let snowDpr = 1;
+    let lastFrameTs = 0;
+    let resizeHandler = null;
+    let visibilityHandler = null;
+    let motionMql = null;
+    let motionListener = null;
+
+    function isReducedMotion() {
+        return Boolean(window.isChristmasReducedMotion && window.isChristmasReducedMotion());
+    }
+
+    function createSnowParticles(width, height) {
+        const area = Math.max(320 * 480, width * height);
+        const targetCount = Math.min(180, Math.max(75, Math.round(area / 12500)));
+        const list = [];
+        const palette = [
+            '255, 255, 255',
+            '236, 246, 255',
+            '214, 228, 244'
+        ];
+        for (let i = 0; i < targetCount; i++) {
+            const layerRoll = Math.random();
+            // 0 = far, 1 = mid, 2 = near
+            const depth = layerRoll < 0.45 ? 0 : (layerRoll < 0.82 ? 1 : 2);
+            const radius = depth === 0
+                ? (0.5 + Math.random() * 0.45)       // ~1.0px - 1.9px diameter
+                : (depth === 1
+                    ? (0.95 + Math.random() * 0.45)  // ~1.9px - 2.8px diameter
+                    : (1.35 + Math.random() * 0.4)); // ~2.7px - 3.5px diameter
+            const baseOpacity = depth === 0
+                ? (0.28 + Math.random() * 0.25)
+                : (depth === 1
+                    ? (0.45 + Math.random() * 0.3)
+                    : (0.62 + Math.random() * 0.32));
+            const speedY = depth === 0
+                ? (16 + Math.random() * 14)
+                : (depth === 1
+                    ? (28 + Math.random() * 20)
+                    : (42 + Math.random() * 24));
+            const driftAmp = depth === 0 ? (6 + Math.random() * 8) : (depth === 1 ? (10 + Math.random() * 12) : (14 + Math.random() * 16));
+            const driftFreq = 0.35 + Math.random() * 0.65;
+            const phase = Math.random() * Math.PI * 2;
+            const twinklePhase = Math.random() * Math.PI * 2;
+            const color = palette[Math.floor(Math.random() * palette.length)];
+            list.push({
+                x: Math.random() * width,
+                y: Math.random() * height,
+                radius,
+                baseOpacity,
+                speedY,
+                driftAmp,
+                driftFreq,
+                phase,
+                twinklePhase,
+                color,
+                depth
+            });
+        }
+        return list;
+    }
+
+    function sizeCanvas() {
+        if (!snowCanvas || !snowCtx) return;
+        snowDpr = Math.min(window.devicePixelRatio || 1, 2);
+        snowWidth = Math.max(window.innerWidth || 0, document.documentElement?.clientWidth || 0, 320);
+        snowHeight = Math.max(window.innerHeight || 0, document.documentElement?.clientHeight || 0, 320);
+        snowCanvas.width = Math.round(snowWidth * snowDpr);
+        snowCanvas.height = Math.round(snowHeight * snowDpr);
+        snowCtx.setTransform(snowDpr, 0, 0, snowDpr, 0, 0);
+        if (!snowParticles.length) {
+            snowParticles = createSnowParticles(snowWidth, snowHeight);
+        }
+    }
+
+    function drawSnowFrame(nowSec, dtSec, isStatic) {
+        if (!snowCtx || !snowCanvas) return;
+        snowCtx.clearRect(0, 0, snowWidth, snowHeight);
+        const count = snowParticles.length;
+        for (let i = 0; i < count; i++) {
+            const p = snowParticles[i];
+            if (!isStatic) {
+                p.y += p.speedY * dtSec;
+                const swayVx = Math.cos(nowSec * p.driftFreq + p.phase) * p.driftAmp * 0.45;
+                p.x += swayVx * dtSec;
+                if (p.y - p.radius > snowHeight + 6) {
+                    p.y = -p.radius - 4 - Math.random() * 16;
+                    p.x = Math.random() * snowWidth;
+                }
+                if (p.x < -12) p.x = snowWidth + 10;
+                else if (p.x > snowWidth + 12) p.x = -10;
+            }
+            const twinkle = isStatic
+                ? 0.72
+                : (0.82 + 0.18 * Math.sin(nowSec * 1.4 + p.twinklePhase));
+            const alpha = Math.min(0.95, Math.max(0.14, p.baseOpacity * twinkle * (isStatic ? 0.65 : 1)));
+            snowCtx.beginPath();
+            snowCtx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+            snowCtx.fillStyle = `rgba(${p.color}, ${alpha.toFixed(3)})`;
+            snowCtx.fill();
+        }
+    }
+
+    function tick(ts) {
+        if (!document.body?.classList?.contains('theme-christmas')) {
+            window.stopChristmasSnowfall();
+            return;
+        }
+        if (isReducedMotion()) {
+            snowRafId = null;
+            drawSnowFrame(0, 0, true);
+            return;
+        }
+        if (document.hidden) {
+            lastFrameTs = ts;
+            snowRafId = requestAnimationFrame(tick);
+            return;
+        }
+        const dtSec = lastFrameTs ? Math.min(0.05, Math.max(0.001, (ts - lastFrameTs) / 1000)) : 0.016;
+        lastFrameTs = ts;
+        drawSnowFrame(ts / 1000, dtSec, false);
+        snowRafId = requestAnimationFrame(tick);
+    }
+
+    window.stopChristmasSnowfall = function() {
+        if (snowRafId !== null) {
+            cancelAnimationFrame(snowRafId);
+            snowRafId = null;
+        }
+        if (resizeHandler) {
+            window.removeEventListener('resize', resizeHandler);
+            resizeHandler = null;
+        }
+        if (visibilityHandler) {
+            document.removeEventListener('visibilitychange', visibilityHandler);
+            visibilityHandler = null;
+        }
+        if (motionMql && motionListener) {
+            if (typeof motionMql.removeEventListener === 'function') {
+                motionMql.removeEventListener('change', motionListener);
+            } else if (typeof motionMql.removeListener === 'function') {
+                motionMql.removeListener(motionListener);
+            }
+            motionMql = null;
+            motionListener = null;
+        }
+        const existing = document.getElementById('christmas-snow-canvas');
+        if (existing) existing.remove();
+        snowCanvas = null;
+        snowCtx = null;
+        snowParticles = [];
+        lastFrameTs = 0;
+    };
+
+    window.startChristmasSnowfall = function() {
+        if (!document.body || !document.body.classList.contains('theme-christmas')) {
+            window.stopChristmasSnowfall();
+            return;
+        }
+        let canvas = document.getElementById('christmas-snow-canvas');
+        if (!canvas) {
+            canvas = document.createElement('canvas');
+            canvas.id = 'christmas-snow-canvas';
+            canvas.setAttribute('aria-hidden', 'true');
+            document.body.appendChild(canvas);
+        }
+        snowCanvas = canvas;
+        snowCtx = canvas.getContext('2d');
+        if (!snowCtx) return;
+
+        sizeCanvas();
+        if (!snowParticles.length) {
+            snowParticles = createSnowParticles(snowWidth, snowHeight);
+        }
+
+        if (!resizeHandler) {
+            resizeHandler = () => {
+                if (!document.body?.classList?.contains('theme-christmas')) return;
+                const prevW = snowWidth || 1;
+                const prevH = snowHeight || 1;
+                sizeCanvas();
+                const scaleX = snowWidth / prevW;
+                const scaleY = snowHeight / prevH;
+                snowParticles.forEach(p => {
+                    p.x = Math.max(0, Math.min(snowWidth, p.x * scaleX));
+                    p.y = Math.max(0, Math.min(snowHeight, p.y * scaleY));
+                });
+                if (isReducedMotion()) {
+                    drawSnowFrame(0, 0, true);
+                }
+            };
+            window.addEventListener('resize', resizeHandler);
+        }
+
+        if (!visibilityHandler) {
+            visibilityHandler = () => {
+                if (!document.hidden) lastFrameTs = performance.now();
+            };
+            document.addEventListener('visibilitychange', visibilityHandler);
+        }
+
+        if (!motionMql && window.matchMedia) {
+            motionMql = window.matchMedia('(prefers-reduced-motion: reduce)');
+            motionListener = () => {
+                if (!document.body?.classList?.contains('theme-christmas')) return;
+                if (snowRafId !== null) {
+                    cancelAnimationFrame(snowRafId);
+                    snowRafId = null;
+                }
+                if (isReducedMotion()) {
+                    drawSnowFrame(0, 0, true);
+                } else {
+                    lastFrameTs = 0;
+                    snowRafId = requestAnimationFrame(tick);
+                }
+            };
+            if (typeof motionMql.addEventListener === 'function') {
+                motionMql.addEventListener('change', motionListener);
+            } else if (typeof motionMql.addListener === 'function') {
+                motionMql.addListener(motionListener);
+            }
+        }
+
+        if (isReducedMotion()) {
+            if (snowRafId !== null) {
+                cancelAnimationFrame(snowRafId);
+                snowRafId = null;
+            }
+            drawSnowFrame(0, 0, true);
+        } else if (snowRafId === null) {
+            lastFrameTs = 0;
+            snowRafId = requestAnimationFrame(tick);
+        }
+    };
+
+    window.syncChristmasSnowfall = function(isChristmasActive = Boolean(document.body?.classList?.contains('theme-christmas'))) {
+        if (isChristmasActive && document.body?.classList?.contains('theme-christmas')) {
+            window.startChristmasSnowfall();
+        } else {
+            window.stopChristmasSnowfall();
+        }
+    };
+})();
 
 window.syncChristmasComposerEffects = function(isChristmasActive = Boolean(document.body?.classList?.contains('theme-christmas'))) {
     if (!isChristmasActive || !document.body?.classList?.contains('theme-christmas')) {
@@ -5344,6 +5615,32 @@ function sanitizeMojibakeEmoji(str) {
 
 const COUNTDOWN_TOKEN_REGEX = /\[countdown:(\d{4}-\d{2}-\d{2})(?:\s+(\d{2}:\d{2}))?(?:\|([^\r\n\]]{0,40}))?\]/g;
 
+window.orionUsersDirectoryCache = window.orionUsersDirectoryCache || new Map();
+
+function formatOrionUserHandle(userData, fallbackName = '') {
+    const raw = (userData && (userData.username || userData.handle || userData.displayName || userData.name))
+        || (userData && userData.email ? String(userData.email).split('@')[0] : '')
+        || fallbackName
+        || '';
+    const cleaned = String(raw).trim().replace(/^@+/, '').replace(/\s+/g, '');
+    return cleaned ? `@${cleaned}` : '';
+}
+
+window.cacheOrionUserProfile = function(uid, userData) {
+    if (!uid || !userData || typeof userData !== 'object') return;
+    const displayName = getDisplayName(userData);
+    const username = String(userData.username || userData.displayName || displayName || '').trim();
+    const handle = formatOrionUserHandle(userData, displayName);
+    const avatar = userData.profilePic ? window.toDisplayableDriveImageUrl(userData.profilePic) : '';
+    window.orionUsersDirectoryCache.set(String(uid), {
+        uid: String(uid),
+        displayName,
+        username,
+        handle,
+        avatar
+    });
+};
+
 function parseQuoteCommand(rawText) {
     if (typeof rawText !== 'string') return null;
     const trimmed = rawText.trim();
@@ -5351,7 +5648,7 @@ function parseQuoteCommand(rawText) {
     if (!cmdMatch) return null;
 
     const body = (cmdMatch[1] || '').trim();
-    if (!body) return { invalidEmpty: true };
+    if (!body) return { invalidEmpty: true, emptyBody: true };
 
     // Natural quoted attribution: /quote "Quote text" - Author
     const naturalMatch = body.match(/^["\u201C]([\s\S]*?)["\u201D]\s*[-\u2013\u2014]\s*(.+)$/);
@@ -5375,14 +5672,208 @@ function parseQuoteCommand(rawText) {
 }
 window.parseQuoteCommand = parseQuoteCommand;
 
-function buildQuoteCardHtml(parsedQuote) {
-    if (!parsedQuote || parsedQuote.invalidEmpty || !parsedQuote.text) return '';
-    const safeQuote = escapeHTML(parsedQuote.text);
-    const safeAuthor = parsedQuote.author ? escapeHTML(parsedQuote.author) : '';
+function buildQuoteInitials(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return '';
+    const parts = clean.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+        return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return clean.slice(0, 2).toUpperCase();
+}
+
+function findCachedUserByAuthorQuery(authorQuery) {
+    const raw = String(authorQuery || '').trim();
+    if (!raw) return null;
+    const needle = raw.toLowerCase();
+    const needleNoAt = needle.replace(/^@+/, '');
+
+    // Check currentUserData first
+    if (auth.currentUser?.uid && window.currentUserData) {
+        window.cacheOrionUserProfile(auth.currentUser.uid, window.currentUserData);
+    }
+
+    for (const entry of window.orionUsersDirectoryCache.values()) {
+        const dn = (entry.displayName || '').toLowerCase();
+        const un = (entry.username || '').toLowerCase();
+        const hd = (entry.handle || '').toLowerCase();
+        const hdNoAt = hd.replace(/^@+/, '');
+        if (
+            dn === needle || dn === needleNoAt ||
+            un === needle || un === needleNoAt ||
+            hd === needle || hdNoAt === needleNoAt
+        ) {
+            return entry;
+        }
+    }
+
+    // Check current chat member maps if not yet in directory cache
+    if (currentChatMemberNames && currentChatMemberNames.size > 0) {
+        for (const [uid, name] of currentChatMemberNames.entries()) {
+            const cleanName = String(name || '').trim().toLowerCase();
+            if (cleanName && (cleanName === needle || cleanName === needleNoAt)) {
+                const cached = window.orionUsersDirectoryCache.get(String(uid));
+                if (cached) return cached;
+                const pic = currentChatMemberPics?.get(uid) || '';
+                return {
+                    uid: String(uid),
+                    displayName: name,
+                    username: name,
+                    handle: formatOrionUserHandle(null, name),
+                    avatar: pic ? window.toDisplayableDriveImageUrl(pic) : ''
+                };
+            }
+        }
+    }
+    return null;
+}
+
+async function resolveQuotePayload({ rawText, replyMsg = null, senderUid = '', senderName = 'User' }) {
+    const parsed = parseQuoteCommand(rawText);
+    if (!parsed) return null;
+
+    const myUid = senderUid || auth.currentUser?.uid || '';
+    if (myUid && window.currentUserData) {
+        window.cacheOrionUserProfile(myUid, window.currentUserData);
+    }
+    const senderEntry = myUid ? window.orionUsersDirectoryCache.get(String(myUid)) : null;
+    const senderDisplayName = senderEntry?.displayName || senderName || getDisplayName(window.currentUserData || {}) || 'User';
+    const senderHandle = senderEntry?.handle || formatOrionUserHandle(window.currentUserData, senderDisplayName);
+    const senderAvatar = senderEntry?.avatar || (window.currentUserData?.profilePic ? window.toDisplayableDriveImageUrl(window.currentUserData.profilePic) : '') || (myUid && currentChatMemberPics?.get(myUid) ? window.toDisplayableDriveImageUrl(currentChatMemberPics.get(myUid)) : '');
+
+    let quoteText = '';
+    if (parsed.emptyBody) {
+        if (!replyMsg || !replyMsg.text) {
+            return { invalidEmpty: true };
+        }
+        const replyTxt = String(replyMsg.text).trim();
+        if (!replyTxt || replyTxt.startsWith('data:image/')) {
+            return { invalidEmpty: true };
+        }
+        // If replying to an existing /quote message, extract its inner quote text
+        const innerQuote = parseQuoteCommand(replyTxt);
+        quoteText = (innerQuote && !innerQuote.invalidEmpty && innerQuote.text) ? innerQuote.text : replyTxt;
+    } else if (parsed.invalidEmpty) {
+        return { invalidEmpty: true };
+    } else {
+        quoteText = parsed.text;
+    }
+
+    let quoteAuthorName = '';
+    let quoteAuthorHandle = '';
+    let quoteAuthorAvatar = '';
+
+    if (parsed.author) {
+        let matched = findCachedUserByAuthorQuery(parsed.author);
+        if (!matched) {
+            try {
+                const usersSnap = await get(ref(db, 'users'));
+                const usersObj = usersSnap.val() || {};
+                Object.entries(usersObj).forEach(([uId, uVal]) => {
+                    window.cacheOrionUserProfile(uId, uVal);
+                });
+                matched = findCachedUserByAuthorQuery(parsed.author);
+            } catch (_) {}
+        }
+        if (matched) {
+            quoteAuthorName = matched.displayName || parsed.author;
+            quoteAuthorHandle = matched.handle || '';
+            quoteAuthorAvatar = matched.avatar || '';
+        } else {
+            quoteAuthorName = parsed.author;
+            quoteAuthorHandle = '';
+            quoteAuthorAvatar = '';
+        }
+    } else if (replyMsg) {
+        const rUid = replyMsg.senderId ? String(replyMsg.senderId) : '';
+        let rEntry = rUid ? window.orionUsersDirectoryCache.get(rUid) : null;
+        if (!rEntry && rUid) {
+            try {
+                const rSnap = await get(ref(db, `users/${rUid}`));
+                if (rSnap.exists()) {
+                    window.cacheOrionUserProfile(rUid, rSnap.val());
+                    rEntry = window.orionUsersDirectoryCache.get(rUid);
+                }
+            } catch (_) {}
+        }
+        if (!rEntry && replyMsg.name) {
+            rEntry = findCachedUserByAuthorQuery(replyMsg.name);
+        }
+        quoteAuthorName = rEntry?.displayName || replyMsg.name || 'User';
+        quoteAuthorHandle = rEntry?.handle || formatOrionUserHandle(null, quoteAuthorName);
+        quoteAuthorAvatar = rEntry?.avatar || (rUid && currentChatMemberPics?.get(rUid) ? window.toDisplayableDriveImageUrl(currentChatMemberPics.get(rUid)) : '');
+    } else {
+        quoteAuthorName = senderDisplayName;
+        quoteAuthorHandle = senderHandle;
+        quoteAuthorAvatar = senderAvatar;
+    }
+
+    return {
+        quoteText,
+        quoteAuthorName,
+        quoteAuthorHandle,
+        quoteAuthorAvatar,
+        normalizedCommandText: `/quote ${quoteText}${quoteAuthorName ? ` | ${quoteAuthorName}` : ''}`
+    };
+}
+
+function buildQuoteCardHtml(quoteInput, fallbackContext = null) {
+    if (!quoteInput) return '';
+    let quoteText = '';
+    let authorName = '';
+    let authorHandle = '';
+    let authorAvatar = '';
+
+    if (quoteInput.quoteText) {
+        quoteText = String(quoteInput.quoteText);
+        authorName = String(quoteInput.quoteAuthorName || '');
+        authorHandle = String(quoteInput.quoteAuthorHandle || '');
+        authorAvatar = String(quoteInput.quoteAuthorAvatar || '');
+    } else if (!quoteInput.invalidEmpty && quoteInput.text) {
+        quoteText = String(quoteInput.text);
+        const authorQuery = quoteInput.author ? String(quoteInput.author) : '';
+        if (authorQuery) {
+            const matched = findCachedUserByAuthorQuery(authorQuery);
+            if (matched) {
+                authorName = matched.displayName || authorQuery;
+                authorHandle = matched.handle || '';
+                authorAvatar = matched.avatar || '';
+            } else {
+                authorName = authorQuery;
+            }
+        } else if (fallbackContext) {
+            const fbUid = fallbackContext.senderUid ? String(fallbackContext.senderUid) : '';
+            const fbEntry = fbUid ? window.orionUsersDirectoryCache.get(fbUid) : null;
+            authorName = fbEntry?.displayName || fallbackContext.senderName || '';
+            authorHandle = fbEntry?.handle || formatOrionUserHandle(null, authorName);
+            authorAvatar = fbEntry?.avatar || (fbUid && currentChatMemberPics?.get(fbUid) ? window.toDisplayableDriveImageUrl(currentChatMemberPics.get(fbUid)) : '');
+        }
+    } else {
+        return '';
+    }
+
+    const safeQuote = escapeHTML(quoteText);
+    const len = quoteText.length;
+    const lenClass = len > 160 ? 'is-len-xl' : (len > 95 ? 'is-len-lg' : (len > 48 ? 'is-len-md' : ''));
+    const safeAuthor = authorName ? escapeHTML(authorName) : '';
+    const safeHandle = authorHandle ? escapeHTML(authorHandle.startsWith('@') ? authorHandle : `@${authorHandle}`) : '';
+    const resolvedAvatar = authorAvatar ? window.toDisplayableDriveImageUrl(authorAvatar) : '';
+    const initials = escapeHTML(buildQuoteInitials(authorName || 'Orion'));
+    const fallbackIcon = typeof window.getOrionSvg === 'function' ? window.getOrionSvg('user', 42) : '';
+    const fallbackInner = initials ? initials : fallbackIcon;
+
+    const avatarMediaHtml = resolvedAvatar
+        ? `<img src="${escapeHTML(resolvedAvatar)}" class="orion-quote-avatar-img" alt="${safeAuthor || 'Quoted author'}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this, '${escapeHTML(authorAvatar)}'); if(this.dataset.driveFallbackTried==='1'){ this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex'; }"><div class="orion-quote-avatar-fallback" style="display:none;">${fallbackInner}</div>`
+        : `<div class="orion-quote-avatar-fallback">${fallbackInner}</div>`;
+
     const authorHtml = safeAuthor
-        ? `<div class="orion-quote-author"><span class="orion-quote-dash" aria-hidden="true">&mdash;</span> ${safeAuthor}</div>`
+        ? `<div class="orion-quote-author">- ${safeAuthor}</div>`
         : '';
-    return `<div class="orion-quote-card"><div class="orion-quote-text">${safeQuote}</div>${authorHtml}</div>`;
+    const handleHtml = safeHandle
+        ? `<div class="orion-quote-handle">${safeHandle}</div>`
+        : '';
+
+    return `<div class="orion-quote-card"><div class="orion-quote-avatar-pane" aria-hidden="true">${avatarMediaHtml}<div class="orion-quote-avatar-mask"></div></div><div class="orion-quote-body"><div class="orion-quote-text ${lenClass}">${safeQuote}</div>${authorHtml}${handleHtml}</div><div class="orion-quote-watermark" aria-hidden="true">Orion Quote</div></div>`;
 }
 
 function parseCountdownToken(dateStr, timeStr, rawTitle) {
@@ -6030,11 +6521,11 @@ async function editMessage(messageId, currentText) {
     input.setSelectionRange(currentText.length, currentText.length);
 }
 
-async function replyToMessage(messageId, text, senderName) {
+async function replyToMessage(messageId, text, senderName, senderId = null) {
     if (!currentChatId) return;
 
     exitEditMode(); // Can't edit and reply at once
-    currentReplyMessage = { id: messageId, text, name: senderName };
+    currentReplyMessage = { id: messageId, text, name: senderName, ...(senderId ? { senderId } : {}) };
 
     const previewBar = document.getElementById('reply-preview-bar');
     const previewText = document.getElementById('reply-preview-text');
@@ -6967,15 +7458,16 @@ document.addEventListener('touchend', (e) => {
             }
 
             if (activeSwipeMessage._replyData) {
-                const { messageId, text, senderName } = activeSwipeMessage._replyData;
-                replyToMessage(messageId, text, senderName);
+                const { messageId, text, senderName, senderId } = activeSwipeMessage._replyData;
+                replyToMessage(messageId, text, senderName, senderId || null);
             } else {
                 const wrap = activeSwipeMessage.closest('.msg-wrapper');
                 const msgId = activeSwipeMessage.dataset.messageId || wrap?.id?.replace(/^msg-/, '');
                 const sName = activeSwipeMessage.dataset.senderName || wrap?.querySelector('.msg-author')?.innerText || 'User';
+                const sId = wrap?.dataset?.senderId || null;
                 const txt = activeSwipeMessage.dataset.text || activeSwipeMessage.querySelector('.msg-content')?.innerText || '';
                 if (msgId) {
-                    replyToMessage(msgId, txt, sName);
+                    replyToMessage(msgId, txt, sName, sId);
                 }
             }
         } else if (isSwipingRight) {
@@ -7043,7 +7535,11 @@ async function applyMute(chatId, targetUid, durationMinutes, reason, currentMemb
     updates[`/members/${chatId}/${targetUid}`] = {
         role: currentMemberData?.[targetUid]?.role || 'member', // Preserve existing role
         mutedUntil,
-        muteReason: reason
+        muteReason: reason,
+        mutedBy: 'system',
+        isSystem: true,
+        isSystemMute: true,
+        type: 'system'
     };
 
     const userName = getDisplayName(userData);
@@ -8013,7 +8509,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.24';
+const CURRENT_APP_VERSION = '2.0.25';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -8057,7 +8553,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.24';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.25';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -8902,6 +9398,29 @@ function maybeFinishBootHydration() {
     }
 }
 
+let systemMuteUnsub = null;
+window.currentSystemMuteData = null;
+
+function watchMySystemMute(uid) {
+    if (typeof systemMuteUnsub === 'function') {
+        systemMuteUnsub();
+        systemMuteUnsub = null;
+    }
+    if (!uid) {
+        window.currentSystemMuteData = null;
+        return;
+    }
+    systemMuteUnsub = onValue(ref(db, `systemMutes/${uid}`), (snap) => {
+        const val = snap.val();
+        window.currentSystemMuteData = (val && window.isActiveMuteEntry(val)) ? val : null;
+        if (typeof window.updateGroupMuteUI === 'function' && currentChatData) {
+            window.updateGroupMuteUI(window.currentActiveGroupData || null, currentChatData);
+        } else if (typeof checkMuteStatus === 'function' && currentChatId) {
+            checkMuteStatus();
+        }
+    });
+}
+
 onAuthStateChanged(auth, (user) => {
     if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
         window.Capacitor.Plugins.CapacitorUpdater.notifyAppReady();
@@ -8915,11 +9434,19 @@ onAuthStateChanged(auth, (user) => {
 
         initApp(user.uid);
         fetchMyProfile(user.uid);
+        watchMySystemMute(user.uid);
         setupPresence(user.uid);
         setupNotifications(user.uid);
         handleUrlJoin(); // Check for join link on auth
         handleChatUrlParam(); // NEW: Check for chat link from notification click
+        if (typeof window.initNewYear2027Watcher === 'function') {
+            window.initNewYear2027Watcher();
+        }
     } else {
+        if (typeof window.stopNewYear2027Watcher === 'function') {
+            window.stopNewYear2027Watcher();
+        }
+        watchMySystemMute(null);
         window.clearChatCleanups();
         if (window._skeletonTimer) { clearTimeout(window._skeletonTimer); window._skeletonTimer = null; }
         if (typeof stickerPacksUnsub === 'function') { stickerPacksUnsub(); stickerPacksUnsub = null; }
@@ -9440,6 +9967,7 @@ function fetchMyProfile(uid) {
             return;
         }
         window.currentUserData = { ...data, username: getDisplayName(data) };
+        window.cacheOrionUserProfile(uid, data);
 
         // Ensure email is in the database record if it's missing (helps others see the correct nickname)
         if (!data.email && auth.currentUser.email) {
@@ -9790,6 +10318,7 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
     const userData = snap.val();
 
     if (!userData) return;
+    window.cacheOrionUserProfile(targetUid, userData);
 
     const viewUserAvatarLg = document.getElementById('view-user-avatar-lg');
     if (userData.profilePic) {
@@ -9940,16 +10469,47 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
     actions.innerHTML = '';
 
     if (targetUid !== myUid) {
-        const myData = currentChatMemberData?.[myUid];
-        const amICreator = myUid === groupCreatorId;
+        let myData = currentChatMemberData?.[myUid];
+        let targetMemberData = currentChatMemberData?.[targetUid];
+        const groupId = chatInfo?.groupId || (chatId === currentChatId ? currentChatData?.groupId : null) || chatId;
+        let groupDataForMute = (window.currentActiveGroupData && (currentChatData?.groupId || currentChatId) === groupId)
+            ? window.currentActiveGroupData
+            : null;
+        let sysMuteData = null;
+
+        if (chatId && isGroupChat && (!myData || !targetMemberData)) {
+            try {
+                const mSnap = await get(ref(db, `members/${chatId}`));
+                const mVal = mSnap.val() || {};
+                if (!myData && mVal[myUid]) myData = mVal[myUid];
+                if (!targetMemberData && mVal[targetUid]) targetMemberData = mVal[targetUid];
+            } catch (_) {}
+        }
+
+        if (chatId && isGroupChat && groupId) {
+            try {
+                const gSnap = await get(ref(db, `groups/${groupId}`));
+                if (gSnap.exists()) {
+                    groupDataForMute = gSnap.val();
+                }
+            } catch (_) {}
+        }
+
+        try {
+            const sysSnap = await get(ref(db, `systemMutes/${targetUid}`));
+            if (sysSnap.exists()) sysMuteData = sysSnap.val();
+        } catch (_) {}
+
+        const resolvedCreatorId = groupCreatorId || chatInfo?.creatorId || groupDataForMute?.creatorId || groupDataForMute?.owner || groupDataForMute?.createdBy || null;
+        const amICreator = Boolean(resolvedCreatorId && myUid === resolvedCreatorId);
         const amIGlobalAdmin = window.isGlobalAdmin();
         const amIGlobalMod = window.isGlobalModOrAdmin();
-        const amIAdmin = myData?.role === 'admin' || amIGlobalAdmin;
-        const amIMod = myData?.role === 'mod' || myData?.role === 'moderator' || amIGlobalMod;
-        const targetIsCreator = targetUid === groupCreatorId;
-        const targetMemberData = currentChatMemberData?.[targetUid];
-        const targetMemberRole = targetMemberData?.role || 'member';
-        const targetIsGroupAdmin = targetMemberRole === 'admin';
+        const myGroupRole = myData?.role || groupDataForMute?.roles?.[myUid] || groupDataForMute?.members?.[myUid]?.role || 'member';
+        const amIAdmin = myGroupRole === 'admin' || myGroupRole === 'owner' || amIGlobalAdmin;
+        const amIMod = myGroupRole === 'mod' || myGroupRole === 'moderator' || amIGlobalMod;
+        const targetIsCreator = Boolean(resolvedCreatorId && targetUid === resolvedCreatorId);
+        const targetMemberRole = targetMemberData?.role || groupDataForMute?.roles?.[targetUid] || groupDataForMute?.members?.[targetUid]?.role || 'member';
+        const targetIsGroupAdmin = targetMemberRole === 'admin' || targetMemberRole === 'owner';
         const isTargetGlobalAdmin = userData.role === 'admin' || viewedIsAdmin;
 
         // ── Improved Helper: create a row button with the uv- system ──
@@ -10001,7 +10561,7 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
             
             // Discord-Style Role Assignment (Creator or Admin)
             if (amICreator || amIAdmin) {
-                const targetRole = targetMemberData?.role || 'member';
+                const targetRole = targetMemberRole || 'member';
                 const targetRoleInfo = getGroupRoleInfo(targetRole);
                 modSection.appendChild(makeActionRow(
                     `Role: ${targetRoleInfo.label}`,
@@ -10014,43 +10574,63 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
                 ));
             }
 
-            // Group Mute / Unmute (Global admins & Group admins immune)
-            const groupId = currentChatData?.groupId || chatId;
-            let groupDataForMute = (window.currentActiveGroupData && (currentChatData?.groupId || currentChatId) === groupId)
-                ? window.currentActiveGroupData
-                : null;
-            let isMutedInGroup = false;
-            try {
-                const gSnap = await get(ref(db, `groups/${groupId}`));
-                if (gSnap.exists()) {
-                    groupDataForMute = gSnap.val();
-                    const mVal = groupDataForMute?.mutedUsers?.[targetUid];
-                    isMutedInGroup = mVal === true || (mVal && typeof mVal === 'object' && mVal.mutedUntil > Date.now());
-                }
-            } catch (e) {}
+            // Group Mute / Unmute (Global admins & Group admins immune; System Mutes locked to Orion Admin)
+            const mVal = groupDataForMute?.mutedUsers?.[targetUid];
+            const isMutedInGroup = window.isActiveMuteEntry(mVal);
+            const hasChatMemberMute = Boolean(targetMemberData && Number(targetMemberData.mutedUntil) > Date.now());
+            const isSystemMuteActive = window.isActiveMuteEntry(sysMuteData) ||
+                (isMutedInGroup && window.isSystemMuteEntry(mVal)) ||
+                (hasChatMemberMute && window.isSystemMuteEntry(targetMemberData));
+            const isRegularMuted = (isMutedInGroup && !window.isSystemMuteEntry(mVal)) ||
+                (hasChatMemberMute && !window.isSystemMuteEntry(targetMemberData));
 
             const targetIsProtectedGroupAdmin = window.isGroupAdmin(groupDataForMute, targetUid, {
-                creatorId: groupCreatorId,
-                chatData: currentChatData,
+                creatorId: resolvedCreatorId,
+                chatData: chatInfo || currentChatData,
                 memberData: currentChatMemberData,
                 memberRole: targetMemberRole
             });
 
             if (!isTargetGlobalAdmin && !targetIsProtectedGroupAdmin) {
                 const targetUsername = getDisplayName(userData);
-                modSection.appendChild(makeActionRow(
-                    isMutedInGroup ? 'Unmute' : 'Mute User',
-                    window.getOrionSvg(isMutedInGroup ? 'volume2' : 'volumeX', 16),
-                    false,
-                    async () => {
-                        closeAnimatedModal(document.getElementById('user-view-modal'));
-                        if (isMutedInGroup) {
-                            await window.unmuteUser(groupId, targetUid);
-                        } else {
-                            window.openMuteModal(groupId, targetUid, targetUsername);
-                        }
+                if (isSystemMuteActive) {
+                    if (amIGlobalAdmin) {
+                        modSection.appendChild(makeActionRow(
+                            'Lift System Mute',
+                            window.getOrionSvg('volume2', 16),
+                            false,
+                            async () => {
+                                closeAnimatedModal(document.getElementById('user-view-modal'));
+                                await window.liftSystemMute(targetUid, groupId, chatId);
+                            }
+                        ));
+                    } else {
+                        const sysRow = makeActionRow(
+                            'System Muted (Admin Only)',
+                            window.getOrionSvg('lock', 16),
+                            false,
+                            () => {
+                                showNotification("System mutes can only be edited or lifted by Orion Admins.", "info");
+                            }
+                        );
+                        sysRow.style.opacity = '0.68';
+                        modSection.appendChild(sysRow);
                     }
-                ));
+                } else {
+                    modSection.appendChild(makeActionRow(
+                        isRegularMuted ? 'Unmute' : 'Mute User',
+                        window.getOrionSvg(isRegularMuted ? 'volume2' : 'volumeX', 16),
+                        false,
+                        async () => {
+                            closeAnimatedModal(document.getElementById('user-view-modal'));
+                            if (isRegularMuted) {
+                                await window.unmuteUser(groupId, targetUid, chatId);
+                            } else {
+                                window.openMuteModal(groupId, targetUid, targetUsername);
+                            }
+                        }
+                    ));
+                }
             }
         }
 
@@ -12875,6 +13455,48 @@ function syncReactionsContainerInPlace(container, messageId, reactionsMap) {
 }
 
 function buildFormattedMessageHtml(msg, formattedOverride = null) {
+    if (msg && msg.quoteText) {
+        return {
+            htmlContent: buildQuoteCardHtml({
+                quoteText: msg.quoteText,
+                quoteAuthorName: msg.quoteAuthorName || '',
+                quoteAuthorHandle: msg.quoteAuthorHandle || '',
+                quoteAuthorAvatar: msg.quoteAuthorAvatar || ''
+            }),
+            formatted: {
+                html: '',
+                youtubeId: null,
+                tiktokId: null,
+                tiktokShort: false,
+                instagramId: null,
+                imageUrls: [],
+                joinChatIds: [],
+                isQuoteCard: true
+            }
+        };
+    }
+
+    const senderUid = msg?.sender_id || msg?.sender || msg?.senderId || '';
+    const parsedLegacyQuote = parseQuoteCommand(msg?.text);
+    if (parsedLegacyQuote && !parsedLegacyQuote.invalidEmpty) {
+        return {
+            htmlContent: buildQuoteCardHtml(parsedLegacyQuote, {
+                senderUid,
+                senderName: msg?.sender_name || msg?.senderName || ''
+            }),
+            formatted: {
+                html: '',
+                youtubeId: null,
+                tiktokId: null,
+                tiktokShort: false,
+                instagramId: null,
+                imageUrls: [],
+                joinChatIds: [],
+                isQuoteCard: true
+            }
+        };
+    }
+
     const formatted = formattedOverride || linkifyAndEmbed(msg.text);
     let htmlContent = formatted.html;
 
@@ -12953,7 +13575,8 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
         window.closeTouchMessageActions();
         const replyText = bubble?._replyData?.text || msg.text || '';
         const senderName = msg.sender_name || bubble?.dataset?.senderName || 'User';
-        replyToMessage(messageId, replyText, senderName);
+        const senderId = bubble?._replyData?.senderId || msg.sender_id || msg.sender || msg.senderId || wrap?.dataset?.senderId || null;
+        replyToMessage(messageId, replyText, senderName, senderId);
         if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
     };
     bar.appendChild(replyBtn);
@@ -13160,8 +13783,9 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         : '';
     bubble._replyData = {
         messageId,
-        text: msg.text || replyFallbackText,
-        senderName: msg.sender_name || (isMe ? (auth.currentUser?.displayName || 'You') : 'User')
+        text: msg.quoteText || msg.text || replyFallbackText,
+        senderName: msg.sender_name || (isMe ? (auth.currentUser?.displayName || 'You') : 'User'),
+        senderId: senderUid || null
     };
 
     // Game Invite Link
@@ -13266,6 +13890,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
     }
 
     const { htmlContent, formatted } = buildFormattedMessageHtml(msg);
+    bubble.classList.toggle('orion-quote-bubble', Boolean(formatted.isQuoteCard));
     const hasMediaAttachment = Boolean(formatted.imageUrls.length > 0 || msg.videoUrl || msg.fileUrl || msg.type === 'file');
 
     if (msg.metadata && msg.metadata.type === 'app_update' && !msg.text?.includes('[UPDATE_VERSION:')) {
@@ -13557,6 +14182,7 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
 
     if (newText !== prevText && msgContent) {
         const { htmlContent, formatted } = buildFormattedMessageHtml(msg);
+        if (patchBubble) patchBubble.classList.toggle('orion-quote-bubble', Boolean(formatted.isQuoteCard));
         const hasMediaAttachment = Boolean(formatted.imageUrls.length > 0 || msg.videoUrl || msg.fileUrl || msg.type === 'file');
         let textNode = msgContent.querySelector('.msg-text-body');
         const shouldShowText = Boolean(htmlContent || (!hasMediaAttachment && !formatted.youtubeId && !formatted.tiktokId && !formatted.tiktokShort && !formatted.instagramId && formatted.joinChatIds.length === 0));
@@ -14111,12 +14737,17 @@ function updateGroupMuteUI(groupData, chatData = currentChatData) {
     if (muteData === true) {
         muteData = { mutedUntil: 4102444800000, reason: "Muted by a moderator" };
     }
+    const sysMuteData = !window.isGlobalAdmin() && window.isActiveMuteEntry(window.currentSystemMuteData)
+        ? window.currentSystemMuteData
+        : null;
+    const effectiveMuteData = sysMuteData || (window.isActiveMuteEntry(muteData) ? muteData : null);
 
-    if (muteData && typeof muteData === 'object' && muteData.mutedUntil > Date.now()) {
-        window.currentGroupMuteData = muteData;
+    if (effectiveMuteData && typeof effectiveMuteData === 'object' && effectiveMuteData.mutedUntil > Date.now()) {
+        window.currentGroupMuteData = effectiveMuteData;
+        const isSys = Boolean(sysMuteData || window.isSystemMuteEntry(effectiveMuteData));
         // User is currently muted
-        const dateStr = new Date(muteData.mutedUntil).toLocaleString();
-        const timeStr = muteData.mutedUntil > 4000000000000 ? "Permanently" : `until ${dateStr}`;
+        const dateStr = new Date(effectiveMuteData.mutedUntil).toLocaleString();
+        const timeStr = effectiveMuteData.mutedUntil > 4000000000000 ? "Permanently" : `until ${dateStr}`;
 
         // Hide chat input and show banner
         if (inputWrapper) inputWrapper.style.display = 'none';
@@ -14129,7 +14760,8 @@ function updateGroupMuteUI(groupData, chatData = currentChatData) {
             const chatContainer = document.getElementById('chat-container') || document.querySelector('.chat-container') || document.querySelector('.glass-main');
             if (chatContainer) chatContainer.appendChild(banner);
         }
-        banner.innerHTML = `<span style="display:inline-flex; align-items:center; justify-content:center; gap:6px;"><span class="orion-ui-icon">${window.getOrionSvg('ban', 15)}</span><span>You are muted <strong>${timeStr}</strong></span></span><br><span style="opacity:0.8">Reason: ${escapeHTML(muteData.reason || "No reason provided")}</span>`;
+        const muteLabel = isSys ? 'You are system muted' : 'You are muted';
+        banner.innerHTML = `<span style="display:inline-flex; align-items:center; justify-content:center; gap:6px;"><span class="orion-ui-icon">${window.getOrionSvg('ban', 15)}</span><span>${muteLabel} <strong>${timeStr}</strong></span></span><br><span style="opacity:0.8">Reason: ${escapeHTML(effectiveMuteData.reason || "No reason provided")}</span>`;
 
         const typingInd = document.getElementById('typing-indicator');
         if (typingInd) typingInd.style.display = 'none';
@@ -14217,8 +14849,9 @@ function updateTypingStatus(isTyping) {
     if (isTyping) {
         const myData = currentChatMemberData?.[myUid];
         const amIProtectedAdmin = window.isGlobalAdmin() || window.isGroupAdmin(window.currentActiveGroupData, myUid, { chatData: currentChatData, memberData: currentChatMemberData });
-        if (!amIProtectedAdmin && ((myData && myData.mutedUntil && myData.mutedUntil > Date.now()) ||
-            (window.currentGroupMuteData && window.currentGroupMuteData.mutedUntil > Date.now()))) {
+        if ((!window.isGlobalAdmin() && window.isActiveMuteEntry(window.currentSystemMuteData)) ||
+            (!amIProtectedAdmin && ((myData && myData.mutedUntil && myData.mutedUntil > Date.now()) ||
+            (window.currentGroupMuteData && window.currentGroupMuteData.mutedUntil > Date.now())))) {
             return;
         }
         const now = Date.now();
@@ -15110,6 +15743,7 @@ async function renderMembersList(msnap, groupCreatorId) {
     const memberDetailsPromises = memberUids.map(async (mUid) => {
         const uSnap = await get(ref(db, `users/${mUid}`));
         const uData = uSnap.val() || {};
+        window.cacheOrionUserProfile(mUid, uData);
         if (window.isGlobalAdmin(uData)) {
             window.globalAdminUids.add(mUid);
         } else {
@@ -15279,9 +15913,14 @@ async function sendMessage(eventOrUnused = null, options = null) {
     const myUid = auth.currentUser?.uid;
     if (!myUid) return;
 
-    // Fast synchronous mute checks (member mute + cached group mute; group/global admins ignore stale records)
+    // Fast synchronous mute checks (system mute + member mute + cached group mute; group/global admins ignore stale records)
     const myData = currentChatMemberData?.[myUid];
     const amIProtectedSenderAdmin = window.isGlobalAdmin() || window.isGroupAdmin(window.currentActiveGroupData, myUid, { chatData: currentChatData, memberData: currentChatMemberData });
+    if (!window.isGlobalAdmin() && window.isActiveMuteEntry(window.currentSystemMuteData)) {
+        const reasonStr = window.currentSystemMuteData.reason ? ` Reason: ${window.currentSystemMuteData.reason}` : '';
+        showNotification(`You are system muted.${reasonStr}`, "error");
+        return;
+    }
     if (!amIProtectedSenderAdmin && myData && myData.mutedUntil && myData.mutedUntil > Date.now()) {
         showNotification("You are currently muted.", "error");
         return;
@@ -15308,13 +15947,36 @@ async function sendMessage(eventOrUnused = null, options = null) {
     const txt = hasOverrideText ? options.overrideText.trim() : (input ? input.value.trim() : '');
     const hasStaged = !hasOverrideText && Array.isArray(stagedAttachments) && stagedAttachments.length > 0;
 
+    let resolvedQuotePayload = null;
     if (!stickerToSend && !hasStaged && txt) {
         const quoteCheck = parseQuoteCommand(txt);
-        if (quoteCheck && quoteCheck.invalidEmpty) {
-            if (typeof showNotification === 'function') {
-                showNotification('Usage: /quote Your quote | Optional Author', 'info');
+        if (quoteCheck) {
+            if (quoteCheck.emptyBody && currentReplyMessage && currentReplyMessage.text) {
+                resolvedQuotePayload = await resolveQuotePayload({
+                    rawText: txt,
+                    replyMsg: currentReplyMessage,
+                    senderUid: myUid,
+                    senderName: document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User'
+                });
+            } else if (quoteCheck.invalidEmpty) {
+                if (typeof showNotification === 'function') {
+                    showNotification('Usage: /quote Your quote | Optional Author (or reply to a message with /quote)', 'info');
+                }
+                return;
+            } else {
+                resolvedQuotePayload = await resolveQuotePayload({
+                    rawText: txt,
+                    replyMsg: currentReplyMessage || null,
+                    senderUid: myUid,
+                    senderName: document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User'
+                });
             }
-            return;
+            if (resolvedQuotePayload && resolvedQuotePayload.invalidEmpty) {
+                if (typeof showNotification === 'function') {
+                    showNotification('Usage: /quote Your quote | Optional Author (or reply to a text message with /quote)', 'info');
+                }
+                return;
+            }
         }
     }
 
@@ -15484,10 +16146,16 @@ async function sendMessage(eventOrUnused = null, options = null) {
     const payload = {
         sender_id: myUid,
         sender_name: identityName,
-        text: txt,
+        text: resolvedQuotePayload ? resolvedQuotePayload.normalizedCommandText : txt,
         createdAt: serverTimestamp(),
         timestamp: localTimestamp
     };
+    if (resolvedQuotePayload) {
+        payload.quoteText = resolvedQuotePayload.quoteText;
+        payload.quoteAuthorName = resolvedQuotePayload.quoteAuthorName || '';
+        payload.quoteAuthorHandle = resolvedQuotePayload.quoteAuthorHandle || '';
+        payload.quoteAuthorAvatar = resolvedQuotePayload.quoteAuthorAvatar || '';
+    }
 
     const isDM = !destChatId || !(currentChatData?.isGroup || currentChatData?.isChannel);
     if (!isDM) {
@@ -15499,7 +16167,7 @@ async function sendMessage(eventOrUnused = null, options = null) {
         }
     }
 
-    if (currentReplyMessage) {
+    if (currentReplyMessage && !resolvedQuotePayload) {
         payload.reply_to = currentReplyMessage;
     }
     if (stickerToSend) {
@@ -19051,28 +19719,22 @@ document.addEventListener('click', (e) => {
         if (typeof window.syncChristmasComposerEffects === 'function') {
             window.syncChristmasComposerEffects(themeId === 'christmas');
         }
+        if (typeof window.syncChristmasSnowfall === 'function') {
+            window.syncChristmasSnowfall(themeId === 'christmas');
+        }
 
         // Map themes to specific animation types
-        const particleThemes = ['winter', 'christmas', 'rainy-night', 'forest', 'autumn', 'spring', 'ocean', 'frutiger', 'desert', 'hacker'];
+        const particleThemes = ['winter', 'rainy-night', 'forest', 'autumn', 'spring', 'ocean', 'frutiger', 'desert', 'hacker'];
         const starThemes = ['default', 'space', 'aurora', 'sci-fi', 'synthwave', 'cyberpunk'];
 
-        if (particleThemes.includes(themeId)) {
-            if (themeId === 'christmas') {
-                const depths = ['far', 'mid', 'near'];
-                const counts = { far: 12, mid: 14, near: 10 };
-                depths.forEach(depth => {
-                    for (let i = 0; i < counts[depth]; i++) {
-                        createParticle(overlay, themeId, depth, true);
-                    }
-                });
-                if (typeof window.triggerChristmasSnowCapEntrance === 'function') {
-                    window.triggerChristmasSnowCapEntrance();
-                }
-            } else {
-                const count = (themeId === 'forest' || themeId === 'hacker') ? 15 : 30;
-                for (let i = 0; i < count; i++) {
-                    createParticle(overlay, themeId);
-                }
+        if (themeId === 'christmas') {
+            if (typeof window.triggerChristmasSnowCapEntrance === 'function') {
+                window.triggerChristmasSnowCapEntrance();
+            }
+        } else if (particleThemes.includes(themeId)) {
+            const count = (themeId === 'forest' || themeId === 'hacker') ? 15 : 30;
+            for (let i = 0; i < count; i++) {
+                createParticle(overlay, themeId);
             }
         } else if (starThemes.includes(themeId)) {
             for (let i = 0; i < 50; i++) {
@@ -19422,6 +20084,14 @@ document.addEventListener('click', (e) => {
             window.currentUserData.isAdmin === true ||
             String(window.currentUserData.isAdmin).toLowerCase() === 'true'
         );
+        const adminBetaNavItem = document.getElementById('admin-nav-beta-item');
+        const adminNyBetaCard = document.getElementById('admin-ny2027-beta-card');
+        if (adminBetaNavItem) {
+            adminBetaNavItem.style.display = isGlobalAdmin ? 'block' : 'none';
+        }
+        if (adminNyBetaCard) {
+            adminNyBetaCard.style.display = isGlobalAdmin ? 'flex' : 'none';
+        }
         if (isGlobalAdmin) {
             detachAdminRequestsListener();
             const requestsList = document.getElementById('admin-requests-list');
@@ -19798,7 +20468,7 @@ async function openGroupInfoModal(chatId, chatData) {
 
     const myUid = auth.currentUser?.uid;
     const isCreator = myUid && myUid === chatData.creatorId;
-    const myRole = currentChatMemberData?.[myUid]?.role;
+    const myRole = currentChatMemberData?.[myUid]?.role || window.currentActiveGroupData?.roles?.[myUid];
     const isAdmin = isCreator || myRole === 'admin' || Boolean(window.isGlobalAdmin?.());
 
     if (editBtn) {
@@ -19833,20 +20503,27 @@ async function openGroupInfoModal(chatId, chatData) {
         const groupData = groupSnap.val() || {};
         const mutedUsers = groupData.mutedUsers || {};
 
-        const myRole = membersMap[myUid]?.role || currentChatMemberData?.[myUid]?.role || 'member';
+        let systemMutesMap = {};
+        try {
+            const sysMutesSnap = await get(ref(db, 'systemMutes'));
+            systemMutesMap = sysMutesSnap.val() || {};
+        } catch (_) {}
+
+        const myRole = membersMap[myUid]?.role || currentChatMemberData?.[myUid]?.role || groupData.roles?.[myUid] || groupData.members?.[myUid]?.role || 'member';
         const isAdmin = isCreator || myRole === 'admin' || window.isGlobalAdmin();
         const isMod = myRole === 'mod' || myRole === 'moderator' || window.isGlobalModOrAdmin();
         const canModerate = isAdmin || isMod;
 
-        if (canModerate && myUid && (isCreator || myRole === 'admin' || myRole === 'mod' || myRole === 'moderator')) {
+        if (canModerate && myUid && (isCreator || myRole === 'admin')) {
             update(ref(db, `groups/${groupId}/roles`), {
-                [myUid]: (isCreator || myRole === 'admin') ? 'admin' : 'mod'
+                [myUid]: 'admin'
             }).catch(() => {});
         }
 
         const detailsPromises = memberUids.map(async (uid) => {
             const uSnap = await get(ref(db, `users/${uid}`));
             const uData = uSnap.val() || {};
+            window.cacheOrionUserProfile(uid, uData);
             const displayName = getDisplayName(uData);
             const isGlobalAdmin = uData.role === 'admin' || uData.isAdmin === true || String(uData.isAdmin).toLowerCase() === "true";
             const isPremium = isGlobalAdmin || uData.type === 'Premium';
@@ -19857,7 +20534,9 @@ async function openGroupInfoModal(chatId, chatData) {
                 profilePic: uData.profilePic,
                 nameplate: uData.nameplate || null,
                 isPremium,
-                role: membersMap[uid]?.role || 'member',
+                role: membersMap[uid]?.role || groupData.roles?.[uid] || 'member',
+                memberMutedUntil: membersMap[uid]?.mutedUntil || 0,
+                memberMuteEntry: membersMap[uid] || null,
                 isCreator: uid === chatData.creatorId,
                 isGlobalAdmin,
                 status: uData.status,
@@ -19911,20 +20590,53 @@ async function openGroupInfoModal(chatId, chatData) {
             });
             if (canModerate && m.uid !== myUid && !m.isCreator && !m.isGlobalAdmin && !targetIsGroupAdmin) {
                 const muteEntry = mutedUsers[m.uid];
-                const isMuted = muteEntry === true || (muteEntry && typeof muteEntry === 'object' && muteEntry.mutedUntil > Date.now());
+                const isGroupMuted = window.isActiveMuteEntry(muteEntry);
+                const isMemberMuted = Number(m.memberMutedUntil) > Date.now();
+                const isSysMuted = window.isActiveMuteEntry(systemMutesMap[m.uid]) ||
+                    (isGroupMuted && window.isSystemMuteEntry(muteEntry)) ||
+                    (isMemberMuted && window.isSystemMuteEntry(m.memberMuteEntry));
+                let isMuted = (isGroupMuted && !window.isSystemMuteEntry(muteEntry)) ||
+                    (isMemberMuted && !window.isSystemMuteEntry(m.memberMuteEntry));
+
                 const muteBtn = document.createElement('button');
                 muteBtn.className = 'glass-btn-secondary mute-toggle-btn';
-                muteBtn.style.cssText = `padding: 4px 10px; font-size: 12px; border-radius: 8px; margin-left: auto; cursor: pointer; flex-shrink: 0; background: ${isMuted ? 'rgba(239, 68, 68, 0.2)' : 'rgba(255, 255, 255, 0.08)'}; color: ${isMuted ? '#f87171' : '#fff'}; border: 1px solid ${isMuted ? 'rgba(239, 68, 68, 0.4)' : 'rgba(255, 255, 255, 0.15)'}; font-weight: 600;`;
-                muteBtn.innerText = isMuted ? 'Unmute' : 'Mute';
+                muteBtn.dataset.muteUid = m.uid;
+
+                const applyMuteBtnVisual = (mutedState, sysState) => {
+                    if (sysState) {
+                        muteBtn.innerText = window.isGlobalAdmin() ? 'Lift Sys Mute' : 'System Muted';
+                        muteBtn.style.cssText = 'padding: 4px 10px; font-size: 11px; border-radius: 8px; margin-left: auto; cursor: pointer; flex-shrink: 0; background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); font-weight: 600;';
+                        if (!window.isGlobalAdmin()) {
+                            muteBtn.style.opacity = '0.72';
+                            muteBtn.style.cursor = 'not-allowed';
+                            muteBtn.title = 'System mutes can only be lifted by Orion Admins';
+                        }
+                        return;
+                    }
+                    muteBtn.innerText = mutedState ? 'Unmute' : 'Mute';
+                    muteBtn.style.cssText = `padding: 4px 10px; font-size: 12px; border-radius: 8px; margin-left: auto; cursor: pointer; flex-shrink: 0; background: ${mutedState ? 'rgba(239, 68, 68, 0.2)' : 'rgba(255, 255, 255, 0.08)'}; color: ${mutedState ? '#f87171' : '#fff'}; border: 1px solid ${mutedState ? 'rgba(239, 68, 68, 0.4)' : 'rgba(255, 255, 255, 0.15)'}; font-weight: 600;`;
+                };
+
+                applyMuteBtnVisual(isMuted, isSysMuted);
                 muteBtn.onclick = async (e) => {
                     e.stopPropagation();
+                    if (isSysMuted) {
+                        if (!window.isGlobalAdmin()) {
+                            showNotification("System mutes can only be edited or lifted by Orion Admins.", "info");
+                            return;
+                        }
+                        await window.liftSystemMute(m.uid, groupId, chatId);
+                        applyMuteBtnVisual(false, false);
+                        isMuted = false;
+                        return;
+                    }
                     if (isMuted) {
-                        await window.unmuteUser(groupId, m.uid);
-                        mutedUsers[m.uid] = null;
-                        muteBtn.innerText = 'Mute';
-                        muteBtn.style.background = 'rgba(255, 255, 255, 0.08)';
-                        muteBtn.style.color = '#fff';
-                        muteBtn.style.borderColor = 'rgba(255, 255, 255, 0.15)';
+                        const ok = await window.unmuteUser(groupId, m.uid, chatId);
+                        if (ok) {
+                            mutedUsers[m.uid] = null;
+                            isMuted = false;
+                            applyMuteBtnVisual(false, false);
+                        }
                     } else {
                         window.openMuteModal(groupId, m.uid, m.displayName);
                     }
@@ -20201,7 +20913,41 @@ async function removeMemberFromGroup(chatId, memberUid) {
 
 /* ---------------- GROUP MODERATOR ACTIONS (MUTE) ---------------- */
 
+window.liftSystemMute = async function(targetUserId, groupId = null, chatId = currentChatId) {
+    if (!window.isGlobalAdmin()) {
+        showNotification("Only Orion Admins can lift system mutes.", "error");
+        return false;
+    }
+    try {
+        const updates = {
+            [`systemMutes/${targetUserId}`]: null
+        };
+        if (groupId) {
+            updates[`groups/${groupId}/mutedUsers/${targetUserId}`] = null;
+            updates[`groups/${groupId}/muted/${targetUserId}`] = null;
+        }
+        if (chatId) {
+            updates[`members/${chatId}/${targetUserId}/mutedUntil`] = null;
+            updates[`members/${chatId}/${targetUserId}/muteReason`] = null;
+            updates[`members/${chatId}/${targetUserId}/mutedBy`] = null;
+            updates[`members/${chatId}/${targetUserId}/isSystem`] = null;
+            updates[`members/${chatId}/${targetUserId}/isSystemMute`] = null;
+            updates[`members/${chatId}/${targetUserId}/type`] = null;
+        }
+        await update(ref(db), updates);
+        showNotification("System mute lifted.", "success");
+        return true;
+    } catch (err) {
+        console.error("Failed to lift system mute:", err);
+        showNotification("Failed to lift system mute.", "error");
+        return false;
+    }
+};
+
 window.openMuteModal = async function(groupId, targetUserId, targetUsername) {
+    const myUid = auth.currentUser?.uid;
+    if (!myUid) return;
+
     let groupData = (groupId && groupId === (currentChatData?.groupId || currentChatId)) ? window.currentActiveGroupData : null;
     if (groupId) {
         try {
@@ -20209,10 +20955,41 @@ window.openMuteModal = async function(groupId, targetUserId, targetUsername) {
             if (gSnap.exists()) groupData = gSnap.val();
         } catch (_) {}
     }
+
+    const canMod = window.canModerateChat(currentChatId, currentChatData) ||
+        Boolean(groupData?.roles?.[myUid] === 'admin' || groupData?.roles?.[myUid] === 'mod' || groupData?.roles?.[myUid] === 'moderator' || groupData?.creatorId === myUid);
+    if (!canMod) {
+        showNotification("You do not have permission to mute users here.", "error");
+        return;
+    }
+
+    try {
+        const uSnap = await get(ref(db, `users/${targetUserId}`));
+        const uVal = uSnap.val() || {};
+        if (uVal.role === 'admin' || uVal.isAdmin === true || String(uVal.isAdmin).toLowerCase() === "true") {
+            showNotification("Orion Admins cannot be muted.", "error");
+            return;
+        }
+    } catch (_) {}
+
     if (window.isGroupAdmin(groupData, targetUserId, { chatData: currentChatData, memberData: currentChatMemberData })) {
         showNotification("Group admins cannot be muted.", "error");
         return;
     }
+
+    const existingGroupMute = groupData?.mutedUsers?.[targetUserId];
+    if (window.isActiveMuteEntry(existingGroupMute) && window.isSystemMuteEntry(existingGroupMute) && !window.isGlobalAdmin()) {
+        showNotification("System mutes can only be edited or lifted by Orion Admins.", "error");
+        return;
+    }
+    try {
+        const sysSnap = await get(ref(db, `systemMutes/${targetUserId}`));
+        if (window.isActiveMuteEntry(sysSnap.val()) && !window.isGlobalAdmin()) {
+            showNotification("System mutes can only be edited or lifted by Orion Admins.", "error");
+            return;
+        }
+    } catch (_) {}
+
     let modal = document.getElementById('mute-modal');
     if (modal) modal.remove();
 
@@ -20221,7 +20998,7 @@ window.openMuteModal = async function(groupId, targetUserId, targetUsername) {
     modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.7);display:flex;align-items:center;justify-content:center;z-index:9999;padding:20px;backdrop-filter:blur(4px);';
     modal.innerHTML = `
         <div style="background:#1e1e2a;border:1px solid rgba(255,255,255,0.1);border-radius:14px;padding:20px;max-width:340px;width:100%;color:#fff;box-shadow:0 10px 30px rgba(0,0,0,0.5);">
-            <h3 style="margin:0 0 16px 0;font-size:18px;text-align:center;color:#ff4757;">Mute ${targetUsername}</h3>
+            <h3 style="margin:0 0 16px 0;font-size:18px;text-align:center;color:#ff4757;">Mute ${escapeHTML(targetUsername || 'User')}</h3>
             
             <label style="display:block;margin-bottom:6px;font-size:13px;opacity:0.8;">Duration</label>
             <div id="mute-duration-container" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">
@@ -20238,11 +21015,16 @@ window.openMuteModal = async function(groupId, targetUserId, targetUsername) {
 
             <div style="display:flex;gap:10px;">
                 <button type="button" onclick="document.getElementById('mute-modal').remove()" style="flex:1;padding:10px;border-radius:8px;border:none;background:rgba(255,255,255,0.1);color:#fff;cursor:pointer;font-weight:600;">Cancel</button>
-                <button type="button" onclick="confirmMute('${groupId}', '${targetUserId}')" style="flex:1;padding:10px;border-radius:8px;border:none;background:#ff4757;color:#fff;cursor:pointer;font-weight:600;">Mute User</button>
+                <button type="button" id="confirm-dynamic-mute-btn" style="flex:1;padding:10px;border-radius:8px;border:none;background:#ff4757;color:#fff;cursor:pointer;font-weight:600;">Mute User</button>
             </div>
         </div>
     `;
     document.body.appendChild(modal);
+
+    const confirmBtn = modal.querySelector('#confirm-dynamic-mute-btn');
+    if (confirmBtn) {
+        confirmBtn.onclick = () => window.confirmMute(groupId, targetUserId);
+    }
 
     const pills = document.querySelectorAll('.mute-pill');
     pills.forEach(pill => {
@@ -20273,9 +21055,10 @@ window.confirmMute = async function(groupId, targetUserId) {
     const mutedUntil = Date.now() + durationMs;
 
     try {
-        const [uSnap, gSnap] = await Promise.all([
+        const [uSnap, gSnap, sysSnap] = await Promise.all([
             get(ref(db, `users/${targetUserId}`)),
-            groupId ? get(ref(db, `groups/${groupId}`)).catch(() => null) : Promise.resolve(null)
+            groupId ? get(ref(db, `groups/${groupId}`)).catch(() => null) : Promise.resolve(null),
+            get(ref(db, `systemMutes/${targetUserId}`)).catch(() => null)
         ]);
         const uVal = uSnap.val() || {};
         if (uVal.role === 'admin' || uVal.isAdmin === true || String(uVal.isAdmin).toLowerCase() === "true") {
@@ -20293,6 +21076,17 @@ window.confirmMute = async function(groupId, targetUserId) {
             return;
         }
 
+        const existingGroupMute = gVal?.mutedUsers?.[targetUserId];
+        if ((window.isActiveMuteEntry(existingGroupMute) && window.isSystemMuteEntry(existingGroupMute)) ||
+            window.isActiveMuteEntry(sysSnap?.val())) {
+            if (!window.isGlobalAdmin()) {
+                showNotification("System mutes can only be edited or lifted by Orion Admins.", "error");
+                const modal = document.getElementById('mute-modal');
+                if (modal) modal.remove();
+                return;
+            }
+        }
+
         await update(ref(db, `groups/${groupId}/mutedUsers/${targetUserId}`), {
             mutedUntil: mutedUntil,
             reason: reason,
@@ -20301,20 +21095,58 @@ window.confirmMute = async function(groupId, targetUserId) {
         });
         const modal = document.getElementById('mute-modal');
         if (modal) modal.remove();
+        const liveBtn = document.querySelector(`#group-info-members-list .mute-toggle-btn[data-mute-uid="${CSS.escape(String(targetUserId))}"]`);
+        if (liveBtn) {
+            liveBtn.innerText = 'Unmute';
+            liveBtn.style.background = 'rgba(239, 68, 68, 0.2)';
+            liveBtn.style.color = '#f87171';
+            liveBtn.style.borderColor = 'rgba(239, 68, 68, 0.4)';
+        }
         showNotification("User muted successfully", "success");
     } catch (err) {
+        console.error("Error muting user:", err);
         showNotification("Failed to mute user. Are you a mod?", "error");
     }
 };
 
-window.unmuteUser = async function(groupId, targetUserId) {
+window.unmuteUser = async function(groupId, targetUserId, chatId = currentChatId) {
     try {
-        await update(ref(db, `groups/${groupId}/mutedUsers`), {
-            [targetUserId]: null
-        });
+        const [gSnap, mSnap, sysSnap] = await Promise.all([
+            groupId ? get(ref(db, `groups/${groupId}`)).catch(() => null) : Promise.resolve(null),
+            chatId ? get(ref(db, `members/${chatId}/${targetUserId}`)).catch(() => null) : Promise.resolve(null),
+            get(ref(db, `systemMutes/${targetUserId}`)).catch(() => null)
+        ]);
+        const gMute = gSnap?.val()?.mutedUsers?.[targetUserId];
+        const mMute = mSnap?.val();
+        const sysMute = sysSnap?.val();
+        const hasSysMute = window.isActiveMuteEntry(sysMute) ||
+            (window.isActiveMuteEntry(gMute) && window.isSystemMuteEntry(gMute)) ||
+            (mMute && Number(mMute.mutedUntil) > Date.now() && window.isSystemMuteEntry(mMute));
+
+        if (hasSysMute && !window.isGlobalAdmin()) {
+            showNotification("System mutes can only be lifted by Orion Admins.", "error");
+            return false;
+        }
+
+        const updates = {};
+        if (groupId) {
+            updates[`groups/${groupId}/mutedUsers/${targetUserId}`] = null;
+            updates[`groups/${groupId}/muted/${targetUserId}`] = null;
+        }
+        if (chatId && mMute && (!window.isSystemMuteEntry(mMute) || window.isGlobalAdmin())) {
+            updates[`members/${chatId}/${targetUserId}/mutedUntil`] = null;
+            updates[`members/${chatId}/${targetUserId}/muteReason`] = null;
+        }
+        if (window.isGlobalAdmin() && sysMute) {
+            updates[`systemMutes/${targetUserId}`] = null;
+        }
+        await update(ref(db), updates);
         showNotification("User unmuted", "success");
+        return true;
     } catch (err) {
+        console.error("Failed to unmute user:", err);
         showNotification("Failed to unmute user", "error");
+        return false;
     }
 };
 
@@ -20322,7 +21154,7 @@ window.toggleUserMute = async function(groupId, targetUserId, muteStatus) {
     if (muteStatus) {
         window.openMuteModal(groupId, targetUserId, "User");
     } else {
-        await window.unmuteUser(groupId, targetUserId);
+        await window.unmuteUser(groupId, targetUserId, currentChatId);
     }
 };
 
@@ -22314,4 +23146,416 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         bootMainUi = localStorage.getItem('orion_ui_mode') !== 'classic';
     } catch (_) {}
     applyBetaRedesignState(bootMainUi);
+})();
+
+/* ---------------- NEW YEAR 2027 CELEBRATION & ADMIN BETA ---------------- */
+(function initNewYear2027System() {
+    const NY2027_SEEN_KEY = 'orion_ny2027_seen';
+    let nyRafId = null;
+    let nyCleanupTimer = null;
+    let nyAutoFadeTimer = null;
+    let nyBootTimer = null;
+    let nyMidnightTimeout = null;
+    let nyMidnightInterval = null;
+    let nySimInterval = null;
+    let nyResizeHandler = null;
+
+    function stopActiveCelebration() {
+        if (nyRafId !== null) {
+            cancelAnimationFrame(nyRafId);
+            nyRafId = null;
+        }
+        if (nyAutoFadeTimer) {
+            clearTimeout(nyAutoFadeTimer);
+            nyAutoFadeTimer = null;
+        }
+        if (nyCleanupTimer) {
+            clearTimeout(nyCleanupTimer);
+            nyCleanupTimer = null;
+        }
+        if (nyResizeHandler) {
+            window.removeEventListener('resize', nyResizeHandler);
+            nyResizeHandler = null;
+        }
+        const existing = document.getElementById('orion-ny2027-overlay');
+        if (existing) existing.remove();
+    }
+
+    function stopSimulatedRollover() {
+        if (nySimInterval) {
+            clearInterval(nySimInterval);
+            nySimInterval = null;
+        }
+        const simPill = document.getElementById('orion-ny2027-sim-pill');
+        if (simPill) simPill.remove();
+    }
+
+    window.triggerNewYear2027Celebration = function({ isBetaTest = false } = {}) {
+        stopActiveCelebration();
+        if (!document.body) return;
+
+        const overlay = document.createElement('div');
+        overlay.id = 'orion-ny2027-overlay';
+        overlay.className = 'orion-ny2027-overlay';
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'false');
+        overlay.setAttribute('aria-label', 'Happy New Year 2027');
+
+        const betaPillHtml = isBetaTest
+            ? `<div class="orion-ny2027-beta-pill">ADMIN BETA PREVIEW</div>`
+            : '';
+
+        overlay.innerHTML = `
+            <canvas id="orion-ny2027-canvas" class="orion-ny2027-canvas" aria-hidden="true"></canvas>
+            ${betaPillHtml}
+            <div class="orion-ny2027-card">
+                <div class="orion-ny2027-year-badge">2027 Celebration</div>
+                <h2 class="orion-ny2027-title">Happy New Year 2027!</h2>
+                <p class="orion-ny2027-subtitle">Wishing you an amazing year ahead on Orion.</p>
+                <button type="button" id="orion-ny2027-dismiss-btn" class="orion-ny2027-dismiss-btn">Celebrate / Dismiss</button>
+            </div>
+        `;
+        document.body.appendChild(overlay);
+        requestAnimationFrame(() => overlay.classList.add('is-visible'));
+
+        const dismissCelebration = () => {
+            if (!overlay.parentNode) return;
+            overlay.classList.add('is-fading-out');
+            overlay.classList.remove('is-visible');
+            if (nyAutoFadeTimer) {
+                clearTimeout(nyAutoFadeTimer);
+                nyAutoFadeTimer = null;
+            }
+            if (nyCleanupTimer) clearTimeout(nyCleanupTimer);
+            nyCleanupTimer = setTimeout(() => {
+                stopActiveCelebration();
+            }, 600);
+        };
+
+        const dismissBtn = overlay.querySelector('#orion-ny2027-dismiss-btn');
+        if (dismissBtn) {
+            dismissBtn.onclick = dismissCelebration;
+        }
+
+        const canvas = overlay.querySelector('#orion-ny2027-canvas');
+        const ctx = canvas ? canvas.getContext('2d') : null;
+        if (canvas && ctx) {
+            let width = window.innerWidth || 1024;
+            let height = window.innerHeight || 768;
+            let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+            const resize = () => {
+                dpr = Math.min(window.devicePixelRatio || 1, 2);
+                width = Math.max(window.innerWidth || 0, document.documentElement?.clientWidth || 0, 320);
+                height = Math.max(window.innerHeight || 0, document.documentElement?.clientHeight || 0, 320);
+                canvas.width = Math.round(width * dpr);
+                canvas.height = Math.round(height * dpr);
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            };
+            resize();
+            nyResizeHandler = resize;
+            window.addEventListener('resize', nyResizeHandler);
+
+            const colors = ['#fde68a', '#f6d365', '#67e8f9', '#fff7d6', '#fda4af', '#c4b5fd'];
+            const rockets = [];
+            const sparks = [];
+            const confetti = [];
+            const reducedMotion = Boolean(window.isChristmasReducedMotion && window.isChristmasReducedMotion());
+
+            for (let i = 0; i < (reducedMotion ? 45 : 90); i++) {
+                confetti.push({
+                    x: Math.random() * width,
+                    y: reducedMotion ? Math.random() * height : (-20 - Math.random() * height * 0.7),
+                    vx: (Math.random() - 0.5) * 38,
+                    vy: 55 + Math.random() * 75,
+                    w: 5 + Math.random() * 6,
+                    h: 3 + Math.random() * 4,
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    phase: Math.random() * Math.PI * 2,
+                    spin: 2.5 + Math.random() * 4.5,
+                    alpha: 0.75 + Math.random() * 0.25
+                });
+            }
+
+            const explode = (x, y, baseColor) => {
+                const count = 48 + Math.floor(Math.random() * 20);
+                const useRing = Math.random() > 0.55;
+                for (let i = 0; i < count; i++) {
+                    const angle = useRing ? ((Math.PI * 2 * i) / count) : (Math.random() * Math.PI * 2);
+                    const speed = useRing ? (115 + Math.random() * 45) : (40 + Math.random() * 195);
+                    sparks.push({
+                        x,
+                        y,
+                        px: x,
+                        py: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        color: Math.random() > 0.3 ? baseColor : colors[Math.floor(Math.random() * colors.length)],
+                        life: 0,
+                        maxLife: 0.95 + Math.random() * 0.75,
+                        size: 1.5 + Math.random() * 1.8
+                    });
+                }
+            };
+
+            const launchRocket = () => {
+                rockets.push({
+                    x: width * (0.14 + Math.random() * 0.72),
+                    y: height + 10,
+                    vx: (Math.random() - 0.5) * 55,
+                    vy: -(height * (0.62 + Math.random() * 0.25)),
+                    targetY: height * (0.14 + Math.random() * 0.34),
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    trail: []
+                });
+            };
+
+            if (reducedMotion) {
+                explode(width * 0.28, height * 0.28, '#fde68a');
+                explode(width * 0.72, height * 0.25, '#67e8f9');
+                ctx.clearRect(0, 0, width, height);
+                confetti.forEach(c => {
+                    ctx.fillStyle = c.color;
+                    ctx.globalAlpha = c.alpha * 0.75;
+                    ctx.fillRect(c.x, c.y, c.w, c.h);
+                });
+                sparks.forEach(s => {
+                    ctx.fillStyle = s.color;
+                    ctx.globalAlpha = 0.85;
+                    ctx.beginPath();
+                    ctx.arc(s.x + s.vx * 0.3, s.y + s.vy * 0.3, s.size, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+                ctx.globalAlpha = 1;
+            } else {
+                launchRocket();
+                launchRocket();
+                let nextLaunchAt = 450;
+                const startMs = performance.now();
+                let lastMs = startMs;
+
+                const frame = (now) => {
+                    if (!document.getElementById('orion-ny2027-overlay')) {
+                        nyRafId = null;
+                        return;
+                    }
+                    const elapsed = now - startMs;
+                    const dt = Math.min(0.05, Math.max(0.001, (now - lastMs) / 1000));
+                    lastMs = now;
+
+                    if (elapsed < 7600 && elapsed >= nextLaunchAt) {
+                        launchRocket();
+                        if (Math.random() > 0.45) launchRocket();
+                        nextLaunchAt = elapsed + 520 + Math.random() * 520;
+                    }
+
+                    ctx.clearRect(0, 0, width, height);
+
+                    // Rockets & trails
+                    for (let i = rockets.length - 1; i >= 0; i--) {
+                        const r = rockets[i];
+                        r.trail.push({ x: r.x, y: r.y });
+                        if (r.trail.length > 7) r.trail.shift();
+                        r.x += r.vx * dt;
+                        r.y += r.vy * dt;
+                        r.vy += 180 * dt;
+
+                        for (let t = 0; t < r.trail.length; t++) {
+                            const pt = r.trail[t];
+                            ctx.fillStyle = r.color;
+                            ctx.globalAlpha = ((t + 1) / r.trail.length) * 0.55;
+                            ctx.beginPath();
+                            ctx.arc(pt.x, pt.y, 1.8, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                        ctx.fillStyle = '#ffffff';
+                        ctx.globalAlpha = 0.95;
+                        ctx.beginPath();
+                        ctx.arc(r.x, r.y, 2.2, 0, Math.PI * 2);
+                        ctx.fill();
+
+                        if (r.y <= r.targetY || r.vy >= -40) {
+                            explode(r.x, r.y, r.color);
+                            rockets.splice(i, 1);
+                        }
+                    }
+
+                    // Sparkle bursts
+                    for (let i = sparks.length - 1; i >= 0; i--) {
+                        const s = sparks[i];
+                        s.life += dt;
+                        if (s.life >= s.maxLife) {
+                            sparks.splice(i, 1);
+                            continue;
+                        }
+                        s.px = s.x;
+                        s.py = s.y;
+                        s.vx *= Math.pow(0.24, dt);
+                        s.vy = s.vy * Math.pow(0.24, dt) + 125 * dt;
+                        s.x += s.vx * dt;
+                        s.y += s.vy * dt;
+
+                        const alpha = Math.max(0, 1 - s.life / s.maxLife);
+                        ctx.strokeStyle = s.color;
+                        ctx.lineWidth = s.size;
+                        ctx.lineCap = 'round';
+                        ctx.globalAlpha = alpha;
+                        ctx.beginPath();
+                        ctx.moveTo(s.px, s.py);
+                        ctx.lineTo(s.x, s.y);
+                        ctx.stroke();
+                    }
+
+                    // Champagne & gold confetti
+                    for (let i = 0; i < confetti.length; i++) {
+                        const c = confetti[i];
+                        c.phase += c.spin * dt;
+                        c.x += (c.vx + Math.sin(c.phase) * 26) * dt;
+                        c.y += c.vy * dt;
+                        if (c.y > height + 16 && elapsed < 7800) {
+                            c.y = -12;
+                            c.x = Math.random() * width;
+                        }
+                        if (c.x < -16) c.x = width + 14;
+                        else if (c.x > width + 16) c.x = -14;
+
+                        ctx.save();
+                        ctx.translate(c.x, c.y);
+                        ctx.rotate(Math.sin(c.phase * 0.6) * 0.7);
+                        ctx.scale(Math.max(0.22, Math.abs(Math.cos(c.phase))), 1);
+                        ctx.fillStyle = c.color;
+                        ctx.globalAlpha = c.alpha * (elapsed > 8200 ? Math.max(0, 1 - (elapsed - 8200) / 1300) : 1);
+                        ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+                        ctx.restore();
+                    }
+
+                    ctx.globalAlpha = 1;
+                    nyRafId = requestAnimationFrame(frame);
+                };
+                nyRafId = requestAnimationFrame(frame);
+            }
+        }
+
+        // Smoothly fade out and clean up after ~9.5s
+        nyAutoFadeTimer = setTimeout(dismissCelebration, 9500);
+    };
+
+    window.stopNewYear2027Watcher = function() {
+        if (nyBootTimer) {
+            clearTimeout(nyBootTimer);
+            nyBootTimer = null;
+        }
+        if (nyMidnightTimeout) {
+            clearTimeout(nyMidnightTimeout);
+            nyMidnightTimeout = null;
+        }
+        if (nyMidnightInterval) {
+            clearInterval(nyMidnightInterval);
+            nyMidnightInterval = null;
+        }
+        stopSimulatedRollover();
+    };
+
+    window.initNewYear2027Watcher = function() {
+        window.stopNewYear2027Watcher();
+        let alreadySeen = false;
+        try {
+            alreadySeen = Boolean(localStorage.getItem(NY2027_SEEN_KEY));
+        } catch (_) {}
+        if (alreadySeen) return;
+
+        const now = new Date();
+        const currentYear = now.getFullYear();
+
+        if (currentYear === 2027) {
+            nyBootTimer = setTimeout(() => {
+                if (!auth.currentUser) return;
+                try {
+                    if (localStorage.getItem(NY2027_SEEN_KEY)) return;
+                    localStorage.setItem(NY2027_SEEN_KEY, 'true');
+                } catch (_) {}
+                window.triggerNewYear2027Celebration({ isBetaTest: false });
+            }, 800);
+            return;
+        }
+
+        if (currentYear < 2027) {
+            const target2027Ms = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
+            const fireAtMidnight = () => {
+                window.stopNewYear2027Watcher();
+                if (!auth.currentUser) return;
+                try {
+                    if (localStorage.getItem(NY2027_SEEN_KEY)) return;
+                    localStorage.setItem(NY2027_SEEN_KEY, 'true');
+                } catch (_) {}
+                window.triggerNewYear2027Celebration({ isBetaTest: false });
+            };
+
+            const scheduleCheck = () => {
+                const diff = target2027Ms - Date.now();
+                if (diff <= 0) {
+                    fireAtMidnight();
+                    return;
+                }
+                if (diff <= 60000) {
+                    if (!nyMidnightInterval) {
+                        nyMidnightInterval = setInterval(() => {
+                            if (Date.now() >= target2027Ms) {
+                                fireAtMidnight();
+                            }
+                        }, 250);
+                    }
+                    return;
+                }
+                // Clamp setTimeout to 24 days (~2^31-1 ms safe range) and re-arm closer to midnight
+                const waitMs = Math.min(diff - 30000, 2000000000);
+                nyMidnightTimeout = setTimeout(scheduleCheck, Math.max(1000, waitMs));
+            };
+            scheduleCheck();
+        }
+    };
+
+    const previewBtn = document.getElementById('admin-preview-ny2027-btn');
+    if (previewBtn) {
+        previewBtn.onclick = () => {
+            if (!window.isGlobalAdmin()) return;
+            closeAnimatedModal(document.getElementById('admin-panel-modal'));
+            window.triggerNewYear2027Celebration({ isBetaTest: true });
+        };
+    }
+
+    const simBtn = document.getElementById('admin-sim-ny2027-btn');
+    if (simBtn) {
+        simBtn.onclick = () => {
+            if (!window.isGlobalAdmin()) return;
+            closeAnimatedModal(document.getElementById('admin-panel-modal'));
+            stopSimulatedRollover();
+
+            let sec = 55;
+            const pill = document.createElement('div');
+            pill.id = 'orion-ny2027-sim-pill';
+            pill.className = 'orion-ny2027-sim-pill';
+            pill.innerHTML = `
+                <span style="font-weight:700; color:#e2e8f0;">Dec 31 · Test Rollover</span>
+                <span class="orion-ny2027-sim-clock" id="orion-ny2027-sim-clock">23:59:55</span>
+                <button type="button" class="orion-ny2027-sim-cancel" id="orion-ny2027-sim-cancel">Cancel</button>
+            `;
+            document.body.appendChild(pill);
+
+            const clockEl = pill.querySelector('#orion-ny2027-sim-clock');
+            const cancelEl = pill.querySelector('#orion-ny2027-sim-cancel');
+            if (cancelEl) cancelEl.onclick = stopSimulatedRollover;
+
+            nySimInterval = setInterval(() => {
+                sec += 1;
+                if (sec < 60) {
+                    if (clockEl) clockEl.textContent = `23:59:${String(sec).padStart(2, '0')}`;
+                } else {
+                    if (clockEl) clockEl.textContent = '00:00:00';
+                    stopSimulatedRollover();
+                    window.triggerNewYear2027Celebration({ isBetaTest: true });
+                }
+            }, 1000);
+        };
+    }
 })();
