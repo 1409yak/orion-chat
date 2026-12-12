@@ -4801,6 +4801,13 @@ export function populateStickerMessageElement(wrap, msg, isConsecutive, messageI
         senderName: msg.sender_name || (isMe ? (auth.currentUser?.displayName || 'You') : 'User')
     };
 
+    if (msg.forwarded) {
+        const fwdTag = document.createElement('div');
+        fwdTag.className = 'orion-forwarded-tag';
+        fwdTag.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg><span>Forwarded</span>`;
+        bubble.appendChild(fwdTag);
+    }
+
     const renderStickerContent = (stickerMeta) => {
         const resolvedRaw = msg.stickerUrl || stickerMeta?.url || stickerMeta?.storagePath || '';
         if (resolvedRaw) {
@@ -4830,11 +4837,13 @@ export function populateStickerMessageElement(wrap, msg, isConsecutive, messageI
                 e.stopPropagation();
                 openStickerPackPreview(msg.stickerId, msg.packId || stickerMeta?.packId || null, resolvedRaw);
             };
-            bubble.insertBefore(stickerImg, bubble.firstChild);
+            const fwdEl = bubble.querySelector('.orion-forwarded-tag');
+            bubble.insertBefore(stickerImg, fwdEl ? fwdEl.nextSibling : bubble.firstChild);
         } else {
             const fallback = document.createElement('span');
             fallback.innerText = "[Sticker not found]";
-            bubble.insertBefore(fallback, bubble.firstChild);
+            const fwdEl = bubble.querySelector('.orion-forwarded-tag');
+            bubble.insertBefore(fallback, fwdEl ? fwdEl.nextSibling : bubble.firstChild);
         }
     };
 

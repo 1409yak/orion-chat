@@ -23,6 +23,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Social & Community Upgrades Part 1 — Custom Statuses, Quick Forwarding & Invite QR Codes:* Added auto-expiring custom emoji+text user statuses, one-tap message/media forwarding via the message action pill (respecting group mute rules), and offline-rendered QR code sharing modals for existing group invite links.
+
 - *Fixed Oversized YouTube Embed Aspect Ratio:* Locked standard YouTube/youtu.be embeds to a `max-width: 420px; aspect-ratio: 16 / 9` container with zero vertical letterboxing and skipped duplicate Rich Link Previews on embedded YouTube URLs.
 
 - *Everyday Messaging Upgrades Part 2 — Selection Formatting Toolbar, Rich Link Previews & Granular Notifications:* Added `__underline__` markdown and a text-selection/right-click formatting pill (Bold, Italic, Underline, Spoiler, Code) on `#message-input`, SSRF-safe Worker-cached Open Graph link preview cards, and per-chat All / Mentions Only / timed Mute (1h, 8h, indefinite) notification controls enforced in both client and FCM Worker.

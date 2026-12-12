@@ -3,7 +3,20 @@
     "users": {
       ".indexOn": ["friendID", "friendId"],
       ".read": true,
-      ".write": true
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        "type": {
+          ".write": "auth != null && (auth.uid === $uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true')"
+        },
+        "status": {
+          ".read": "auth != null",
+          ".write": "auth != null && auth.uid === $uid"
+        },
+        "customStatus": {
+          ".read": "auth != null",
+          ".write": "auth != null && auth.uid === $uid"
+        }
+      }
     },
     "chats": {
       ".indexOn": ["groupId"],

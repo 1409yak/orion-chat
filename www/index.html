@@ -402,9 +402,12 @@
                                 <span id="current-user-name">Loading...</span>
                                 <span id="my-profile-badge" class="custom-user-badge" style="display: none;"></span>
                             </div>
-                            <div style="display: flex; align-items: center; gap: 4px; margin-top: 2px;">
-                                <span id="my-status-dot" class="status-dot" style="width: 6px; height: 6px; margin: 0;"></span>
-                                <small id="my-status-text" style="font-size: 10px; opacity: 0.5;">Offline</small>
+                            <div style="display: flex; align-items: center; gap: 6px; margin-top: 2px; min-width: 0;">
+                                <span id="my-status-dot" class="status-dot" style="width: 6px; height: 6px; margin: 0; flex-shrink: 0;"></span>
+                                <small id="my-status-text" style="font-size: 10px; opacity: 0.5; flex-shrink: 0;">Offline</small>
+                                <button type="button" id="my-sidebar-status-btn" class="orion-sidebar-status-pill" title="Set custom status" aria-label="Set custom status">
+                                    <span id="my-sidebar-status-label">+ Set Status</span>
+                                </button>
                             </div>
                         </div>
                     </div>
@@ -755,6 +758,15 @@
                                 <span>ID: <strong id="my-profile-id-label">—</strong></span>
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                             </button>
+                            <button type="button" id="my-profile-qr-btn" class="profile-copy-id-pill" title="Show Profile QR Code" aria-label="Show Profile QR Code">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect><rect x="14" y="14" width="3" height="3"></rect><line x1="21" y1="14" x2="21" y2="21"></line><line x1="14" y1="21" x2="21" y2="21"></line></svg>
+                                <span>QR Code</span>
+                            </button>
+                        </div>
+                        <div class="profile-custom-status-row">
+                            <button type="button" id="profile-set-status-btn" class="orion-profile-status-btn" title="Set custom status">
+                                <span id="profile-custom-status-preview">+ Set Custom Status</span>
+                            </button>
                         </div>
                     </div>
                 </div>
@@ -919,7 +931,15 @@
                                 <span>ID: <strong id="uv-user-id-label">—</strong></span>
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
                             </button>
+                            <button type="button" id="uv-profile-qr-btn" class="profile-copy-id-pill" style="display:none;" title="Show Profile QR Code" aria-label="Show Profile QR Code">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect><rect x="14" y="14" width="3" height="3"></rect><line x1="21" y1="14" x2="21" y2="21"></line><line x1="14" y1="21" x2="21" y2="21"></line></svg>
+                                <span>QR</span>
+                            </button>
                         </div>
+                        <div id="uv-custom-status-pill" class="uv-custom-status-pill" style="display:none;"></div>
+                        <button type="button" id="uv-set-status-btn" class="orion-profile-status-btn" style="display:none; margin-top:6px;">
+                            <span id="uv-set-status-label">+ Set Custom Status</span>
+                        </button>
                     </div>
                 </div>
 
@@ -1051,6 +1071,10 @@
                         <span class="orion-ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg></span>
                         <span>Copy Link</span>
                     </button>
+                    <button type="button" id="group-invite-qr-btn" class="glass-btn-secondary group-invite-qr-btn" title="Show QR Code">
+                        <span class="orion-ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect><rect x="14" y="14" width="3" height="3"></rect><line x1="21" y1="14" x2="21" y2="21"></line><line x1="14" y1="21" x2="21" y2="21"></line></svg></span>
+                        <span>Show QR Code</span>
+                    </button>
                     <button type="button" id="group-invite-native-share-btn" class="glass-btn-secondary group-invite-share-btn" style="display: none;">
                         <span class="orion-ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg></span>
                         <span>Share...</span>
@@ -1141,6 +1165,15 @@
                     <button id="toggle-premium-sidebar" class="premium-sidebar-toggle with-svg-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg><span>Menu</span></button>
                     <div id="premium-tab-account" class="premium-tab-content">
                         <h4 style="margin-top: 0;">Account &amp; Identity</h4>
+                        <div class="setting-card" style="margin-bottom: 14px;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+                                <div>
+                                    <h5 style="margin: 0 0 4px;">Custom Status</h5>
+                                    <small id="settings-custom-status-summary">No active custom status</small>
+                                </div>
+                                <button type="button" id="settings-set-status-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 14px; flex-shrink: 0;">Set Status</button>
+                            </div>
+                        </div>
                         <div class="setting-card">
                             <h5>Email address</h5>
                             <small>Current: <span id="settings-current-email">—</span></small>
@@ -1154,7 +1187,7 @@
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.40</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.41</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
@@ -1754,7 +1787,119 @@
         </div>
     </div>
 
+    <!-- Custom Status Modal -->
+    <div id="orion-status-modal" class="modal" style="display: none;">
+        <div class="glass-card modal-content orion-status-modal-card">
+            <div class="orion-modal-header-row">
+                <div>
+                    <h3 style="margin: 0;">Set Custom Status</h3>
+                    <p class="orion-modal-subtitle">Share what you're up to with your friends and groups.</p>
+                </div>
+                <button type="button" id="close-orion-status-modal" class="cancel-edit-btn" style="margin: 0;" aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+
+            <div class="orion-status-quick-emojis" id="orion-status-emoji-chips">
+                <button type="button" class="orion-status-emoji-chip" data-emoji="🎧" title="Listening">🎧</button>
+                <button type="button" class="orion-status-emoji-chip" data-emoji="📚" title="Studying">📚</button>
+                <button type="button" class="orion-status-emoji-chip" data-emoji="🎮" title="Gaming">🎮</button>
+                <button type="button" class="orion-status-emoji-chip" data-emoji="💤" title="Sleeping / AFK">💤</button>
+                <button type="button" class="orion-status-emoji-chip" data-emoji="☕" title="Coffee break">☕</button>
+                <button type="button" class="orion-status-emoji-chip" data-emoji="🚀" title="Shipping">🚀</button>
+                <button type="button" class="orion-status-emoji-chip" data-emoji="💻" title="Working">💻</button>
+                <button type="button" class="orion-status-emoji-chip" data-emoji="🎵" title="Vibing">🎵</button>
+            </div>
+
+            <div class="orion-status-input-row">
+                <input type="text" id="orion-status-emoji-input" class="orion-status-emoji-input" maxlength="8" placeholder="😊" aria-label="Status emoji">
+                <input type="text" id="orion-status-text-input" class="orion-status-text-input" maxlength="60" placeholder="What's happening?" aria-label="Status text">
+            </div>
+            <div class="orion-status-meta-row">
+                <span class="orion-status-hint">Tip: leave emoji blank or pick one above</span>
+                <small id="orion-status-char-counter" class="profile-char-counter">0 / 60</small>
+            </div>
+
+            <div class="field-group" style="margin-top: 12px; margin-bottom: 14px;">
+                <label for="orion-status-expiry-select">Clear After</label>
+                <select id="orion-status-expiry-select" class="orion-status-expiry-select">
+                    <option value="30m">30 mins</option>
+                    <option value="1h" selected>1 hour</option>
+                    <option value="4h">4 hours</option>
+                    <option value="today">Today (midnight)</option>
+                    <option value="never">Don't clear</option>
+                </select>
+            </div>
+
+            <div class="orion-status-modal-actions">
+                <button type="button" id="orion-status-clear-btn" class="glass-btn-secondary">Clear Status</button>
+                <button type="button" id="orion-status-save-btn" class="glass-btn-primary">Save Status</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick Message Forwarding Modal -->
+    <div id="orion-forward-modal" class="modal" style="display: none;">
+        <div class="glass-card modal-content orion-forward-modal-card">
+            <div class="orion-modal-header-row">
+                <div>
+                    <h3 style="margin: 0;">Forward Message</h3>
+                    <p class="orion-modal-subtitle">Choose a conversation to send this message to</p>
+                </div>
+                <button type="button" id="close-orion-forward-modal" class="cancel-edit-btn" style="margin: 0;" aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+
+            <div id="orion-forward-preview" class="orion-forward-preview"></div>
+
+            <div class="field-group" style="margin: 10px 0;">
+                <input type="text" id="orion-forward-comment-input" maxlength="300" placeholder="Add an optional comment..." autocomplete="off">
+            </div>
+
+            <div class="field-group" style="margin: 0 0 8px;">
+                <input type="search" id="orion-forward-search-input" placeholder="Search Saved Messages, friends, or groups..." autocomplete="off">
+            </div>
+
+            <div id="orion-forward-targets-list" class="orion-forward-targets-list"></div>
+        </div>
+    </div>
+
+    <!-- Offline QR Code Sharing Modal -->
+    <div id="orion-qr-modal" class="modal" style="display: none;">
+        <div class="glass-card modal-content orion-qr-modal-card">
+            <div class="orion-modal-header-row">
+                <h3 id="orion-qr-modal-heading" style="margin: 0;">Share QR Code</h3>
+                <button type="button" id="close-orion-qr-modal" class="cancel-edit-btn" style="margin: 0;" aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+
+            <div class="orion-qr-identity">
+                <div id="orion-qr-avatar" class="avatar-md orion-qr-avatar"></div>
+                <div id="orion-qr-title" class="orion-qr-title">Group Name</div>
+                <div id="orion-qr-subtitle" class="orion-qr-subtitle">Scan with your phone camera to join</div>
+            </div>
+
+            <div class="orion-qr-frame">
+                <canvas id="orion-qr-canvas" width="240" height="240" aria-label="Scannable QR Code"></canvas>
+            </div>
+
+            <div class="orion-qr-actions">
+                <button type="button" id="orion-qr-copy-btn" class="glass-btn-secondary">
+                    <span class="orion-ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg></span>
+                    <span id="orion-qr-copy-label">Copy Link</span>
+                </button>
+                <button type="button" id="orion-qr-download-btn" class="glass-btn-primary">
+                    <span class="orion-ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg></span>
+                    <span>Download QR (PNG)</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
     <script type="module" src="js/config.js"></script>
+    <script type="module" src="js/qr.js"></script>
     <script type="module" src="js/themes-effects.js"></script>
     <script type="module" src="js/moderation.js"></script>
     <script type="module" src="js/uploads.js"></script>

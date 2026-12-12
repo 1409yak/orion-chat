@@ -1,7 +1,7 @@
 {
-  "version": "2.0.40",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.40/bundle.zip",
-  "checksum": "7e8fe27747ef170b2be14a82ff24cdc1f74e8a07b58cd557aabe86b78399dc51",
-  "postToUpdates": false,
-  "notes": "Fixed oversized YouTube embed aspect ratio (16:9 widescreen / 9:16 Shorts) and prevented duplicate link preview cards."
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.41/bundle.zip",
+  "version": "2.0.41",
+  "checksum": "3d21f5aac91d14593028e19954bf11c9d6d363687a9f0858eb9bcb6272034bf3",
+  "postToUpdates": true,
+  "notes": "Added custom statuses with auto-expiry, quick message forwarding, and scannable QR codes for group invite links!"
 }

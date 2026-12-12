@@ -1217,7 +1217,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.40';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.41';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -2681,6 +2681,9 @@ function fetchMyProfile(uid) {
             myProfileDot.style.background = isOnline ? '#22c55e' : '#4b5563';
             myProfileDot.style.boxShadow = isOnline ? '0 0 8px rgba(34, 197, 94, 0.55)' : 'none';
         }
+        if (typeof window.syncMyCustomStatusUi === 'function') {
+            window.syncMyCustomStatusUi(data.customStatus);
+        }
 
         // Keep global & Profile Display Name & Bio elements synced
         window.currentUsername = name;
@@ -2698,8 +2701,14 @@ function fetchMyProfile(uid) {
             if (profileBioCounter) profileBioCounter.innerText = `${profileBioInput.value.length} / 180`;
         }
 
-        document.getElementById('my-qr-code').src =
-            `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${data.friendId}`;
+        const myQrImg = document.getElementById('my-qr-code');
+        if (myQrImg && data.friendId) {
+            try {
+                if (typeof window.generateOrionQrDataUrl === 'function') {
+                    myQrImg.src = window.generateOrionQrDataUrl(String(data.friendId), { size: 180 });
+                }
+            } catch (_) {}
+        }
         
         const isAdmin = data.role === 'admin' || data.isAdmin === true || String(data.isAdmin).toLowerCase() === "true";
         const isPremium = isAdmin || data.type === "Premium";
@@ -2957,6 +2966,32 @@ if (myProfileCopyIdBtn) {
     };
 }
 
+const myProfileQrBtn = document.getElementById('my-profile-qr-btn');
+if (myProfileQrBtn) {
+    myProfileQrBtn.onclick = (e) => {
+        e.stopPropagation();
+        const fid = window.currentUserData?.friendId || document.getElementById('my-profile-id-label')?.innerText;
+        if (!fid || fid === '—') {
+            showNotification('Friend ID not ready yet.', 'info');
+            return;
+        }
+        const displayName = document.getElementById('current-user-name')?.innerText?.trim() || window.currentUsername || 'My Profile';
+        if (typeof window.openOrionQrModal === 'function') {
+            window.openOrionQrModal({
+                heading: 'My Profile QR',
+                title: displayName,
+                subtitle: `Friend ID: ${fid}`,
+                value: String(fid),
+                copyText: String(fid),
+                copyLabel: 'Copy ID',
+                downloadFilename: `orion-profile-${String(fid).toLowerCase()}.png`,
+                avatarPic: window.currentUserData?.profilePic || '',
+                avatarIcon: 'user'
+            });
+        }
+    };
+}
+
 const profileCustomizeNameplateBtn = document.getElementById('profile-customize-nameplate-btn');
 
 if (profileCustomizeNameplateBtn) {
@@ -3045,6 +3080,7 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
 
     const uvCopyIdBtn = document.getElementById('uv-copy-id-btn');
     const uvIdLabel = document.getElementById('uv-user-id-label');
+    const uvQrBtn = document.getElementById('uv-profile-qr-btn');
     if (uvCopyIdBtn && uvIdLabel) {
         if (userData.friendId) {
             uvCopyIdBtn.style.display = 'inline-flex';
@@ -3054,12 +3090,53 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
                     showNotification("User ID copied!", "success");
                 }).catch(() => {});
             };
+            if (uvQrBtn) {
+                uvQrBtn.style.display = 'inline-flex';
+                uvQrBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    if (typeof window.openOrionQrModal === 'function') {
+                        window.openOrionQrModal({
+                            heading: 'Profile QR Code',
+                            title: username,
+                            subtitle: `Friend ID: ${userData.friendId}`,
+                            value: String(userData.friendId),
+                            copyText: String(userData.friendId),
+                            copyLabel: 'Copy ID',
+                            downloadFilename: `orion-profile-${String(userData.friendId).toLowerCase()}.png`,
+                            avatarPic: userData.profilePic || '',
+                            avatarIcon: 'user'
+                        });
+                    }
+                };
+            }
         } else {
             uvCopyIdBtn.style.display = 'none';
+            if (uvQrBtn) uvQrBtn.style.display = 'none';
         }
     }
 
     const isViewingSelf = targetUid === myUid;
+    if (isViewingSelf && typeof window.maybeAutoClearExpiredMyCustomStatus === 'function') {
+        window.maybeAutoClearExpiredMyCustomStatus(myUid, userData.customStatus);
+    }
+    const uvCustomStatusPill = document.getElementById('uv-custom-status-pill');
+    const uvSetStatusBtn = document.getElementById('uv-set-status-btn');
+    const hasActiveCs = typeof window.isOrionCustomStatusActive === 'function' && window.isOrionCustomStatusActive(userData.customStatus);
+    if (uvCustomStatusPill) {
+        if (!isViewingSelf && hasActiveCs) {
+            uvCustomStatusPill.innerHTML = window.formatOrionCustomStatusHtml(userData.customStatus);
+            uvCustomStatusPill.style.display = 'inline-flex';
+        } else {
+            uvCustomStatusPill.innerHTML = '';
+            uvCustomStatusPill.style.display = 'none';
+        }
+    }
+    if (uvSetStatusBtn) {
+        uvSetStatusBtn.style.display = isViewingSelf ? 'inline-flex' : 'none';
+        if (isViewingSelf && typeof window.syncMyCustomStatusUi === 'function') {
+            window.syncMyCustomStatusUi(userData.customStatus);
+        }
+    }
     nameElem.className = 'uv-name';
     nameElem.innerHTML = `<h2 style="margin:0; font-size:20px; font-weight:700;">${escapeHTML(username)}</h2>`;
 
@@ -4976,7 +5053,14 @@ async function openChat(chatId, title) {
                         chatTitleElem.innerText = partnerDisplay;
                     }
                     const isOnline = pData?.status === 'online';
-                    chatDescriptionElem.innerText = isOnline ? 'Online' : 'Offline';
+                    const csHtml = typeof window.formatOrionCustomStatusHtml === 'function'
+                        ? window.formatOrionCustomStatusHtml(pData?.customStatus, 'orion-header-custom-status')
+                        : '';
+                    if (csHtml) {
+                        chatDescriptionElem.innerHTML = `<span>${isOnline ? 'Online' : 'Offline'}</span><span class="orion-header-status-sep"> · </span>${csHtml}`;
+                    } else {
+                        chatDescriptionElem.innerText = isOnline ? 'Online' : 'Offline';
+                    }
                     chatDescriptionElem.style.color = isOnline ? '#22c55e' : 'rgba(255, 255, 255, 0.45)';
                     chatDescriptionElem.style.display = 'block';
 
@@ -6669,6 +6753,25 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
     };
     bar.appendChild(replyBtn);
 
+    // 2b. Forward (all user messages except polls and game invites)
+    const canForward = !msg.poll && !msg.gameInvite && !msg.isGameInvite;
+    if (canForward) {
+        const fwdBtn = document.createElement('button');
+        fwdBtn.type = 'button';
+        fwdBtn.title = 'Forward';
+        fwdBtn.setAttribute('aria-label', 'Forward message');
+        fwdBtn.innerHTML = createQuickActionSvg('<polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/>');
+        fwdBtn.onclick = (e) => {
+            e.stopPropagation();
+            window.closeTouchMessageActions();
+            window.closeDesktopContextQuickActions();
+            if (typeof window.openOrionForwardModal === 'function') {
+                window.openOrionForwardModal(msg);
+            }
+        };
+        bar.appendChild(fwdBtn);
+    }
+
     // 3. Copy (if message has text and is not a poll/sticker)
     const canCopy = !msg.poll && !msg.stickerId && typeof msg.text === 'string' && msg.text.trim().length > 0;
     if (canCopy) {
@@ -6940,6 +7043,14 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
                 }
             };
         }
+    }
+
+    // Forwarded message tag
+    if (msg.forwarded) {
+        const fwdTag = document.createElement('div');
+        fwdTag.className = 'orion-forwarded-tag';
+        fwdTag.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg><span>Forwarded</span>`;
+        bubble.appendChild(fwdTag);
     }
 
     // Quoted reply
@@ -7610,6 +7721,10 @@ async function renderMembersList(msnap, groupCreatorId) {
                 roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#38ef7d; flex-shrink:0;" title="Moderator">${window.getOrionSvg('shield', 13)}</span>`;
             }
 
+            const sidebarCsHtml = typeof window.formatOrionCustomStatusHtml === 'function'
+                ? window.formatOrionCustomStatusHtml(uData.customStatus, 'member-custom-status')
+                : '';
+
             div.innerHTML = `
                 <div class="member-item-content">
                     <div class="member-avatar-container">
@@ -7619,8 +7734,11 @@ async function renderMembersList(msnap, groupCreatorId) {
                         </div>
                         <span class="status-dot ${status === 'online' ? 'online' : ''}"></span>
                     </div>
-                    <div style="flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden;">
-                        <span class="member-name" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(displayUsername)}</span>${roleIcon}
+                    <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden;">
+                        <div style="display: flex; align-items: center; overflow: hidden;">
+                            <span class="member-name" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(displayUsername)}</span>${roleIcon}
+                        </div>
+                        ${sidebarCsHtml}
                     </div>
                 </div>
             `;
@@ -9923,6 +10041,27 @@ async function openGroupInviteModal(chatId, chatData = null) {
         };
     }
 
+    const qrBtn = document.getElementById('group-invite-qr-btn');
+    if (qrBtn) {
+        qrBtn.onclick = (e) => {
+            e.stopPropagation();
+            const safeSlug = String(groupName || 'group').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'group';
+            if (typeof window.openOrionQrModal === 'function') {
+                window.openOrionQrModal({
+                    heading: 'Group Invite QR',
+                    title: groupName,
+                    subtitle: 'Scan with phone camera to join this group',
+                    value: inviteUrl,
+                    copyText: inviteUrl,
+                    copyLabel: 'Copy Link',
+                    downloadFilename: `orion-invite-${safeSlug}.png`,
+                    avatarPic: groupData?.profilePic || resolvedChatData?.profilePic || '',
+                    avatarIcon: 'users'
+                });
+            }
+        };
+    }
+
     const nativeShareBtn = document.getElementById('group-invite-native-share-btn');
     if (nativeShareBtn) {
         if (typeof navigator.share === 'function') {
@@ -10200,7 +10339,8 @@ async function openGroupInfoModal(chatId, chatData) {
                 isCreator: uid === chatData.creatorId,
                 isGlobalAdmin,
                 status: uData.status,
-                isOnline: uData.status === 'online'
+                isOnline: uData.status === 'online',
+                customStatus: uData.customStatus || null
             };
         });
         const details = await Promise.all(detailsPromises);
@@ -10240,6 +10380,7 @@ async function openGroupInfoModal(chatId, chatData) {
                         ${badgeHtml}
                     </div>
                     ${m.isCreator ? '<span style="font-size: 11px; color: #ffd700; font-weight: 600;">Group Creator</span>' : (m.role === 'admin' ? '<span style="font-size: 11px; color: #ff4d6d; font-weight: 600;">Admin</span>' : '')}
+                    ${typeof window.formatOrionCustomStatusHtml === 'function' ? window.formatOrionCustomStatusHtml(m.customStatus, 'member-custom-status') : ''}
                 </div>
             `;
             const targetIsGroupAdmin = window.isGroupAdmin(groupData, m.uid, {

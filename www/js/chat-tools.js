@@ -1,8 +1,10 @@
 /* OrionWeb/js/chat-tools.js — Connection Monitor, Pagination/Unread/Jump, Pins, Context Pill, Search, Media Drawer & Offline Queue */
 
-import { orionState, Orion, db, auth, currentChatMemberNames, escapeHTML, showNotification, getChatMessagesBasePath, getDisplayName, BUG_REPORTS_CHANNEL_ID, isSavedMessagesChatId, isSystemChannelId, fetchWorkerWithAuth, CLOUDFLARE_FCM_WORKER_URL, chatLinkUiUpdaters, allChatsStore, recentUserMessages, SPAM_MESSAGE_HISTORY_LENGTH, formatStorageBytes, onValue, ref, update, get, remove, query, orderByChild, startAt, limitToFirst, serverTimestamp, set, runTransaction, increment } from './config.js';
+import { orionState, Orion, db, auth, currentChatMemberNames, escapeHTML, showNotification, getChatMessagesBasePath, getDisplayName, BUG_REPORTS_CHANNEL_ID, isSavedMessagesChatId, isSystemChannelId, fetchWorkerWithAuth, CLOUDFLARE_FCM_WORKER_URL, chatLinkUiUpdaters, allChatsStore, recentUserMessages, SPAM_MESSAGE_HISTORY_LENGTH, formatStorageBytes, openAnimatedModal, closeAnimatedModal, copyTextToClipboard, SAVED_MESSAGES_CHAT_ID, onValue, ref, update, get, remove, push, query, orderByChild, startAt, limitToFirst, serverTimestamp, set, runTransaction, increment } from './config.js';
 
-import { markBugReportSentNow, dispatchBugReportToAppsScript } from './moderation.js';
+import { markBugReportSentNow, dispatchBugReportToAppsScript, getGroupRoleInfo } from './moderation.js';
+
+import { renderQrToCanvas, generateQrDataUrl } from './qr.js';
 
 import { formatChatPreviewText, COUNTDOWN_TOKEN_REGEX, parseCountdownToken, formatCountdownCompactStatus, updateAllCountdownCards, findCachedUserByAuthorQuery, linkifyAndEmbed } from './commands.js';
 
@@ -3254,3 +3256,747 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
 // Register callbacks for upstream modules
 Orion.fn.clearChatEmptyState = clearChatEmptyState;
 Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
+
+// === Custom Statuses with Auto-Expiry ===
+(function initOrionCustomStatuses() {
+    let statusExpiryTimer = null;
+    const EXPIRY_OFFSETS = {
+        '30m': 30 * 60 * 1000,
+        '1h': 60 * 60 * 1000,
+        '4h': 4 * 60 * 60 * 1000
+    };
+
+    function sanitizeStatusEmoji(raw) {
+        return String(raw || '').trim().slice(0, 8);
+    }
+
+    function sanitizeStatusText(raw) {
+        return String(raw || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 60);
+    }
+
+    function isOrionCustomStatusActive(cs) {
+        if (!cs || typeof cs !== 'object') return false;
+        const emoji = sanitizeStatusEmoji(cs.emoji);
+        const text = sanitizeStatusText(cs.text);
+        if (!emoji && !text) return false;
+        const expiresAt = Number(cs.expiresAt || 0);
+        if (expiresAt > 0 && Date.now() >= expiresAt) return false;
+        return true;
+    }
+
+    function formatOrionCustomStatusPlain(cs) {
+        if (!isOrionCustomStatusActive(cs)) return '';
+        const emoji = sanitizeStatusEmoji(cs.emoji);
+        const text = sanitizeStatusText(cs.text);
+        return [emoji, text].filter(Boolean).join(' ');
+    }
+
+    function formatOrionCustomStatusHtml(cs, className = 'orion-custom-status') {
+        if (!isOrionCustomStatusActive(cs)) return '';
+        const emoji = sanitizeStatusEmoji(cs.emoji);
+        const text = sanitizeStatusText(cs.text);
+        const expiresAt = Number(cs.expiresAt || 0);
+        const emojiHtml = emoji ? `<span class="orion-custom-status-emoji">${escapeHTML(emoji)}</span>` : '';
+        const textHtml = text ? `<span class="orion-custom-status-text">${escapeHTML(text)}</span>` : '';
+        return `<span class="${escapeHTML(className)}" data-status-expires-at="${expiresAt}">${emojiHtml}${textHtml}</span>`;
+    }
+
+    function maybeAutoClearExpiredMyCustomStatus(uid, customStatus) {
+        if (!uid || !customStatus || typeof customStatus !== 'object') return false;
+        const expiresAt = Number(customStatus.expiresAt || 0);
+        if (expiresAt > 0 && Date.now() >= expiresAt) {
+            if (window.currentUserData && window.currentUserData.customStatus) {
+                delete window.currentUserData.customStatus;
+            }
+            remove(ref(db, `users/${uid}/customStatus`)).catch(() => {});
+            return true;
+        }
+        return false;
+    }
+
+    function computeStatusExpiryMs(preset) {
+        const now = Date.now();
+        if (EXPIRY_OFFSETS[preset]) return now + EXPIRY_OFFSETS[preset];
+        if (preset === 'today') {
+            const d = new Date(now);
+            d.setHours(23, 59, 59, 999);
+            return d.getTime();
+        }
+        return 0;
+    }
+
+    function inferExpiryPreset(expiresAt) {
+        const exp = Number(expiresAt || 0);
+        if (!exp) return 'never';
+        const diff = exp - Date.now();
+        if (diff <= 40 * 60 * 1000) return '30m';
+        if (diff <= 90 * 60 * 1000) return '1h';
+        if (diff <= 5 * 60 * 60 * 1000) return '4h';
+        return 'today';
+    }
+
+    function syncMyCustomStatusUi(customStatus = window.currentUserData?.customStatus) {
+        const uid = auth?.currentUser?.uid;
+        if (uid && maybeAutoClearExpiredMyCustomStatus(uid, customStatus)) {
+            customStatus = null;
+        }
+        const active = isOrionCustomStatusActive(customStatus);
+        const plain = active ? formatOrionCustomStatusPlain(customStatus) : '';
+        const html = active ? formatOrionCustomStatusHtml(customStatus) : '';
+
+        const sidebarLabel = document.getElementById('my-sidebar-status-label');
+        const sidebarBtn = document.getElementById('my-sidebar-status-btn');
+        if (sidebarLabel && sidebarBtn) {
+            sidebarBtn.classList.toggle('has-active-status', active);
+            sidebarLabel.innerHTML = active ? html : '+ Set Status';
+        }
+
+        const profilePreview = document.getElementById('profile-custom-status-preview');
+        const profileBtn = document.getElementById('profile-set-status-btn');
+        if (profilePreview && profileBtn) {
+            profileBtn.classList.toggle('has-active-status', active);
+            profilePreview.innerHTML = active ? html : '+ Set Custom Status';
+        }
+
+        const uvBtn = document.getElementById('uv-set-status-btn');
+        const uvLabel = document.getElementById('uv-set-status-label');
+        if (uvBtn && uvLabel) {
+            uvBtn.classList.toggle('has-active-status', active);
+            uvLabel.innerHTML = active ? html : '+ Set Custom Status';
+        }
+
+        const settingsSummary = document.getElementById('settings-custom-status-summary');
+        const settingsBtn = document.getElementById('settings-set-status-btn');
+        if (settingsSummary) {
+            settingsSummary.innerHTML = active ? html : 'No active custom status';
+        }
+        if (settingsBtn) {
+            settingsBtn.textContent = active ? 'Edit Status' : 'Set Status';
+        }
+    }
+
+    function sweepExpiredCustomStatusNodes() {
+        const uid = auth?.currentUser?.uid;
+        const myCs = window.currentUserData?.customStatus;
+        if (uid && myCs && maybeAutoClearExpiredMyCustomStatus(uid, myCs)) {
+            syncMyCustomStatusUi(null);
+        }
+        const now = Date.now();
+        document.querySelectorAll('[data-status-expires-at]').forEach((el) => {
+            const exp = Number(el.getAttribute('data-status-expires-at') || 0);
+            if (exp > 0 && now >= exp) {
+                const pill = el.closest('.uv-custom-status-pill');
+                const sepParent = el.closest('.chat-header-desc');
+                el.remove();
+                if (pill && !pill.textContent.trim()) {
+                    pill.style.display = 'none';
+                }
+                if (sepParent) {
+                    const sep = sepParent.querySelector('.orion-header-status-sep');
+                    if (sep) sep.remove();
+                }
+            }
+        });
+    }
+
+    function openOrionStatusModal() {
+        const modal = document.getElementById('orion-status-modal');
+        if (!modal) return;
+        const emojiInput = document.getElementById('orion-status-emoji-input');
+        const textInput = document.getElementById('orion-status-text-input');
+        const counter = document.getElementById('orion-status-char-counter');
+        const expirySel = document.getElementById('orion-status-expiry-select');
+        const clearBtn = document.getElementById('orion-status-clear-btn');
+
+        const current = window.currentUserData?.customStatus;
+        const active = isOrionCustomStatusActive(current);
+        if (emojiInput) emojiInput.value = active ? sanitizeStatusEmoji(current.emoji) : '🎧';
+        if (textInput) textInput.value = active ? sanitizeStatusText(current.text) : '';
+        if (counter && textInput) counter.textContent = `${textInput.value.length} / 60`;
+        if (expirySel) expirySel.value = active ? inferExpiryPreset(current.expiresAt) : '1h';
+        if (clearBtn) clearBtn.style.display = active ? 'inline-flex' : 'none';
+
+        document.querySelectorAll('#orion-status-emoji-chips .orion-status-emoji-chip').forEach((chip) => {
+            chip.classList.toggle('is-selected', Boolean(emojiInput && chip.dataset.emoji === emojiInput.value));
+        });
+
+        openAnimatedModal(modal);
+        setTimeout(() => textInput?.focus(), 60);
+    }
+
+    async function saveOrionCustomStatus() {
+        const uid = auth?.currentUser?.uid;
+        if (!uid) return;
+        const emojiInput = document.getElementById('orion-status-emoji-input');
+        const textInput = document.getElementById('orion-status-text-input');
+        const expirySel = document.getElementById('orion-status-expiry-select');
+
+        const emoji = sanitizeStatusEmoji(emojiInput?.value);
+        const text = sanitizeStatusText(textInput?.value);
+        if (!emoji && !text) {
+            await clearOrionCustomStatus();
+            return;
+        }
+
+        const payload = {
+            emoji,
+            text,
+            expiresAt: computeStatusExpiryMs(expirySel?.value || '1h'),
+            updatedAt: Date.now()
+        };
+
+        try {
+            await set(ref(db, `users/${uid}/customStatus`), payload);
+            if (window.currentUserData) window.currentUserData.customStatus = payload;
+            syncMyCustomStatusUi(payload);
+            closeAnimatedModal(document.getElementById('orion-status-modal'));
+            showNotification('Custom status updated!', 'success');
+        } catch (err) {
+            console.error('[CustomStatus] Failed saving status:', err);
+            showNotification('Failed to save custom status.', 'error');
+        }
+    }
+
+    async function clearOrionCustomStatus() {
+        const uid = auth?.currentUser?.uid;
+        if (!uid) return;
+        try {
+            await remove(ref(db, `users/${uid}/customStatus`));
+            if (window.currentUserData) delete window.currentUserData.customStatus;
+            syncMyCustomStatusUi(null);
+            closeAnimatedModal(document.getElementById('orion-status-modal'));
+            showNotification('Custom status cleared.', 'info');
+        } catch (err) {
+            console.error('[CustomStatus] Failed clearing status:', err);
+            showNotification('Failed to clear custom status.', 'error');
+        }
+    }
+
+    const sidebarBtn = document.getElementById('my-sidebar-status-btn');
+    if (sidebarBtn) {
+        sidebarBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openOrionStatusModal();
+        });
+    }
+    const profileBtn = document.getElementById('profile-set-status-btn');
+    if (profileBtn) {
+        profileBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openOrionStatusModal();
+        });
+    }
+    const uvBtn = document.getElementById('uv-set-status-btn');
+    if (uvBtn) {
+        uvBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            openOrionStatusModal();
+        });
+    }
+    const settingsBtn = document.getElementById('settings-set-status-btn');
+    if (settingsBtn) {
+        settingsBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            openOrionStatusModal();
+        });
+    }
+    document.getElementById('close-orion-status-modal')?.addEventListener('click', () => {
+        closeAnimatedModal(document.getElementById('orion-status-modal'));
+    });
+    document.getElementById('orion-status-save-btn')?.addEventListener('click', saveOrionCustomStatus);
+    document.getElementById('orion-status-clear-btn')?.addEventListener('click', clearOrionCustomStatus);
+
+    const statusTextInput = document.getElementById('orion-status-text-input');
+    const statusEmojiInput = document.getElementById('orion-status-emoji-input');
+    const statusCounter = document.getElementById('orion-status-char-counter');
+    if (statusTextInput) {
+        statusTextInput.addEventListener('input', () => {
+            if (statusTextInput.value.length > 60) {
+                statusTextInput.value = statusTextInput.value.slice(0, 60);
+            }
+            if (statusCounter) statusCounter.textContent = `${statusTextInput.value.length} / 60`;
+        });
+        statusTextInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                saveOrionCustomStatus();
+            }
+        });
+    }
+    document.querySelectorAll('#orion-status-emoji-chips .orion-status-emoji-chip').forEach((chip) => {
+        chip.addEventListener('click', () => {
+            const em = chip.dataset.emoji || '';
+            if (statusEmojiInput) statusEmojiInput.value = em;
+            document.querySelectorAll('#orion-status-emoji-chips .orion-status-emoji-chip').forEach((c) => {
+                c.classList.toggle('is-selected', c === chip);
+            });
+            statusTextInput?.focus();
+        });
+    });
+    if (statusEmojiInput) {
+        statusEmojiInput.addEventListener('input', () => {
+            const v = statusEmojiInput.value.trim();
+            document.querySelectorAll('#orion-status-emoji-chips .orion-status-emoji-chip').forEach((c) => {
+                c.classList.toggle('is-selected', c.dataset.emoji === v);
+            });
+        });
+    }
+
+    if (!statusExpiryTimer) {
+        statusExpiryTimer = setInterval(sweepExpiredCustomStatusNodes, 30000);
+    }
+
+    window.isOrionCustomStatusActive = isOrionCustomStatusActive;
+    window.formatOrionCustomStatusHtml = formatOrionCustomStatusHtml;
+    window.formatOrionCustomStatusPlain = formatOrionCustomStatusPlain;
+    window.maybeAutoClearExpiredMyCustomStatus = maybeAutoClearExpiredMyCustomStatus;
+    window.syncMyCustomStatusUi = syncMyCustomStatusUi;
+    window.openOrionStatusModal = openOrionStatusModal;
+})();
+
+// === Quick Message Forwarding ===
+(function initOrionForwarding() {
+    let pendingForwardMsg = null;
+    let isForwardSending = false;
+
+    function buildForwardPreviewSummary(msg) {
+        if (!msg || typeof msg !== 'object') return { label: 'Message', thumbUrl: '' };
+        if (msg.stickerId) {
+            return { label: '[Sticker]', thumbUrl: msg.stickerUrl ? window.toDisplayableDriveImageUrl(msg.stickerUrl, 160) : '' };
+        }
+        if (msg.quoteText) {
+            const qSnippet = String(msg.quoteText).slice(0, 80);
+            return { label: `Quote: "${qSnippet}"`, thumbUrl: '' };
+        }
+        if (msg.imageUrl) {
+            const caption = msg.text && msg.text !== msg.imageUrl ? `Photo: ${formatChatPreviewText(msg.text)}` : 'Photo attachment';
+            return { label: caption, thumbUrl: window.toDisplayableDriveImageUrl(msg.imageUrl, 160) };
+        }
+        if (msg.videoUrl) {
+            const caption = msg.text && msg.text !== msg.videoUrl ? `Video: ${formatChatPreviewText(msg.text)}` : 'Video attachment';
+            return { label: caption, thumbUrl: '' };
+        }
+        if (msg.type === 'file' || msg.fileUrl) {
+            return { label: `File: ${msg.fileName || 'Attachment'}`, thumbUrl: '' };
+        }
+        const plain = formatChatPreviewText(String(msg.text || '')) || 'Message';
+        return { label: plain.length > 110 ? plain.slice(0, 107) + '...' : plain, thumbUrl: '' };
+    }
+
+    function getForwardTargetDisplayTitle(chatId, chat) {
+        if (isSavedMessagesChatId(chatId)) return 'Saved Messages';
+        return chat?.title || chat?.name || 'Chat';
+    }
+
+    function isForwardableDestination(chatId, chat) {
+        if (!chatId || !chat) return false;
+        if (isSystemChannelId(chatId)) return false;
+        const isSaved = isSavedMessagesChatId(chatId);
+        if (isSaved) return true;
+        // Exclude broadcast/read-only announcement channels unless the current user is the creator
+        if (chat.isChannel === true || chat.type === 'channel' || chat.isSystem === true) {
+            const myUid = auth?.currentUser?.uid;
+            if (!myUid || chat.creatorId !== myUid) return false;
+        }
+        return true;
+    }
+
+    function getForwardTargets(searchQuery = '') {
+        const q = String(searchQuery || '').trim().toLowerCase();
+        const entries = [];
+        allChatsStore.forEach((chat, chatId) => {
+            if (!isForwardableDestination(chatId, chat)) return;
+            const isSaved = isSavedMessagesChatId(chatId);
+            const title = getForwardTargetDisplayTitle(chatId, chat);
+            const isGroup = !isSaved && Boolean(chat.isGroup || chat.groupId || chat.isChannel);
+            const kindLabel = isSaved ? 'Private Notes' : (isGroup ? 'Group' : 'Direct Message');
+            if (q && !`${title} ${kindLabel} ${chat.groupTitle || ''}`.toLowerCase().includes(q)) return;
+            entries.push({
+                chatId,
+                chat,
+                title,
+                isSaved,
+                isGroup,
+                groupId: chat.groupId || null,
+                kindLabel,
+                ts: Number(chat.timestamp || 0)
+            });
+        });
+
+        entries.sort((a, b) => {
+            if (a.isSaved !== b.isSaved) return a.isSaved ? -1 : 1;
+            if (a.ts !== b.ts) return b.ts - a.ts;
+            return a.title.localeCompare(b.title);
+        });
+        return entries;
+    }
+
+    async function checkCanForwardToTarget(target) {
+        const myUid = auth?.currentUser?.uid;
+        if (!myUid) return { ok: false, reason: 'Please sign in first.' };
+
+        if (!window.isGlobalAdmin?.() && window.isActiveMuteEntry?.(window.currentSystemMuteData)) {
+            const reasonStr = window.currentSystemMuteData?.reason ? ` Reason: ${window.currentSystemMuteData.reason}` : '';
+            return { ok: false, reason: `You are system muted.${reasonStr}` };
+        }
+
+        if (target.isSaved) return { ok: true, memberRole: 'member' };
+
+        try {
+            const [memberSnap, groupSnap, groupMuteSnap] = await Promise.all([
+                get(ref(db, `members/${target.chatId}/${myUid}`)),
+                target.groupId ? get(ref(db, `groups/${target.groupId}`)) : Promise.resolve(null),
+                target.groupId ? get(ref(db, `groups/${target.groupId}/mutedUsers/${myUid}`)) : Promise.resolve(null)
+            ]);
+            const memberData = memberSnap?.val() || null;
+            const groupData = groupSnap?.val() || null;
+            const groupMuteData = groupMuteSnap?.val() || null;
+
+            const isProtected = window.isGlobalAdmin?.() || window.isGroupAdmin?.(groupData, myUid, {
+                chatData: target.chat,
+                memberData: memberData ? { [myUid]: memberData } : null,
+                memberRole: memberData?.role || groupData?.roles?.[myUid]
+            });
+
+            if (!isProtected) {
+                if (memberData?.mutedUntil && Number(memberData.mutedUntil) > Date.now()) {
+                    return { ok: false, reason: `You are currently muted in ${target.title}.` };
+                }
+                if (window.isActiveMuteEntry?.(groupMuteData)) {
+                    const reasonStr = groupMuteData?.reason ? ` (${groupMuteData.reason})` : '';
+                    return { ok: false, reason: `You are currently muted in ${target.title}.${reasonStr}` };
+                }
+            }
+            const role = memberData?.role || groupData?.roles?.[myUid] || 'member';
+            return { ok: true, memberRole: role };
+        } catch (err) {
+            console.warn('[Forward] Permission pre-check failed:', err);
+            return { ok: true, memberRole: 'member' };
+        }
+    }
+
+    function computeForwardLastMsgSummary(payload) {
+        if (payload.stickerId) return '[Sticker]';
+        if (payload.quoteText) return `[Quote] ${String(payload.quoteText).slice(0, 60)}`;
+        if (payload.imageUrl && (!payload.text || payload.text === payload.imageUrl)) return 'Sent an image';
+        if (payload.videoUrl && (!payload.text || payload.text === payload.videoUrl)) return 'Sent a video';
+        if (payload.type === 'file' || payload.fileUrl) return payload.fileName ? `Sent a file: ${payload.fileName}` : 'Sent a file';
+        const previewTxt = formatChatPreviewText(payload.text || '');
+        return previewTxt.length > 100 ? previewTxt.slice(0, 97) + '...' : (previewTxt || 'Forwarded message');
+    }
+
+    async function dispatchForwardToTarget(target) {
+        if (isForwardSending || !pendingForwardMsg) return;
+        const myUid = auth?.currentUser?.uid;
+        if (!myUid) return;
+
+        isForwardSending = true;
+        const perm = await checkCanForwardToTarget(target);
+        if (!perm.ok) {
+            isForwardSending = false;
+            showNotification(perm.reason || 'You cannot forward to this chat.', 'error');
+            return;
+        }
+
+        const targetBasePath = getChatMessagesBasePath(target.chatId, myUid);
+        if (!targetBasePath) {
+            isForwardSending = false;
+            showNotification('Unable to resolve destination chat.', 'error');
+            return;
+        }
+
+        const identityName = document.getElementById('current-user-name')?.innerText?.trim()
+            || window.currentUsername
+            || auth?.currentUser?.displayName
+            || 'User';
+
+        const commentInput = document.getElementById('orion-forward-comment-input');
+        const commentTxt = String(commentInput?.value || '').trim().slice(0, 300);
+
+        const source = pendingForwardMsg;
+        const roleInfo = (!target.isSaved && target.isGroup) ? getGroupRoleInfo(perm.memberRole || 'member') : null;
+        const roleFields = (roleInfo && roleInfo.badge)
+            ? { sender_role: perm.memberRole, sender_badge: roleInfo.badge }
+            : {};
+
+        try {
+            let finalLastMsg = '';
+            const nowMs = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+
+            if (commentTxt) {
+                const commentRef = push(ref(db, targetBasePath));
+                const commentPayload = {
+                    sender_id: myUid,
+                    sender_name: identityName,
+                    text: commentTxt,
+                    createdAt: serverTimestamp(),
+                    timestamp: nowMs,
+                    ...roleFields
+                };
+                await set(commentRef, commentPayload);
+                finalLastMsg = commentTxt;
+            }
+
+            const fwdRef = push(ref(db, targetBasePath));
+            const fwdPayload = {
+                sender_id: myUid,
+                sender_name: identityName,
+                text: source.text || '',
+                forwarded: true,
+                createdAt: serverTimestamp(),
+                timestamp: nowMs + (commentTxt ? 1 : 0),
+                ...roleFields
+            };
+
+            if (source.quoteText) {
+                fwdPayload.quoteText = source.quoteText;
+                fwdPayload.quoteAuthorName = source.quoteAuthorName || '';
+                fwdPayload.quoteAuthorHandle = source.quoteAuthorHandle || '';
+                fwdPayload.quoteAuthorAvatar = source.quoteAuthorAvatar || '';
+            }
+            if (source.imageUrl) fwdPayload.imageUrl = source.imageUrl;
+            if (source.videoUrl) fwdPayload.videoUrl = source.videoUrl;
+            if (source.type === 'file') fwdPayload.type = 'file';
+            if (source.fileUrl) fwdPayload.fileUrl = source.fileUrl;
+            if (source.fileName) fwdPayload.fileName = source.fileName;
+            if (source.fileSize) fwdPayload.fileSize = source.fileSize;
+            if (source.fileId) fwdPayload.fileId = source.fileId;
+            if (source.stickerId) {
+                fwdPayload.stickerId = source.stickerId;
+                if (source.packId) fwdPayload.packId = source.packId;
+                if (source.stickerUrl) fwdPayload.stickerUrl = source.stickerUrl;
+                if (source.stickerIsGif) fwdPayload.stickerIsGif = true;
+                fwdPayload.text = '[Sticker]';
+            }
+
+            await set(fwdRef, fwdPayload);
+            finalLastMsg = computeForwardLastMsgSummary(fwdPayload);
+
+            if (!target.isSaved && target.chatId !== BUG_REPORTS_CHANNEL_ID) {
+                const metaUpdates = {};
+                metaUpdates[`/chats/${target.chatId}/last_message`] = finalLastMsg;
+                metaUpdates[`/chats/${target.chatId}/timestamp`] = serverTimestamp();
+
+                const membersSnap = await get(ref(db, `members/${target.chatId}`));
+                const members = membersSnap.val() || {};
+                const combinedText = [commentTxt, fwdPayload.text].filter(Boolean).join('\n');
+                const isEveryoneMentioned = /(?:^|[\s(\[{"'\u2018\u201C])@(?:everyone|here)(?=$|[\s.,!?;:)\]}"'\u2019\u201D<])/i.test(combinedText);
+
+                Object.keys(members).forEach((uid) => {
+                    if (uid !== myUid) {
+                        metaUpdates[`/unread/${uid}/${target.chatId}`] = true;
+                        if (isEveryoneMentioned) {
+                            metaUpdates[`/mentions/${uid}/${target.chatId}`] = increment(1);
+                        }
+                    }
+                });
+
+                update(ref(db), metaUpdates).catch((e) => console.warn('[Forward] Metadata update error:', e));
+
+                const recipientUids = Object.keys(members).filter((uid) => uid !== myUid);
+                recipientUids.forEach(async (rUid) => {
+                    try {
+                        const userSnap = await get(ref(db, `users/${rUid}/fcmToken`));
+                        const fcmToken = userSnap.val();
+                        if (fcmToken) {
+                            sendPushNotification(fcmToken, identityName, finalLastMsg, {
+                                chatId: target.chatId,
+                                recipientUid: rUid,
+                                rawText: combinedText || finalLastMsg
+                            });
+                        }
+                    } catch (_) {}
+                });
+            }
+
+            closeAnimatedModal(document.getElementById('orion-forward-modal'));
+            pendingForwardMsg = null;
+            showNotification(`Forwarded to ${target.title}`, 'success');
+        } catch (err) {
+            console.error('[Forward] Failed forwarding message:', err);
+            showNotification('Failed to forward message.', 'error');
+        } finally {
+            isForwardSending = false;
+        }
+    }
+
+    function renderForwardTargetsList(searchQuery = '') {
+        const listEl = document.getElementById('orion-forward-targets-list');
+        if (!listEl) return;
+        const targets = getForwardTargets(searchQuery);
+        listEl.innerHTML = '';
+
+        if (targets.length === 0) {
+            listEl.innerHTML = '<div class="orion-forward-empty">No matching conversations found.</div>';
+            return;
+        }
+
+        targets.forEach((target) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'orion-forward-target-item' + (target.isSaved ? ' is-saved' : '');
+            const pic = target.chat?.profilePic ? window.toDisplayableDriveImageUrl(target.chat.profilePic) : '';
+            let avatarHtml = '';
+            if (target.isSaved) {
+                avatarHtml = `<div class="orion-forward-target-avatar is-saved">${window.getOrionSvg ? window.getOrionSvg('bookmark', 16) : '🔖'}</div>`;
+            } else if (pic) {
+                avatarHtml = `<img class="orion-forward-target-avatar-img" src="${escapeHTML(pic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`;
+            } else {
+                const iconName = target.isGroup ? 'users' : 'user';
+                avatarHtml = `<div class="orion-forward-target-avatar">${window.getOrionSvg ? window.getOrionSvg(iconName, 16) : '💬'}</div>`;
+            }
+
+            btn.innerHTML = `
+                ${avatarHtml}
+                <div class="orion-forward-target-meta">
+                    <span class="orion-forward-target-title">${escapeHTML(target.title)}</span>
+                    <span class="orion-forward-target-kind">${escapeHTML(target.kindLabel)}</span>
+                </div>
+                <span class="orion-forward-send-chip">Send</span>
+            `;
+            btn.onclick = () => dispatchForwardToTarget(target);
+            listEl.appendChild(btn);
+        });
+    }
+
+    function openOrionForwardModal(msg) {
+        if (!msg || typeof msg !== 'object') return;
+        if (!window.isGlobalAdmin?.() && window.isActiveMuteEntry?.(window.currentSystemMuteData)) {
+            const reasonStr = window.currentSystemMuteData?.reason ? ` Reason: ${window.currentSystemMuteData.reason}` : '';
+            showNotification(`You are system muted.${reasonStr}`, 'error');
+            return;
+        }
+        const modal = document.getElementById('orion-forward-modal');
+        if (!modal) return;
+        pendingForwardMsg = msg;
+
+        const previewEl = document.getElementById('orion-forward-preview');
+        if (previewEl) {
+            const { label, thumbUrl } = buildForwardPreviewSummary(msg);
+            previewEl.innerHTML = `
+                ${thumbUrl ? `<img class="orion-forward-preview-thumb" src="${escapeHTML(thumbUrl)}" referrerpolicy="no-referrer" onerror="this.style.display='none'">` : ''}
+                <div class="orion-forward-preview-text">
+                    <span class="orion-forward-preview-kicker">Forwarding message</span>
+                    <span class="orion-forward-preview-snippet">${escapeHTML(label)}</span>
+                </div>
+            `;
+        }
+
+        const commentInput = document.getElementById('orion-forward-comment-input');
+        const searchInput = document.getElementById('orion-forward-search-input');
+        if (commentInput) commentInput.value = '';
+        if (searchInput) searchInput.value = '';
+
+        renderForwardTargetsList('');
+        openAnimatedModal(modal);
+        setTimeout(() => searchInput?.focus(), 60);
+    }
+
+    document.getElementById('close-orion-forward-modal')?.addEventListener('click', () => {
+        pendingForwardMsg = null;
+        closeAnimatedModal(document.getElementById('orion-forward-modal'));
+    });
+
+    const fwdSearch = document.getElementById('orion-forward-search-input');
+    if (fwdSearch) {
+        fwdSearch.addEventListener('input', () => renderForwardTargetsList(fwdSearch.value));
+    }
+
+    window.openOrionForwardModal = openOrionForwardModal;
+})();
+
+// === Offline QR Code Sharing Modal ===
+(function initOrionQrModal() {
+    let activeQrPayload = {
+        value: '',
+        copyText: '',
+        downloadFilename: 'orion-qr.png'
+    };
+
+    function openOrionQrModal(opts = {}) {
+        const modal = document.getElementById('orion-qr-modal');
+        const canvas = document.getElementById('orion-qr-canvas');
+        if (!modal || !canvas) return;
+
+        const value = String(opts.value || '').trim();
+        if (!value) {
+            showNotification('Nothing to encode into QR code.', 'info');
+            return;
+        }
+
+        activeQrPayload = {
+            value,
+            copyText: String(opts.copyText || value),
+            downloadFilename: String(opts.downloadFilename || 'orion-qr.png')
+        };
+
+        const headingEl = document.getElementById('orion-qr-modal-heading');
+        const titleEl = document.getElementById('orion-qr-title');
+        const subtitleEl = document.getElementById('orion-qr-subtitle');
+        const avatarEl = document.getElementById('orion-qr-avatar');
+        const copyLabelEl = document.getElementById('orion-qr-copy-label');
+
+        if (headingEl) headingEl.textContent = opts.heading || 'Share QR Code';
+        if (titleEl) titleEl.textContent = opts.title || 'Orion Chat';
+        if (subtitleEl) subtitleEl.textContent = opts.subtitle || 'Scan with your phone camera';
+        if (copyLabelEl) copyLabelEl.textContent = opts.copyLabel || 'Copy Link';
+
+        if (avatarEl) {
+            const pic = opts.avatarPic ? window.toDisplayableDriveImageUrl(opts.avatarPic) : '';
+            if (pic) {
+                avatarEl.innerHTML = `<img src="${escapeHTML(pic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`;
+            } else {
+                const iconName = opts.avatarIcon || 'users';
+                avatarEl.innerHTML = window.getOrionSvg ? window.getOrionSvg(iconName, 22) : '';
+            }
+        }
+
+        try {
+            renderQrToCanvas(canvas, value, { size: 240, quietModules: 4 });
+        } catch (err) {
+            console.error('[QR] Render error:', err);
+            showNotification('Could not generate QR code for this link.', 'error');
+            return;
+        }
+
+        openAnimatedModal(modal);
+    }
+
+    document.getElementById('close-orion-qr-modal')?.addEventListener('click', () => {
+        closeAnimatedModal(document.getElementById('orion-qr-modal'));
+    });
+
+    document.getElementById('orion-qr-copy-btn')?.addEventListener('click', async () => {
+        if (!activeQrPayload.copyText) return;
+        const ok = await copyTextToClipboard(activeQrPayload.copyText);
+        if (ok) {
+            showNotification('Copied to clipboard!', 'success');
+        } else {
+            showNotification(activeQrPayload.copyText, 'info');
+        }
+    });
+
+    document.getElementById('orion-qr-download-btn')?.addEventListener('click', () => {
+        const canvas = document.getElementById('orion-qr-canvas');
+        if (!canvas) return;
+        try {
+            const dataUrl = canvas.toDataURL('image/png');
+            const a = document.createElement('a');
+            a.href = dataUrl;
+            a.download = activeQrPayload.downloadFilename || 'orion-qr.png';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            showNotification('QR Code downloaded!', 'success');
+        } catch (err) {
+            console.error('[QR] Download error:', err);
+            showNotification('Failed to download QR image.', 'error');
+        }
+    });
+
+    window.openOrionQrModal = openOrionQrModal;
+    window.generateOrionQrDataUrl = generateQrDataUrl;
+})();
