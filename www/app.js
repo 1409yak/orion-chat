@@ -303,7 +303,8 @@ window.stickerPacksCache = new Map();
 window.myStickerPackIds = new Set();
 window._skeletonTimer = null;
 const MAX_CACHED_CHATS = 20;
-window.chatMessageCache = new Map(); // chatId -> { messages: Map<msgId, msgData>, scrollTop: number | null, hasMore: boolean }
+const CHAT_PAGE_SIZE = 50;
+window.chatMessageCache = new Map(); // chatId -> { messages: Map<msgId, msgData>, scrollTop: number | null, hasMore: boolean, hasMoreMessages: boolean, oldestLoadedKey: string | null, oldestLoadedTimestamp: number }
 window.globalAdminUids = new Set();
 
 window.isGlobalAdmin = function(userData = window.currentUserData) {
@@ -1300,11 +1301,40 @@ window.mountComposerChristmasSnow = function() {
     let lastFrameTs = 0;
     let resizeHandler = null;
     let visibilityHandler = null;
+    let focusHandler = null;
+    let blurHandler = null;
+    let pageHideHandler = null;
+    let pageShowHandler = null;
+    let capAppStateHandle = null;
+    let isBackgroundPaused = Boolean(typeof document !== 'undefined' && document.hidden);
     let motionMql = null;
     let motionListener = null;
 
     function isReducedMotion() {
         return Boolean(window.isChristmasReducedMotion && window.isChristmasReducedMotion());
+    }
+
+    function pauseSnowLoop() {
+        isBackgroundPaused = true;
+        lastFrameTs = 0;
+        if (snowRafId !== null) {
+            cancelAnimationFrame(snowRafId);
+            snowRafId = null;
+        }
+    }
+
+    function resumeSnowLoop() {
+        if (typeof document !== 'undefined' && document.hidden) return;
+        isBackgroundPaused = false;
+        lastFrameTs = 0;
+        if (
+            document.body?.classList?.contains('theme-christmas') &&
+            !isReducedMotion() &&
+            snowCanvas &&
+            snowRafId === null
+        ) {
+            snowRafId = requestAnimationFrame(tick);
+        }
     }
 
     function createSnowParticles(width, height) {
@@ -1403,9 +1433,9 @@ window.mountComposerChristmasSnow = function() {
             drawSnowFrame(0, 0, true);
             return;
         }
-        if (document.hidden) {
-            lastFrameTs = ts;
-            snowRafId = requestAnimationFrame(tick);
+        if (document.hidden || isBackgroundPaused) {
+            snowRafId = null;
+            lastFrameTs = 0;
             return;
         }
         const dtSec = lastFrameTs ? Math.min(0.05, Math.max(0.001, (ts - lastFrameTs) / 1000)) : 0.016;
@@ -1426,6 +1456,26 @@ window.mountComposerChristmasSnow = function() {
         if (visibilityHandler) {
             document.removeEventListener('visibilitychange', visibilityHandler);
             visibilityHandler = null;
+        }
+        if (focusHandler) {
+            window.removeEventListener('focus', focusHandler);
+            focusHandler = null;
+        }
+        if (blurHandler) {
+            window.removeEventListener('blur', blurHandler);
+            blurHandler = null;
+        }
+        if (pageHideHandler) {
+            window.removeEventListener('pagehide', pageHideHandler);
+            pageHideHandler = null;
+        }
+        if (pageShowHandler) {
+            window.removeEventListener('pageshow', pageShowHandler);
+            pageShowHandler = null;
+        }
+        if (capAppStateHandle && typeof capAppStateHandle.remove === 'function') {
+            try { capAppStateHandle.remove(); } catch (_) {}
+            capAppStateHandle = null;
         }
         if (motionMql && motionListener) {
             if (typeof motionMql.removeEventListener === 'function') {
@@ -1502,9 +1552,57 @@ window.mountComposerChristmasSnow = function() {
 
         if (!visibilityHandler) {
             visibilityHandler = () => {
-                if (!document.hidden) lastFrameTs = performance.now();
+                if (document.hidden) {
+                    pauseSnowLoop();
+                } else {
+                    resumeSnowLoop();
+                }
             };
             document.addEventListener('visibilitychange', visibilityHandler);
+        }
+
+        if (!focusHandler) {
+            focusHandler = () => {
+                if (!document.hidden) resumeSnowLoop();
+            };
+            window.addEventListener('focus', focusHandler);
+        }
+
+        if (!blurHandler) {
+            blurHandler = () => {
+                const isMobile = typeof window.isMobilePlatform === 'function' && window.isMobilePlatform();
+                if (document.hidden || isMobile) {
+                    pauseSnowLoop();
+                }
+            };
+            window.addEventListener('blur', blurHandler);
+        }
+
+        if (!pageHideHandler) {
+            pageHideHandler = () => pauseSnowLoop();
+            window.addEventListener('pagehide', pageHideHandler);
+        }
+
+        if (!pageShowHandler) {
+            pageShowHandler = () => resumeSnowLoop();
+            window.addEventListener('pageshow', pageShowHandler);
+        }
+
+        if (!capAppStateHandle && window.Capacitor?.Plugins?.App?.addListener) {
+            try {
+                const maybePromise = window.Capacitor.Plugins.App.addListener('appStateChange', ({ isActive }) => {
+                    if (isActive) {
+                        resumeSnowLoop();
+                    } else {
+                        pauseSnowLoop();
+                    }
+                });
+                if (maybePromise && typeof maybePromise.then === 'function') {
+                    maybePromise.then(handle => { capAppStateHandle = handle; }).catch(() => {});
+                } else {
+                    capAppStateHandle = maybePromise;
+                }
+            } catch (_) {}
         }
 
         if (!motionMql && window.matchMedia) {
@@ -1535,7 +1633,10 @@ window.mountComposerChristmasSnow = function() {
                 snowRafId = null;
             }
             drawSnowFrame(0, 0, true);
+        } else if (document.hidden) {
+            pauseSnowLoop();
         } else if (snowRafId === null) {
+            isBackgroundPaused = false;
             lastFrameTs = 0;
             snowRafId = requestAnimationFrame(tick);
         }
@@ -6716,11 +6817,127 @@ window.syncDateDividers = function(container) {
             divider.className = 'chat-date-divider';
             divider.dataset.dateKey = dayKey;
             divider.textContent = window.formatDateDividerLabel(ts);
-            container.insertBefore(divider, msgEl);
+            const anchorEl = (msgEl.previousElementSibling && msgEl.previousElementSibling.classList?.contains('chat-unread-divider'))
+                ? msgEl.previousElementSibling
+                : msgEl;
+            container.insertBefore(divider, anchorEl);
             lastDayKey = dayKey;
         }
     });
 };
+
+const chatLastReadTimestamps = new Map();
+
+function getLastReadStorageKey() {
+    const uid = (typeof auth !== 'undefined' && auth?.currentUser?.uid) || 'anon';
+    return `orion_chat_last_read_${uid}`;
+}
+
+function getChatLastReadTimestamp(chatId) {
+    if (!chatId) return 0;
+    if (chatLastReadTimestamps.has(chatId)) {
+        return Number(chatLastReadTimestamps.get(chatId) || 0);
+    }
+    try {
+        const raw = localStorage.getItem(getLastReadStorageKey());
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') {
+                Object.entries(parsed).forEach(([cid, ts]) => {
+                    const num = Number(ts || 0);
+                    if (num > 0) chatLastReadTimestamps.set(cid, num);
+                });
+            }
+        }
+    } catch (_) {}
+    return Number(chatLastReadTimestamps.get(chatId) || 0);
+}
+
+function saveChatLastReadTimestamp(chatId, ts) {
+    if (!chatId) return;
+    const nextTs = Number(ts || 0);
+    if (!Number.isFinite(nextTs) || nextTs <= 0) return;
+    const prevTs = getChatLastReadTimestamp(chatId);
+    if (nextTs <= prevTs) return;
+    chatLastReadTimestamps.set(chatId, nextTs);
+    try {
+        const key = getLastReadStorageKey();
+        const obj = {};
+        chatLastReadTimestamps.forEach((v, k) => {
+            if (v > 0) obj[k] = v;
+        });
+        localStorage.setItem(key, JSON.stringify(obj));
+    } catch (_) {}
+}
+
+function getLatestLoadedMessageTimestamp(cacheEntry, container) {
+    let maxTs = 0;
+    if (cacheEntry?.messages instanceof Map) {
+        cacheEntry.messages.forEach((m) => {
+            const t = Number(m?.timestamp || 0);
+            if (t > maxTs) maxTs = t;
+        });
+    }
+    if (maxTs === 0 && container) {
+        const msgEls = container.querySelectorAll('[data-msg-id]');
+        if (msgEls.length > 0) {
+            maxTs = Number(msgEls[msgEls.length - 1].dataset.timestamp || 0);
+        }
+    }
+    return maxTs;
+}
+
+function findFirstUnreadMessageId(items, myUid, prevLastReadTs, wasUnreadOnOpen) {
+    if (!Array.isArray(items) || items.length === 0) return null;
+    if (!wasUnreadOnOpen && prevLastReadTs <= 0) return null;
+
+    let firstUnreadId = null;
+    for (let i = items.length - 1; i >= 0; i--) {
+        const item = items[i];
+        const mData = item?.data;
+        if (!item?.id || !mData) continue;
+        const sUid = mData.sender_id || mData.sender;
+        const ts = Number(mData.timestamp || 0);
+        const alreadyViewed = Boolean(myUid && mData.viewedBy && mData.viewedBy[myUid]);
+        const isOwnOrSystem = Boolean((myUid && sUid === myUid) || sUid === 'system' || mData.type === 'system');
+        const isBeforeOrAtLastRead = Boolean(prevLastReadTs > 0 && ts > 0 && ts <= prevLastReadTs);
+
+        if (isOwnOrSystem || alreadyViewed || isBeforeOrAtLastRead) {
+            break;
+        }
+        firstUnreadId = item.id;
+    }
+    return firstUnreadId;
+}
+
+function renderUnreadMessagesDividerBefore(container, targetMsgEl) {
+    if (!container || !targetMsgEl) return null;
+    container.querySelectorAll('.chat-unread-divider').forEach(el => el.remove());
+    const divider = document.createElement('div');
+    divider.id = 'chat-unread-divider';
+    divider.className = 'chat-unread-divider';
+    divider.setAttribute('role', 'separator');
+    divider.setAttribute('aria-label', 'Unread Messages');
+    divider.innerHTML = '<span>Unread Messages</span>';
+    container.insertBefore(divider, targetMsgEl);
+    return divider;
+}
+
+function clearUnreadMessagesDivider(animate = false) {
+    const cont = document.getElementById('messages-container');
+    if (!cont) return;
+    cont.querySelectorAll('.chat-unread-divider').forEach((el) => {
+        if (!animate) {
+            el.remove();
+            return;
+        }
+        el.classList.add('is-fading-out');
+        setTimeout(() => {
+            if (el.parentNode) el.remove();
+        }, 280);
+    });
+}
+window.clearUnreadMessagesDivider = clearUnreadMessagesDivider;
 
 function renderChatSkeleton(container) {
     if (!container) return;
@@ -6780,25 +6997,34 @@ window.isUserNearBottom = () => {
 
 function updateJumpToBottomButton(forceHide = false) {
     const btn = document.getElementById('jump-to-bottom-btn');
+    const badge = document.getElementById('jump-to-bottom-badge');
     const feed = document.getElementById('messages-container');
     if (!btn || !feed || forceHide || !currentChatId) {
         if (btn) btn.style.display = 'none';
+        if (badge) badge.style.display = 'none';
         return;
     }
     const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
     if (distFromBottom < 120) {
         unreadBelowCount = 0;
         btn.style.display = 'none';
+        if (badge) badge.style.display = 'none';
         return;
     }
     if (distFromBottom > 280 || unreadBelowCount > 0) {
-        btn.textContent = unreadBelowCount > 0
-            ? `↓ ${unreadBelowCount} new message${unreadBelowCount === 1 ? '' : 's'}`
-            : '↓ Jump to latest';
+        if (badge) {
+            if (unreadBelowCount > 0) {
+                badge.textContent = unreadBelowCount > 99 ? '99+' : String(unreadBelowCount);
+                badge.style.display = 'inline-block';
+            } else {
+                badge.style.display = 'none';
+            }
+        }
         btn.style.display = 'inline-flex';
         if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
     } else {
         btn.style.display = 'none';
+        if (badge) badge.style.display = 'none';
     }
 }
 
@@ -6811,6 +7037,8 @@ if (jumpToBottomBtnEl) {
         }
         unreadBelowCount = 0;
         userPinnedToBottom = true;
+        const badge = document.getElementById('jump-to-bottom-badge');
+        if (badge) badge.style.display = 'none';
         jumpToBottomBtnEl.style.display = 'none';
         if (typeof resetPinnedCycleToLatest === 'function') resetPinnedCycleToLatest();
     };
@@ -6874,13 +7102,14 @@ window.positionReplyPreview = function() {
 
     const jumpBtn = document.getElementById('jump-to-bottom-btn');
     const typingEl = document.getElementById('typing-indicator');
-    const baseBottom = bottomOffset > 50 ? bottomOffset : 78;
+    const snowCapOffset = document.body.classList.contains('theme-christmas') ? 16 : 0;
+    const baseBottom = (bottomOffset > 50 ? bottomOffset : 78) + snowCapOffset;
     const previewStackHeight = activePreviewHeight > 0 ? activePreviewHeight + (isBeta ? 16 : 8) : 0;
     let typingStackHeight = 0;
 
     if (typingEl) {
         typingEl.style.left = isBeta ? '20px' : '16px';
-        typingEl.style.right = `${rightOffset}px`;
+        typingEl.style.right = `${rightOffset + 48}px`;
         typingEl.style.bottom = `${baseBottom + previewStackHeight}px`;
         if (window.getComputedStyle(typingEl).display !== 'none') {
             typingStackHeight = Math.ceil(typingEl.getBoundingClientRect().height) + 8;
@@ -6888,11 +7117,11 @@ window.positionReplyPreview = function() {
     }
 
     if (jumpBtn) {
-        jumpBtn.style.left = leftEdge;
+        jumpBtn.style.left = 'auto';
         jumpBtn.style.right = `${rightOffset}px`;
         const jumpBottom = (previewStackHeight || typingStackHeight)
             ? baseBottom + previewStackHeight + typingStackHeight
-            : Math.max(78, bottomOffset + (isBeta ? 12 : -6));
+            : Math.max(84, bottomOffset + snowCapOffset + (isBeta ? 12 : 4));
         jumpBtn.style.bottom = `${jumpBottom}px`;
     }
 };
@@ -7487,11 +7716,11 @@ async function jumpToPinnedMessage(pinMsgId) {
         if (targetEl) {
             applyJumpHighlight(targetEl);
         } else {
-            showNotification("Original pinned message is no longer in chat", "info");
+            showNotification("Pinned message is further up — scroll up to load older messages.", "info");
         }
     } catch (err) {
         console.warn('[Pins] Failed to jump to pinned message:', err);
-        showNotification("Original pinned message is no longer in chat", "info");
+        showNotification("Pinned message is further up — scroll up to load older messages.", "info");
     }
 }
 window.jumpToPinnedMessage = jumpToPinnedMessage;
@@ -9007,7 +9236,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.32';
+const CURRENT_APP_VERSION = '2.0.33';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -9051,7 +9280,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.32';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.33';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -12290,6 +12519,11 @@ async function openChat(chatId, title) {
         window._skeletonTimer = null;
     }
     if (currentChatId && currentChatId !== chatId) {
+        const prevCont = document.getElementById('messages-container');
+        const prevCache = window.chatMessageCache?.get(currentChatId);
+        const latestPrevTs = getLatestLoadedMessageTimestamp(prevCache, prevCont);
+        if (latestPrevTs > 0) saveChatLastReadTimestamp(currentChatId, latestPrevTs);
+        clearUnreadMessagesDivider(false);
         saveChatScrollToCache(currentChatId);
     }
     if (typeof updateTypingStatus === 'function') updateTypingStatus(false);
@@ -12297,6 +12531,14 @@ async function openChat(chatId, title) {
     const openToken = ++currentChatOpenToken;
     window._chatSwitchToken = openToken;
     dismissKeyboard();
+    const wasUnreadOnOpen = Boolean(
+        globalUnreadMap?.[chatId] ||
+        localPendingUnreadChatIds.has(chatId) ||
+        window.unreadChatIds.has(chatId) ||
+        allChatsStore.get(chatId)?.isUnread ||
+        Number(allChatsStore.get(chatId)?.mentionCount || 0) > 0
+    );
+    const prevLastReadTs = getChatLastReadTimestamp(chatId);
     const existingCache = window.chatMessageCache.get(chatId);
     const isCacheHit = Boolean(existingCache && existingCache.messages instanceof Map);
     const cacheEntry = getOrCreateChatCacheEntry(chatId);
@@ -12417,18 +12659,18 @@ async function openChat(chatId, title) {
     userPinnedToBottom = true;
     updateJumpToBottomButton(true);
 
-    // Subtle "Load older messages" button at the top of the feed (shown when batch has >= 60 messages)
+    // Subtle "Load older messages" pill at the top of the feed (shown when batch has >= 50 messages)
     const loadOlderBtn = document.createElement('button');
     loadOlderBtn.type = 'button';
     loadOlderBtn.id = 'load-older-messages-btn';
     loadOlderBtn.className = 'load-older-messages-btn';
     loadOlderBtn.textContent = 'Load older messages';
-    loadOlderBtn.style.display = (isCacheHit && cacheEntry.hasMore) ? 'inline-flex' : 'none';
+    let hasMoreMessages = isCacheHit ? Boolean(cacheEntry.hasMoreMessages ?? cacheEntry.hasMore) : false;
+    loadOlderBtn.style.display = hasMoreMessages ? 'inline-flex' : 'none';
 
-    let currentOldestMessageKey = null;
-    let currentOldestMessageTs = null;
+    let oldestLoadedKey = isCacheHit ? (cacheEntry.oldestLoadedKey || null) : null;
+    let oldestLoadedTimestamp = isCacheHit ? Number(cacheEntry.oldestLoadedTimestamp || 0) : 0;
     let isLoadingOlderMessages = false;
-    let hasMoreOlderMessages = isCacheHit ? Boolean(cacheEntry.hasMore) : false;
     let lastSenderId = null;
 
     if (cont) {
@@ -12442,8 +12684,14 @@ async function openChat(chatId, title) {
                 cont.replaceChildren(frag);
                 showChatEmptyState(cont);
             } else {
-                currentOldestMessageKey = cachedList[0].id;
-                currentOldestMessageTs = Number(cachedList[0].data?.timestamp || 0);
+                if (!oldestLoadedKey) {
+                    oldestLoadedKey = cachedList.reduce((minKey, it) => (!minKey || it.id < minKey) ? it.id : minKey, null);
+                    cacheEntry.oldestLoadedKey = oldestLoadedKey;
+                }
+                if (!oldestLoadedTimestamp) {
+                    oldestLoadedTimestamp = Number(cachedList[0].data?.timestamp || 0);
+                    cacheEntry.oldestLoadedTimestamp = oldestLoadedTimestamp;
+                }
                 let prevSender = null;
                 for (let i = 0; i < cachedList.length; i++) {
                     const { id: mId, data: mData } = cachedList[i];
@@ -12453,20 +12701,40 @@ async function openChat(chatId, title) {
                     prevSender = sUid;
                     lastSenderId = sUid;
                     frag.appendChild(el);
-                    if (i < cachedList.length - 60 && (mData.type === 'poll' || mData.poll)) {
+                    if (i < cachedList.length - CHAT_PAGE_SIZE && (mData.type === 'poll' || mData.poll)) {
                         window.watchPollLive(chatId, mId);
                     }
                 }
                 cont.replaceChildren(frag);
                 cont.querySelectorAll('.msg-wrapper[data-msg-id]').forEach(el => window.updateMessageGrouping(el));
-                window.syncDateDividers(cont);
+                const firstUnreadId = findFirstUnreadMessageId(cachedList, auth.currentUser?.uid, prevLastReadTs, wasUnreadOnOpen);
+                if (firstUnreadId) {
+                    const targetEl = cont.querySelector(`[data-msg-id="${firstUnreadId}"]`);
+                    const dividerEl = targetEl ? renderUnreadMessagesDividerBefore(cont, targetEl) : null;
+                    window.syncDateDividers(cont);
+                    if (dividerEl) {
+                        cont.scrollTop = Math.max(0, dividerEl.offsetTop - 52);
+                        userPinnedToBottom = window.isUserNearBottom();
+                    }
+                } else {
+                    clearUnreadMessagesDivider(false);
+                    window.syncDateDividers(cont);
+                    if (cacheEntry.scrollTop === null || cacheEntry.scrollTop === undefined) {
+                        userPinnedToBottom = true;
+                        cont.scrollTop = cont.scrollHeight;
+                    } else {
+                        cont.scrollTop = cacheEntry.scrollTop;
+                        userPinnedToBottom = window.isUserNearBottom();
+                    }
+                    const latestTs = getLatestLoadedMessageTimestamp(cacheEntry, cont);
+                    if (latestTs > 0) saveChatLastReadTimestamp(chatId, latestTs);
+                }
             }
-            if (cacheEntry.scrollTop === null || cacheEntry.scrollTop === undefined) {
-                userPinnedToBottom = true;
-                cont.scrollTop = cont.scrollHeight;
-            } else {
-                cont.scrollTop = cacheEntry.scrollTop;
-                userPinnedToBottom = window.isUserNearBottom();
+            if (!cont.querySelector('.chat-unread-divider')) {
+                if (cacheEntry.scrollTop === null || cacheEntry.scrollTop === undefined) {
+                    userPinnedToBottom = true;
+                    cont.scrollTop = cont.scrollHeight;
+                }
             }
             updateJumpToBottomButton(userPinnedToBottom);
         } else {
@@ -12909,49 +13177,66 @@ async function openChat(chatId, title) {
     if (!cont) return;
     let initialLoadDone = isCacheHit;
 
-    // Fetch previous 60 messages on demand via endBefore() cursor
+    // Fetch previous 50 messages on demand via orderByKey().endBefore() cursor
     async function loadOlderMessages() {
-        if (isLoadingOlderMessages || !hasMoreOlderMessages || !currentOldestMessageKey || currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
+        if (isLoadingOlderMessages || !hasMoreMessages || !oldestLoadedKey || currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
         isLoadingOlderMessages = true;
         loadOlderBtn.disabled = true;
-        loadOlderBtn.textContent = 'Loading older messages...';
+        loadOlderBtn.classList.add('is-loading');
+        loadOlderBtn.innerHTML = '<span class="load-older-spinner" aria-hidden="true"></span><span>Loading older messages...</span>';
 
-        const prevOldestKey = currentOldestMessageKey;
-        const prevOldestTs = Number(currentOldestMessageTs || 0);
-        const oldScrollHeight = cont.scrollHeight;
-        const oldScrollTop = cont.scrollTop;
+        const prevOldestKey = oldestLoadedKey;
+        const prevScrollHeight = cont.scrollHeight;
+        const prevScrollTop = cont.scrollTop;
 
         try {
             const olderQuery = query(
                 ref(db, msgBasePath),
-                orderByChild('timestamp'),
-                endBefore(prevOldestTs, prevOldestKey),
-                limitToLast(60)
+                orderByKey(),
+                endBefore(prevOldestKey),
+                limitToLast(CHAT_PAGE_SIZE)
             );
             const olderSnap = await get(olderQuery);
             if (currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
 
             if (!olderSnap.exists() || olderSnap.size === 0) {
-                hasMoreOlderMessages = false;
+                hasMoreMessages = false;
                 cacheEntry.hasMore = false;
+                cacheEntry.hasMoreMessages = false;
                 loadOlderBtn.style.display = 'none';
                 return;
             }
 
             const olderMessages = [];
+            let batchMinKey = null;
             olderSnap.forEach(child => {
-                olderMessages.push({ id: child.key, data: child.val() });
+                if (child.key && child.val()) {
+                    olderMessages.push({ id: child.key, data: child.val() });
+                    if (!batchMinKey || child.key < batchMinKey) {
+                        batchMinKey = child.key;
+                    }
+                }
             });
             olderMessages.sort(window.compareMessages);
 
-            if (olderMessages.length < 60) {
-                hasMoreOlderMessages = false;
+            if (olderMessages.length < CHAT_PAGE_SIZE) {
+                hasMoreMessages = false;
                 cacheEntry.hasMore = false;
+                cacheEntry.hasMoreMessages = false;
                 loadOlderBtn.style.display = 'none';
             }
 
-            currentOldestMessageKey = olderMessages[0].id;
-            currentOldestMessageTs = Number(olderMessages[0].data?.timestamp || 0);
+            if (batchMinKey) {
+                oldestLoadedKey = batchMinKey;
+                cacheEntry.oldestLoadedKey = batchMinKey;
+            }
+            if (olderMessages.length > 0) {
+                const batchOldestTs = Number(olderMessages[0].data?.timestamp || 0);
+                if (!oldestLoadedTimestamp || (batchOldestTs > 0 && batchOldestTs < oldestLoadedTimestamp)) {
+                    oldestLoadedTimestamp = batchOldestTs;
+                    cacheEntry.oldestLoadedTimestamp = batchOldestTs;
+                }
+            }
 
             let prevSender = null;
             const insertedElements = [];
@@ -12978,27 +13263,32 @@ async function openChat(chatId, title) {
                 window.syncDateDividers(cont);
             }
 
-            // Preserve scroll position smoothly
+            // Preserve exact scroll position so the viewport never jumps
             const newScrollHeight = cont.scrollHeight;
-            cont.scrollTop = oldScrollTop + (newScrollHeight - oldScrollHeight);
+            cont.scrollTop = newScrollHeight - prevScrollHeight + prevScrollTop;
             cacheEntry.scrollTop = window.isUserNearBottom() ? null : cont.scrollTop;
         } catch (err) {
             console.error("Error loading older messages:", err);
         } finally {
             isLoadingOlderMessages = false;
             loadOlderBtn.disabled = false;
+            loadOlderBtn.classList.remove('is-loading');
             loadOlderBtn.textContent = 'Load older messages';
         }
     }
 
     loadOlderBtn.onclick = loadOlderMessages;
 
-    // Smart auto-scroll & Jump to latest pill listener
+    // Smart auto-scroll, top pagination auto-load & Jump-to-bottom listener
     const onChatScroll = () => {
         if (currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
         userPinnedToBottom = window.isUserNearBottom();
         cacheEntry.scrollTop = userPinnedToBottom ? null : cont.scrollTop;
         updateJumpToBottomButton();
+
+        if (initialLoadDone && hasMoreMessages && !isLoadingOlderMessages && cont.scrollTop <= 80 && cont.scrollHeight > cont.clientHeight + 40) {
+            loadOlderMessages();
+        }
 
         if (!isJumpingToPinned && cont.scrollHeight > cont.clientHeight + 20) {
             const distFromBottom = cont.scrollHeight - cont.scrollTop - cont.clientHeight;
@@ -13010,7 +13300,7 @@ async function openChat(chatId, title) {
     cont.addEventListener('scroll', onChatScroll, { passive: true });
     window.registerChatCleanup(() => cont.removeEventListener('scroll', onChatScroll));
 
-    const msgQuery = query(ref(db, msgBasePath), orderByChild('timestamp'), limitToLast(60));
+    const msgQuery = query(ref(db, msgBasePath), orderByKey(), limitToLast(CHAT_PAGE_SIZE));
 
     const markMessageViewedIfNeeded = (msgId, senderUid) => {
         if (!isSystemChannelId(chatId) && senderUid !== auth.currentUser?.uid && !viewedMessagesInSession.has(msgId)) {
@@ -13037,15 +13327,13 @@ async function openChat(chatId, title) {
             cacheEntry.messages.set(msgId, msgData);
 
             const msgTs = Number(msgData.timestamp || 0);
-            if (
-                currentOldestMessageKey === null ||
-                window.compareMessages(
-                    { id: msgId, data: msgData },
-                    { id: currentOldestMessageKey, data: { timestamp: currentOldestMessageTs } }
-                ) < 0
-            ) {
-                currentOldestMessageKey = msgId;
-                currentOldestMessageTs = msgTs;
+            if (oldestLoadedKey === null || msgId < oldestLoadedKey) {
+                oldestLoadedKey = msgId;
+                cacheEntry.oldestLoadedKey = msgId;
+            }
+            if (!oldestLoadedTimestamp || (msgTs > 0 && msgTs < oldestLoadedTimestamp)) {
+                oldestLoadedTimestamp = msgTs;
+                cacheEntry.oldestLoadedTimestamp = msgTs;
             }
 
             const senderUid = msgData.sender_id || msgData.sender;
@@ -13090,6 +13378,7 @@ async function openChat(chatId, title) {
                 markMessageViewedIfNeeded(msgId, senderUid);
                 if (initialLoadDone && isIncomingFromOther && window.isActivelyReadingChat(chatId)) {
                     window.markChatAsRead(chatId);
+                    if (msgTs > 0) saveChatLastReadTimestamp(chatId, msgTs);
                 }
             } else {
                 if (!isSystemChannelId(chatId)) {
@@ -13218,11 +13507,12 @@ async function openChat(chatId, title) {
             });
             serverItems.sort(window.compareMessages);
             const oldestServerItem = serverItems[0] || null;
-            hasMoreOlderMessages = cacheEntry.messages.size <= serverKeys.size
-                ? initialSnap.size >= 60
-                : Boolean(cacheEntry.hasMore);
-            cacheEntry.hasMore = hasMoreOlderMessages;
-            loadOlderBtn.style.display = hasMoreOlderMessages ? 'inline-flex' : 'none';
+            hasMoreMessages = cacheEntry.messages.size <= serverKeys.size
+                ? initialSnap.size >= CHAT_PAGE_SIZE
+                : Boolean(cacheEntry.hasMoreMessages ?? cacheEntry.hasMore);
+            cacheEntry.hasMore = hasMoreMessages;
+            cacheEntry.hasMoreMessages = hasMoreMessages;
+            loadOlderBtn.style.display = hasMoreMessages ? 'inline-flex' : 'none';
 
             // Reconcile any messages deleted from the recent window while viewing another tab,
             // and attach live poll watchers to any cached older polls outside the live window
@@ -13258,29 +13548,43 @@ async function openChat(chatId, title) {
         return;
     }
 
-    // Cache Miss: Wait for initial limitToLast(60) batch and render atomically in one DocumentFragment
+    // Cache Miss: Wait for initial limitToLast(50) batch and render atomically in one DocumentFragment
+    let didRenderUnreadDivider = false;
     try {
         const initialSnap = await get(msgQuery);
         if (currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
 
         const batch = [];
+        let batchMinKey = null;
         initialSnap.forEach(child => {
-            batch.push({ id: child.key, data: child.val() });
+            if (child.key && child.val()) {
+                batch.push({ id: child.key, data: child.val() });
+                if (!batchMinKey || child.key < batchMinKey) {
+                    batchMinKey = child.key;
+                }
+            }
         });
         batch.sort(window.compareMessages);
 
         clearChatSkeleton(cont);
 
-        hasMoreOlderMessages = batch.length >= 60;
-        cacheEntry.hasMore = hasMoreOlderMessages;
-        loadOlderBtn.style.display = hasMoreOlderMessages ? 'inline-flex' : 'none';
+        hasMoreMessages = batch.length >= CHAT_PAGE_SIZE;
+        cacheEntry.hasMore = hasMoreMessages;
+        cacheEntry.hasMoreMessages = hasMoreMessages;
+        loadOlderBtn.style.display = hasMoreMessages ? 'inline-flex' : 'none';
 
         if (batch.length === 0) {
             cont.replaceChildren(loadOlderBtn);
             showChatEmptyState(cont);
         } else {
-            currentOldestMessageKey = batch[0].id;
-            currentOldestMessageTs = Number(batch[0].data?.timestamp || 0);
+            oldestLoadedKey = batchMinKey || batch[0].id;
+            oldestLoadedTimestamp = Number(batch[0].data?.timestamp || 0);
+            cacheEntry.oldestLoadedKey = oldestLoadedKey;
+            cacheEntry.oldestLoadedTimestamp = oldestLoadedTimestamp;
+
+            const myUid = auth.currentUser?.uid;
+            const firstUnreadId = findFirstUnreadMessageId(batch, myUid, prevLastReadTs, wasUnreadOnOpen);
+
             const frag = document.createDocumentFragment();
             frag.appendChild(loadOlderBtn);
             let prevSender = null;
@@ -13299,7 +13603,18 @@ async function openChat(chatId, title) {
 
             cont.replaceChildren(frag);
             cont.querySelectorAll('.msg-wrapper[data-msg-id]').forEach(el => window.updateMessageGrouping(el));
-            window.syncDateDividers(cont);
+
+            if (firstUnreadId) {
+                const targetUnreadEl = cont.querySelector(`[data-msg-id="${firstUnreadId}"]`);
+                const dividerEl = targetUnreadEl ? renderUnreadMessagesDividerBefore(cont, targetUnreadEl) : null;
+                window.syncDateDividers(cont);
+                if (dividerEl) {
+                    didRenderUnreadDivider = true;
+                    cont.scrollTop = Math.max(0, dividerEl.offsetTop - 52);
+                }
+            } else {
+                window.syncDateDividers(cont);
+            }
         }
     } catch (err) {
         clearChatSkeleton(cont);
@@ -13308,11 +13623,20 @@ async function openChat(chatId, title) {
 
     if (currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
     initialLoadDone = true;
-    userPinnedToBottom = true;
-    cacheEntry.scrollTop = null;
-    unreadBelowCount = 0;
-    cont.scrollTop = cont.scrollHeight;
-    updateJumpToBottomButton(true);
+    if (didRenderUnreadDivider) {
+        userPinnedToBottom = window.isUserNearBottom();
+        cacheEntry.scrollTop = userPinnedToBottom ? null : cont.scrollTop;
+        unreadBelowCount = 0;
+        updateJumpToBottomButton();
+    } else {
+        userPinnedToBottom = true;
+        cacheEntry.scrollTop = null;
+        unreadBelowCount = 0;
+        cont.scrollTop = cont.scrollHeight;
+        updateJumpToBottomButton(true);
+        const latestTs = getLatestLoadedMessageTimestamp(cacheEntry, cont);
+        if (latestTs > 0) saveChatLastReadTimestamp(chatId, latestTs);
+    }
     updateInputButtons();
     attachLiveMessageListeners();
 }
@@ -16686,6 +17010,8 @@ async function sendMessage(eventOrUnused = null, options = null) {
 
         const feed = document.getElementById('messages-container');
         if (feed) {
+            clearUnreadMessagesDivider(true);
+            saveChatLastReadTimestamp(destChatId, currentTime);
             userPinnedToBottom = true;
             unreadBelowCount = 0;
             feed.scrollTop = feed.scrollHeight;
@@ -16835,6 +17161,8 @@ async function sendMessage(eventOrUnused = null, options = null) {
     closeAnimatedModal(document.getElementById('sticker-picker-modal'));
 
     if (feed) {
+        clearUnreadMessagesDivider(true);
+        saveChatLastReadTimestamp(destChatId, localTimestamp);
         userPinnedToBottom = true;
         unreadBelowCount = 0;
         feed.scrollTop = feed.scrollHeight;
@@ -22102,7 +22430,14 @@ function exitChat() {
         clearTimeout(window._skeletonTimer);
         window._skeletonTimer = null;
     }
-    if (currentChatId) saveChatScrollToCache(currentChatId);
+    if (currentChatId) {
+        const contOnExit = document.getElementById('messages-container');
+        const cacheOnExit = window.chatMessageCache?.get(currentChatId);
+        const latestExitTs = getLatestLoadedMessageTimestamp(cacheOnExit, contOnExit);
+        if (latestExitTs > 0) saveChatLastReadTimestamp(currentChatId, latestExitTs);
+        clearUnreadMessagesDivider(false);
+        saveChatScrollToCache(currentChatId);
+    }
     if (typeof updateTypingStatus === 'function') updateTypingStatus(false);
     window.clearChatCleanups();
     window._chatSwitchToken = ++currentChatOpenToken;
@@ -23827,6 +24162,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
     let nyResizeHandler = null;
     let nyKeydownHandler = null;
     let nyPointerHandler = null;
+    let nyVisibilityHandler = null;
     let nyExtraTimers = [];
     let nyActiveMode = 'idle'; // 'idle' | 'countdown' | 'celebration'
 
@@ -23868,6 +24204,10 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         if (nyKeydownHandler) {
             document.removeEventListener('keydown', nyKeydownHandler);
             nyKeydownHandler = null;
+        }
+        if (nyVisibilityHandler) {
+            document.removeEventListener('visibilitychange', nyVisibilityHandler);
+            nyVisibilityHandler = null;
         }
         const existing = document.getElementById('orion-ny2027-overlay');
         if (existing) {
@@ -24333,7 +24673,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
 
         let lastMs = performance.now();
         const frame = (now) => {
-            if (!document.getElementById('orion-ny2027-overlay')) {
+            if (!document.getElementById('orion-ny2027-overlay') || document.hidden) {
                 nyRafId = null;
                 return;
             }
@@ -24617,9 +24957,37 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
                 ctx.globalAlpha = 1;
             }
 
-            nyRafId = requestAnimationFrame(frame);
+            nyVisibilityHandler = () => {
+            if (document.hidden) {
+                if (nyRafId !== null) {
+                    cancelAnimationFrame(nyRafId);
+                    nyRafId = null;
+                }
+            } else if (document.getElementById('orion-ny2027-overlay') && nyRafId === null) {
+                lastMs = performance.now();
+                nyRafId = requestAnimationFrame(frame);
+            }
         };
-        nyRafId = requestAnimationFrame(frame);
+        document.addEventListener('visibilitychange', nyVisibilityHandler);
+        if (!document.hidden) {
+            nyRafId = requestAnimationFrame(frame);
+        }
+        };
+        nyVisibilityHandler = () => {
+            if (document.hidden) {
+                if (nyRafId !== null) {
+                    cancelAnimationFrame(nyRafId);
+                    nyRafId = null;
+                }
+            } else if (document.getElementById('orion-ny2027-overlay') && nyRafId === null) {
+                lastMs = performance.now();
+                nyRafId = requestAnimationFrame(frame);
+            }
+        };
+        document.addEventListener('visibilitychange', nyVisibilityHandler);
+        if (!document.hidden) {
+            nyRafId = requestAnimationFrame(frame);
+        }
 
         return {
             overlay,

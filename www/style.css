@@ -7875,25 +7875,51 @@ button:not(:disabled):active {
 
 #jump-to-bottom-btn {
     position: absolute;
-    bottom: 78px;
-    left: 12px;
-    right: 12px;
-    width: fit-content;
-    margin: 0 auto;
+    bottom: 84px;
+    left: auto;
+    right: 16px;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    margin: 0;
     z-index: 19;
-    border-radius: 999px;
-    padding: 7px 14px;
-    font-size: 12px;
-    font-weight: 600;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    background: color-mix(in srgb, var(--accent) 30%, rgba(20, 20, 34, 0.9));
-    border: 1px solid color-mix(in srgb, var(--accent) 55%, rgba(255, 255, 255, 0.14));
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    background: color-mix(in srgb, var(--accent) 28%, rgba(20, 22, 36, 0.92));
+    border: 1px solid color-mix(in srgb, var(--accent) 55%, rgba(255, 255, 255, 0.16));
     color: #ffffff;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.44);
     cursor: pointer;
-    white-space: nowrap;
+    transition: transform 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
     animation: orionPopIn 0.16s var(--ease-snappy);
+}
+
+#jump-to-bottom-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+}
+
+.jump-to-bottom-badge {
+    position: absolute;
+    top: -6px;
+    right: -4px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--o2-accent, var(--accent, #7000ff));
+    color: #ffffff;
+    font-size: 10.5px;
+    font-weight: 800;
+    line-height: 18px;
+    text-align: center;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
 }
 
 .load-older-messages-btn {
@@ -7903,16 +7929,34 @@ button:not(:disabled):active {
     border-radius: 999px;
     font-size: 12px;
     font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
     background: rgba(255, 255, 255, 0.08);
     border: var(--surface-border);
     color: rgba(255, 255, 255, 0.8);
     cursor: pointer;
     flex-shrink: 0;
+    transition: background 0.15s ease, opacity 0.15s ease;
 }
 
 .load-older-messages-btn:disabled {
-    opacity: 0.55;
+    opacity: 0.72;
     cursor: default;
+}
+
+.load-older-spinner {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.25);
+    border-top-color: #ffffff;
+    animation: orionOlderSpin 0.7s linear infinite;
+    flex-shrink: 0;
+}
+
+@keyframes orionOlderSpin {
+    to { transform: rotate(360deg); }
 }
 
 /* =====================================================================
@@ -8233,6 +8277,42 @@ body:not(.theme-retro):not(.theme-amoled):not(.theme-hacker):not(.liquid-glass):
     flex: 1;
     height: 1px;
     background: rgba(255, 255, 255, 0.09);
+}
+
+.chat-unread-divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 14px 12px 10px;
+    user-select: none;
+    transition: opacity 0.28s ease, transform 0.28s ease;
+}
+
+.chat-unread-divider::before,
+.chat-unread-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: color-mix(in srgb, var(--o2-accent, var(--accent, #38bdf8)) 55%, rgba(255, 255, 255, 0.15));
+}
+
+.chat-unread-divider span {
+    padding: 3px 11px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #ffffff;
+    background: color-mix(in srgb, var(--o2-accent, var(--accent, #38bdf8)) 28%, rgba(16, 20, 36, 0.88));
+    border: 1px solid color-mix(in srgb, var(--o2-accent, var(--accent, #38bdf8)) 55%, rgba(255, 255, 255, 0.16));
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.24);
+    white-space: nowrap;
+}
+
+.chat-unread-divider.is-fading-out {
+    opacity: 0;
+    transform: translateY(-4px);
 }
 
 /* =====================================================================
