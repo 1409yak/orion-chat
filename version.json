@@ -1,7 +1,7 @@
 {
-  "checksum": "00dcae0e09113053135bfa5438deefc8fa83b843caef004bf99eb81514712c8f",
-  "postToUpdates": false,
-  "notes": "Polished Set Custom Status modal UI with unified dark input bar, 8-column emoji grid, and segmented duration pills.",
-  "version": "2.0.43",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.43/bundle.zip"
+  "version": "2.0.44",
+  "notes": "Fixed Shared Media Drawer 4-tab layout, 1:1 square media tiles, and historical quotes loading in the Quotes tab.",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.44/bundle.zip",
+  "checksum": "92b378f648cae9db0fc47b0c7d22e5733faf77eaed013659688925a2b033f117",
+  "postToUpdates": false
 }

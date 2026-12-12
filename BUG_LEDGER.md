@@ -23,6 +23,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Fixed Shared Media Drawer Grid, Tab Wrapping & Historical Quotes Loading:* Locked Media tab thumbnails to crisp 3-column 1:1 `object-fit: cover` tiles with zero horizontal overflow, aligned all 4 tabs (Media, Files, Links, Quotes) on a single row, and merged historical chat `/quote` messages into the Quotes tab alongside `quoteHallOfFame`.
+
 - *Polished Custom Status Modal UI:* Replaced unstyled white inputs with a unified dark themed emoji+text input bar, fixed the 7+1 emoji grid wrap into a clean 8-column (4×2 mobile) grid, upgraded Clear After to segmented duration pills, and added modal header close/surface polish.
 
 - *Social & Community Upgrades Part 2 — Games Leaderboard & Quote Hall of Fame:* Added per-group and global Games Leaderboards with podium rankings and personal-best tracking, plus a per-chat Quote Hall of Fame with upvoting, Quote of the Month spotlight, and pagination-aware jump-to-message.

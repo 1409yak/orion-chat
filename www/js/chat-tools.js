@@ -2047,14 +2047,29 @@ window.addEventListener('click', (e) => {
             const parsed = parseQuoteCommand(msg.text);
             if (parsed && !parsed.invalidEmpty && parsed.text) {
                 quoteText = String(parsed.text).trim();
-                authorName = authorName || String(parsed.author || msg.sender_name || 'User').trim();
+                if (parsed.author) {
+                    const matched = findCachedUserByAuthorQuery?.(parsed.author);
+                    if (matched) {
+                        authorName = authorName || matched.displayName || parsed.author;
+                        authorHandle = authorHandle || matched.handle || '';
+                        authorAvatar = authorAvatar || matched.avatar || '';
+                    } else {
+                        authorName = authorName || String(parsed.author).trim();
+                    }
+                }
             }
         }
-        if (!quoteText) return null;
+        if (!quoteText && !msg.imageUrl) return null;
+        if (!quoteText && msg.type !== 'quote') return null;
 
         const myUid = auth?.currentUser?.uid || '';
         const quotedBy = String(msg.sender_id || msg.sender || msg.senderId || myUid || '');
         const quotedByName = String(msg.sender_name || msg.senderName || 'User');
+        if (!authorName) authorName = quotedByName || 'Unknown';
+        if (!authorAvatar && quotedBy) {
+            const cachedAuthor = window.orionUsersDirectoryCache?.get(quotedBy);
+            if (cachedAuthor?.avatar) authorAvatar = cachedAuthor.avatar;
+        }
         const createdAt = Number(msg.timestamp || Date.now());
         return {
             messageKey: String(messageKey),
@@ -2104,24 +2119,50 @@ window.addEventListener('click', (e) => {
         }
     }
 
-    async function toggleQuoteHallOfFameUpvote(chatId, quoteId) {
+    async function toggleQuoteHallOfFameUpvote(chatId, quoteId, fallbackRecord = null) {
         const myUid = auth?.currentUser?.uid;
         if (!myUid || !chatId || !quoteId) return null;
+        if (isSavedMessagesChatId(chatId) || chatId === BUG_REPORTS_CHANNEL_ID) return null;
+
+        const seedBase = fallbackRecord
+            ? {
+                messageKey: String(fallbackRecord.messageKey || quoteId),
+                quoteText: String(fallbackRecord.quoteText || '').slice(0, 600),
+                authorName: String(fallbackRecord.authorName || 'Unknown').slice(0, 48),
+                authorHandle: String(fallbackRecord.authorHandle || '').slice(0, 48),
+                authorAvatar: String(fallbackRecord.authorAvatar || ''),
+                quotedBy: String(fallbackRecord.quotedBy || myUid),
+                quotedByName: String(fallbackRecord.quotedByName || 'User').slice(0, 48),
+                ...(fallbackRecord.imageUrl ? { imageUrl: String(fallbackRecord.imageUrl) } : {}),
+                upvotes: {},
+                upvoteCount: 0,
+                createdAt: Number(fallbackRecord.createdAt || Date.now())
+            }
+            : null;
+
         const quoteRef = ref(db, `quoteHallOfFame/${chatId}/${quoteId}`);
         let updatedEntry = null;
-        await runTransaction(quoteRef, (curr) => {
-            if (!curr || typeof curr !== 'object') return curr;
-            const upvotes = (curr.upvotes && typeof curr.upvotes === 'object') ? { ...curr.upvotes } : {};
-            if (upvotes[myUid]) {
-                delete upvotes[myUid];
-            } else {
-                upvotes[myUid] = true;
-            }
-            curr.upvotes = upvotes;
-            curr.upvoteCount = Object.keys(upvotes).length;
-            updatedEntry = { ...curr, id: quoteId };
-            return curr;
-        });
+        try {
+            await runTransaction(quoteRef, (curr) => {
+                let target = (curr && typeof curr === 'object') ? { ...curr } : (seedBase ? { ...seedBase } : null);
+                if (!target) return curr;
+                const upvotes = (target.upvotes && typeof target.upvotes === 'object') ? { ...target.upvotes } : {};
+                if (upvotes[myUid]) {
+                    delete upvotes[myUid];
+                } else {
+                    upvotes[myUid] = true;
+                }
+                target.upvotes = upvotes;
+                target.upvoteCount = Object.keys(upvotes).length;
+                updatedEntry = { ...target, id: quoteId, messageKey: target.messageKey || quoteId };
+                return target;
+            });
+        } catch (err) {
+            console.warn('[QuoteHOF] Upvote failed:', err);
+            showNotification('Could not update quote vote.', 'error');
+            return null;
+        }
+
         if (updatedEntry && mediaDrawerState.chatId === chatId) {
             const idx = (mediaDrawerState.collected.quotes || []).findIndex((q) => q.id === quoteId || q.messageKey === quoteId);
             if (idx >= 0) {
@@ -2259,7 +2300,11 @@ window.addEventListener('click', (e) => {
         if (list.length === 0) {
             const emptyLabel = tab === 'media'
                 ? 'No shared media in this chat yet'
-                : (tab === 'files' ? 'No shared files in this chat yet' : 'No shared links in this chat yet');
+                : (tab === 'files'
+                    ? 'No shared files in this chat yet'
+                    : (tab === 'quotes'
+                        ? 'No quotes in this chat yet — send /quote to start your Hall of Fame!'
+                        : 'No shared links in this chat yet'));
             mediaBody.innerHTML = `<div class="chat-media-empty">${escapeHTML(emptyLabel)}</div>`;
             return;
         }
@@ -2395,7 +2440,7 @@ window.addEventListener('click', (e) => {
                 `;
                 spotlightEl.querySelector('.orion-hof-upvote-btn')?.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    toggleQuoteHallOfFameUpvote(chatId, spotlightQuote.id);
+                    toggleQuoteHallOfFameUpvote(chatId, spotlightQuote.id, spotlightQuote);
                 });
                 container.appendChild(spotlightEl);
             }
@@ -2432,8 +2477,14 @@ window.addEventListener('click', (e) => {
                 const canRemove = canCurrentUserManageHofQuote(item, chatId);
                 const dateStr = item.createdAt ? formatShortDateTime(item.createdAt) : '';
 
+                const imgUrl = item.imageUrl ? window.toDisplayableDriveImageUrl(item.imageUrl) : '';
+                const imgBlock = imgUrl
+                    ? `<img class="orion-hof-quote-img" src="${escapeHTML(imgUrl)}" loading="lazy" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this, '${escapeHTML(item.imageUrl)}')">`
+                    : '';
+
                 card.innerHTML = `
-                    <div class="orion-hof-quote-text">“${escapeHTML(item.quoteText || '')}”</div>
+                    ${imgBlock}
+                    ${item.quoteText ? `<div class="orion-hof-quote-text">“${escapeHTML(item.quoteText)}”</div>` : ''}
                     <div class="orion-hof-card-meta">
                         <div class="orion-hof-author-row">
                             ${avatar ? `<img class="orion-hof-author-avatar" src="${escapeHTML(avatar)}" referrerpolicy="no-referrer" onerror="this.style.display='none'">` : ''}
@@ -2451,9 +2502,14 @@ window.addEventListener('click', (e) => {
                     </div>
                 `;
 
+                card.querySelector('.orion-hof-quote-img')?.addEventListener('click', () => {
+                    if (typeof window.openImageLightbox === 'function') {
+                        window.openImageLightbox(item.imageUrl, item.authorName || 'Quote');
+                    }
+                });
                 card.querySelector('.orion-hof-upvote-btn')?.addEventListener('click', (e) => {
                     e.stopPropagation();
-                    toggleQuoteHallOfFameUpvote(chatId, item.id);
+                    toggleQuoteHallOfFameUpvote(chatId, item.id, item);
                 });
                 card.querySelector('.orion-hof-jump-btn')?.addEventListener('click', async () => {
                     if (window.innerWidth <= 900) window.closeChatMediaDrawer();
@@ -2541,14 +2597,48 @@ window.addEventListener('click', (e) => {
             if (nonce !== mediaDrawerState.fetchNonce || !mediaDrawerState.isOpen || orionState.currentChatId !== chatId) return;
             const extracted = extractChatGalleryItems(items);
             const hofObj = hofSnap?.val() || {};
-            const quotesList = Object.entries(hofObj)
-                .filter(([, v]) => v && typeof v === 'object' && v.quoteText)
-                .map(([id, v]) => ({
+            const quotesMap = new Map();
+
+            // 1. Seed with existing Hall of Fame records
+            Object.entries(hofObj).forEach(([id, v]) => {
+                if (!v || typeof v !== 'object' || (!v.quoteText && !v.imageUrl)) return;
+                quotesMap.set(id, {
                     ...v,
                     id,
                     messageKey: v.messageKey || id,
-                    upvoteCount: Number(v.upvoteCount ?? (v.upvotes ? Object.keys(v.upvotes).length : 0))
-                }));
+                    upvoteCount: Number(v.upvoteCount ?? (v.upvotes ? Object.keys(v.upvotes).length : 0)),
+                    isHofIndexed: true
+                });
+            });
+
+            // 2. Merge historical /quote messages from chat history (deduplicated by messageKey)
+            for (const { id, data } of items) {
+                if (!id || !data) continue;
+                const isHistoricalQuote = Boolean(
+                    data.quoteText ||
+                    data.type === 'quote' ||
+                    (typeof data.text === 'string' && (() => {
+                        const p = parseQuoteCommand(data.text);
+                        return Boolean(p && !p.invalidEmpty && p.text);
+                    })())
+                );
+                if (!isHistoricalQuote) continue;
+                if (quotesMap.has(id)) {
+                    const existing = quotesMap.get(id);
+                    if (!existing.imageUrl && data.imageUrl) existing.imageUrl = String(data.imageUrl);
+                    continue;
+                }
+                const rec = buildHofQuoteRecord(chatId, id, data);
+                if (rec) {
+                    quotesMap.set(id, {
+                        ...rec,
+                        id,
+                        isHofIndexed: false
+                    });
+                }
+            }
+
+            const quotesList = Array.from(quotesMap.values());
             mediaDrawerState.collected = { ...extracted, quotes: quotesList };
             mediaDrawerState.loading = false;
             renderMediaDrawerContent();
