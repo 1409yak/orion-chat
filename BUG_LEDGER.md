@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Codebase Modularization & CSS Consolidation (v2.0.36):* Split monolithic `OrionWeb/app.js` into focused domain modules under `OrionWeb/js/` (`config`, `themes-effects`, `uploads`, `commands`, `chat-tools`, `moderation`) and merged `style.css` + `beta-redesign.css` into a single deduplicated `OrionWeb/style.css` with zero visual or behavioral regressions.
+
 - *Backend Security Hardening — Worker Firebase Auth, Server-Side Upload Caps & Bug-Report Rate Limiting (v2.0.35):* Added Web Crypto Firebase ID token verification and RTDB tier lookup to the Cloudflare Worker, enforced Admin (200 MB) / Premium (100 MB) / Basic (25 MB) upload limits server-side, and moved `#bug-reports` forwarding through `/api/bug-report` with server-side 60-second per-UID rate limiting.
 
 - *In-Chat Search, Shared Media & Files Gallery & Offline Send-Retry Queue (v2.0.34):* Added pagination-aware in-chat message search (`Ctrl+F` / header button) with sender filtering and jump-to-highlight. Added a per-chat Shared Media, Files & Links drawer with lazy-loaded media grid and direct file access. Added a `localStorage`-backed offline send-retry queue tied to Firebase `.info/connected` with automatic flush and manual retry/cancel controls.

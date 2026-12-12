@@ -1,0 +1,5234 @@
+/* OrionWeb/js/commands.js — Special Commands, /quote, [countdown], Polls & Games Engine */
+
+import { orionState, Orion, getChatMessagesBasePath, db, activeLobbyCardUnsubs, showNotification, auth, openAnimatedModal, closeAnimatedModal, formatMoney, escapeHTML, currentChatMemberNames, currentChatMemberPics, formatOrionUserHandle, getDisplayName, sanitizeMojibakeEmoji, getStickerDisplayName, stickerMetadataCache, BUG_REPORTS_CHANNEL_ID, isSystemChannelId, ref, onValue, runTransaction, update, get, onDisconnect, push, remove, set, serverTimestamp, onChildAdded, increment } from './config.js';
+
+import { triggerCameraCapture } from './uploads.js';
+
+// Late-bound cross-module callbacks registered on Orion.fn
+const patchMessageElementInPlace = (...args) => Orion.fn.patchMessageElementInPlace?.(...args);
+const attachTouchQuickActionsToggle = (...args) => Orion.fn.attachTouchQuickActionsToggle?.(...args);
+const assembleMessageWrapper = (...args) => Orion.fn.assembleMessageWrapper?.(...args);
+const openStickerPackPreview = (...args) => Orion.fn.openStickerPackPreview?.(...args);
+const syncReactionsContainerInPlace = (...args) => Orion.fn.syncReactionsContainerInPlace?.(...args);
+const autoResizeMessageInput = (...args) => Orion.fn.autoResizeMessageInput?.(...args);
+const updateInputButtons = (...args) => Orion.fn.updateInputButtons?.(...args);
+const syncComposerTypingMode = (...args) => Orion.fn.syncComposerTypingMode?.(...args);
+const sendMessage = (...args) => Orion.fn.sendMessage?.(...args);
+
+window.patchPollElementInPlace = function(msgId, msgData) {
+    if (!msgId || !msgData) return;
+    const cont = document.getElementById('messages-container');
+    const wrap = cont?.querySelector(`[data-msg-id="${msgId}"]`);
+    if (!wrap) return;
+    const pollObj = msgData.poll || (msgData.options ? msgData : null);
+    if (!pollObj) return;
+    const bubble = wrap.querySelector('.poll-bubble');
+    if (bubble) {
+        bubble._replyData = {
+            messageId: msgId,
+            text: pollObj.question ? `[Poll: ${pollObj.question}]` : '[Poll]',
+            senderName: msgData.sender_name || bubble.dataset.senderName || 'User'
+        };
+        const card = bubble.querySelector('.orion-poll-card');
+        if (card) {
+            patchPollCardInPlace(card, msgId, pollObj);
+        } else {
+            bubble.replaceChildren(createPollCardElement(msgId, pollObj));
+        }
+    } else if (typeof patchMessageElementInPlace === 'function') {
+        patchMessageElementInPlace(wrap, msgId, msgData);
+    }
+};
+
+window.watchPollLive = function(chatId, msgId) {
+    if (!chatId || !msgId) return;
+    if (!window._watchedPolls) window._watchedPolls = new Set();
+    const watchKey = `${chatId}:${msgId}`;
+    if (window._watchedPolls.has(watchKey)) return;
+    window._watchedPolls.add(watchKey);
+
+    const msgBasePath = getChatMessagesBasePath(chatId);
+    if (!msgBasePath) return;
+    const pollRef = ref(db, `${msgBasePath}/${msgId}`);
+    const unsub = onValue(pollRef, (snap) => {
+        if (chatId !== orionState.currentChatId) return;
+        const cont = document.getElementById('messages-container');
+        if (!snap.exists()) {
+            const el = cont?.querySelector(`[data-msg-id="${msgId}"]`);
+            if (el) {
+                let nextEl = el.nextElementSibling;
+                while (nextEl && (!nextEl.dataset || !nextEl.dataset.msgId)) {
+                    nextEl = nextEl.nextElementSibling;
+                }
+                el.remove();
+                if (nextEl && typeof window.updateMessageGrouping === 'function') window.updateMessageGrouping(nextEl);
+                if (cont && typeof window.syncDateDividers === 'function') window.syncDateDividers(cont);
+            }
+            window.chatMessageCache.get(chatId)?.messages?.delete(msgId);
+            return;
+        }
+        const updatedData = snap.val();
+        const cacheEntry = window.chatMessageCache.get(chatId);
+        if (cacheEntry?.messages) {
+            cacheEntry.messages.set(msgId, updatedData);
+        }
+        window.patchPollElementInPlace(msgId, updatedData);
+    });
+
+    window.registerChatCleanup(() => {
+        unsub();
+        window._watchedPolls.delete(watchKey);
+    });
+};
+
+if (orionState.activeGameId === undefined) orionState.activeGameId = null;
+
+if (orionState.activeGameChatId === undefined) orionState.activeGameChatId = null;
+
+if (orionState.activeLobbyPlayerRef === undefined) orionState.activeLobbyPlayerRef = null;
+
+if (orionState.gameStartedLocally === undefined) orionState.gameStartedLocally = false;
+
+let canSkipPrize = false;
+
+let prizeTimeout = null;
+
+let flagsRoundTimerId = null;
+
+let flagsNextRoundTimeoutId = null;
+
+let flagsStealSkipDelayTimeoutId = null;
+
+let flagsIsRoundLocked = false;
+
+let flagsIsChestLocked = false;
+
+let flagsCurrentRoundId = 0;
+
+let flagsLastRenderedFinishedGameId = null;
+
+let flagsTimeoutFinishSubmitted = false;
+
+let availableFlags = [];
+
+if (orionState.lobbyGameUnsub === undefined) orionState.lobbyGameUnsub = null;
+
+let wordleGameUnsub = null;
+
+let flagsGameUnsub = null;
+
+let doodleUnsubs = [];
+
+let currentDoodleTurn = -1;
+
+let isSubmittingDoodleGuess = false;
+
+let isAdvancingDoodleTurn = false;
+
+let activeDoodleTimerInt = null;
+
+let activeDoodleChoiceTimerInt = null;
+
+let activeDoodleRevealTimeout = null;
+
+let lastNotifiedDoodleAdvanceAt = 0;
+
+let podiumCloseTimeout = null;
+
+function clearDoodleTimers() {
+    if (activeDoodleTimerInt) {
+        clearInterval(activeDoodleTimerInt);
+        activeDoodleTimerInt = null;
+    }
+    if (activeDoodleChoiceTimerInt) {
+        clearInterval(activeDoodleChoiceTimerInt);
+        activeDoodleChoiceTimerInt = null;
+    }
+    if (activeDoodleRevealTimeout) {
+        clearTimeout(activeDoodleRevealTimeout);
+        activeDoodleRevealTimeout = null;
+    }
+}
+
+export function cleanupLobbyCardListeners() {
+    activeLobbyCardUnsubs.forEach(unsub => {
+        if (typeof unsub === 'function') unsub();
+    });
+    activeLobbyCardUnsubs.clear();
+}
+
+export function normalizeGameTypeKey(rawType) {
+    const t = String(rawType || '').toLowerCase().trim();
+    if (t === 'wordle' || t === 'word rush') return 'wordle';
+    if (t === 'doodle' || t === 'doodle dash') return 'doodle';
+    if (t === 'spy' || t.includes('spy')) return 'spy';
+    return 'flags';
+}
+
+export function getGameDisplayTitle(rawType) {
+    const key = normalizeGameTypeKey(rawType);
+    if (key === 'wordle') return 'Word Rush';
+    if (key === 'doodle') return 'Doodle Dash';
+    if (key === 'spy') return 'Spy';
+    return 'World Flags';
+}
+
+function getPlayerDisplayName(playerEntry) {
+    if (!playerEntry) return 'Player';
+    if (typeof playerEntry === 'string') return playerEntry;
+    return playerEntry.name || 'Player';
+}
+
+function cleanupDoodleListeners() {
+    clearDoodleTimers();
+    doodleUnsubs.forEach(u => {
+        if (typeof u === 'function') u();
+    });
+    doodleUnsubs = [];
+    const cvs = document.getElementById('doodle-canvas');
+    if (cvs) {
+        cvs.onpointerdown = null;
+        cvs.onpointermove = null;
+        cvs.onpointerup = null;
+        cvs.onpointercancel = null;
+    }
+}
+
+let podiumLiveUnsub = null;
+
+export function cleanupPodiumLiveListener() {
+    if (podiumLiveUnsub) {
+        podiumLiveUnsub();
+        podiumLiveUnsub = null;
+    }
+}
+
+export function isGameInProgressStatus(status) {
+    return ['playing', 'active', 'choosing', 'reveal', 'clues', 'voting', 'spy_guess'].includes(status);
+}
+
+function buildLockedPlayersSnapshot(playersObj = {}) {
+    const snapshot = {};
+    Object.entries(playersObj || {}).forEach(([uid, p]) => {
+        if (!p || typeof p !== 'object') return;
+        const uname = getPlayerDisplayName(p);
+        snapshot[uid] = {
+            uid,
+            username: uname,
+            name: uname,
+            avatar: p.avatar || '',
+            nameplate: p.nameplate || null,
+            joinedAt: p.joinedAt || Date.now(),
+            leftLobby: false,
+            active: true
+        };
+    });
+    return snapshot;
+}
+
+function getMergedGameRoster(gameData) {
+    if (!gameData || typeof gameData !== 'object') return [];
+    const locked = gameData.lockedPlayers || {};
+    const players = gameData.players || {};
+    const results = gameData.results || {};
+    const scores = gameData.scores || {};
+    const uidSet = new Set([
+        ...Object.keys(locked),
+        ...Object.keys(results),
+        ...Object.keys(players)
+    ]);
+    return Array.from(uidSet).map(uid => {
+        const l = (locked[uid] && typeof locked[uid] === 'object') ? locked[uid] : {};
+        const p = (players[uid] && typeof players[uid] === 'object') ? players[uid] : {};
+        const r = (results[uid] && typeof results[uid] === 'object') ? results[uid] : {};
+        const goldVal = r.gold ?? p.gold ?? scores[uid] ?? l.gold ?? 0;
+        const scoreVal = r.score ?? p.score ?? scores[uid] ?? l.score ?? 0;
+        const attemptsVal = r.attempts ?? p.attempts ?? r.guesses ?? p.guesses ?? 0;
+        const wonVal = Boolean(r.won ?? p.won ?? r.solved ?? p.solved);
+        const finishedAtVal = r.finishedAt ?? p.finishedAt ?? null;
+        const finishedVal = Boolean(r.finished ?? p.finished ?? finishedAtVal);
+        const leftLobbyVal = Boolean(p.leftLobby ?? l.leftLobby ?? r.leftLobby);
+        return {
+            uid,
+            name: l.username || l.name || p.username || p.name || r.username || r.name || 'Player',
+            avatar: l.avatar || p.avatar || r.avatar || '',
+            nameplate: l.nameplate || p.nameplate || r.nameplate || null,
+            joinedAt: l.joinedAt || p.joinedAt || 0,
+            gold: Number(goldVal || 0),
+            score: Number(scoreVal || 0),
+            attempts: Number(attemptsVal || 0),
+            guesses: Number(attemptsVal || 0),
+            won: wonVal,
+            solved: wonVal,
+            finished: finishedVal,
+            finishedAt: finishedAtVal,
+            leftLobby: leftLobbyVal,
+            active: !leftLobbyVal
+        };
+    });
+}
+
+function rankWordRushRoster(roster) {
+    return [...roster].sort((a, b) => {
+        if (a.won !== b.won) return a.won ? -1 : 1;
+        if (a.won && b.won) {
+            if (a.attempts !== b.attempts) return a.attempts - b.attempts;
+            return (a.finishedAt || Infinity) - (b.finishedAt || Infinity);
+        }
+        if (a.finished !== b.finished) return a.finished ? -1 : 1;
+        if (a.finished && b.finished) {
+            return (a.finishedAt || Infinity) - (b.finishedAt || Infinity);
+        }
+        if (a.leftLobby !== b.leftLobby) return a.leftLobby ? 1 : -1;
+        return (a.joinedAt || 0) - (b.joinedAt || 0);
+    });
+}
+
+async function checkAndFinalizeWordleIfComplete(chatId, gameId, gameData) {
+    if (!chatId || !gameId || !gameData) return false;
+    if (gameData.status === 'finished') return true;
+    const roster = getMergedGameRoster(gameData);
+    const timerExpired = Boolean(gameData.endTime && window.getServerTime() >= gameData.endTime);
+    const allResolved = roster.length > 0 && roster.every(p => p.finished || p.leftLobby);
+    if (!allResolved && !timerExpired) return false;
+
+    const gameRef = ref(db, `games/${chatId}/${gameId}`);
+    try {
+        await runTransaction(gameRef, (current) => {
+            if (!current || current.status === 'finished') return current;
+            current.status = 'finished';
+            current.finishedAt = window.getServerTime();
+            return current;
+        });
+        if (gameData.inviteMsgId) {
+            update(ref(db, `messages/${chatId}/${gameData.inviteMsgId}`), { expired: true }).catch(() => {});
+        }
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
+async function startGame(gameId, chatId = orionState.activeGameChatId || orionState.currentChatId) {
+    if (!chatId || !gameId) {
+        console.error('[Game] startGame called without chatId or gameId:', { chatId, gameId });
+        return;
+    }
+
+    try {
+        const targetGameRef = ref(db, `games/${chatId}/${gameId}`);
+        const freshGameSnap = await get(targetGameRef);
+        const gData = freshGameSnap.val();
+        if (!gData) {
+            console.error('[Game] startGame failed: game node not found at', `games/${chatId}/${gameId}`);
+            showNotification("Game lobby no longer exists.", "error");
+            return;
+        }
+
+        const freshPlayersList = Object.keys(gData.players || {});
+        const lobbyType = normalizeGameTypeKey(gData.type || gData.gameType);
+        if (lobbyType === 'spy') {
+            if (freshPlayersList.length < 3) {
+                return showNotification("Need at least 3 players to start Spy!", "error");
+            }
+            await window.startSpyGame(chatId, gameId);
+            return;
+        }
+        if (freshPlayersList.length < 2) {
+            return showNotification("Waiting for at least one more player to join!", "error");
+        }
+
+        const now = window.getServerTime();
+        const lockedPlayers = buildLockedPlayersSnapshot(gData.players || {});
+
+        if (lobbyType === 'doodle') {
+            let rounds = 3;
+            const activeRoundBtn = document.querySelector('.round-btn.active');
+            if (activeRoundBtn) rounds = parseInt(activeRoundBtn.getAttribute('data-val'), 10) || 3;
+
+            const firstDrawerUid = freshPlayersList[0];
+            const options = [];
+            while (options.length < 3) {
+                const word = DOODLE_WORDS[Math.floor(Math.random() * DOODLE_WORDS.length)];
+                if (!options.includes(word)) options.push(word);
+            }
+
+            const durationMs = 60000;
+            lastNotifiedDoodleAdvanceAt = 0;
+            await update(targetGameRef, {
+                status: 'choosing',
+                type: 'doodle',
+                gameType: 'Doodle Dash',
+                rosterLocked: true,
+                lockedPlayers,
+                startTime: now,
+                startedAt: now,
+                endTime: now + durationMs,
+                turnOrder: freshPlayersList,
+                currentTurnIndex: 0,
+                currentRound: 1,
+                maxRounds: rounds,
+                drawer: firstDrawerUid,
+                drawerUid: firstDrawerUid,
+                wordOptions: options,
+                guessedPlayers: null,
+                turnLocks: null,
+                lastAdvanceReason: null,
+                lastAdvanceAt: null,
+                turnExpiresAt: now + 10000 // 10 seconds to choose
+            });
+        } else if (lobbyType === 'wordle') {
+            const targetWord = WORD_RUSH_WORDS[Math.floor(Math.random() * WORD_RUSH_WORDS.length)];
+            const durationMs = 5 * 60000;
+            await update(targetGameRef, {
+                status: 'playing',
+                type: 'wordle',
+                gameType: 'Word Rush',
+                rosterLocked: true,
+                lockedPlayers,
+                targetWord: targetWord,
+                startTime: now,
+                startedAt: now,
+                endTime: now + durationMs
+            });
+        } else {
+            const slider = document.getElementById('game-duration-slider');
+            const duration = (slider ? parseInt(slider.value, 10) : 5) || 5;
+            const durationMs = duration * 60000;
+            await update(targetGameRef, {
+                status: 'playing',
+                type: 'flags',
+                gameType: 'World Flags',
+                rosterLocked: true,
+                lockedPlayers,
+                duration: duration,
+                startTime: now,
+                startedAt: now,
+                endTime: now + durationMs
+            });
+        }
+    } catch (err) {
+        console.error('[Game] startGame error:', err);
+        showNotification('Could not start game: ' + (err.code || err.message || 'Unknown error'), 'error');
+    }
+}
+
+window.startGame = startGame;
+
+export async function setupGameLobby(gameType = 'flags', existingGameId = null) {
+    if (!orionState.currentChatId) {
+        showNotification("Please select a chat to play games.", "info");
+        return;
+    }
+    if (!auth.currentUser) {
+        showNotification("Please sign in to play games.", "error");
+        return;
+    }
+
+    if (podiumCloseTimeout) {
+        clearTimeout(podiumCloseTimeout);
+        podiumCloseTimeout = null;
+    }
+    cleanupPodiumLiveListener();
+    if (orionState.lobbyGameUnsub) {
+        orionState.lobbyGameUnsub();
+        orionState.lobbyGameUnsub = null;
+    }
+    if (wordleGameUnsub) {
+        wordleGameUnsub();
+        wordleGameUnsub = null;
+    }
+    if (flagsGameUnsub) {
+        flagsGameUnsub();
+        flagsGameUnsub = null;
+    }
+    if (typeof clearFlagsGameTimers === 'function') clearFlagsGameTimers();
+    flagsIsRoundLocked = false;
+    flagsIsChestLocked = false;
+    flagsCurrentRoundId++;
+    flagsLastRenderedFinishedGameId = null;
+    flagsTimeoutFinishSubmitted = false;
+    if (orionState.activeLobbyPlayerRef) {
+        try { await onDisconnect(orionState.activeLobbyPlayerRef).cancel(); } catch (_) {}
+        orionState.activeLobbyPlayerRef = null;
+    }
+    cleanupDoodleListeners();
+    if (typeof window.closeSpyGame === 'function') window.closeSpyGame(false);
+    currentDoodleTurn = -1;
+    currentDoodleRound = -1;
+    currentDoodleStatus = null;
+    isSubmittingDoodleGuess = false;
+    isAdvancingDoodleTurn = false;
+    orionState.gameStartedLocally = false;
+
+    try {
+        const chatId = orionState.currentChatId;
+        const myUid = auth.currentUser.uid;
+        const myName = document.getElementById('current-user-name')?.innerText || auth.currentUser.displayName || 'Player';
+        const isCreator = !existingGameId;
+
+        let gameId = existingGameId;
+        let gameRef;
+        let gameData = null;
+
+        if (isCreator) {
+            gameRef = push(ref(db, `games/${chatId}`));
+            gameId = gameRef.key;
+        } else {
+            gameRef = ref(db, `games/${chatId}/${gameId}`);
+            const gameSnap = await get(gameRef);
+            if (!gameSnap.exists()) {
+                showNotification("This game lobby has closed or expired.", "info");
+                return;
+            }
+            gameData = gameSnap.val();
+
+            // Handle 5-minute empty lobby closure
+            if (gameData && gameData.emptySince && (Date.now() - gameData.emptySince > 5 * 60 * 1000)) {
+                if (gameData.inviteMsgId) {
+                    await update(ref(db, `messages/${chatId}/${gameData.inviteMsgId}`), { expired: true });
+                }
+                await remove(gameRef);
+                showNotification("This game lobby expired due to inactivity.", "info");
+                return;
+            }
+
+            if (gameData && gameData.status === 'finished') {
+                openMatchPodiumView(gameId, chatId, gameData);
+                return;
+            }
+
+            if (gameData && (gameData.rosterLocked || gameData.status !== 'lobby')) {
+                const lockedMap = gameData.lockedPlayers || gameData.players || {};
+                const myLocked = lockedMap[myUid];
+                const myPlayer = gameData.players?.[myUid];
+                const myResult = gameData.results?.[myUid];
+                const isInLocked = Boolean(myLocked || myPlayer || myResult);
+
+                if (!isInLocked) {
+                    showNotification("This game has already started and the roster is locked.", "error");
+                    return;
+                }
+
+                const hasFinished = Boolean(myResult?.finished || myPlayer?.finished || myPlayer?.finishedAt || myLocked?.finished);
+                if (hasFinished) {
+                    openMatchPodiumView(gameId, chatId, gameData);
+                    return;
+                }
+
+                if (myPlayer?.leftLobby || myLocked?.leftLobby) {
+                    showNotification("You already left this match.", "info");
+                    return;
+                }
+
+                showNotification("This game is already in progress!", "error");
+                return;
+            }
+        }
+
+        orionState.activeGameId = gameId;
+        orionState.activeGameChatId = chatId;
+
+        const effectiveType = normalizeGameTypeKey((!isCreator && gameData) ? (gameData.type || gameData.gameType) : gameType);
+        const displayGameType = getGameDisplayTitle(effectiveType);
+
+        const lobbyTitle = document.getElementById('game-lobby-title');
+        if (lobbyTitle) {
+            lobbyTitle.innerText = `Game Settings: ${displayGameType}`;
+        }
+        const initialDoodleSettings = document.getElementById('doodle-settings');
+        if (initialDoodleSettings) {
+            initialDoodleSettings.style.display = effectiveType === 'doodle' ? 'flex' : 'none';
+        }
+        const initialDurationGroup = document.getElementById('game-duration-slider')?.closest('.field-group');
+        if (initialDurationGroup) {
+            initialDurationGroup.style.display = (isCreator && effectiveType === 'flags') ? 'block' : 'none';
+        }
+
+        const fgm = document.getElementById('flag-game-lobby-modal');
+        if (fgm) openAnimatedModal(fgm);
+
+        // If creator, setup initial game state under games/${chatId}/${gameId} and send invite message
+        const myAvatar = window.currentUserData?.profilePic || '';
+        const myNameplate = window.currentUserData?.nameplate || null;
+        if (isCreator) {
+            await set(gameRef, {
+                gameId: gameId,
+                gameType: displayGameType,
+                type: effectiveType,
+                host: myUid,
+                hostId: myUid,
+                creator: myUid,
+                status: 'lobby',
+                rosterLocked: false,
+                players: {
+                    [myUid]: {
+                        uid: myUid,
+                        username: myName,
+                        name: myName,
+                        avatar: myAvatar,
+                        nameplate: myNameplate,
+                        gold: 0,
+                        score: 0,
+                        joinedAt: serverTimestamp(),
+                        leftLobby: false,
+                        active: true
+                    }
+                },
+                createdAt: Date.now()
+            });
+
+            // Send invite message containing gameId and gameType
+            const msgRef = push(ref(db, `messages/${chatId}`));
+            await update(msgRef, {
+                sender: myUid,
+                sender_id: myUid,
+                sender_name: myName,
+                text: `\u{1F3AE} Created a ${displayGameType} lobby!`,
+                isGameInvite: true,
+                gameInvite: true,
+                gameId: gameId,
+                gameType: displayGameType,
+                type: effectiveType,
+                timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now(),
+                createdAt: serverTimestamp(),
+                sender_badge: (orionState.isCurrentUserPremium && orionState.currentMyBadge) ? orionState.currentMyBadge : null
+            });
+
+            await update(gameRef, { inviteMsgId: msgRef.key });
+
+            await update(ref(db, `chats/${chatId}`), {
+                last_message: `\u{1F3AE} ${myName} started a game!`,
+                timestamp: serverTimestamp()
+            });
+        }
+
+        // Join the lobby
+        const playerRef = ref(db, `games/${chatId}/${gameId}/players/${myUid}`);
+        orionState.activeLobbyPlayerRef = playerRef;
+        await update(playerRef, {
+            uid: myUid,
+            username: myName,
+            name: myName,
+            avatar: myAvatar,
+            nameplate: myNameplate,
+            gold: 0,
+            score: 0,
+            joinedAt: serverTimestamp(),
+            leftLobby: false,
+            active: true
+        });
+        await update(gameRef, { emptySince: null });
+        onDisconnect(playerRef).remove();
+
+        orionState.lobbyGameUnsub = onValue(gameRef, async (snap) => {
+            const data = snap.val();
+            if (!data) {
+                closeAnimatedModal(document.getElementById('flag-game-lobby-modal'));
+                if (orionState.lobbyGameUnsub) {
+                    orionState.lobbyGameUnsub();
+                    orionState.lobbyGameUnsub = null;
+                }
+                return;
+            }
+
+            if ((data.status === 'playing' || data.status === 'active' || data.status === 'choosing' || data.status === 'reveal' || data.status === 'clues' || data.status === 'voting' || data.status === 'spy_guess') && !orionState.gameStartedLocally) {
+                orionState.gameStartedLocally = true;
+                orionState.activeGameId = gameId;
+                orionState.activeGameChatId = chatId;
+                if (orionState.lobbyGameUnsub) {
+                    orionState.lobbyGameUnsub();
+                    orionState.lobbyGameUnsub = null;
+                }
+                try { await onDisconnect(playerRef).cancel(); } catch (_) {}
+                if (orionState.activeLobbyPlayerRef === playerRef) orionState.activeLobbyPlayerRef = null;
+                const resolvedType = normalizeGameTypeKey(data.type || data.gameType || effectiveType);
+                if (resolvedType === 'wordle') {
+                    closeAnimatedModal(document.getElementById('flag-game-lobby-modal'));
+                    startWordleGame(data, gameId, chatId);
+                } else if (resolvedType === 'doodle' && data.status !== 'finished') {
+                    closeAnimatedModal(document.getElementById('flag-game-lobby-modal'));
+                    startDoodleGame(data, gameId, chatId);
+                } else if (resolvedType === 'spy' && data.status !== 'finished') {
+                    closeAnimatedModal(document.getElementById('flag-game-lobby-modal'));
+                    window.openSpyGame(gameId, chatId);
+                } else {
+                    startLocalGameUI(data, gameId, chatId);
+                }
+                return;
+            }
+
+            if (data.status === 'finished') {
+                closeAnimatedModal(document.getElementById('flag-game-lobby-modal'));
+                if (orionState.lobbyGameUnsub) {
+                    orionState.lobbyGameUnsub();
+                    orionState.lobbyGameUnsub = null;
+                }
+                return;
+            }
+
+            const lobbyType = normalizeGameTypeKey(data.type || data.gameType || effectiveType);
+            if (lobbyTitle) {
+                lobbyTitle.innerText = `Game Settings: ${getGameDisplayTitle(lobbyType)}`;
+            }
+
+            const players = data.players || {};
+            const playerUids = Object.keys(players);
+            const currentHostUid = data.hostId || data.host;
+
+            // Host Transfer Logic: If host is missing, oldest player claims host
+            if (playerUids.length > 0 && (!currentHostUid || !players[currentHostUid])) {
+                let oldestUid = playerUids[0];
+                let oldestTime = players[oldestUid]?.joinedAt || Date.now();
+                for (const uid of playerUids) {
+                    const pTime = players[uid]?.joinedAt || Date.now();
+                    if (pTime < oldestTime) {
+                        oldestUid = uid;
+                        oldestTime = pTime;
+                    }
+                }
+                if (oldestUid === myUid) {
+                    update(gameRef, { host: myUid, hostId: myUid });
+                }
+            }
+
+            const list = document.getElementById('lobby-players-list');
+            if (list) {
+                list.innerHTML = '';
+                playerUids.forEach(uid => {
+                    const div = document.createElement('div');
+                    div.className = 'selection-item';
+                    const isHost = uid === currentHostUid;
+                    div.innerText = `\u{1F3AE} ${getPlayerDisplayName(players[uid])} ${isHost ? '\u{1F451}' : ''}`;
+                    list.appendChild(div);
+                });
+            }
+
+            const startBtn = document.getElementById('start-game-btn');
+            if (startBtn) {
+                const isHost = myUid === currentHostUid;
+                const durationGroup = document.getElementById('game-duration-slider')?.closest('.field-group');
+                if (durationGroup) durationGroup.style.display = (isHost && lobbyType === 'flags') ? 'block' : 'none';
+                const doodleSettings = document.getElementById('doodle-settings');
+                if (doodleSettings) doodleSettings.style.display = (isHost && lobbyType === 'doodle') ? 'flex' : 'none';
+
+                startBtn.style.display = isHost ? 'block' : 'none';
+                startBtn.disabled = lobbyType === 'spy' ? playerUids.length < 3 : (!orionState.currentChatData?.isGroup && playerUids.length < 2);
+                startBtn.onclick = () => startGame(gameId, chatId);
+            }
+        });
+    } catch (err) {
+        console.error('[Game] Lobby initialization failed:', err);
+        showNotification('Could not open game lobby: ' + (err.code || err.message), 'error');
+        const modal = document.getElementById('flag-game-lobby-modal');
+        if (modal) closeAnimatedModal(modal);
+    }
+}
+
+function initFlagGame() {
+    const pm = document.getElementById('plus-menu');
+    if (pm) {
+        pm.classList.add('hidden');
+        pm.style.display = 'none';
+    }
+    setupGameLobby();
+}
+
+window.initFlagGame = initFlagGame;
+
+let activeFlagGameStatus = null;
+
+window.confirmCloseActiveGame = function(isActiveGame, onConfirmClose) {
+    if (typeof onConfirmClose !== 'function') return;
+    if (!isActiveGame) {
+        onConfirmClose();
+        return;
+    }
+
+    const modal = document.getElementById('game-leave-confirm-modal');
+    const stayBtn = document.getElementById('game-leave-stay-btn');
+    const leaveBtn = document.getElementById('game-leave-confirm-btn');
+    if (!modal || !stayBtn || !leaveBtn) {
+        onConfirmClose();
+        return;
+    }
+
+    const closePrompt = () => {
+        if (typeof closeAnimatedModal === 'function') {
+            closeAnimatedModal(modal);
+        } else {
+            modal.style.display = 'none';
+        }
+    };
+
+    stayBtn.onclick = () => closePrompt();
+    leaveBtn.onclick = () => {
+        closePrompt();
+        onConfirmClose();
+    };
+
+    if (typeof openAnimatedModal === 'function') {
+        openAnimatedModal(modal);
+    } else {
+        modal.style.display = 'flex';
+    }
+};
+
+function clearFlagsGameTimers() {
+    if (window.flagsGameInterval) {
+        clearInterval(window.flagsGameInterval);
+        window.flagsGameInterval = null;
+    }
+    if (gameTimerInterval) {
+        clearInterval(gameTimerInterval);
+        gameTimerInterval = null;
+    }
+    if (flagsRoundTimerId) {
+        clearInterval(flagsRoundTimerId);
+        flagsRoundTimerId = null;
+    }
+    if (flagsNextRoundTimeoutId) {
+        clearTimeout(flagsNextRoundTimeoutId);
+        flagsNextRoundTimeoutId = null;
+    }
+    if (prizeTimeout) {
+        clearTimeout(prizeTimeout);
+        prizeTimeout = null;
+    }
+    if (flagsStealSkipDelayTimeoutId) {
+        clearTimeout(flagsStealSkipDelayTimeoutId);
+        flagsStealSkipDelayTimeoutId = null;
+    }
+    canSkipPrize = false;
+    flagsIsChestLocked = false;
+    const wrongOverlay = document.getElementById('wrong-notification');
+    if (wrongOverlay) wrongOverlay.style.display = 'none';
+}
+
+function shuffleFlagsArray(items) {
+    const arr = Array.isArray(items) ? [...items] : [];
+    for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+}
+
+function getValidatedCountriesList() {
+    return COUNTRIES_LIST.filter(item => item && typeof item.n === 'string' && item.n.trim() && typeof item.c === 'string' && /^[a-z]{2}$/i.test(item.c.trim()));
+}
+
+function refillFlagDeck(lastCountryCode = null) {
+    const valid = getValidatedCountriesList();
+    const shuffled = shuffleFlagsArray(valid);
+    if (lastCountryCode && shuffled.length > 1) {
+        const topCode = shuffled[shuffled.length - 1]?.c?.toLowerCase();
+        if (topCode === String(lastCountryCode).toLowerCase()) {
+            const swapIdx = Math.floor(Math.random() * (shuffled.length - 1));
+            [shuffled[shuffled.length - 1], shuffled[swapIdx]] = [shuffled[swapIdx], shuffled[shuffled.length - 1]];
+        }
+    }
+    availableFlags = shuffled;
+}
+
+function performCloseFlagsGame() {
+    const ui = document.getElementById('flags-game-ui'); // Match your exact ID
+    if (ui) ui.style.display = 'none';
+    clearFlagsGameTimers();
+    if (flagsGameUnsub) {
+        flagsGameUnsub();
+        flagsGameUnsub = null;
+    }
+    if (typeof clearFlagsGameTimers === 'function') clearFlagsGameTimers();
+    flagsIsRoundLocked = false;
+    flagsIsChestLocked = false;
+    flagsCurrentRoundId++;
+    flagsLastRenderedFinishedGameId = null;
+    flagsTimeoutFinishSubmitted = false;
+    flagsCurrentRoundId++;
+    flagsIsRoundLocked = false;
+    flagsIsChestLocked = false;
+    flagsLastRenderedFinishedGameId = null;
+    flagsTimeoutFinishSubmitted = false;
+    currentFlagTarget = null;
+    availableFlags = [];
+    orionState.gameStartedLocally = false;
+    activeFlagGameStatus = null;
+    const screen = document.getElementById('flag-game-screen');
+    if (screen) {
+        closeAnimatedModal(screen);
+        screen.style.display = 'none';
+    }
+    // Clear the end screen if it's visible
+    const endScreen = document.getElementById('flags-end-screen');
+    if (endScreen) {
+        endScreen.style.display = 'none';
+        endScreen.innerHTML = '';
+    }
+}
+
+window.closeFlagsGame = function(force = false) {
+    const podiumVisible = document.getElementById('podium-area')?.style.display === 'flex';
+    const isActive = !force && Boolean(
+        orionState.gameStartedLocally &&
+        orionState.activeGameChatId &&
+        orionState.activeGameId &&
+        activeFlagGameStatus !== 'finished' &&
+        !podiumVisible
+    );
+    window.confirmCloseActiveGame(isActive, async () => {
+        const chatId = orionState.activeGameChatId;
+        const gameId = orionState.activeGameId;
+        cleanupPodiumLiveListener();
+        performCloseFlagsGame();
+        if (isActive && chatId && gameId && auth.currentUser) {
+            const myUid = auth.currentUser.uid;
+            try {
+                const pRef = ref(db, `games/${chatId}/${gameId}/players/${myUid}`);
+                await onDisconnect(pRef).cancel().catch(() => {});
+                const leaveUpdates = {};
+                leaveUpdates[`games/${chatId}/${gameId}/players/${myUid}/leftLobby`] = true;
+                leaveUpdates[`games/${chatId}/${gameId}/players/${myUid}/active`] = false;
+                leaveUpdates[`games/${chatId}/${gameId}/lockedPlayers/${myUid}/leftLobby`] = true;
+                leaveUpdates[`games/${chatId}/${gameId}/lockedPlayers/${myUid}/active`] = false;
+                await update(ref(db), leaveUpdates);
+                const gSnap = await get(ref(db, `games/${chatId}/${gameId}`));
+                const gVal = gSnap.val();
+                if (gVal && gVal.status !== 'finished') {
+                    const roster = getMergedGameRoster(gVal);
+                    if (roster.length > 0 && roster.every(p => p.leftLobby)) {
+                        await update(ref(db, `games/${chatId}/${gameId}`), { status: 'finished', finishedAt: window.getServerTime() });
+                        if (gVal.inviteMsgId) {
+                            update(ref(db, `messages/${chatId}/${gVal.inviteMsgId}`), { expired: true }).catch(() => {});
+                        }
+                    }
+                }
+            } catch (_) {}
+        }
+    });
+};
+
+function startLocalGameUI(gameData, gameId = orionState.activeGameId, chatId = orionState.activeGameChatId || orionState.currentChatId) {
+    if (!chatId || !gameId) {
+        console.error('[Game] startLocalGameUI missing chatId or gameId:', { chatId, gameId });
+        return;
+    }
+    clearFlagsGameTimers();
+    if (flagsGameUnsub) {
+        flagsGameUnsub();
+        flagsGameUnsub = null;
+    }
+    if (typeof clearFlagsGameTimers === 'function') clearFlagsGameTimers();
+    flagsIsRoundLocked = false;
+    flagsIsChestLocked = false;
+    flagsCurrentRoundId++;
+    flagsLastRenderedFinishedGameId = null;
+    flagsTimeoutFinishSubmitted = false;
+    flagsIsRoundLocked = false;
+    flagsIsChestLocked = false;
+    flagsCurrentRoundId = 0;
+    flagsLastRenderedFinishedGameId = null;
+    flagsTimeoutFinishSubmitted = false;
+    currentFlagTarget = null;
+    orionState.gameStartedLocally = true;
+
+    orionState.activeGameId = gameId;
+    orionState.activeGameChatId = chatId;
+    closeAnimatedModal(document.getElementById('flag-game-lobby-modal'));
+    const flagScreen = document.getElementById('flag-game-screen');
+    if (flagScreen) {
+        if (typeof openAnimatedModal === 'function') {
+            openAnimatedModal(flagScreen);
+        } else {
+            flagScreen.style.display = 'flex';
+        }
+    }
+    
+    // Unlock input pointer events when a game starts
+    const flagsUi = document.getElementById('flags-game-ui');
+    if (flagsUi) {
+        flagsUi.style.display = 'flex';
+        flagsUi.style.pointerEvents = 'auto';
+    }
+    activeFlagGameStatus = gameData?.status || 'playing';
+
+    // Ensure initial visibility is correct
+    const flagsTimer = document.getElementById('flags-timer');
+    if (flagsTimer) flagsTimer.style.display = 'block';
+    const legacyTimer = document.getElementById('game-timer');
+    if (legacyTimer) legacyTimer.style.display = 'none';
+    document.getElementById('question-area').style.display = 'block';
+    document.getElementById('chest-area').style.display = 'none';
+    document.getElementById('podium-area').style.display = 'none';
+    document.getElementById('game-leaderboard').style.display = 'block';
+    const endStatsEl = document.getElementById('flags-end-screen');
+    if (endStatsEl) {
+        endStatsEl.style.display = 'block';
+        endStatsEl.innerHTML = '';
+    }
+    const scoreDisplay = document.getElementById('flags-score-display');
+    if (scoreDisplay) scoreDisplay.innerText = '$0';
+
+    resetChestsContainerUI();
+    refillFlagDeck(); // Fisher-Yates shuffle for session
+    nextFlagRound();
+
+    let activeEndTime = (gameData && gameData.endTime) ? gameData.endTime : (Date.now() + 300000);
+
+    const updateTimerDisplay = async () => {
+        const timeLeft = Math.max(0, Math.floor((activeEndTime - Date.now()) / 1000));
+        const timerEl = document.getElementById('flags-timer');
+        if (timerEl) timerEl.innerText = `${timeLeft}s`;
+
+        if (timeLeft <= 0 && gameData.status !== 'finished' && !flagsTimeoutFinishSubmitted) {
+            flagsTimeoutFinishSubmitted = true;
+            clearInterval(window.flagsGameInterval);
+            window.flagsGameInterval = null;
+            gameTimerInterval = null;
+            flagsRoundTimerId = null;
+            try {
+                await runTransaction(ref(db, `games/${chatId}/${gameId}`), (curr) => {
+                    if (!curr || curr.status === 'finished') return curr;
+                    curr.status = 'finished';
+                    curr.finishedAt = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+                    return curr;
+                });
+            } catch (_) {
+                await update(ref(db, `games/${chatId}/${gameId}`), { status: 'finished' }).catch(() => {});
+            }
+            if (gameData && gameData.inviteMsgId) {
+                update(ref(db, `messages/${chatId}/${gameData.inviteMsgId}`), { expired: true }).catch(() => {});
+            }
+        }
+    };
+    updateTimerDisplay();
+
+    // Strict Timer Interval
+    window.flagsGameInterval = setInterval(updateTimerDisplay, 1000);
+    gameTimerInterval = window.flagsGameInterval;
+    flagsRoundTimerId = window.flagsGameInterval;
+
+    let previousScore = undefined;
+    const gameRef = ref(db, `games/${chatId}/${gameId}`);
+
+    flagsGameUnsub = onValue(gameRef, async (snap) => {
+        const currentData = snap.val();
+        if (!currentData) return;
+
+        // Add a strict status check at the top of your onValue listener
+        if (currentData.status === 'finished') {
+            clearFlagsGameTimers();
+            if (flagsGameUnsub) {
+                const unsub = flagsGameUnsub;
+                flagsGameUnsub = null;
+                unsub();
+            }
+            flagsIsRoundLocked = true;
+            activeFlagGameStatus = 'finished';
+            orionState.gameStartedLocally = false;
+            const flagsUi = document.getElementById('flags-game-ui');
+            if (flagsUi) flagsUi.style.pointerEvents = 'none'; // Lock inputs instantly
+            if (flagsLastRenderedFinishedGameId !== gameId) {
+                flagsLastRenderedFinishedGameId = gameId;
+                openMatchPodiumView(gameId, chatId, currentData);
+                schedulePodiumCleanup(gameId, chatId);
+            }
+            return; // Halt further game logic
+        }
+
+        if (currentData.endTime) {
+            activeEndTime = currentData.endTime;
+            gameData.endTime = currentData.endTime;
+        }
+        gameData.status = currentData.status;
+        activeFlagGameStatus = currentData.status;
+
+        // Inside the game state listener, tracking previous score to detect a steal
+        const currentScore = currentData.scores?.[auth.currentUser.uid] ?? currentData.players?.[auth.currentUser.uid]?.gold ?? 0;
+        if (previousScore !== undefined && currentScore < previousScore) {
+            const amountLost = previousScore - currentScore;
+            if (typeof showNotification === 'function') {
+                showNotification(`🚨 You were robbed of $${formatMoney(amountLost)}!`, "error");
+            }
+        }
+        previousScore = currentScore; // Update tracker
+
+        document.getElementById('flags-score-display').innerText = `$${formatMoney(currentScore)}`;
+
+        // Update leaderboard using merged locked roster
+        const mergedRoster = getMergedGameRoster(currentData);
+        const leader = document.getElementById('leaderboard-content');
+        if (leader) {
+            leader.innerHTML = mergedRoster
+                .sort((a, b) => (b.gold || 0) - (a.gold || 0))
+                .map(p => `<div><strong>${escapeHTML(getPlayerDisplayName(p))}</strong>: $${formatMoney(p.gold || 0)}</div>`)
+                .join('');
+        }
+    });
+}
+
+function schedulePodiumCleanup(gameId = orionState.activeGameId, chatId = orionState.activeGameChatId || orionState.currentChatId) {
+    if (podiumCloseTimeout) clearTimeout(podiumCloseTimeout);
+    podiumCloseTimeout = setTimeout(() => {
+        podiumCloseTimeout = null;
+        const screen = document.getElementById('flag-game-screen');
+        if (screen && screen.style.display !== 'none') {
+            cleanupPodiumLiveListener();
+            closeAnimatedModal(screen);
+        }
+    }, 5 * 60 * 1000); // 5 minutes
+}
+
+function renderPodiumFromGameData(gameData, gameId, chatId) {
+    const podiumArea = document.getElementById('podium-area');
+    const podiumList = document.getElementById('podium-list');
+    const titleTextEl = document.getElementById('podium-title-text');
+    const subtitleEl = document.getElementById('podium-subtitle');
+    const endScreen = document.getElementById('flags-end-screen');
+    if (!podiumArea || !podiumList || !gameData) return;
+
+    const gType = normalizeGameTypeKey(gameData.type || gameData.gameType);
+    const isFinished = gameData.status === 'finished';
+
+    if (titleTextEl) {
+        titleTextEl.innerText = isFinished ? 'FINAL STANDINGS' : 'LIVE STANDINGS';
+    }
+    if (subtitleEl) {
+        if (isFinished) {
+            subtitleEl.style.display = 'none';
+            subtitleEl.innerText = '';
+        } else {
+            subtitleEl.style.display = 'block';
+            subtitleEl.innerText = 'Waiting for other players to finish...';
+        }
+    }
+
+    const roster = getMergedGameRoster(gameData);
+    let sorted = [];
+    if (gType === 'wordle') {
+        sorted = rankWordRushRoster(roster);
+    } else if (gType === 'doodle') {
+        sorted = [...roster].sort((a, b) => (b.score || 0) - (a.score || 0));
+    } else {
+        sorted = [...roster].sort((a, b) => (b.gold || 0) - (a.gold || 0));
+    }
+
+    podiumList.innerHTML = sorted.map((p, i) => {
+        let medal = '';
+        if (i === 0) medal = "\u{1F947}";
+        else if (i === 1) medal = "\u{1F948}";
+        else if (i === 2) medal = "\u{1F949}";
+        else medal = `${i + 1}th`;
+
+        let scoreHtml = '';
+        if (gType === 'wordle') {
+            if (p.won) {
+                scoreHtml = `${p.attempts || 0}/6 \u{2B50}`;
+            } else if (p.finished) {
+                scoreHtml = 'X/6';
+            } else if (p.leftLobby) {
+                scoreHtml = 'Left';
+            } else {
+                scoreHtml = '<span class="podium-playing-badge">Playing...</span>';
+            }
+        } else if (gType === 'doodle') {
+            const pts = `${p.score || 0} Pts${(isFinished && i === 0 && (p.score || 0) > 0) ? ' \u{1F3C6}' : ''}`;
+            scoreHtml = (!isFinished && !p.leftLobby)
+                ? `${pts} <span class="podium-playing-badge">Playing...</span>`
+                : pts;
+        } else {
+            const goldStr = `$${formatMoney(p.gold || 0)}`;
+            scoreHtml = (!isFinished && !p.leftLobby)
+                ? `${goldStr} <span class="podium-playing-badge">Playing...</span>`
+                : goldStr;
+        }
+
+        return `
+            <div class="podium-card ${i < 3 ? 'top-three' : ''}">
+                <span style="font-weight: 800; font-size: 18px;">${medal} ${escapeHTML(getPlayerDisplayName(p))}</span>
+                <span class="podium-gold">${scoreHtml}</span>
+            </div>
+        `;
+    }).join('');
+
+    if (endScreen) {
+        endScreen.innerHTML = '';
+        if (gType === 'flags' && isFinished) {
+            endScreen.style.display = 'block';
+            window.renderFlagsEndStats(gameData);
+        } else {
+            endScreen.style.display = 'none';
+        }
+    }
+
+    if (window.twemoji) twemoji.parse(podiumList);
+}
+
+export async function openMatchPodiumView(gameId, chatId = orionState.activeGameChatId || orionState.currentChatId, initialGameData = null) {
+    if (!chatId || !gameId) return;
+
+    let initial = initialGameData;
+    if (!initial) {
+        try {
+            const snap = await get(ref(db, `games/${chatId}/${gameId}`));
+            initial = snap.val();
+        } catch (_) {}
+    }
+    if (!initial) {
+        showNotification("Match results are no longer available.", "info");
+        return;
+    }
+
+    const gType = normalizeGameTypeKey(initial.type || initial.gameType);
+    if (gType === 'spy' && initial.status === 'finished') {
+        if (typeof window.openSpyGame === 'function') {
+            window.openSpyGame(gameId, chatId);
+        }
+        return;
+    }
+
+    closeAnimatedModal(document.getElementById('flag-game-lobby-modal'));
+    closeAnimatedModal(document.getElementById('wordle-game-screen'));
+    closeAnimatedModal(document.getElementById('doodle-game-screen'));
+    cleanupPodiumLiveListener();
+
+    orionState.activeGameId = gameId;
+    orionState.activeGameChatId = chatId;
+    activeFlagGameStatus = initial.status || 'finished';
+    orionState.gameStartedLocally = false;
+
+    const screen = document.getElementById('flag-game-screen');
+    const flagsUi = document.getElementById('flags-game-ui');
+    if (flagsUi) {
+        flagsUi.style.display = 'flex';
+        flagsUi.style.pointerEvents = 'auto';
+    }
+    if (screen && (screen.style.display === 'none' || !screen.style.display)) {
+        openAnimatedModal(screen);
+    }
+
+    const timerEl = document.getElementById('game-timer');
+    if (timerEl) timerEl.style.display = 'none';
+    const flagsTimerEl = document.getElementById('flags-timer');
+    if (flagsTimerEl) flagsTimerEl.style.display = 'none';
+    const qArea = document.getElementById('question-area');
+    if (qArea) qArea.style.display = 'none';
+    const cArea = document.getElementById('chest-area');
+    if (cArea) cArea.style.display = 'none';
+    const lbArea = document.getElementById('game-leaderboard');
+    if (lbArea) lbArea.style.display = 'none';
+    const podiumArea = document.getElementById('podium-area');
+    if (podiumArea) podiumArea.style.display = 'flex';
+
+    renderPodiumFromGameData(initial, gameId, chatId);
+
+    const closeHandler = () => {
+        if (podiumCloseTimeout) {
+            clearTimeout(podiumCloseTimeout);
+            podiumCloseTimeout = null;
+        }
+        cleanupPodiumLiveListener();
+        if (flagsGameUnsub) {
+            flagsGameUnsub();
+            flagsGameUnsub = null;
+        }
+        if (window.flagsGameInterval) {
+            clearInterval(window.flagsGameInterval);
+            window.flagsGameInterval = null;
+        }
+        if (flagsUi) flagsUi.style.pointerEvents = 'auto';
+        closeAnimatedModal(document.getElementById('flag-game-screen'));
+    };
+
+    const closePodiumBtn = document.getElementById('close-podium-btn');
+    if (closePodiumBtn) closePodiumBtn.onclick = closeHandler;
+
+    podiumLiveUnsub = onValue(ref(db, `games/${chatId}/${gameId}`), (snap) => {
+        const fresh = snap.val();
+        if (!fresh) return;
+        activeFlagGameStatus = fresh.status;
+        renderPodiumFromGameData(fresh, gameId, chatId);
+        if (fresh.status === 'finished') {
+            schedulePodiumCleanup(gameId, chatId);
+        }
+    });
+}
+
+window.openMatchPodiumView = openMatchPodiumView;
+
+async function showPodium(customPlayers = null, gameId = orionState.activeGameId, chatId = orionState.activeGameChatId || orionState.currentChatId) {
+    const screen = document.getElementById('flag-game-screen');
+    const flagsUi = document.getElementById('flags-game-ui');
+    if (flagsUi) {
+        flagsUi.style.display = 'flex';
+        flagsUi.style.pointerEvents = 'auto';
+    }
+    if (screen && (screen.style.display === 'none' || !screen.style.display)) {
+        openAnimatedModal(screen);
+    }
+    const timerEl = document.getElementById('game-timer');
+    if (timerEl) timerEl.style.display = 'none';
+    const flagsTimerEl = document.getElementById('flags-timer');
+    if (flagsTimerEl) flagsTimerEl.style.display = 'none';
+    document.getElementById('question-area').style.display = 'none';
+    document.getElementById('chest-area').style.display = 'none';
+    document.getElementById('game-leaderboard').style.display = 'none';
+    const podiumArea = document.getElementById('podium-area');
+    const podiumList = document.getElementById('podium-list');
+    const titleTextEl = document.getElementById('podium-title-text');
+    const subtitleEl = document.getElementById('podium-subtitle');
+    if (titleTextEl) titleTextEl.innerText = 'FINAL STANDINGS';
+    if (subtitleEl) subtitleEl.style.display = 'none';
+    podiumArea.style.display = 'flex';
+
+    let sorted;
+    const isWordle = Array.isArray(customPlayers);
+    if (isWordle) {
+        sorted = customPlayers;
+    } else if (chatId && gameId) {
+        const snap = await get(ref(db, `games/${chatId}/${gameId}`));
+        const gameData = snap.val() || {};
+        sorted = getMergedGameRoster(gameData).sort((a, b) => (b.gold || 0) - (a.gold || 0));
+            window.renderFlagsEndStats(gameData);
+    } else {
+        sorted = [];
+    }
+
+    podiumList.innerHTML = sorted.map((p, i) => {
+        let medal = "";
+        if (i === 0) medal = "\u{1F947}";
+        else if (i === 1) medal = "\u{1F948}";
+        else if (i === 2) medal = "\u{1F949}";
+        else medal = `${i + 1}th`;
+
+        const scoreLabel = isWordle
+            ? (p.scoreLabel || (p.won ? `${p.attempts || 0}/6 \u{2B50}` : (p.finished ? 'X/6' : 'Left')))
+            : `$${formatMoney(p.gold || 0)}`;
+
+        return `
+            <div class="podium-card ${i < 3 ? 'top-three' : ''}">
+                <span style="font-weight: 800; font-size: 18px;">${medal} ${escapeHTML(getPlayerDisplayName(p))}</span>
+                <span class="podium-gold">${scoreLabel}</span>
+            </div>
+        `;
+    }).join('');
+    
+    const closePodiumBtn = document.getElementById('close-podium-btn');
+    if (closePodiumBtn) {
+        closePodiumBtn.onclick = async () => {
+            if (podiumCloseTimeout) {
+                clearTimeout(podiumCloseTimeout);
+                podiumCloseTimeout = null;
+            }
+            cleanupPodiumLiveListener();
+            if (flagsGameUnsub) {
+                flagsGameUnsub();
+                flagsGameUnsub = null;
+            }
+            if (window.flagsGameInterval) {
+                clearInterval(window.flagsGameInterval);
+                window.flagsGameInterval = null;
+            }
+            if (flagsUi) flagsUi.style.pointerEvents = 'auto';
+            closeAnimatedModal(document.getElementById('flag-game-screen'));
+        };
+    }
+
+    twemoji.parse(podiumList);
+}
+
+window.renderFlagsEndStats = function(gameData) {
+    if (!gameData) return;
+    const stats = gameData.stats || {};
+    const scores = gameData.scores || {};
+    const players = gameData.players || {}; // UID to username mapping
+
+    const getTop = (category) => {
+        if (!stats[category]) return { name: "Nobody", val: 0 };
+        let topUid = null;
+        let maxVal = -1;
+        for (const [uid, val] of Object.entries(stats[category])) {
+            if (val > maxVal) { maxVal = val; topUid = uid; }
+        }
+        const playerObj = players[topUid];
+        const playerName = (typeof playerObj === 'object' ? playerObj?.name : playerObj) || "Unknown";
+        return { name: playerName, val: maxVal > 0 ? maxVal : 0 };
+    };
+
+    const mostEarned = getTop('earned');
+    const mostStolen = getTop('stolenAmount');
+    const mostRobbed = getTop('timesRobbed');
+    const mostLost = getTop('lostToRobbers');
+
+    const statsHtml = `
+        <div class="flags-end-stats" style="margin-top: 20px; padding: 15px; background: rgba(0,0,0,0.4); border-radius: 12px; border: 1px solid rgba(255,255,255,0.1);">
+            <h3 style="margin: 0 0 10px 0; color: #ffeb3b; text-align: center;">📊 Match Awards</h3>
+            <ul style="list-style: none; padding: 0; margin: 0; font-size: 14px; line-height: 1.8;">
+                <li>🏆 <strong>Biggest Brain:</strong> ${mostEarned.name} ($${formatMoney(mostEarned.val)} earned)</li>
+                <li>🥷 <strong>Master Thief:</strong> ${mostStolen.name} ($${formatMoney(mostStolen.val)} stolen)</li>
+                <li>🎯 <strong>Favorite Target:</strong> ${mostRobbed.name} (${formatMoney(mostRobbed.val)} times robbed)</li>
+                <li>📉 <strong>Biggest Victim:</strong> ${mostLost.name} ($${formatMoney(mostLost.val)} lost)</li>
+            </ul>
+        </div>
+    `;
+    
+    const endScreen = document.getElementById('flags-end-screen');
+    if (endScreen && !endScreen.innerHTML.includes('Match Awards')) {
+        endScreen.innerHTML += statsHtml;
+    }
+};
+
+const WORD_RUSH_WORDS = [
+"about", "above", "actor", "acute", "admit", "adopt", "adult", "after", "again", "agent",
+"agree", "ahead", "alarm", "album", "alert", "alien", "alike", "alive", "allow", "alone",
+"along", "alter", "among", "angel", "anger", "angle", "angry", "apart", "apple", "apply",
+"arena", "argue", "arise", "array", "aside", "asset", "audio", "audit", "avoid", "award",
+"aware", "bacon", "badly", "baker", "bases", "basic", "basis", "beach", "beast", "begin",
+"begun", "being", "belly", "below", "bench", "birth", "black", "blame", "blind", "block",
+"blood", "board", "boast", "bonus", "boost", "booth", "brain", "brake", "brand", "bread",
+"break", "breed", "brick", "bride", "brief", "bring", "broad", "broke", "brown", "build",
+"built", "buyer", "cable", "carry", "catch", "cause", "chain", "chair", "chart", "chase",
+"cheap", "check", "chest", "chief", "child", "china", "chose", "civil", "claim", "class",
+"clean", "clear", "click", "clock", "close", "coach", "coast", "could", "count", "court",
+"cover", "crack", "craft", "crash", "crazy", "cream", "crime", "cross", "crowd", "crown",
+"curve", "cycle", "daily", "dance", "dated", "dealt", "death", "debut", "delay", "depth",
+"doing", "doubt", "dozen", "draft", "drama", "drawn", "dream", "dress", "drill", "drink",
+"drive", "drove", "dying", "eager", "early", "earth", "eight", "elite", "empty", "enemy",
+"enjoy", "enter", "entry", "equal", "error", "event", "every", "exact", "exist", "extra",
+"faith", "false", "fault", "fiber", "field", "fifth", "fifty", "fight", "final", "first",
+"fixed", "flash", "fleet", "floor", "fluid", "focus", "force", "forth", "forty", "forum",
+"found", "frame", "frank", "fraud", "fresh", "front", "fruit", "fully", "funny", "giant",
+"given", "glass", "globe", "going", "grace", "grade", "grand", "grant", "grass", "great",
+"green", "gross", "group", "grown", "guard", "guess", "guest", "guide", "happy", "harsh",
+"heart", "heavy", "hence", "horse", "hotel", "house", "human", "ideal", "image", "index",
+"inner", "input", "issue", "joint", "judge", "known", "label", "large", "laser", "later",
+"laugh", "layer", "learn", "lease", "least", "leave", "legal", "level", "light", "limit",
+"local", "logic", "loose", "lower", "lucky", "magic", "major", "maker", "march", "match",
+"mayor", "meant", "media", "metal", "might", "minor", "minus", "mixed", "model", "money",
+"month", "moral", "motor", "mount", "mouse", "mouth", "movie", "music", "needs", "never",
+"night", "noise", "north", "noted", "novel", "nurse", "occur", "ocean", "offer", "often",
+"order", "other", "ought", "paint", "panel", "paper", "party", "peace", "phase", "phone",
+"photo", "piece", "pilot", "pitch", "place", "plain", "plane", "plant", "plate", "point",
+"pound", "power", "press", "price", "pride", "prime", "print", "prior", "prize", "proof",
+"proud", "prove", "queen", "quick", "quiet", "quite", "radio", "raise", "range", "rapid",
+"ratio", "reach", "ready", "realm", "rebel", "refer", "right", "rigid", "river", "roast",
+"robot", "rough", "round", "route", "royal", "rural", "scale", "scene", "scope", "score",
+"scout", "scrap", "sense", "serve", "seven", "shade", "shaft", "shake", "shall", "shape",
+"share", "sharp", "sheet", "shelf", "shell", "shift", "shirt", "shock", "shoot", "short",
+"shown", "sight", "since", "sixth", "sixty", "sized", "skill", "sleep", "slide", "small",
+"smart", "smile", "smith", "smoke", "solid", "solve", "sorry", "sound", "south", "space",
+"spare", "speak", "speed", "spend", "spent", "split", "spoke", "sport", "staff", "stage",
+"stand", "start", "state", "steam", "steel", "stick", "still", "stock", "stone", "stood",
+"store", "storm", "story", "strip", "stuck", "study", "stuff", "style", "sugar", "suite",
+"super", "sweet", "table", "taken", "taste", "taxes", "teach", "teeth", "tenth", "Texas",
+"thank", "theft", "their", "theme", "there", "these", "thick", "thing", "think", "third",
+"those", "three", "threw", "throw", "tight", "times", "tired", "title", "today", "topic",
+"total", "touch", "tough", "tower", "track", "trade", "train", "treat", "trend", "trial",
+"tribe", "trick", "troop", "truck", "truly", "trust", "truth", "twice", "under", "undue",
+"union", "unity", "until", "upper", "upset", "urban", "usage", "usual", "valid", "value",
+"video", "virus", "visit", "vital", "voice", "voter", "waste", "watch", "water", "wheel",
+"where", "which", "while", "white", "whole", "whose", "woman", "women", "world", "worry",
+"worse", "worst", "worth", "would", "wound", "write", "wrong", "yield", "young", "youth",
+"blaze", "blink", "blush", "brave", "brisk", "chili", "choke", "clamp", "clasp", "climb",
+"clump", "crisp", "crush", "crust", "ditch", "dodge", "drift", "flair", "flake", "flame",
+"flare", "flask", "flock", "flute", "fudge", "glare", "gleam", "glide", "glint", "gloom",
+"glory", "glove", "grace", "grape", "grasp", "graze", "grind", "groom", "habit", "hatch",
+"hover", "hurry", "juice", "kneel", "knack", "knock", "lemon", "liver", "llama", "lunar",
+"mango", "marsh", "medal", "melon", "mercy", "miner", "mirth", "moist", "mound", "mourn",
+"ninja", "oasis", "onion", "ounce", "panic", "patch", "pause", "pearl", "pecan", "perch",
+"plank", "plump", "porch", "pouch", "prawn", "probe", "quack", "quail", "quake", "quilt",
+"quirk", "radar", "rally", "razor", "relic", "rhino", "ridge", "rider", "rival", "rodeo",
+"rouge", "rugby", "salsa", "satin", "sauce", "scoop", "scowl", "seize", "shark", "shave",
+"shear", "shine", "shove", "shred", "shrub", "skate", "skirt", "skull", "slang", "slash",
+"slice", "slick", "slime", "slump", "smack", "smash", "smear", "smell", "smirk", "snack",
+"snail", "snake", "sneak", "sniff", "snoop", "snore", "snort", "snout", "spade", "spank",
+"spark", "spasm", "spawn", "spear", "speck", "spell", "spice", "spike", "spill", "spine",
+"spire", "splat", "spoil", "spool", "spoon", "spout", "spray", "spree", "squat", "squid",
+"stack", "stain", "stair", "stake", "stalk", "stamp", "stare", "stark", "steak", "steal",
+"steep", "steer", "stern", "sting", "stink", "stomp", "stool", "stoop", "stork", "strap",
+"straw", "stray", "strut", "stump", "stung", "stunt", "suede", "swoop", "sword", "syrup",
+"taffy", "tango", "tempo", "tiger", "toast", "towel", "toxic", "trace", "tramp", "tread",
+"trout", "tulip", "tumor", "tunic", "twine", "twirl", "twist", "ulcer", "ultra", "uncle",
+"unzip", "usher", "vapor", "vegan", "venom", "verge", "vicar", "vigil", "viola", "vivid",
+"vocal", "vodka", "vogue", "vomit", "vowel", "wacky", "wafer", "wager", "wagon", "waltz",
+"weave", "wedge", "weigh", "whale", "wheat", "whiff", "whisk", "whine", "widen", "widow",
+"width", "witch", "woven", "wreck", "yacht", "zebra"
+];
+
+const wordleWordList = WORD_RUSH_WORDS;
+
+const WORDLE_WORDS = WORD_RUSH_WORDS;
+
+let currentGuess = '';
+
+let guessHistory = [];
+
+let wordleTarget = '';
+
+let wordleFinished = false;
+
+let isSubmittingWordle = false;
+
+function startWordleGame(gameData, gameId = orionState.activeGameId, chatId = orionState.activeGameChatId || orionState.currentChatId) {
+    orionState.activeGameId = gameId;
+    orionState.activeGameChatId = chatId;
+    wordleTarget = String(gameData.targetWord || '').toUpperCase();
+    currentGuess = '';
+    guessHistory = [];
+    wordleFinished = false;
+    isSubmittingWordle = false;
+
+    const board = document.getElementById('wordle-board');
+    board.innerHTML = '';
+    for (let i = 0; i < 6; i++) {
+        const row = document.createElement('div');
+        row.style.cssText = 'display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px;';
+        for (let j = 0; j < 5; j++) {
+            const cell = document.createElement('div');
+            cell.className = 'wordle-cell';
+            cell.style.cssText = 'border: 2px solid var(--glass-border); border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: bold; text-transform: uppercase; aspect-ratio: 1;';
+            row.appendChild(cell);
+        }
+        board.appendChild(row);
+    }
+
+    // Simple QWERTY generation
+    const kb = document.getElementById('wordle-keyboard');
+    kb.innerHTML = '';
+    const rows = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
+    rows.forEach((r, idx) => {
+        const rowDiv = document.createElement('div');
+        rowDiv.style.cssText = 'display: flex; gap: 4px; justify-content: center;';
+        r.split('').forEach(letter => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.innerText = letter;
+            btn.dataset.key = letter;
+            btn.className = 'glass-btn-secondary kb-key';
+            btn.style.cssText = 'flex: 1; padding: 12px 0; font-weight: bold; font-size: 14px;';
+            btn.onclick = () => handleWordleInput(letter);
+            rowDiv.appendChild(btn);
+        });
+        if (idx === 2) {
+            const enter = document.createElement('button');
+            enter.type = 'button';
+            enter.innerText = 'ENTER';
+            enter.className = 'glass-btn-secondary';
+            enter.style.cssText = 'flex: 2; padding: 12px 4px; font-weight: bold; font-size: 12px; min-width: 0; border-radius: 8px;';
+            enter.onclick = () => submitWordleGuess();
+            rowDiv.prepend(enter);
+
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.innerText = '\u232B';
+            del.className = 'glass-btn-secondary';
+            del.style.cssText = 'flex: 1.5; padding: 12px 4px; font-weight: bold; font-size: 14px; min-width: 0; border-radius: 8px;';
+            del.onclick = () => handleWordleInput('BACKSPACE');
+            rowDiv.appendChild(del);
+        }
+        kb.appendChild(rowDiv);
+    });
+
+    const closeBtn = document.getElementById('close-wordle-btn');
+    if (closeBtn) {
+        closeBtn.onclick = () => {
+            const wasFinished = wordleFinished;
+            const isActive = Boolean(!wasFinished && orionState.gameStartedLocally);
+            window.confirmCloseActiveGame(isActive, async () => {
+                if (wordleGameUnsub) {
+                    wordleGameUnsub();
+                    wordleGameUnsub = null;
+                }
+                orionState.gameStartedLocally = false;
+                wordleFinished = true;
+                closeAnimatedModal(document.getElementById('wordle-game-screen'));
+                if (chatId && gameId && auth.currentUser) {
+                    const myUid = auth.currentUser.uid;
+                    const pRef = ref(db, `games/${chatId}/${gameId}/players/${myUid}`);
+                    try { await onDisconnect(pRef).cancel(); } catch (_) {}
+                    try {
+                        const leaveUpdates = {};
+                        leaveUpdates[`games/${chatId}/${gameId}/players/${myUid}/leftLobby`] = true;
+                        leaveUpdates[`games/${chatId}/${gameId}/players/${myUid}/active`] = false;
+                        leaveUpdates[`games/${chatId}/${gameId}/lockedPlayers/${myUid}/leftLobby`] = true;
+                        leaveUpdates[`games/${chatId}/${gameId}/lockedPlayers/${myUid}/active`] = false;
+                        if (wasFinished) {
+                            leaveUpdates[`games/${chatId}/${gameId}/results/${myUid}/leftLobby`] = true;
+                        }
+                        await update(ref(db), leaveUpdates);
+                        if (!wasFinished) {
+                            const freshSnap = await get(ref(db, `games/${chatId}/${gameId}`));
+                            if (freshSnap.exists()) {
+                                await checkAndFinalizeWordleIfComplete(chatId, gameId, freshSnap.val());
+                            }
+                        }
+                    } catch (_) {}
+                }
+            });
+        };
+    }
+
+    const screen = document.getElementById('wordle-game-screen');
+    openAnimatedModal(screen);
+    if (window.twemoji) twemoji.parse(screen);
+    listenToWordleProgress(gameId, chatId);
+}
+
+function handleWordleInput(key) {
+    if (wordleFinished || isSubmittingWordle || guessHistory.length >= 6) return;
+    if (key === 'BACKSPACE') {
+        currentGuess = currentGuess.slice(0, -1);
+    } else if (/^[A-Z]$/.test(key) && currentGuess.length < 5) {
+        currentGuess += key;
+    }
+    updateWordleBoard();
+}
+
+function updateKeyboardKeyColor(letter, color, priority) {
+    const keyBtn = document.querySelector(`#wordle-keyboard .kb-key[data-key="${letter}"]`);
+    if (!keyBtn) return;
+    const prevPriority = parseInt(keyBtn.dataset.priority || '0', 10);
+    if (priority > prevPriority) {
+        keyBtn.dataset.priority = String(priority);
+        keyBtn.style.backgroundColor = color;
+        keyBtn.style.borderColor = color;
+        keyBtn.style.color = '#fff';
+    }
+}
+
+async function submitWordleGuess() {
+    if (wordleFinished || isSubmittingWordle || guessHistory.length >= 6) return;
+    if (currentGuess.length !== 5) return showNotification("Word must be 5 letters", "error");
+
+    isSubmittingWordle = true;
+    try {
+        // Dictionary API Validation
+        try {
+            const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${currentGuess}`);
+            if (!res.ok && res.status === 404) {
+                return showNotification("Not in word list!", "error");
+            }
+        } catch (err) {
+            console.warn("[Word Rush] Dictionary API offline, bypassing check.");
+        }
+
+        const targetArr = wordleTarget.split('');
+        const guessArr = currentGuess.split('');
+        const rowIdx = guessHistory.length;
+        const rowCells = document.getElementById('wordle-board').children[rowIdx].children;
+
+        // Color logic: Pass 1 exact matches (consume letters to prevent duplicate yellows)
+        let correctCount = 0;
+        guessArr.forEach((letter, i) => {
+            if (letter === targetArr[i]) {
+                rowCells[i].style.backgroundColor = '#4caf50'; // Green
+                rowCells[i].style.borderColor = '#4caf50';
+                targetArr[i] = null; // Consume
+                correctCount++;
+                updateKeyboardKeyColor(letter, '#4caf50', 3);
+            }
+        });
+        // Pass 2 present-elsewhere or absent
+        guessArr.forEach((letter, i) => {
+            if (letter !== wordleTarget[i] && targetArr.includes(letter)) {
+                rowCells[i].style.backgroundColor = '#ff9800'; // Yellow
+                rowCells[i].style.borderColor = '#ff9800';
+                targetArr[targetArr.indexOf(letter)] = null; // Consume
+                updateKeyboardKeyColor(letter, '#ff9800', 2);
+            } else if (letter !== wordleTarget[i]) {
+                rowCells[i].style.backgroundColor = '#444'; // Gray
+                rowCells[i].style.borderColor = '#444';
+                updateKeyboardKeyColor(letter, '#444', 1);
+            }
+        });
+
+        guessHistory.push(currentGuess);
+        currentGuess = '';
+
+        const won = correctCount === 5;
+        const lost = guessHistory.length === 6;
+        const finished = won || lost;
+        if (finished) {
+            wordleFinished = true;
+        }
+
+        // Sync progress across players, lockedPlayers & results so leaving never erases match results
+        const targetChatId = orionState.activeGameChatId || orionState.currentChatId;
+        if (targetChatId && orionState.activeGameId && auth.currentUser) {
+            const myUid = auth.currentUser.uid;
+            const nowTs = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+            const scoreVal = won ? (7 - guessHistory.length) * 100 : 0;
+            const syncUpdates = {};
+            const basePath = `games/${targetChatId}/${orionState.activeGameId}`;
+            const writeFields = {
+                attempts: guessHistory.length,
+                guesses: guessHistory.length,
+                won: won,
+                solved: won,
+                finished: finished,
+                finishedAt: finished ? nowTs : null,
+                score: scoreVal
+            };
+            Object.entries(writeFields).forEach(([k, v]) => {
+                syncUpdates[`${basePath}/players/${myUid}/${k}`] = v;
+                syncUpdates[`${basePath}/lockedPlayers/${myUid}/${k}`] = v;
+                if (finished) {
+                    syncUpdates[`${basePath}/results/${myUid}/${k}`] = v;
+                }
+            });
+            if (finished) {
+                syncUpdates[`${basePath}/results/${myUid}/uid`] = myUid;
+                syncUpdates[`${basePath}/results/${myUid}/username`] = getPlayerDisplayName(window.currentUserData || { name: window.currentUsername });
+            }
+            await update(ref(db), syncUpdates);
+        }
+
+        if (won) showNotification("You guessed it! Waiting for others...", "success");
+        if (lost && !won) showNotification(`Game Over. The word was ${wordleTarget}`, "error");
+    } finally {
+        isSubmittingWordle = false;
+    }
+}
+
+function updateWordleBoard() {
+    if (guessHistory.length >= 6) return;
+    const board = document.getElementById('wordle-board');
+    if (!board || !board.children[guessHistory.length]) return;
+    const rowCells = board.children[guessHistory.length].children;
+    for (let i = 0; i < 5; i++) {
+        rowCells[i].innerText = currentGuess[i] || '';
+    }
+}
+
+function listenToWordleProgress(gameId = orionState.activeGameId, chatId = orionState.activeGameChatId || orionState.currentChatId) {
+    if (!chatId || !gameId) return;
+    if (wordleGameUnsub) {
+        wordleGameUnsub();
+        wordleGameUnsub = null;
+    }
+    const gameRef = ref(db, `games/${chatId}/${gameId}`);
+    wordleGameUnsub = onValue(gameRef, async (snap) => {
+        const data = snap.val();
+        if (!data) return;
+
+        const roster = getMergedGameRoster(data);
+        const statusDiv = document.getElementById('wordle-opponent-status');
+        if (statusDiv) {
+            statusDiv.innerHTML = roster.map(p =>
+                `<div style="font-size:12px; padding:4px 8px; border-radius:12px; background:${p.finished ? (p.won ? '#4caf50' : '#f44336') : (p.leftLobby ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.1)')}">
+                    ${escapeHTML(getPlayerDisplayName(p).split(' ')[0])}: ${p.finished ? `${p.attempts || 0}/6` : (p.leftLobby ? 'Left' : `${p.attempts || 0}/6`)}
+                </div>`
+            ).join('');
+        }
+
+        if (data.status === 'finished') {
+            if (wordleGameUnsub) {
+                wordleGameUnsub();
+                wordleGameUnsub = null;
+            }
+            orionState.gameStartedLocally = false;
+            closeAnimatedModal(document.getElementById('wordle-game-screen'));
+            openMatchPodiumView(gameId, chatId, data);
+            schedulePodiumCleanup(gameId, chatId);
+            return;
+        }
+
+        // Check if ALL locked players have finished or left without finishing
+        const allResolved = roster.length > 0 && roster.every(p => p.finished || p.leftLobby);
+        if (allResolved && data.status !== 'finished') {
+            await checkAndFinalizeWordleIfComplete(chatId, gameId, data);
+        }
+    });
+}
+
+document.addEventListener('keydown', (e) => {
+    const screen = document.getElementById('wordle-game-screen');
+    if (!screen || screen.style.display !== 'flex' || wordleFinished) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        submitWordleGuess();
+    } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        handleWordleInput('BACKSPACE');
+    } else if (/^[a-zA-Z]$/.test(e.key)) {
+        e.preventDefault();
+        handleWordleInput(e.key.toUpperCase());
+    }
+});
+
+document.addEventListener('click', (e) => {
+    const roundBtn = e.target && e.target.closest ? e.target.closest('.round-btn') : null;
+    if (roundBtn) {
+        document.querySelectorAll('.round-btn').forEach(b => b.classList.remove('active'));
+        roundBtn.classList.add('active');
+    }
+    const swatch = e.target && e.target.closest ? e.target.closest('.color-swatch') : null;
+    if (swatch) {
+        if (e.target && e.target.id === 'doodle-rgb-picker') return;
+        document.querySelectorAll('.color-swatch').forEach(c => c.classList.remove('active'));
+        swatch.classList.add('active');
+        const colorInput = document.getElementById('doodle-color');
+        if (colorInput) colorInput.value = swatch.getAttribute('data-color');
+    }
+});
+
+document.addEventListener('input', (e) => {
+    if (e.target && e.target.id === 'doodle-rgb-picker') {
+        const colorInput = document.getElementById('doodle-color');
+        if (colorInput) colorInput.value = e.target.value;
+        document.querySelectorAll('.color-swatch').forEach(c => c.classList.remove('active'));
+        if (e.target.parentElement) {
+            e.target.parentElement.setAttribute('data-color', e.target.value);
+            e.target.parentElement.classList.add('active');
+        }
+    }
+});
+
+const DOODLE_WORDS = [
+"apple", "banana", "helicopter", "elephant", "guitar", "mountain", "ocean", "pizza", "robot", "spider", "telescope", "umbrella", "volcano", "window", "zebra", "astronaut", "butterfly", "castle", "dragon", "engine", "firefighter", "ghost", "hospital", "island", "jungle", "kangaroo", "lighthouse", "mermaid", "ninja", "octopus", "penguin", "queen", "rocket", "submarine", "tornado", "unicorn", "vampire", "wizard", "xylophone", "yacht", "zombie", "airplane", "bridge", "camera", "diamond", "eagle", "forest", "galaxy", "hammer", "igloo", "jacket", "kettle", "ladder", "magnet", "needle", "ostrich", "parachute", "quilt", "radar", "scissors", "tractor", "ukulele", "vacuum", "windmill", "yoyo", "zeppelin", "anchor", "balloon", "cactus", "dolphin", "escalator", "fountain", "giraffe", "helmet", "iceberg", "jigsaw", "kayak", "lantern", "microscope", "notebook", "origami", "padlock", "compass", "rainbow", "satellite", "thermometer", "unicycle", "violin", "waterfall", "alligator", "avalanche", "backpack", "barbecue", "basketball", "binoculars", "blizzard", "boomerang", "bulldozer", "campfire", "caterpillar", "chandelier", "cheeseburger", "chocolate", "coconut", "crocodile", "dinosaur", "electricity", "flamingo", "glacier", "hamburger", "hedgehog", "hippopotamus", "hurricane", "jellyfish", "keyboard", "leopard", "limousine", "macaroni", "microphone", "motorcycle", "mushroom", "orchestra", "pancake", "pineapple", "platypus", "porcupine", "rhinoceros", "saxophone", "skeleton", "snowflake", "sombrero", "spaghetti", "squirrel", "strawberry", "sunflower", "symphony", "tarantula", "thunderstorm", "toothbrush", "trampoline", "typewriter", "vegetable", "volleyball", "watermelon", "wheelchair", "woodpecker", "zucchini", "acorn", "alarm", "alien", "ambulance", "ant", "apron", "arch", "arm", "armor", "arrow", "axe", "baby", "bacon", "badge", "bag", "bait", "baker", "ball", "bamboo", "band", "bank", "bar", "barn", "bat", "bath", "bear", "beard", "bed", "bee", "beef", "bell", "belt", "bench", "bike", "bird", "boat", "bone", "book", "boot", "bow", "bowl", "box", "boy", "brain", "branch", "bread", "brick", "broom", "brush", "bug", "bulb", "bull", "bus", "bush", "butter", "button", "cabin", "cable", "cake", "camel", "camp", "can", "candle", "candy", "cane", "cap", "car", "card", "cart", "cat", "cave", "chain", "chair", "chalk", "chef", "cherry", "chess", "chest", "chin", "chip", "church", "circle", "clam", "clock", "cloud", "clown", "club", "coal", "coat", "coin", "comb", "cone", "cook", "cord", "cork", "corn", "cow", "crab", "crane", "crow", "crown", "cube", "cup", "dart", "dash", "date", "deer", "desk", "dial", "dice", "dirt", "dish", "dog", "doll", "door", "dot", "dove", "drop", "drum", "duck", "dust", "ear", "earth", "egg", "elf", "eye", "face", "fan", "farm", "feather", "fence", "fern", "film", "fire", "fish", "flag", "flame", "fly", "fog", "foot", "fork", "frog", "fuel", "game", "gap", "gas", "gate", "gear", "gem", "girl", "glass", "globe", "glove", "goat", "gold", "golf", "goose", "grape", "grass", "grid", "grill", "gum", "hair", "hall", "hand", "harp", "hat", "hawk", "head", "heart", "heel", "hill", "hole", "home", "hook", "horn", "horse", "hose", "house", "hut", "ice", "ink", "iron", "jam", "jar", "jaw", "jeep", "jelly", "jet", "jewel", "juice", "jump", "key", "kid", "king", "kite", "knee", "knife", "knot", "lace", "lake", "lamp", "land", "lane", "leaf", "leg", "lemon", "lens", "lion", "lip", "lock", "log", "loop", "lung", "mail", "map", "mask", "mat", "match", "math", "meal", "meat", "melon", "milk", "mint", "mirror", "moon", "moth", "mouse", "mouth", "mud", "mug", "nail", "name", "neck", "nest", "net", "news", "night", "noise", "nose", "note", "nut", "oar", "oil", "onion", "oven", "owl", "page", "pail", "pain", "paint", "pan", "pants", "paper", "park", "part", "party", "path", "paw", "pea", "peach", "pear", "pen", "pencil", "pet", "pie", "pig", "pill", "pin", "pipe", "plant", "plate", "plug", "plum", "pocket", "poem", "pole", "pond", "pool", "pork", "port", "post", "pot", "potato", "prop", "pump", "pup", "raft", "rag", "rail", "rain", "rake", "ram", "rat", "ray", "rib", "rice", "ring", "river", "road", "rock", "roll", "roof", "room", "root", "rope", "rose", "rub", "rug", "rule", "sack", "sail", "salt", "sand", "saw", "scale", "scarf", "school", "scoop", "seat", "seed", "shark", "sheep", "sheet", "shell", "ship", "shirt", "shoe", "shop", "sign", "silk", "sink", "skate", "skin", "skirt", "sky", "sled", "sleep", "slide", "slug", "snail", "snake", "snow", "soap", "sock", "soil", "song", "soup", "space", "spade", "spark", "spear", "sponge", "spoon", "spot", "spring", "square", "star", "steam", "stem", "step", "stew", "stick", "stone", "stool", "stop", "store", "storm", "story", "stove", "straw", "street", "string", "suit", "sun", "swan", "swing", "sword", "table", "tail", "tank", "tape", "tax", "tea", "tear", "teeth", "tent", "test", "text", "thread", "throat", "thumb", "tick", "tie", "tiger", "time", "tin", "tire", "toad", "toe", "tomato", "tongue", "tool", "tooth", "top", "town", "toy", "track", "trail", "train", "trap", "tree", "trip", "truck", "tube", "tub", "twig", "twin", "vase", "veil", "vein", "vest", "vine", "voice", "wagon", "wall", "walnut", "wasp", "watch", "wave", "wax", "web", "weed", "well", "whale", "wheat", "wheel", "whip", "wind", "wing", "wire", "wolf", "wood", "wool", "worm", "yard", "yarn", "year", "yolk", "zero", "zinc", "zip", "zone"
+];
+
+let currentDoodleRound = -1;
+
+let currentDoodleStatus = null;
+
+let currentDoodleTool = 'pen';
+
+function hexToRgba(hex) {
+    if (!hex || typeof hex !== 'string') return [0, 0, 0, 255];
+    let clean = hex.replace('#', '');
+    if (clean.length === 3) {
+        clean = clean.split('').map(c => c + c).join('');
+    }
+    const r = parseInt(clean.slice(0, 2), 16) || 0;
+    const g = parseInt(clean.slice(2, 4), 16) || 0;
+    const b = parseInt(clean.slice(4, 6), 16) || 0;
+    return [r, g, b, 255];
+}
+
+window.emitCanvasUpdate = function() {
+    const chatId = orionState.activeGameChatId || orionState.currentChatId;
+    if (!chatId || !orionState.activeGameId || !auth.currentUser) return;
+    const canvas = document.getElementById('doodle-canvas');
+    if (!canvas) return;
+    try {
+        const dataUrl = canvas.toDataURL('image/png');
+        update(ref(db, `games/${chatId}/${orionState.activeGameId}/doodle`), {
+            snapshot: dataUrl,
+            snapshotAt: Date.now()
+        }).catch(err => console.error("Error emitting canvas update:", err));
+    } catch (err) {
+        console.error("Canvas toDataURL error:", err);
+    }
+};
+
+window.fillCanvas = function(startX, startY, fillColorHex) {
+    const canvas = document.getElementById('doodle-canvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const data = imgData.data;
+    
+    const clampedX = Math.max(0, Math.min(canvas.width - 1, Math.floor(startX)));
+    const clampedY = Math.max(0, Math.min(canvas.height - 1, Math.floor(startY)));
+
+    const startPos = (clampedY * canvas.width + clampedX) * 4;
+    const startColor = [data[startPos], data[startPos+1], data[startPos+2], data[startPos+3]];
+    const fillColor = hexToRgba(fillColorHex);
+    
+    if (startColor[0] === fillColor[0] && startColor[1] === fillColor[1] && startColor[2] === fillColor[2]) return;
+    
+    const matchColor = (pos) => data[pos] === startColor[0] && data[pos+1] === startColor[1] && data[pos+2] === startColor[2] && data[pos+3] === startColor[3];
+    const colorPixel = (pos) => { data[pos] = fillColor[0]; data[pos+1] = fillColor[1]; data[pos+2] = fillColor[2]; data[pos+3] = 255; };
+    
+    const stack = [[clampedX, clampedY]];
+    while (stack.length) {
+        const [x, y] = stack.pop();
+        let pos = (y * canvas.width + x) * 4;
+        let dy = y;
+        while (dy >= 0 && matchColor(pos)) { pos -= canvas.width * 4; dy--; }
+        pos += canvas.width * 4; dy++;
+        
+        let reachLeft = false, reachRight = false;
+        while (dy < canvas.height && matchColor(pos)) {
+            colorPixel(pos);
+            if (x > 0) {
+                if (matchColor(pos - 4)) { if (!reachLeft) { stack.push([x - 1, dy]); reachLeft = true; } }
+                else reachLeft = false;
+            }
+            if (x < canvas.width - 1) {
+                if (matchColor(pos + 4)) { if (!reachRight) { stack.push([x + 1, dy]); reachRight = true; } }
+                else reachRight = false;
+            }
+            pos += canvas.width * 4; dy++;
+        }
+    }
+    ctx.putImageData(imgData, 0, 0);
+    // Ensure bucket fill is emitted to Firebase as a full-canvas image snapshot so other players see it instantly
+    window.emitCanvasUpdate(); 
+};
+
+window.selectDoodleWord = async (chosenWord) => {
+    const chatId = orionState.activeGameChatId || orionState.currentChatId;
+    if (!chatId || !orionState.activeGameId) return;
+    const gameRef = ref(db, `games/${chatId}/${orionState.activeGameId}`);
+    const snap = await get(gameRef);
+    const g = snap.val();
+    if (!g || g.status !== 'choosing') return;
+
+    const word = chosenWord || (g.wordOptions && g.wordOptions[0]) || DOODLE_WORDS[0];
+    const requestedRoundTime = (word.length * 5 + 30) * 1000;
+    const roundDuration = Math.max(30000, requestedRoundTime);
+    const now = window.getServerTime();
+    const updatedUsedWords = [...(g.usedWords || []), word];
+
+    await update(gameRef, {
+        status: 'playing',
+        targetWord: word,
+        word: word,
+        usedWords: updatedUsedWords,
+        guessedPlayers: null,
+        roundStartTime: now,
+        startedAt: now,
+        roundExpiresAt: now + roundDuration,
+        turnEndTime: now + roundDuration,
+        wordOptions: null,
+        turnExpiresAt: null
+    });
+};
+
+function startDoodleGame(gameData, gameId = orionState.activeGameId, chatId = orionState.activeGameChatId || orionState.currentChatId) {
+    if (!chatId || !gameId || !auth.currentUser) return;
+    if (gameData.status === 'finished') return;
+    if (gameData.currentTurnIndex === currentDoodleTurn && 
+        gameData.currentRound === currentDoodleRound && 
+        gameData.status === currentDoodleStatus) return;
+
+    orionState.activeGameId = gameId;
+    orionState.activeGameChatId = chatId;
+    currentDoodleTurn = gameData.currentTurnIndex;
+    currentDoodleRound = gameData.currentRound;
+    currentDoodleStatus = gameData.status;
+
+    const screen = document.getElementById('doodle-game-screen');
+    const cvs = document.getElementById('doodle-canvas');
+    const statusEl = document.getElementById('doodle-status');
+    const wordDisplayEl = document.getElementById('doodle-word-display');
+    const chatBoxEl = document.getElementById('doodle-chat-box');
+    const selectionOverlay = document.getElementById('doodle-word-selection-overlay');
+    const choiceTitle = document.getElementById('doodle-choice-title');
+    const choiceTimer = document.getElementById('doodle-choice-timer');
+    const choiceButtons = document.getElementById('doodle-choice-buttons');
+    if (!screen || !cvs) return;
+
+    const myUid = auth.currentUser.uid;
+    const drawerUid = gameData.drawer || gameData.drawerUid;
+    const isDrawer = (myUid === drawerUid);
+
+    window.localGuessedCorrect = !!(gameData.guessedPlayers?.[myUid] || gameData.players?.[myUid]?.guessedCorrect);
+    if (chatBoxEl && gameData.status === 'choosing') chatBoxEl.innerHTML = '';
+
+    // Open modal before reading canvas clientWidth/clientHeight so layout size is non-zero
+    openAnimatedModal(screen);
+    if (window.twemoji) twemoji.parse(screen);
+
+    const ctx = cvs.getContext('2d', { willReadFrequently: true });
+    cvs.width = cvs.clientWidth || 720;
+    cvs.height = cvs.clientHeight || 400;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    cleanupDoodleListeners();
+
+    // Setup Tools
+    const penBtn = document.getElementById('doodle-tool-pen');
+    const bucketBtn = document.getElementById('doodle-tool-bucket');
+    const eraserBtn = document.getElementById('doodle-tool-eraser');
+
+    const updateToolBtns = () => {
+        [penBtn, bucketBtn, eraserBtn].forEach(b => b && b.classList.remove('active'));
+        if (currentDoodleTool === 'pen' && penBtn) penBtn.classList.add('active');
+        if (currentDoodleTool === 'bucket' && bucketBtn) bucketBtn.classList.add('active');
+        if (currentDoodleTool === 'eraser' && eraserBtn) eraserBtn.classList.add('active');
+    };
+
+    if (penBtn) penBtn.onclick = () => { currentDoodleTool = 'pen'; updateToolBtns(); };
+    if (bucketBtn) bucketBtn.onclick = () => { currentDoodleTool = 'bucket'; updateToolBtns(); };
+    if (eraserBtn) eraserBtn.onclick = () => { currentDoodleTool = 'eraser'; updateToolBtns(); };
+    updateToolBtns();
+
+    if (gameData.status === 'choosing') {
+        cvs.style.opacity = '0.4';
+        document.getElementById('doodle-tools').style.display = 'none';
+        document.getElementById('doodle-guess-area').style.display = 'none';
+        if (wordDisplayEl) wordDisplayEl.innerText = '';
+        if (statusEl) statusEl.innerText = `Round ${gameData.currentRound || 1}/${gameData.maxRounds || 3}`;
+
+        if (selectionOverlay) selectionOverlay.style.display = 'flex';
+
+        const options = gameData.wordOptions || [];
+        if (isDrawer) {
+            if (choiceTitle) choiceTitle.innerText = "Choose a word to draw";
+            if (choiceButtons) {
+                choiceButtons.innerHTML = '';
+                options.forEach(word => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'glass-btn-primary';
+                    btn.style.cssText = 'padding: 12px 18px; font-size: 16px; font-weight: 700; text-transform: capitalize; border-radius: 12px; cursor: pointer;';
+                    btn.innerText = word;
+                    btn.onclick = () => {
+                        window.selectDoodleWord(word);
+                    };
+                    choiceButtons.appendChild(btn);
+                });
+            }
+        } else {
+            const drawerName = getPlayerDisplayName(gameData.players?.[drawerUid]).split(' ')[0] || 'Drawer';
+            if (choiceTitle) choiceTitle.innerText = `${drawerName} is choosing a word...`;
+            if (choiceButtons) choiceButtons.innerHTML = '<div style="opacity: 0.6; font-size: 14px; margin-top: 8px;">Get ready to guess!</div>';
+        }
+
+        let choiceExpiredTriggered = false;
+        const updateChoiceTimer = () => {
+            const leftSec = Math.max(0, Math.ceil(((gameData.turnExpiresAt || (window.getServerTime() + 10000)) - window.getServerTime()) / 1000));
+            if (choiceTimer) choiceTimer.innerText = `${leftSec}s`;
+            if (leftSec <= 0 && !choiceExpiredTriggered) {
+                choiceExpiredTriggered = true;
+                if (activeDoodleChoiceTimerInt) {
+                    clearInterval(activeDoodleChoiceTimerInt);
+                    activeDoodleChoiceTimerInt = null;
+                }
+                if (isDrawer || auth.currentUser.uid === (gameData.hostId || gameData.host)) {
+                    window.selectDoodleWord(options[0] || DOODLE_WORDS[0]);
+                }
+            }
+        };
+        activeDoodleChoiceTimerInt = setInterval(updateChoiceTimer, 1000);
+        updateChoiceTimer();
+        doodleUnsubs.push(() => {
+            if (activeDoodleChoiceTimerInt) {
+                clearInterval(activeDoodleChoiceTimerInt);
+                activeDoodleChoiceTimerInt = null;
+            }
+        });
+
+    } else if (gameData.status === 'playing') {
+        if (selectionOverlay) selectionOverlay.style.display = 'none';
+        cvs.style.opacity = '1';
+        document.getElementById('doodle-tools').style.display = isDrawer ? 'flex' : 'none';
+        document.getElementById('doodle-guess-area').style.display = isDrawer ? 'none' : 'flex';
+
+        const guessInput = document.getElementById('doodle-guess-input');
+        if (guessInput) {
+            guessInput.value = '';
+            guessInput.placeholder = window.localGuessedCorrect ? 'Guessed! Chat with winners...' : 'Type your guess...';
+            guessInput.onkeydown = (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    window.submitDoodleGuess();
+                }
+            };
+        }
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, cvs.width, cvs.height);
+
+        let currentRoundStatus = 'playing';
+        let revealTriggered = false;
+
+        const roundExpiresAt = gameData.roundExpiresAt || gameData.turnEndTime || (window.getServerTime() + 30000);
+        const roundStartTime = gameData.roundStartTime || gameData.startedAt || (window.getServerTime() - 1000);
+        const currentWord = gameData.targetWord || gameData.word || "";
+
+        const updateTimerText = () => {
+            if (currentRoundStatus !== 'playing') return;
+            const serverNow = window.getServerTime();
+            const timeLeft = Math.max(0, Math.floor((roundExpiresAt - serverNow) / 1000));
+            const timeElapsed = serverNow - roundStartTime;
+
+            let displayWord = "";
+            if (isDrawer) {
+                displayWord = currentWord;
+            } else {
+                const maxHints = currentWord.length <= 4 ? 2 : 3;
+                let revealedIndices = [];
+                
+                // Seed random based on the word itself so hints don't flicker
+                if (timeElapsed >= 10000) {
+                    for (let i = 0; i < maxHints; i++) {
+                        revealedIndices.push((currentWord.length * (i + 7)) % currentWord.length);
+                    }
+                }
+                
+                displayWord = currentWord.split('').map((char, index) => {
+                    return revealedIndices.includes(index) ? char : '_';
+                }).join(' ');
+            }
+
+            // Set the UI Layout: _ _ _ _ _ (5) 30s
+            if (wordDisplayEl) {
+                wordDisplayEl.innerText = `${displayWord} (${currentWord.length}) ${timeLeft}s`;
+            }
+            if (statusEl) {
+                statusEl.innerText = `Round ${gameData.currentRound || 1}/${gameData.maxRounds || 3} • ${isDrawer ? 'You are drawing!' : 'Type your guess below'}`;
+            }
+
+            if (timeLeft <= 0 && isDrawer && !revealTriggered) {
+                revealTriggered = true;
+                currentRoundStatus = 'reveal';
+                if (activeDoodleTimerInt) {
+                    clearInterval(activeDoodleTimerInt);
+                    activeDoodleTimerInt = null;
+                }
+                update(ref(db, `games/${chatId}/${gameId}`), { status: 'reveal' });
+            }
+        };
+
+        activeDoodleTimerInt = setInterval(updateTimerText, 1000);
+        updateTimerText();
+        doodleUnsubs.push(() => {
+            clearDoodleTimers();
+        });
+
+        // Drawer pointer handling (drawing, eraser, bucket)
+        if (isDrawer) {
+            let drawing = false, lx = 0, ly = 0;
+            const getPos = (e) => {
+                const r = cvs.getBoundingClientRect();
+                const evt = e.touches ? e.touches[0] : e;
+                const scaleX = cvs.width / (r.width || 1);
+                const scaleY = cvs.height / (r.height || 1);
+                return {
+                    x: (evt.clientX - r.left) * scaleX,
+                    y: (evt.clientY - r.top) * scaleY
+                };
+            };
+
+            cvs.onpointerdown = (e) => {
+                if (e.cancelable) e.preventDefault();
+                if (cvs.setPointerCapture && e.pointerId !== undefined) {
+                    try { cvs.setPointerCapture(e.pointerId); } catch (_) {}
+                }
+                const p = getPos(e);
+                if (currentDoodleTool === 'bucket') {
+                    const col = document.getElementById('doodle-color').value || '#000000';
+                    window.fillCanvas(p.x, p.y, col);
+                    return;
+                }
+                drawing = true;
+                lx = p.x;
+                ly = p.y;
+            };
+            cvs.onpointerup = () => { drawing = false; };
+            cvs.onpointercancel = () => { drawing = false; };
+            cvs.onpointermove = (e) => {
+                if (!drawing || currentDoodleTool === 'bucket') return;
+                if (e.cancelable) e.preventDefault();
+
+                const p = getPos(e);
+                const col = currentDoodleTool === 'eraser' ? '#ffffff' : document.getElementById('doodle-color').value;
+                const rawSize = parseInt(document.getElementById('doodle-size').value, 10) || 5;
+                const size = currentDoodleTool === 'eraser' ? rawSize * 2 : rawSize;
+
+                ctx.beginPath();
+                ctx.moveTo(lx, ly);
+                ctx.lineTo(p.x, p.y);
+                ctx.strokeStyle = col;
+                ctx.lineWidth = size;
+                ctx.stroke();
+
+                push(ref(db, `games/${chatId}/${gameId}/doodle/strokes`), {
+                    x0: lx / cvs.width,
+                    y0: ly / cvs.height,
+                    x1: p.x / cvs.width,
+                    y1: p.y / cvs.height,
+                    c: col,
+                    s: size
+                });
+                lx = p.x;
+                ly = p.y;
+            };
+        }
+    }
+
+    let doodleEnded = false;
+    const closeDoodleBtn = document.getElementById('close-doodle-btn');
+    if (closeDoodleBtn) {
+        closeDoodleBtn.onclick = () => {
+            const isActive = Boolean(!doodleEnded && currentDoodleStatus !== 'finished' && orionState.gameStartedLocally);
+            window.confirmCloseActiveGame(isActive, async () => {
+                doodleEnded = true;
+                cleanupDoodleListeners();
+                currentDoodleTurn = -1;
+                currentDoodleRound = -1;
+                currentDoodleStatus = null;
+                orionState.gameStartedLocally = false;
+                closeAnimatedModal(screen);
+                if (chatId && gameId && auth.currentUser) {
+                    const pRef = ref(db, `games/${chatId}/${gameId}/players/${myUid}`);
+                    try { await onDisconnect(pRef).cancel(); } catch (_) {}
+                    try {
+                        const leaveUpdates = {};
+                        leaveUpdates[`games/${chatId}/${gameId}/players/${myUid}/leftLobby`] = true;
+                        leaveUpdates[`games/${chatId}/${gameId}/players/${myUid}/active`] = false;
+                        leaveUpdates[`games/${chatId}/${gameId}/lockedPlayers/${myUid}/leftLobby`] = true;
+                        leaveUpdates[`games/${chatId}/${gameId}/lockedPlayers/${myUid}/active`] = false;
+                        await update(ref(db), leaveUpdates);
+                        const freshSnap = await get(ref(db, `games/${chatId}/${gameId}`));
+                        const fresh = freshSnap.val();
+                        if (fresh && fresh.status !== 'finished') {
+                            const activeRoster = getMergedGameRoster(fresh).filter(p => !p.leftLobby);
+                            const currentDrawerUid = fresh.drawer || fresh.drawerUid;
+                            if (activeRoster.length < 2) {
+                                await update(ref(db, `games/${chatId}/${gameId}`), {
+                                    status: 'finished',
+                                    finishedAt: window.getServerTime()
+                                });
+                            } else if (currentDrawerUid === myUid) {
+                                await window.advanceDoodleTurn(fresh.currentTurnIndex, { reason: 'drawer_left' });
+                            }
+                        }
+                    } catch (_) {}
+                }
+            });
+        };
+    }
+
+    const unSubStrokes = onChildAdded(ref(db, `games/${chatId}/${gameId}/doodle/strokes`), snap => {
+        if (isDrawer) return;
+        const val = snap.val();
+        if (!val) return;
+        ctx.beginPath();
+        ctx.moveTo(val.x0 * cvs.width, val.y0 * cvs.height);
+        ctx.lineTo(val.x1 * cvs.width, val.y1 * cvs.height);
+        ctx.strokeStyle = val.c;
+        ctx.lineWidth = val.s;
+        ctx.stroke();
+    });
+
+    const unSubClear = onValue(ref(db, `games/${chatId}/${gameId}/doodle/clearAt`), snap => {
+        if (snap.exists()) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, cvs.width, cvs.height);
+        }
+    });
+
+    const unSubSnapshot = onValue(ref(db, `games/${chatId}/${gameId}/doodle/snapshot`), snap => {
+        if (isDrawer) return;
+        const dataUrl = snap.val();
+        if (dataUrl) {
+            const img = new Image();
+            img.onload = () => {
+                ctx.drawImage(img, 0, 0, cvs.width, cvs.height);
+            };
+            img.src = dataUrl;
+        }
+    });
+
+    const unSubChat = onChildAdded(ref(db, `games/${chatId}/${gameId}/doodle/chat`), snap => {
+        const msg = snap.val();
+        if (!msg) return;
+        const amDrawer = ((gameData.drawer || gameData.drawerUid) === myUid);
+
+        // Blind logic: Hide messages from winners from active guessers
+        if (msg.hiddenFromGuessers && !amDrawer && !window.localGuessedCorrect && msg.uid !== myUid) {
+            return;
+        }
+
+        const chatBox = document.getElementById('doodle-chat-box');
+        if (!chatBox) return;
+        const el = document.createElement('div');
+        el.style.padding = '2px 4px';
+
+        if (msg.isSystem) {
+            el.style.color = '#4cd964';
+            el.style.fontWeight = 'bold';
+            el.innerText = msg.text;
+        } else {
+            const color = msg.hiddenFromGuessers ? '#4cd964' : 'var(--text-main)';
+            el.innerHTML = `<b style="color:var(--accent);">${escapeHTML(msg.name || 'Player')}:</b> <span style="color:${color};">${escapeHTML(msg.text || '')}</span>`;
+        }
+        chatBox.appendChild(el);
+        chatBox.scrollTop = chatBox.scrollHeight;
+    });
+
+    const unSubGame = onValue(ref(db, `games/${chatId}/${gameId}`), async (snap) => {
+        const freshData = snap.val();
+        if (!freshData) return;
+
+        if (freshData.lastAdvanceReason === 'all_guessed' && freshData.lastAdvanceAt && freshData.lastAdvanceAt !== lastNotifiedDoodleAdvanceAt) {
+            lastNotifiedDoodleAdvanceAt = freshData.lastAdvanceAt;
+            if (typeof showNotification === 'function') {
+                showNotification("Everyone guessed the word! Moving to the next drawer...", "info");
+            }
+        }
+
+        if (freshData.status === 'reveal') {
+            if (activeDoodleTimerInt) {
+                clearInterval(activeDoodleTimerInt);
+                activeDoodleTimerInt = null;
+            }
+            if (selectionOverlay) selectionOverlay.style.display = 'none';
+            if (wordDisplayEl) wordDisplayEl.innerText = `${freshData.targetWord || freshData.word || ''}`;
+            if (statusEl) statusEl.innerText = `Round Over! The word was: ${freshData.targetWord || freshData.word || ''}`;
+            cvs.style.opacity = '0.3';
+
+            if (auth.currentUser.uid === (freshData.drawer || freshData.drawerUid) && !activeDoodleRevealTimeout) {
+                activeDoodleRevealTimeout = setTimeout(() => window.advanceDoodleTurn(freshData.currentTurnIndex), 3000);
+            }
+        } else if (freshData.status === 'finished' && !doodleEnded) {
+            doodleEnded = true;
+            cleanupDoodleListeners();
+            orionState.gameStartedLocally = false;
+            currentDoodleTurn = -1;
+            currentDoodleRound = -1;
+            currentDoodleStatus = null;
+            closeAnimatedModal(screen);
+
+            if (freshData.inviteMsgId) {
+                await update(ref(db, `messages/${chatId}/${freshData.inviteMsgId}`), { expired: true });
+            }
+
+            openMatchPodiumView(gameId, chatId, freshData);
+            schedulePodiumCleanup(gameId, chatId);
+        } else if (freshData.status !== currentDoodleStatus || freshData.currentTurnIndex !== currentDoodleTurn) {
+            startDoodleGame(freshData, gameId, chatId);
+        }
+    });
+
+    doodleUnsubs.push(unSubStrokes, unSubClear, unSubSnapshot, unSubChat, unSubGame);
+}
+
+window.clearDoodle = async () => {
+    const chatId = orionState.activeGameChatId || orionState.currentChatId;
+    if (!chatId || !orionState.activeGameId) return;
+    const cvs = document.getElementById('doodle-canvas');
+    if (cvs) {
+        const ctx = cvs.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, cvs.width, cvs.height);
+    }
+    await remove(ref(db, `games/${chatId}/${orionState.activeGameId}/doodle/strokes`));
+    await remove(ref(db, `games/${chatId}/${orionState.activeGameId}/doodle/snapshot`));
+    await update(ref(db, `games/${chatId}/${orionState.activeGameId}/doodle`), { clearAt: Date.now() });
+};
+
+window.advanceDoodleTurn = async (arg1 = null, options = {}) => {
+    const chatId = orionState.activeGameChatId || orionState.currentChatId;
+    const targetGameId = (typeof arg1 === 'string' && arg1) ? arg1 : orionState.activeGameId;
+    const expectedTurnIndex = (typeof arg1 === 'number') ? arg1 : (options.expectedTurnIndex ?? null);
+
+    if (!chatId || !targetGameId || isAdvancingDoodleTurn) return;
+    isAdvancingDoodleTurn = true;
+    clearDoodleTimers();
+    try {
+        const gameRef = ref(db, `games/${chatId}/${targetGameId}`);
+        const initialSnap = await get(gameRef);
+        const initialG = initialSnap.val();
+        if (!initialG) return;
+        if (options.requirePlayingStatus) {
+            if (initialG.status !== 'playing') return;
+        } else if (initialG.status !== 'playing' && initialG.status !== 'reveal' && initialG.status !== 'choosing') {
+            return;
+        }
+        if (expectedTurnIndex !== null && initialG.currentTurnIndex !== expectedTurnIndex) return;
+
+        // Atomic per-turn lock prevents concurrent guessers from double-advancing or skipping turns
+        const lockKey = `${initialG.currentRound || 1}_${initialG.currentTurnIndex ?? 0}`;
+        const lockRef = ref(db, `games/${chatId}/${targetGameId}/turnLocks/${lockKey}`);
+        const lockRes = await runTransaction(lockRef, (current) => {
+            if (current !== null) return;
+            return auth.currentUser?.uid || true;
+        });
+        if (!lockRes.committed) return;
+
+        const snap = await get(gameRef);
+        const g = snap.val();
+        if (!g) return;
+        if (options.requirePlayingStatus) {
+            if (g.status !== 'playing') return;
+        } else if (g.status !== 'playing' && g.status !== 'reveal' && g.status !== 'choosing') {
+            return;
+        }
+        if (expectedTurnIndex !== null && g.currentTurnIndex !== expectedTurnIndex) return;
+
+        let nextIdx = (g.currentTurnIndex ?? 0) + 1;
+        let nextRound = g.currentRound || 1;
+        const order = g.turnOrder || [];
+        const isUidActive = (uid) => {
+            if (!uid) return false;
+            if (g.players?.[uid]?.leftLobby || g.lockedPlayers?.[uid]?.leftLobby) return false;
+            return Boolean(g.players?.[uid] || g.lockedPlayers?.[uid]);
+        };
+        const activeCount = order.filter(isUidActive).length;
+
+        const advanceAt = Date.now();
+        const advanceReason = options.reason || null;
+
+        if (activeCount < 2) {
+            await update(gameRef, {
+                status: 'finished',
+                finishedAt: window.getServerTime(),
+                guessedPlayers: null,
+                lastAdvanceReason: advanceReason,
+                lastAdvanceAt: advanceAt
+            });
+            return;
+        }
+
+        let safety = 0;
+        while (safety < order.length * 2) {
+            if (nextIdx >= order.length) {
+                nextIdx = 0;
+                nextRound++;
+            }
+            if (nextRound > (g.maxRounds || 1)) break;
+            if (isUidActive(order[nextIdx])) break;
+            nextIdx++;
+            safety++;
+        }
+
+        // Check Game Over
+        if (nextRound > (g.maxRounds || 1)) {
+            await update(gameRef, {
+                status: 'finished',
+                finishedAt: window.getServerTime(),
+                guessedPlayers: null,
+                lastAdvanceReason: advanceReason,
+                lastAdvanceAt: advanceAt
+            });
+            return;
+        }
+
+        const nextDrawerUid = order[nextIdx] || g.drawerUid || g.drawer;
+
+        // When a new drawer's turn starts: 10 seconds to choose from 3 random words
+        const wordOptions = [];
+        while (wordOptions.length < 3) {
+            const word = DOODLE_WORDS[Math.floor(Math.random() * DOODLE_WORDS.length)];
+            if (!wordOptions.includes(word)) wordOptions.push(word);
+        }
+
+        await remove(ref(db, `games/${chatId}/${targetGameId}/doodle/strokes`));
+        await remove(ref(db, `games/${chatId}/${targetGameId}/doodle/chat`));
+        await remove(ref(db, `games/${chatId}/${targetGameId}/doodle/snapshot`));
+        await update(ref(db, `games/${chatId}/${targetGameId}/doodle`), { clearAt: advanceAt });
+
+        const updates = {
+            status: 'choosing',
+            currentTurnIndex: nextIdx,
+            currentRound: nextRound,
+            drawer: nextDrawerUid,
+            drawerUid: nextDrawerUid,
+            wordOptions: wordOptions,
+            guessedPlayers: null,
+            lastAdvanceReason: advanceReason,
+            lastAdvanceAt: advanceAt,
+            turnExpiresAt: window.getServerTime() + 10000 // 10 seconds to choose
+        };
+        Object.keys(g.players || {}).forEach(uid => {
+            updates[`players/${uid}/guessedCorrect`] = null;
+        });
+
+        await update(gameRef, updates);
+    } finally {
+        isAdvancingDoodleTurn = false;
+    }
+};
+
+window.submitDoodleGuess = async () => {
+    const chatId = orionState.activeGameChatId || orionState.currentChatId;
+    if (!chatId || !orionState.activeGameId || !auth.currentUser || isSubmittingDoodleGuess) return;
+    const input = document.getElementById('doodle-guess-input');
+    const guess = input ? input.value.trim() : '';
+    if (!guess) return;
+    input.value = '';
+
+    isSubmittingDoodleGuess = true;
+    try {
+        const gameRef = ref(db, `games/${chatId}/${orionState.activeGameId}`);
+        const snap = await get(gameRef);
+        const gData = snap.val();
+        if (!gData || gData.status !== 'playing') return;
+        const currentWord = String(gData.targetWord || gData.word || '').trim();
+        if (!currentWord) return;
+
+        const myUid = auth.currentUser.uid;
+        const myName = getPlayerDisplayName(gData.players?.[myUid]).split(' ')[0] || 'Player';
+        const drawerId = gData.drawer || gData.drawerUid;
+
+        // If already guessed correct (or drawing), send as hidden chat message
+        if (window.localGuessedCorrect || myUid === drawerId) {
+            push(ref(db, `games/${chatId}/${orionState.activeGameId}/doodle/chat`), {
+                uid: myUid,
+                name: myName,
+                text: guess,
+                hiddenFromGuessers: true
+            });
+            return;
+        }
+
+        if (guess.toLowerCase() === currentWord.toLowerCase()) {
+            window.localGuessedCorrect = true;
+            input.placeholder = 'Guessed! Chat with winners...';
+            const roundExpiresAt = gData.roundExpiresAt || gData.turnEndTime || (window.getServerTime() + 30000);
+            const timeLeft = Math.max(1, Math.floor((roundExpiresAt - window.getServerTime()) / 1000));
+            const points = timeLeft * 10;
+
+            await update(gameRef, {
+                [`players/${myUid}/score`]: increment(points),
+                [`players/${myUid}/guessedCorrect`]: true,
+                [`guessedPlayers/${myUid}`]: true,
+                [`players/${drawerId}/score`]: increment(Math.floor(points / 2))
+            });
+
+            push(ref(db, `games/${chatId}/${orionState.activeGameId}/doodle/chat`), {
+                uid: 'system',
+                text: `${myName} guessed the word!`,
+                isSystem: true
+            });
+
+            const freshSnap = await get(gameRef);
+            const freshGameData = freshSnap.val();
+            if (!freshGameData) return;
+
+            const allPlayers = Object.keys(freshGameData.players || {}).filter(uid => !freshGameData.players?.[uid]?.leftLobby && !freshGameData.lockedPlayers?.[uid]?.leftLobby);
+            const activeDrawerId = freshGameData.drawer || freshGameData.drawerUid || drawerId;
+            const nonDrawers = allPlayers.filter(uid => uid !== activeDrawerId);
+            const guessedUids = Object.keys(freshGameData.guessedPlayers || {});
+            if (!guessedUids.includes(myUid)) {
+                guessedUids.push(myUid);
+            }
+            allPlayers.forEach(uid => {
+                if (freshGameData.players?.[uid]?.guessedCorrect && !guessedUids.includes(uid)) {
+                    guessedUids.push(uid);
+                }
+            });
+
+            const everyoneGuessed = nonDrawers.length > 0 && nonDrawers.every(uid => guessedUids.includes(uid));
+
+            if (everyoneGuessed && freshGameData.status === 'playing') {
+                await window.advanceDoodleTurn(freshGameData.currentTurnIndex, {
+                    requirePlayingStatus: true,
+                    reason: 'all_guessed'
+                });
+            }
+        } else {
+            push(ref(db, `games/${chatId}/${orionState.activeGameId}/doodle/chat`), {
+                uid: myUid,
+                name: myName,
+                text: guess
+            });
+        }
+    } finally {
+        isSubmittingDoodleGuess = false;
+    }
+};
+
+const SPY_WORDS = [
+    // Places
+    { category: "Places", word: "Hospital" }, { category: "Places", word: "Airport" },
+    { category: "Places", word: "Prison" }, { category: "Places", word: "Cinema" },
+    { category: "Places", word: "Library" }, { category: "Places", word: "Casino" },
+    { category: "Places", word: "Submarine" }, { category: "Places", word: "Beach" },
+    { category: "Places", word: "Museum" }, { category: "Places", word: "School" },
+    { category: "Places", word: "Gym" }, { category: "Places", word: "Restaurant" },
+    { category: "Places", word: "Bank" }, { category: "Places", word: "Supermarket" },
+    { category: "Places", word: "Zoo" }, { category: "Places", word: "Space Station" },
+    { category: "Places", word: "Hotel" }, { category: "Places", word: "Circus" },
+    { category: "Places", word: "Stadium" }, { category: "Places", word: "Graveyard" },
+    { category: "Places", word: "Bakery" }, { category: "Places", word: "Castle" },
+    { category: "Places", word: "Amusement Park" }, { category: "Places", word: "Aquarium" },
+    { category: "Places", word: "Desert" }, { category: "Places", word: "Jungle" },
+    // Food & Drink
+    { category: "Food & Drink", word: "Pizza" }, { category: "Food & Drink", word: "Sushi" },
+    { category: "Food & Drink", word: "Burger" }, { category: "Food & Drink", word: "Coffee" },
+    { category: "Food & Drink", word: "Ice Cream" }, { category: "Food & Drink", word: "Taco" },
+    { category: "Food & Drink", word: "Pasta" }, { category: "Food & Drink", word: "Pancake" },
+    { category: "Food & Drink", word: "Chocolate" }, { category: "Food & Drink", word: "Popcorn" },
+    { category: "Food & Drink", word: "Steak" }, { category: "Food & Drink", word: "Donut" },
+    { category: "Food & Drink", word: "Ramen" }, { category: "Food & Drink", word: "Lemonade" },
+    { category: "Food & Drink", word: "Watermelon" }, { category: "Food & Drink", word: "Sandwich" },
+    { category: "Food & Drink", word: "Cheese" }, { category: "Food & Drink", word: "Bacon" },
+    { category: "Food & Drink", word: "Milkshake" }, { category: "Food & Drink", word: "Avocado" },
+    // Animals
+    { category: "Animals", word: "Shark" }, { category: "Animals", word: "Penguin" },
+    { category: "Animals", word: "Elephant" }, { category: "Animals", word: "Octopus" },
+    { category: "Animals", word: "Eagle" }, { category: "Animals", word: "Kangaroo" },
+    { category: "Animals", word: "Spider" }, { category: "Animals", word: "Dolphin" },
+    { category: "Animals", word: "Tiger" }, { category: "Animals", word: "Snake" },
+    { category: "Animals", word: "Giraffe" }, { category: "Animals", word: "Crocodile" },
+    { category: "Animals", word: "Wolf" }, { category: "Animals", word: "Butterfly" },
+    { category: "Animals", word: "Gorilla" }, { category: "Animals", word: "Flamingo" },
+    { category: "Animals", word: "Owl" }, { category: "Animals", word: "Chameleon" },
+    // Objects
+    { category: "Objects", word: "Smartphone" }, { category: "Objects", word: "Umbrella" },
+    { category: "Objects", word: "Guitar" }, { category: "Objects", word: "Telescope" },
+    { category: "Objects", word: "Compass" }, { category: "Objects", word: "Headphones" },
+    { category: "Objects", word: "Mirror" }, { category: "Objects", word: "Flashlight" },
+    { category: "Objects", word: "Backpack" }, { category: "Objects", word: "Suitcase" },
+    { category: "Objects", word: "Keyboard" }, { category: "Objects", word: "Microwave" },
+    { category: "Objects", word: "Toothbrush" }, { category: "Objects", word: "Sunglasses" },
+    { category: "Objects", word: "Parachute" }, { category: "Objects", word: "Candle" },
+    { category: "Objects", word: "Alarm Clock" }, { category: "Objects", word: "Camera" },
+    // Jobs
+    { category: "Jobs", word: "Astronaut" }, { category: "Jobs", word: "Firefighter" },
+    { category: "Jobs", word: "Chef" }, { category: "Jobs", word: "Detective" },
+    { category: "Jobs", word: "Pilot" }, { category: "Jobs", word: "Doctor" },
+    { category: "Jobs", word: "Lawyer" }, { category: "Jobs", word: "Magician" },
+    { category: "Jobs", word: "Pirate" }, { category: "Jobs", word: "DJ" },
+    { category: "Jobs", word: "Mechanic" }, { category: "Jobs", word: "Teacher" },
+    { category: "Jobs", word: "Lifeguard" }, { category: "Jobs", word: "Architect" },
+    // Sports & Activities
+    { category: "Sports", word: "Football" }, { category: "Sports", word: "Basketball" },
+    { category: "Sports", word: "Boxing" }, { category: "Sports", word: "Chess" },
+    { category: "Sports", word: "Surfing" }, { category: "Sports", word: "Bowling" },
+    { category: "Sports", word: "Skiing" }, { category: "Sports", word: "Tennis" },
+    { category: "Sports", word: "Archery" }, { category: "Sports", word: "Golf" },
+    { category: "Sports", word: "Skateboarding" }, { category: "Sports", word: "Swimming" },
+    // Transport
+    { category: "Transport", word: "Helicopter" }, { category: "Transport", word: "Rocket" },
+    { category: "Transport", word: "Motorcycle" }, { category: "Transport", word: "Train" },
+    { category: "Transport", word: "Cruise Ship" }, { category: "Transport", word: "Hot Air Balloon" },
+    { category: "Transport", word: "Ambulance" }, { category: "Transport", word: "Tractor" }
+];
+
+window.spyGameInterval = null;
+
+window.spyGameUnsubscribe = null;
+
+let activeSpyChatId = null;
+
+let activeSpyGameId = null;
+
+let activeSpyGameData = null;
+
+let spyRoleHidden = false;
+
+let spyTimeoutInFlightKey = null;
+
+let lastRenderedSpyStateKey = null;
+
+let isSubmittingSpyAction = false;
+
+let spyInviteExpiredMarked = false;
+
+function getSpyPlayerName(players, uid) {
+    return String(getPlayerDisplayName(players?.[uid]) || 'Player').substring(0, 15);
+}
+
+function normalizeSpyList(raw) {
+    if (Array.isArray(raw)) return raw;
+    if (raw && typeof raw === 'object') return Object.values(raw);
+    return [];
+}
+
+function shuffleSpyArray(list) {
+    const copy = [...list];
+    for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+}
+
+window.startSpyGame = async function(chatId, gameId) {
+    if (!chatId || !gameId) return;
+    const gameRef = ref(db, `games/${chatId}/${gameId}`);
+    const playersSnap = await get(ref(db, `games/${chatId}/${gameId}/players`));
+    const players = playersSnap.val() || {};
+    const playerUids = Object.keys(players);
+
+    if (playerUids.length < 3) {
+        if (typeof showNotification === 'function') {
+            showNotification("Need at least 3 players to start Spy!", "error");
+        }
+        return;
+    }
+
+    const spyUid = playerUids[Math.floor(Math.random() * playerUids.length)];
+    const picked = SPY_WORDS[Math.floor(Math.random() * SPY_WORDS.length)];
+    const turnOrder = shuffleSpyArray(playerUids);
+    const lockedPlayers = buildLockedPlayersSnapshot(players);
+
+    await update(gameRef, {
+        status: 'reveal',
+        type: 'spy',
+        gameType: 'Spy',
+        rosterLocked: true,
+        lockedPlayers: lockedPlayers,
+        spyUid: spyUid,
+        secretCategory: picked.category,
+        secretWord: picked.word,
+        turnOrder: turnOrder,
+        totalRounds: 2,
+        currentTurnIndex: 0,
+        clues: null,
+        votes: null,
+        accusedUid: null,
+        spyGuess: null,
+        winner: null,
+        endReason: null,
+        phaseExpiresAt: window.getServerTime() + 6000
+    });
+};
+
+window.toggleSpyRoleVisibility = function() {
+    spyRoleHidden = !spyRoleHidden;
+    if (activeSpyGameData) {
+        renderSpyRoleCard(activeSpyGameData);
+    }
+};
+
+function renderSpyRoleCard(gameData) {
+    const roleCard = document.getElementById('spy-role-card');
+    if (!roleCard) return;
+
+    if (!gameData || gameData.status === 'finished' || !auth.currentUser) {
+        roleCard.style.display = 'none';
+        roleCard.innerHTML = '';
+        return;
+    }
+
+    const myUid = auth.currentUser.uid;
+    const isSpy = myUid === gameData.spyUid;
+    roleCard.style.display = 'flex';
+    roleCard.className = `spy-role-card ${spyRoleHidden ? '' : (isSpy ? 'is-spy' : 'is-civilian')}`;
+
+    const toggleLabel = spyRoleHidden ? '👁️ Show' : '👁️ Hide';
+    const bodyHtml = spyRoleHidden
+        ? `<div style="font-size: 13px; opacity: 0.7;">Role hidden — tap Show to peek safely.</div>`
+        : (isSpy
+            ? `
+                <div style="font-size: 15px; font-weight: 800; color: #f87171;">🕵️ YOU ARE THE SPY</div>
+                <div style="font-size: 13px; opacity: 0.9;">Category: <strong>${escapeHTML(gameData.secretCategory || '')}</strong></div>
+                <div style="font-size: 12px; opacity: 0.78;">Blend in and figure out the secret word!</div>
+            `
+            : `
+                <div style="font-size: 15px; font-weight: 800; color: #4ade80;">🛡️ CIVILIAN</div>
+                <div style="font-size: 13px; opacity: 0.9;">Category: <strong>${escapeHTML(gameData.secretCategory || '')}</strong></div>
+                <div style="font-size: 14px; font-weight: 700; color: #ffd700;">Secret Word: ${escapeHTML(gameData.secretWord || '')}</div>
+            `);
+
+    roleCard.innerHTML = `
+        <div class="spy-role-top">
+            <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; opacity: 0.7; font-weight: 700;">Your Secret Role</span>
+            <button type="button" id="spy-role-toggle-btn" class="spy-toggle-btn" onclick="toggleSpyRoleVisibility()">${toggleLabel}</button>
+        </div>
+        ${bodyHtml}
+    `;
+
+    if (window.twemoji) twemoji.parse(roleCard);
+}
+
+function renderSpyStage(gameData) {
+    const stage = document.getElementById('spy-stage-content');
+    if (!stage || !gameData || !auth.currentUser) return;
+
+    const myUid = auth.currentUser.uid;
+    const players = gameData.players || {};
+    const turnOrder = normalizeSpyList(gameData.turnOrder);
+    const clues = normalizeSpyList(gameData.clues);
+    const votes = gameData.votes || {};
+    const totalRounds = gameData.totalRounds || 2;
+    const turnIdx = gameData.currentTurnIndex || 0;
+    const status = gameData.status;
+
+    if (status === 'reveal') {
+        const secsLeft = Math.max(0, Math.ceil(((gameData.phaseExpiresAt || 0) - window.getServerTime()) / 1000));
+        const isSpy = myUid === gameData.spyUid;
+        stage.innerHTML = `
+            <div style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.12); border-radius: 16px; padding: 22px 16px; text-align: center; display: flex; flex-direction: column; gap: 10px;">
+                <div style="font-size: 36px;">${isSpy ? '🕵️' : '🛡️'}</div>
+                <h4 style="margin: 0; font-size: 18px;">${isSpy ? 'Keep a straight face...' : 'Memorize the secret word!'}</h4>
+                <p style="margin: 0; font-size: 13px; opacity: 0.8;">Clue rounds start in <strong>${secsLeft}s</strong>.</p>
+            </div>
+        `;
+    } else if (status === 'clues') {
+        const orderLen = Math.max(1, turnOrder.length);
+        const currentRound = Math.min(totalRounds, Math.floor(turnIdx / orderLen) + 1);
+        const activeUid = turnOrder[turnIdx % orderLen];
+        const activeName = getSpyPlayerName(players, activeUid);
+        const isMyTurn = myUid === activeUid;
+
+        const clueRows = clues.length > 0
+            ? clues.map(c => {
+                const cName = escapeHTML(String(c.name || getSpyPlayerName(players, c.uid)).substring(0, 15));
+                const cText = escapeHTML(String(c.text || ''));
+                const rBadge = c.round ? `R${c.round}` : '';
+                return `
+                    <div class="spy-clue-item">
+                        <div style="min-width: 0; flex: 1;">
+                            <strong style="color: var(--accent);">${cName}:</strong>
+                            <span style="word-break: break-word;"> ${cText}</span>
+                        </div>
+                        <small style="opacity: 0.55; flex-shrink: 0;">${escapeHTML(rBadge)}</small>
+                    </div>
+                `;
+            }).join('')
+            : '<div style="text-align: center; opacity: 0.6; font-size: 13px; padding: 14px 0;">No clues submitted yet.</div>';
+
+        stage.innerHTML = `
+            <div style="display: flex; flex-direction: column; gap: 12px;">
+                <div style="display: flex; align-items: center; justify-content: space-between; font-size: 13px;">
+                    <span style="font-weight: 700; opacity: 0.85;">Round ${currentRound} of ${totalRounds}</span>
+                    <span style="font-weight: 700; color: ${isMyTurn ? '#4ade80' : '#ffd700'};">
+                        ${isMyTurn ? 'YOUR TURN!' : `Waiting for ${escapeHTML(activeName)}...`}
+                    </span>
+                </div>
+                <div id="spy-clue-board" class="spy-clue-board">${clueRows}</div>
+                <div style="display: flex; gap: 8px; align-items: center;">
+                    <input type="text" id="spy-clue-input" maxlength="30" placeholder="${isMyTurn ? 'Enter a 1-2 word clue...' : `Waiting for ${escapeHTML(activeName)}...`}" ${isMyTurn ? '' : 'disabled'} autocomplete="off" style="flex: 1; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.16); background: rgba(0,0,0,0.3); color: #fff; outline: none; font-size: 14px;">
+                    <button type="button" id="spy-clue-submit" class="glass-btn-primary" onclick="submitSpyClue()" ${isMyTurn ? '' : 'disabled'} style="width: auto; padding: 10px 16px; min-height: 40px;">Send</button>
+                </div>
+            </div>
+        `;
+
+        const board = document.getElementById('spy-clue-board');
+        if (board) board.scrollTop = board.scrollHeight;
+
+        const clueInput = document.getElementById('spy-clue-input');
+        if (clueInput && isMyTurn) {
+            clueInput.onkeydown = (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    window.submitSpyClue();
+                }
+            };
+            clueInput.focus();
+        }
+    } else if (status === 'voting') {
+        const myVote = votes[myUid] || null;
+        const activePlayers = turnOrder.filter(uid => Boolean(players[uid] && !players[uid].leftLobby && !gameData.lockedPlayers?.[uid]?.leftLobby));
+        const voterCount = activePlayers.filter(uid => Boolean(votes[uid])).length;
+        const totalVoters = activePlayers.length || turnOrder.length;
+
+        const cardsHtml = (activePlayers.length ? activePlayers : turnOrder).map(uid => {
+            const pName = escapeHTML(getSpyPlayerName(players, uid));
+            const isSelf = uid === myUid;
+            const isSelected = myVote === uid;
+            const disabledAttr = (isSelf || Boolean(myVote)) ? 'disabled' : '';
+            const voteTally = Object.values(votes).filter(v => v === uid).length;
+            return `
+                <button type="button" class="spy-vote-card ${isSelected ? 'selected' : ''}" data-target-uid="${escapeHTML(uid)}" ${disabledAttr}>
+                    <span style="font-size: 22px;">${isSelected ? '🎯' : '👤'}</span>
+                    <span>${pName}${isSelf ? ' (You)' : ''}</span>
+                    <small style="opacity: 0.7;">${voteTally} vote${voteTally === 1 ? '' : 's'}</small>
+                </button>
+            `;
+        }).join('');
+
+        stage.innerHTML = `
+            <div style="display: flex; flex-direction: column; gap: 12px;">
+                <div style="display: flex; align-items: center; justify-content: space-between; font-size: 13px;">
+                    <strong>Who is the Spy?</strong>
+                    <span style="opacity: 0.8;">${voterCount}/${totalVoters} voted</span>
+                </div>
+                ${myVote ? `<div style="padding: 8px 12px; border-radius: 10px; background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.4); font-size: 13px; text-align: center;">Vote locked in for <strong>${escapeHTML(getSpyPlayerName(players, myVote))}</strong></div>` : ''}
+                <div class="spy-vote-grid">${cardsHtml}</div>
+            </div>
+        `;
+
+        stage.querySelectorAll('.spy-vote-card[data-target-uid]').forEach(btn => {
+            btn.onclick = () => {
+                const targetUid = btn.dataset.targetUid;
+                if (targetUid) window.submitSpyVote(targetUid);
+            };
+        });
+    } else if (status === 'spy_guess') {
+        const isSpy = myUid === gameData.spyUid;
+        const spyName = escapeHTML(getSpyPlayerName(players, gameData.spyUid));
+        stage.innerHTML = `
+            <div style="background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 12px; text-align: center;">
+                <div style="font-size: 15px; font-weight: 700; color: #fca5a5;">🚨 ${spyName} was caught! Last chance to guess the secret word...</div>
+                ${isSpy ? `
+                    <div style="display: flex; gap: 8px; align-items: center;">
+                        <input type="text" id="spy-final-guess-input" maxlength="40" placeholder="Enter secret word..." autocomplete="off" style="flex: 1; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.35); color: #fff; outline: none; font-size: 14px;">
+                        <button type="button" id="spy-final-guess-btn" class="glass-btn-primary" onclick="submitSpyFinalGuess()" style="width: auto; padding: 10px 16px; min-height: 40px;">Guess Word</button>
+                    </div>
+                ` : `
+                    <div style="font-size: 13px; opacity: 0.8;">Waiting for ${spyName} to take their final guess...</div>
+                `}
+            </div>
+        `;
+
+        const guessInput = document.getElementById('spy-final-guess-input');
+        if (guessInput && isSpy) {
+            guessInput.onkeydown = (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    window.submitSpyFinalGuess();
+                }
+            };
+            guessInput.focus();
+        }
+    } else if (status === 'finished') {
+        const civiliansWon = gameData.winner === 'civilians';
+        const spyName = escapeHTML(getSpyPlayerName(players, gameData.spyUid));
+        const voteRows = Object.entries(votes).length > 0
+            ? Object.entries(votes).map(([vUid, targetUid]) => `
+                <div style="font-size: 12px; opacity: 0.85;">
+                    <strong>${escapeHTML(getSpyPlayerName(players, vUid))}</strong> voted for <strong>${escapeHTML(getSpyPlayerName(players, targetUid))}</strong>
+                </div>
+            `).join('')
+            : '<div style="font-size: 12px; opacity: 0.6;">No votes cast.</div>';
+
+        const clueRows = clues.length > 0
+            ? clues.map(c => `
+                <div style="font-size: 12px; opacity: 0.85;">
+                    <strong>${escapeHTML(String(c.name || getSpyPlayerName(players, c.uid)).substring(0, 15))}:</strong> ${escapeHTML(String(c.text || ''))}
+                </div>
+            `).join('')
+            : '<div style="font-size: 12px; opacity: 0.6;">No clues recorded.</div>';
+
+        stage.innerHTML = `
+            <div style="display: flex; flex-direction: column; gap: 12px; text-align: center;">
+                <div style="padding: 16px; border-radius: 16px; background: ${civiliansWon ? 'rgba(34, 197, 94, 0.14)' : 'rgba(239, 68, 68, 0.14)'}; border: 1px solid ${civiliansWon ? 'rgba(34, 197, 94, 0.4)' : 'rgba(239, 68, 68, 0.4)'};">
+                    <h3 style="margin: 0 0 6px 0; font-size: 22px; color: ${civiliansWon ? '#4ade80' : '#f87171'};">
+                        ${civiliansWon ? '🏆 CIVILIANS WIN!' : '🕵️ SPY WINS!'}
+                    </h3>
+                    <div style="font-size: 13px; opacity: 0.9;">${escapeHTML(gameData.endReason || 'Game Over')}</div>
+                </div>
+
+                <div style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 4px; font-size: 13px;">
+                    <div>The Spy was: <strong style="color: #f87171;">${spyName}</strong></div>
+                    <div>Category: <strong>${escapeHTML(gameData.secretCategory || '')}</strong> • Secret Word: <strong style="color: #ffd700;">${escapeHTML(gameData.secretWord || '')}</strong></div>
+                    ${gameData.spyGuess ? `<div>Spy's Final Guess: <strong>${escapeHTML(gameData.spyGuess)}</strong></div>` : ''}
+                </div>
+
+                <div style="text-align: left; background: rgba(0,0,0,0.25); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px;">
+                    <strong style="font-size: 12px; opacity: 0.7; text-transform: uppercase;">Vote Breakdown</strong>
+                    ${voteRows}
+                </div>
+
+                <div style="text-align: left; background: rgba(0,0,0,0.25); border-radius: 12px; padding: 10px 12px; max-height: 130px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;">
+                    <strong style="font-size: 12px; opacity: 0.7; text-transform: uppercase;">Clue History</strong>
+                    ${clueRows}
+                </div>
+
+                <button type="button" class="glass-btn-secondary" onclick="closeSpyGame()" style="width: 100%; margin-top: 4px;">Close</button>
+            </div>
+        `;
+    }
+
+    if (window.twemoji) twemoji.parse(stage);
+}
+
+async function resolveSpyVotes(chatId, gameId) {
+    if (!chatId || !gameId) return;
+    const gameRef = ref(db, `games/${chatId}/${gameId}`);
+    await runTransaction(gameRef, (current) => {
+        if (!current || current.status !== 'voting') return;
+        const votes = current.votes || {};
+        const counts = {};
+        Object.values(votes).forEach(targetUid => {
+            if (targetUid) counts[targetUid] = (counts[targetUid] || 0) + 1;
+        });
+
+        let maxVotes = 0;
+        let topUids = [];
+        Object.entries(counts).forEach(([uid, count]) => {
+            if (count > maxVotes) {
+                maxVotes = count;
+                topUids = [uid];
+            } else if (count === maxVotes) {
+                topUids.push(uid);
+            }
+        });
+
+        if (maxVotes === 0 || topUids.length !== 1) {
+            current.status = 'finished';
+            current.winner = 'spy';
+            current.endReason = 'Vote ended in a tie — the Spy escaped!';
+            return current;
+        }
+
+        const accusedUid = topUids[0];
+        current.accusedUid = accusedUid;
+        if (accusedUid === current.spyUid) {
+            current.status = 'spy_guess';
+            current.phaseExpiresAt = window.getServerTime() + 15000;
+        } else {
+            current.status = 'finished';
+            current.winner = 'spy';
+            current.endReason = 'Civilians voted out an innocent player!';
+        }
+        return current;
+    });
+}
+
+async function handleSpyPhaseTimeout(chatId, gameId, gameData) {
+    if (!chatId || !gameId || !gameData) return;
+    const status = gameData.status;
+    if (status === 'finished') return;
+
+    const turnIdx = gameData.currentTurnIndex || 0;
+    const lockKey = `${status}_${turnIdx}`;
+    if (spyTimeoutInFlightKey === lockKey) return;
+    spyTimeoutInFlightKey = lockKey;
+
+    try {
+        const gameRef = ref(db, `games/${chatId}/${gameId}`);
+        if (status === 'reveal') {
+            await runTransaction(gameRef, (current) => {
+                if (!current || current.status !== 'reveal') return;
+                current.status = 'clues';
+                current.currentTurnIndex = 0;
+                current.phaseExpiresAt = window.getServerTime() + 25000;
+                return current;
+            });
+        } else if (status === 'clues') {
+            await runTransaction(gameRef, (current) => {
+                if (!current || current.status !== 'clues') return;
+                if ((current.currentTurnIndex || 0) !== turnIdx) return;
+
+                const order = normalizeSpyList(current.turnOrder);
+                const orderLen = Math.max(1, order.length);
+                const activeUid = order[turnIdx % orderLen];
+                const clues = normalizeSpyList(current.clues);
+                clues.push({
+                    uid: activeUid,
+                    name: getSpyPlayerName(current.players, activeUid),
+                    round: Math.floor(turnIdx / orderLen) + 1,
+                    text: '(Skipped)'
+                });
+                current.clues = clues;
+
+                const nextTurn = turnIdx + 1;
+                current.currentTurnIndex = nextTurn;
+                if (nextTurn >= orderLen * (current.totalRounds || 2)) {
+                    current.status = 'voting';
+                    current.phaseExpiresAt = window.getServerTime() + 30000;
+                } else {
+                    current.phaseExpiresAt = window.getServerTime() + 25000;
+                }
+                return current;
+            });
+        } else if (status === 'voting') {
+            await resolveSpyVotes(chatId, gameId);
+        } else if (status === 'spy_guess') {
+            await runTransaction(gameRef, (current) => {
+                if (!current || current.status !== 'spy_guess') return;
+                current.status = 'finished';
+                current.winner = 'civilians';
+                current.endReason = 'The Spy ran out of time to guess the word!';
+                return current;
+            });
+        }
+    } catch (err) {
+        console.warn('[Spy] Phase timeout error:', err);
+        spyTimeoutInFlightKey = null;
+    }
+}
+
+function updateSpyTimerDisplay() {
+    const timerEl = document.getElementById('spy-phase-timer');
+    const g = activeSpyGameData;
+    if (!timerEl || !g) return;
+
+    const labels = {
+        reveal: 'Reveal',
+        clues: 'Clues',
+        voting: 'Voting',
+        spy_guess: 'Spy Guess',
+        finished: 'Finished'
+    };
+    const label = labels[g.status] || 'Spy';
+
+    if (g.status === 'finished') {
+        timerEl.innerText = 'Finished';
+        return;
+    }
+
+    const now = window.getServerTime();
+    const secsLeft = Math.max(0, Math.ceil(((g.phaseExpiresAt || now) - now) / 1000));
+    timerEl.innerText = `${label} • ${secsLeft}s`;
+
+    const overdueMs = now - (g.phaseExpiresAt || now);
+    const myUid = auth.currentUser?.uid;
+    const hostUid = g.hostId || g.host;
+    const isHost = myUid && myUid === hostUid;
+    if (myUid && ((isHost && overdueMs >= 0) || (!isHost && overdueMs >= 3000))) {
+        handleSpyPhaseTimeout(activeSpyChatId, activeSpyGameId, g);
+    }
+}
+
+window.openSpyGame = function(gameId = orionState.activeGameId, chatId = orionState.activeGameChatId || orionState.currentChatId) {
+    if (!chatId || !gameId || !auth.currentUser) return;
+
+    if (window.spyGameInterval) {
+        clearInterval(window.spyGameInterval);
+        window.spyGameInterval = null;
+    }
+    if (window.spyGameUnsubscribe) {
+        window.spyGameUnsubscribe();
+        window.spyGameUnsubscribe = null;
+    }
+
+    orionState.activeGameId = gameId;
+    orionState.activeGameChatId = chatId;
+    activeSpyGameId = gameId;
+    activeSpyChatId = chatId;
+    activeSpyGameData = null;
+    spyRoleHidden = false;
+    spyTimeoutInFlightKey = null;
+    lastRenderedSpyStateKey = null;
+    spyInviteExpiredMarked = false;
+
+    const ui = document.getElementById('spy-game-ui');
+    if (ui) ui.style.display = 'flex';
+
+    const gameRef = ref(db, `games/${chatId}/${gameId}`);
+    window.spyGameUnsubscribe = onValue(gameRef, async (snap) => {
+        const gameData = snap.val();
+        if (!gameData) {
+            window.closeSpyGame();
+            return;
+        }
+
+        activeSpyGameData = gameData;
+        renderSpyRoleCard(gameData);
+
+        if (gameData.status === 'finished') {
+            if (window.spyGameInterval) {
+                clearInterval(window.spyGameInterval);
+                window.spyGameInterval = null;
+            }
+            if (!spyInviteExpiredMarked && gameData.inviteMsgId) {
+                spyInviteExpiredMarked = true;
+                update(ref(db, `messages/${chatId}/${gameData.inviteMsgId}`), { expired: true }).catch(() => {});
+            }
+            schedulePodiumCleanup(gameId, chatId);
+        }
+
+        const clues = normalizeSpyList(gameData.clues);
+        const votes = gameData.votes || {};
+        const myVote = auth.currentUser ? (votes[auth.currentUser.uid] || '') : '';
+        const stateKey = `${gameData.status}|${gameData.currentTurnIndex || 0}|${clues.length}|${Object.keys(votes).length}|${myVote}|${gameData.accusedUid || ''}|${gameData.winner || ''}|${gameData.spyGuess || ''}`;
+
+        if (stateKey !== lastRenderedSpyStateKey) {
+            lastRenderedSpyStateKey = stateKey;
+            spyTimeoutInFlightKey = null;
+            renderSpyStage(gameData);
+        }
+
+        updateSpyTimerDisplay();
+    });
+
+    window.spyGameInterval = setInterval(updateSpyTimerDisplay, 500);
+};
+
+window.requestCloseSpyGame = function() {
+    const isActive = Boolean(activeSpyGameData && activeSpyGameData.status !== 'finished');
+    window.confirmCloseActiveGame(isActive, async () => {
+        const chatId = activeSpyChatId;
+        const gameId = activeSpyGameId;
+        const myUid = auth.currentUser?.uid;
+        window.closeSpyGame(true);
+        if (isActive && chatId && gameId && myUid) {
+            try {
+                const pRef = ref(db, `games/${chatId}/${gameId}/players/${myUid}`);
+                await onDisconnect(pRef).cancel().catch(() => {});
+                const leaveUpdates = {};
+                leaveUpdates[`games/${chatId}/${gameId}/players/${myUid}/leftLobby`] = true;
+                leaveUpdates[`games/${chatId}/${gameId}/players/${myUid}/active`] = false;
+                leaveUpdates[`games/${chatId}/${gameId}/lockedPlayers/${myUid}/leftLobby`] = true;
+                leaveUpdates[`games/${chatId}/${gameId}/lockedPlayers/${myUid}/active`] = false;
+                await update(ref(db), leaveUpdates);
+            } catch (_) {}
+        }
+    });
+};
+
+window.closeSpyGame = function(resetLobbyFlag = true) {
+    if (window.spyGameInterval) {
+        clearInterval(window.spyGameInterval);
+        window.spyGameInterval = null;
+    }
+    if (window.spyGameUnsubscribe) {
+        window.spyGameUnsubscribe();
+        window.spyGameUnsubscribe = null;
+    }
+
+    const ui = document.getElementById('spy-game-ui');
+    if (ui) ui.style.display = 'none';
+
+    const roleCard = document.getElementById('spy-role-card');
+    if (roleCard) {
+        roleCard.style.display = 'none';
+        roleCard.innerHTML = '';
+    }
+    const stage = document.getElementById('spy-stage-content');
+    if (stage) stage.innerHTML = '';
+
+    activeSpyChatId = null;
+    activeSpyGameId = null;
+    activeSpyGameData = null;
+    spyTimeoutInFlightKey = null;
+    lastRenderedSpyStateKey = null;
+    if (resetLobbyFlag) {
+        orionState.gameStartedLocally = false;
+    }
+};
+
+window.submitSpyClue = async function() {
+    const g = activeSpyGameData;
+    const chatId = activeSpyChatId;
+    const gameId = activeSpyGameId;
+    if (!g || !chatId || !gameId || !auth.currentUser || isSubmittingSpyAction) return;
+    if (g.status !== 'clues') return;
+
+    const myUid = auth.currentUser.uid;
+    const order = normalizeSpyList(g.turnOrder);
+    const turnIdx = g.currentTurnIndex || 0;
+    const orderLen = Math.max(1, order.length);
+    if (order[turnIdx % orderLen] !== myUid) return;
+
+    const input = document.getElementById('spy-clue-input');
+    const rawClue = input ? input.value.trim() : '';
+    if (!rawClue) {
+        if (typeof showNotification === 'function') showNotification("Please enter a clue first.", "info");
+        return;
+    }
+    const clue = rawClue.substring(0, 30);
+
+    if (myUid !== g.spyUid && g.secretWord && clue.toLowerCase().includes(String(g.secretWord).toLowerCase())) {
+        if (typeof showNotification === 'function') {
+            showNotification("You can't put the secret word in your clue!", "error");
+        }
+        return;
+    }
+
+    isSubmittingSpyAction = true;
+    const submitBtn = document.getElementById('spy-clue-submit');
+    if (submitBtn) submitBtn.disabled = true;
+
+    try {
+        const displayUsername = getSpyPlayerName(g.players, myUid);
+        const gameRef = ref(db, `games/${chatId}/${gameId}`);
+        await runTransaction(gameRef, (current) => {
+            if (!current || current.status !== 'clues') return;
+            const curOrder = normalizeSpyList(current.turnOrder);
+            const curLen = Math.max(1, curOrder.length);
+            const curTurnIdx = current.currentTurnIndex || 0;
+            if (curTurnIdx !== turnIdx || curOrder[curTurnIdx % curLen] !== myUid) return;
+
+            const clues = normalizeSpyList(current.clues);
+            clues.push({
+                uid: myUid,
+                name: displayUsername,
+                round: Math.floor(curTurnIdx / curLen) + 1,
+                text: clue
+            });
+            current.clues = clues;
+
+            const nextTurn = curTurnIdx + 1;
+            current.currentTurnIndex = nextTurn;
+            if (nextTurn >= curLen * (current.totalRounds || 2)) {
+                current.status = 'voting';
+                current.phaseExpiresAt = window.getServerTime() + 30000;
+            } else {
+                current.phaseExpiresAt = window.getServerTime() + 25000;
+            }
+            return current;
+        });
+    } catch (err) {
+        console.error('[Spy] submitSpyClue error:', err);
+        if (typeof showNotification === 'function') showNotification("Failed to submit clue.", "error");
+        if (submitBtn) submitBtn.disabled = false;
+    } finally {
+        isSubmittingSpyAction = false;
+    }
+};
+
+window.submitSpyVote = async function(targetUid) {
+    const g = activeSpyGameData;
+    const chatId = activeSpyChatId;
+    const gameId = activeSpyGameId;
+    if (!g || !chatId || !gameId || !auth.currentUser || isSubmittingSpyAction) return;
+    if (g.status !== 'voting') return;
+
+    const myUid = auth.currentUser.uid;
+    if (!targetUid || targetUid === myUid) return;
+
+    isSubmittingSpyAction = true;
+    try {
+        await set(ref(db, `games/${chatId}/${gameId}/votes/${myUid}`), targetUid);
+
+        const freshSnap = await get(ref(db, `games/${chatId}/${gameId}`));
+        const fresh = freshSnap.val();
+        if (!fresh || fresh.status !== 'voting') return;
+
+        const players = fresh.players || {};
+        const order = normalizeSpyList(fresh.turnOrder);
+        const activeVoters = order.filter(uid => Boolean(players[uid] && !players[uid].leftLobby && !fresh.lockedPlayers?.[uid]?.leftLobby));
+        const requiredVoters = activeVoters.length > 0 ? activeVoters : order;
+        const votes = fresh.votes || {};
+
+        if (requiredVoters.length > 0 && requiredVoters.every(uid => Boolean(votes[uid]))) {
+            await resolveSpyVotes(chatId, gameId);
+        }
+    } catch (err) {
+        console.error('[Spy] submitSpyVote error:', err);
+        if (typeof showNotification === 'function') showNotification("Failed to submit vote.", "error");
+    } finally {
+        isSubmittingSpyAction = false;
+    }
+};
+
+window.submitSpyFinalGuess = async function() {
+    const g = activeSpyGameData;
+    const chatId = activeSpyChatId;
+    const gameId = activeSpyGameId;
+    if (!g || !chatId || !gameId || !auth.currentUser || isSubmittingSpyAction) return;
+    if (g.status !== 'spy_guess' || auth.currentUser.uid !== g.spyUid) return;
+
+    const input = document.getElementById('spy-final-guess-input');
+    const rawGuess = input ? input.value.trim() : '';
+    if (!rawGuess) {
+        if (typeof showNotification === 'function') showNotification("Enter your guess!", "info");
+        return;
+    }
+
+    const normalizeWord = (s) => String(s || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+    const normalizedGuess = normalizeWord(rawGuess);
+
+    isSubmittingSpyAction = true;
+    const guessBtn = document.getElementById('spy-final-guess-btn');
+    if (guessBtn) guessBtn.disabled = true;
+
+    try {
+        const gameRef = ref(db, `games/${chatId}/${gameId}`);
+        await runTransaction(gameRef, (current) => {
+            if (!current || current.status !== 'spy_guess') return;
+            const normalizedSecret = normalizeWord(current.secretWord);
+            current.status = 'finished';
+            current.spyGuess = rawGuess;
+            if (normalizedGuess && normalizedGuess === normalizedSecret) {
+                current.winner = 'spy';
+                current.endReason = 'The Spy was caught, but guessed the secret word!';
+            } else {
+                current.winner = 'civilians';
+                current.endReason = 'The Spy was caught and guessed wrong!';
+            }
+            return current;
+        });
+    } catch (err) {
+        console.error('[Spy] submitSpyFinalGuess error:', err);
+        if (typeof showNotification === 'function') showNotification("Failed to submit guess.", "error");
+        if (guessBtn) guessBtn.disabled = false;
+    } finally {
+        isSubmittingSpyAction = false;
+    }
+};
+
+function resetChestsContainerUI() {
+    const chestsContainer = document.getElementById('chests-container');
+    if (!chestsContainer) return;
+    const giftSvg = window.getOrionSvg('gift', 32);
+    chestsContainer.innerHTML = `
+        <div class="chest-box" data-chest-idx="0">${giftSvg}</div>
+        <div class="chest-box" data-chest-idx="1">${giftSvg}</div>
+        <div class="chest-box" data-chest-idx="2">${giftSvg}</div>
+    `;
+    chestsContainer.onclick = (e) => {
+        const box = e.target && e.target.closest ? e.target.closest('.chest-box') : null;
+        if (!box) return;
+        const idx = Number(box.dataset.chestIdx || 0);
+        window.pickChest(idx, e);
+    };
+    if (window.twemoji) twemoji.parse(chestsContainer);
+}
+
+function nextFlagRound() {
+    if (!orionState.gameStartedLocally || activeFlagGameStatus === 'finished') return;
+
+    if (flagsNextRoundTimeoutId) {
+        clearTimeout(flagsNextRoundTimeoutId);
+        flagsNextRoundTimeoutId = null;
+    }
+    if (prizeTimeout) {
+        clearTimeout(prizeTimeout);
+        prizeTimeout = null;
+    }
+    if (flagsStealSkipDelayTimeoutId) {
+        clearTimeout(flagsStealSkipDelayTimeoutId);
+        flagsStealSkipDelayTimeoutId = null;
+    }
+    canSkipPrize = false;
+    flagsIsChestLocked = false;
+
+    const wrongOverlay = document.getElementById('wrong-notification');
+    if (wrongOverlay) wrongOverlay.style.display = 'none';
+
+    const prevCode = currentFlagTarget?.c || null;
+    if (!Array.isArray(availableFlags) || availableFlags.length === 0) {
+        refillFlagDeck(prevCode);
+    }
+    const target = availableFlags.pop();
+    if (!target) return;
+
+    const roundId = ++flagsCurrentRoundId;
+    flagsIsRoundLocked = false;
+    currentFlagTarget = target;
+
+    const questionArea = document.getElementById('question-area');
+    const chestArea = document.getElementById('chest-area');
+    if (chestArea) chestArea.style.display = 'none';
+    if (questionArea) questionArea.style.display = 'block';
+
+    const oldFallback = document.getElementById('flag-image-fallback');
+    if (oldFallback) oldFallback.remove();
+
+    const flagImg = document.getElementById('flag-display');
+    if (flagImg) {
+        const primaryUrl = `https://flagcdn.com/w320/${target.c.toLowerCase()}.png`;
+        const backupUrl = `https://flagsapi.com/${target.c.toUpperCase()}/flat/64.png`;
+        let triedBackup = false;
+
+        flagImg.style.display = '';
+        flagImg.alt = 'Country flag';
+        flagImg.onload = () => {
+            if (roundId !== flagsCurrentRoundId) return;
+            const fb = document.getElementById('flag-image-fallback');
+            if (fb) fb.remove();
+            flagImg.style.display = '';
+        };
+        flagImg.onerror = () => {
+            if (roundId !== flagsCurrentRoundId) return;
+            if (!triedBackup) {
+                triedBackup = true;
+                flagImg.src = backupUrl;
+                return;
+            }
+            flagImg.style.display = 'none';
+            if (questionArea && !document.getElementById('flag-image-fallback')) {
+                const fb = document.createElement('div');
+                fb.id = 'flag-image-fallback';
+                fb.style.cssText = 'display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; height:180px; margin-bottom:30px; padding:16px; border-radius:12px; background:rgba(255,255,255,0.06); border:1px solid rgba(255,255,255,0.12);';
+                fb.innerHTML = `<span class="orion-ui-icon" style="opacity:0.8;">${window.getOrionSvg('flag', 36)}</span><span style="font-size:13px; opacity:0.8;">Flag image unavailable (${escapeHTML(target.c.toUpperCase())})</span>`;
+                const retryBtn = document.createElement('button');
+                retryBtn.type = 'button';
+                retryBtn.className = 'glass-btn-secondary';
+                retryBtn.style.cssText = 'padding:5px 12px; font-size:12px;';
+                retryBtn.textContent = 'Retry Image';
+                retryBtn.onclick = (ev) => {
+                    ev.stopPropagation();
+                    if (roundId !== flagsCurrentRoundId) return;
+                    triedBackup = false;
+                    fb.remove();
+                    flagImg.style.display = '';
+                    flagImg.src = `${primaryUrl}?r=${Date.now()}`;
+                };
+                fb.appendChild(retryBtn);
+                questionArea.insertBefore(fb, flagImg.nextSibling);
+            }
+        };
+        flagImg.src = primaryUrl;
+    }
+
+    const optionsArea = document.getElementById('flag-options');
+    if (!optionsArea) return;
+    optionsArea.innerHTML = '';
+
+    const validPool = getValidatedCountriesList();
+    const distractorCandidates = shuffleFlagsArray(validPool.filter(item => item.n !== target.n));
+    const options = shuffleFlagsArray([
+        target.n,
+        ...distractorCandidates.slice(0, 3).map(item => item.n)
+    ]);
+
+    options.forEach(opt => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'game-option-btn';
+        btn.innerText = opt;
+        btn.dataset.optionValue = opt;
+        optionsArea.appendChild(btn);
+    });
+
+    optionsArea.onclick = (e) => {
+        const btn = e.target && e.target.closest ? e.target.closest('.game-option-btn') : null;
+        if (!btn) return;
+        if (flagsIsRoundLocked || roundId !== flagsCurrentRoundId || !orionState.gameStartedLocally || activeFlagGameStatus === 'finished') {
+            return;
+        }
+        flagsIsRoundLocked = true;
+        optionsArea.querySelectorAll('.game-option-btn').forEach(b => { b.disabled = true; });
+
+        const chosen = btn.dataset.optionValue ?? btn.innerText;
+        if (chosen === target.n) {
+            resetChestsContainerUI();
+            if (questionArea) questionArea.style.display = 'none';
+            if (chestArea) chestArea.style.display = 'block';
+            const chestsContainer = document.getElementById('chests-container');
+            if (chestsContainer) chestsContainer.style.display = 'grid';
+            const prizeDisplay = document.getElementById('prize-display');
+            if (prizeDisplay) prizeDisplay.style.display = 'none';
+        } else {
+            if (wrongOverlay) wrongOverlay.style.display = 'flex';
+            if (flagsNextRoundTimeoutId) clearTimeout(flagsNextRoundTimeoutId);
+            flagsNextRoundTimeoutId = setTimeout(() => {
+                flagsNextRoundTimeoutId = null;
+                if (wrongOverlay) wrongOverlay.style.display = 'none';
+                if (roundId !== flagsCurrentRoundId || !orionState.gameStartedLocally || activeFlagGameStatus === 'finished') {
+                    return;
+                }
+                nextFlagRound();
+            }, 2000);
+        }
+    };
+}
+
+window.pickChest = async (idx, event) => {
+    if (event) event.stopPropagation();
+    if (!orionState.gameStartedLocally || activeFlagGameStatus === 'finished') return;
+    if (canSkipPrize) {
+        if (prizeTimeout) {
+            clearTimeout(prizeTimeout);
+            prizeTimeout = null;
+        }
+        if (flagsStealSkipDelayTimeoutId) {
+            clearTimeout(flagsStealSkipDelayTimeoutId);
+            flagsStealSkipDelayTimeoutId = null;
+        }
+        finishChestRound();
+        return;
+    }
+    if (flagsIsChestLocked) return;
+    flagsIsChestLocked = true;
+    const roundAtPick = flagsCurrentRoundId;
+
+    const outcomes = [
+        "+10%", "+25%", "+50%", "2x", "3x", 
+        "-10%", "-25%", 
+        "steal10%", "steal25%",
+        250, 500 // Flat values to help at the start
+    ];
+    
+    const rawResult = outcomes[Math.floor(Math.random() * outcomes.length)];
+    const prizeDisplay = document.getElementById('prize-display');
+    const chestsContainer = document.getElementById('chests-container');
+    const myUid = auth.currentUser?.uid;
+    const myName = document.getElementById('current-user-name')?.innerText || 'Player';
+    const chatId = orionState.activeGameChatId || orionState.currentChatId;
+    const gameId = orionState.activeGameId;
+    if (!chatId || !gameId || !myUid) {
+        flagsIsChestLocked = false;
+        return;
+    }
+
+    const playerSnap = await get(ref(db, `games/${chatId}/${gameId}/players/${myUid}`));
+    if (roundAtPick !== flagsCurrentRoundId || !orionState.gameStartedLocally || activeFlagGameStatus === 'finished') return;
+    const currentGold = playerSnap.val()?.gold || 0;
+    
+    let goldChange = 0;
+    let displayLabel = "";
+
+    if (typeof rawResult === 'number') {
+        goldChange = rawResult;
+        displayLabel = (goldChange > 0 ? "+" : "") + formatMoney(goldChange) + " Gold!";
+    } else if (typeof rawResult === 'string' && rawResult.toLowerCase().includes("steal")) {
+        const stealPercent = rawResult.includes("10") ? 0.10 : 0.25;
+        const stealPercentStr = rawResult.includes("10") ? "10%" : "25%";
+        
+        const playersSnap = await get(ref(db, `games/${chatId}/${gameId}/players`));
+        if (roundAtPick !== flagsCurrentRoundId || !orionState.gameStartedLocally || activeFlagGameStatus === 'finished') return;
+        const allPlayers = playersSnap.val() || {};
+        const opponents = Object.keys(allPlayers).filter(uid => String(uid) !== String(myUid));
+        
+        if (opponents.length > 0) {
+            // Pause automatic transitions to let user pick a victim
+            if (prizeTimeout) {
+                clearTimeout(prizeTimeout);
+                prizeTimeout = null;
+            }
+            if (flagsStealSkipDelayTimeoutId) {
+                clearTimeout(flagsStealSkipDelayTimeoutId);
+                flagsStealSkipDelayTimeoutId = null;
+            }
+            canSkipPrize = false;
+
+            chestsContainer.innerHTML = ''; // Clear chest emojis to show victim buttons
+            prizeDisplay.className = 'prize-display neutral';
+            prizeDisplay.style.display = 'block';
+            prizeDisplay.innerText = "CHOOSE A VICTIM";
+
+            let victimPicked = false;
+            for (const uid of opponents) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'game-option-btn';
+                const victimName = getPlayerDisplayName(allPlayers[uid]);
+                btn.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('user', 15)}</span><span>${escapeHTML(victimName)}</span>`;
+                btn.style.display = 'inline-flex';
+                btn.style.alignItems = 'center';
+                btn.style.justifyContent = 'center';
+                btn.style.gap = '6px';
+                btn.onclick = async (e) => {
+                    e.stopPropagation();
+                    if (victimPicked || roundAtPick !== flagsCurrentRoundId || !orionState.gameStartedLocally || activeFlagGameStatus === 'finished') {
+                        return;
+                    }
+                    victimPicked = true;
+                    chestsContainer.querySelectorAll('.game-option-btn').forEach(b => { b.disabled = true; });
+
+                    const victimGold = allPlayers[uid].gold || 0;
+                    const amountToSteal = Math.floor(victimGold * stealPercent);
+                    const victimUid = uid;
+                    const stealAmount = amountToSteal;
+                    
+                    const updates = {};
+                    updates[`games/${chatId}/${gameId}/players/${victimUid}/gold`] = increment(-stealAmount);
+                    updates[`games/${chatId}/${gameId}/players/${victimUid}/lastStolenBy`] = myName;
+                    updates[`games/${chatId}/${gameId}/players/${myUid}/gold`] = increment(stealAmount);
+                    updates[`games/${chatId}/${gameId}/scores/${victimUid}`] = increment(-stealAmount);
+                    updates[`games/${chatId}/${gameId}/scores/${myUid}`] = increment(stealAmount);
+
+                    // Track extensive stats during gameplay
+                    updates[`games/${chatId}/${gameId}/stats/stolenAmount/${auth.currentUser.uid}`] = increment(stealAmount);
+                    updates[`games/${chatId}/${gameId}/stats/timesRobbed/${victimUid}`] = increment(1);
+                    updates[`games/${chatId}/${gameId}/stats/lostToRobbers/${victimUid}`] = increment(stealAmount);
+
+                    await update(ref(db), updates);
+                    if (roundAtPick !== flagsCurrentRoundId || !orionState.gameStartedLocally || activeFlagGameStatus === 'finished') return;
+                    
+                    chestsContainer.style.display = 'none';
+                    prizeDisplay.innerText = `Stole ${stealPercentStr} from ${victimName}!`;
+                    prizeDisplay.className = 'prize-display win';
+                    
+                    // Resume timing now that victim is selected
+                    flagsStealSkipDelayTimeoutId = setTimeout(() => {
+                        flagsStealSkipDelayTimeoutId = null;
+                        if (roundAtPick === flagsCurrentRoundId && orionState.gameStartedLocally && activeFlagGameStatus !== 'finished') {
+                            canSkipPrize = true;
+                        }
+                    }, 1000);
+                    if (prizeTimeout) clearTimeout(prizeTimeout);
+                    prizeTimeout = setTimeout(() => {
+                        prizeTimeout = null;
+                        if (roundAtPick === flagsCurrentRoundId && orionState.gameStartedLocally && activeFlagGameStatus !== 'finished') {
+                            finishChestRound();
+                        }
+                    }, 3000);
+                };
+                chestsContainer.appendChild(btn);
+            }
+            if (window.twemoji) twemoji.parse(chestsContainer);
+            return; // Logic continues in the victim button click handler
+        } else {
+            displayLabel = "No one to steal from!";
+        }
+    } else {
+        // Percentage or Multiplier
+        switch(rawResult) {
+            case "+10%": goldChange = Math.ceil(currentGold * 0.10); break;
+            case "+25%": goldChange = Math.ceil(currentGold * 0.25); break;
+            case "+50%": goldChange = Math.ceil(currentGold * 0.50); break;
+            case "2x": goldChange = currentGold; break;
+            case "3x": goldChange = currentGold * 2; break;
+            case "-10%": goldChange = -Math.floor(currentGold * 0.10); break;
+            case "-25%": goldChange = -Math.floor(currentGold * 0.25); break;
+        }
+        displayLabel = (rawResult.includes("%") || rawResult.includes("x")) ? rawResult.toUpperCase() : (goldChange > 0 ? "+" : "") + formatMoney(goldChange) + " Gold!";
+    }
+
+    chestsContainer.style.display = 'none';
+    prizeDisplay.style.display = 'block';
+    prizeDisplay.innerText = displayLabel;
+    prizeDisplay.className = `prize-display ${goldChange >= 0 ? 'win' : 'lose'}`;
+    
+    if (goldChange !== 0) {
+        const updates = {};
+        updates[`games/${chatId}/${gameId}/players/${myUid}/gold`] = increment(goldChange);
+        updates[`games/${chatId}/${gameId}/scores/${myUid}`] = increment(goldChange);
+        if (goldChange > 0) {
+            const rewardAmount = goldChange;
+            updates[`games/${chatId}/${gameId}/stats/earned/${auth.currentUser.uid}`] = increment(rewardAmount);
+        }
+        await update(ref(db), updates);
+        if (roundAtPick !== flagsCurrentRoundId || !orionState.gameStartedLocally || activeFlagGameStatus === 'finished') return;
+    }
+    
+    // Timing logic
+    canSkipPrize = true; // Allow immediate skip after result is shown
+    
+    if (prizeTimeout) clearTimeout(prizeTimeout);
+    prizeTimeout = setTimeout(() => {
+        prizeTimeout = null;
+        if (roundAtPick === flagsCurrentRoundId && orionState.gameStartedLocally && activeFlagGameStatus !== 'finished') {
+            finishChestRound();
+        }
+    }, 3000); // Auto-next after 3s
+};
+
+function finishChestRound() {
+    if (prizeTimeout) {
+        clearTimeout(prizeTimeout);
+        prizeTimeout = null;
+    }
+    if (flagsStealSkipDelayTimeoutId) {
+        clearTimeout(flagsStealSkipDelayTimeoutId);
+        flagsStealSkipDelayTimeoutId = null;
+    }
+    canSkipPrize = false;
+    flagsIsChestLocked = false;
+    if (!orionState.gameStartedLocally || activeFlagGameStatus === 'finished') return;
+    const chestArea = document.getElementById('chest-area');
+    const questionArea = document.getElementById('question-area');
+    if (chestArea) chestArea.style.display = 'none';
+    if (questionArea) questionArea.style.display = 'block';
+    resetChestsContainerUI();
+    nextFlagRound();
+}
+
+const flagGameScreenEl = document.getElementById('flag-game-screen');
+
+if (flagGameScreenEl) {
+    flagGameScreenEl.onclick = () => {
+        if (canSkipPrize && orionState.gameStartedLocally && activeFlagGameStatus !== 'finished') {
+            finishChestRound();
+        }
+    };
+}
+
+let gameTimerInterval = null;
+
+let currentFlagTarget = null;
+
+const COUNTRIES_LIST = [
+    {n: "USA", c: "us"}, {n: "UK", c: "gb"}, {n: "France", c: "fr"}, {n: "Germany", c: "de"}, 
+    {n: "Japan", c: "jp"}, {n: "Brazil", c: "br"}, {n: "Canada", c: "ca"}, {n: "Italy", c: "it"}, 
+    {n: "Australia", c: "au"}, {n: "Spain", c: "es"}, {n: "Mexico", c: "mx"}, {n: "China", c: "cn"},
+    {n: "India", c: "in"}, {n: "Russia", c: "ru"}, {n: "South Korea", c: "kr"}, {n: "Turkey", c: "tr"},
+    {n: "Argentina", c: "ar"}, {n: "Netherlands", c: "nl"}, {n: "Sweden", c: "se"}, {n: "Norway", c: "no"},
+    {n: "Greece", c: "gr"}, {n: "Egypt", c: "eg"}, {n: "Thailand", c: "th"}, {n: "Portugal", c: "pt"},
+    {n: "Belgium", c: "be"}, {n: "Switzerland", c: "ch"}, {n: "Denmark", c: "dk"}, {n: "Finland", c: "fi"},
+    {n: "Ireland", c: "ie"}, {n: "New Zealand", c: "nz"}, {n: "South Africa", c: "za"}, {n: "Colombia", c: "co"},
+    {n: "Poland", c: "pl"}, {n: "Ukraine", c: "ua"}, {n: "Saudi Arabia", c: "sa"}, {n: "Indonesia", c: "id"},
+    {n: "Vietnam", c: "vn"}, {n: "Chile", c: "cl"}, {n: "Peru", c: "pe"}, {n: "Morocco", c: "ma"},
+    {n: "Austria", c: "at"}, {n: "Czech Republic", c: "cz"}, {n: "Hungary", c: "hu"}, {n: "Romania", c: "ro"},
+    {n: "Singapore", c: "sg"}, {n: "Malaysia", c: "my"}, {n: "Philippines", c: "ph"}, {n: "Pakistan", c: "pk"},
+    {n: "Nigeria", c: "ng"}, {n: "Kenya", c: "ke"}, {n: "Ghana", c: "gh"}, {n: "Algeria", c: "dz"},
+    {n: "Israel", c: "il"}, {n: "United Arab Emirates", c: "ae"}, {n: "Qatar", c: "qa"}, {n: "Kuwait", c: "kw"}
+];
+
+if (orionState.swRegistration === undefined) orionState.swRegistration = null;
+
+export const COUNTDOWN_TOKEN_REGEX = /\[countdown:(\d{4}-\d{2}-\d{2})(?:\s+(\d{2}:\d{2}))?(?:\|([^\r\n\]]{0,40}))?\]/g;
+
+export function parseQuoteCommand(rawText) {
+    if (typeof rawText !== 'string') return null;
+    const trimmed = rawText.trim();
+    const cmdMatch = trimmed.match(/^\/quote(?:\s+([\s\S]*))?$/i);
+    if (!cmdMatch) return null;
+
+    const body = (cmdMatch[1] || '').trim();
+    if (!body) return { invalidEmpty: true, emptyBody: true };
+
+    // Natural quoted attribution: /quote "Quote text" - Author
+    const naturalMatch = body.match(/^["\u201C]([\s\S]*?)["\u201D]\s*[-\u2013\u2014]\s*(.+)$/);
+    if (naturalMatch) {
+        const quoteText = naturalMatch[1].trim();
+        const author = naturalMatch[2].trim();
+        if (!quoteText) return { invalidEmpty: true };
+        return { text: quoteText, author };
+    }
+
+    // Pipe attribution: /quote Quote text | Author
+    const pipeIdx = body.lastIndexOf('|');
+    if (pipeIdx !== -1) {
+        const quoteText = body.slice(0, pipeIdx).trim();
+        const author = body.slice(pipeIdx + 1).trim();
+        if (!quoteText) return { invalidEmpty: true };
+        return { text: quoteText, author };
+    }
+
+    return { text: body, author: '' };
+}
+
+window.parseQuoteCommand = parseQuoteCommand;
+
+function buildQuoteInitials(name) {
+    const clean = String(name || '').trim();
+    if (!clean) return '';
+    const parts = clean.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+        return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return clean.slice(0, 2).toUpperCase();
+}
+
+export function findCachedUserByAuthorQuery(authorQuery) {
+    const raw = String(authorQuery || '').trim();
+    if (!raw) return null;
+    const needle = raw.toLowerCase();
+    const needleNoAt = needle.replace(/^@+/, '');
+
+    // Check currentUserData first
+    if (auth.currentUser?.uid && window.currentUserData) {
+        window.cacheOrionUserProfile(auth.currentUser.uid, window.currentUserData);
+    }
+
+    for (const entry of window.orionUsersDirectoryCache.values()) {
+        const dn = (entry.displayName || '').toLowerCase();
+        const un = (entry.username || '').toLowerCase();
+        const hd = (entry.handle || '').toLowerCase();
+        const hdNoAt = hd.replace(/^@+/, '');
+        if (
+            dn === needle || dn === needleNoAt ||
+            un === needle || un === needleNoAt ||
+            hd === needle || hdNoAt === needleNoAt
+        ) {
+            return entry;
+        }
+    }
+
+    // Check current chat member maps if not yet in directory cache
+    if (currentChatMemberNames && currentChatMemberNames.size > 0) {
+        for (const [uid, name] of currentChatMemberNames.entries()) {
+            const cleanName = String(name || '').trim().toLowerCase();
+            if (cleanName && (cleanName === needle || cleanName === needleNoAt)) {
+                const cached = window.orionUsersDirectoryCache.get(String(uid));
+                if (cached) return cached;
+                const pic = currentChatMemberPics?.get(uid) || '';
+                return {
+                    uid: String(uid),
+                    displayName: name,
+                    username: name,
+                    handle: formatOrionUserHandle(null, name),
+                    avatar: pic ? window.toDisplayableDriveImageUrl(pic) : ''
+                };
+            }
+        }
+    }
+    return null;
+}
+
+export async function resolveQuotePayload({ rawText, replyMsg = null, senderUid = '', senderName = 'User' }) {
+    const parsed = parseQuoteCommand(rawText);
+    if (!parsed) return null;
+
+    const myUid = senderUid || auth.currentUser?.uid || '';
+    if (myUid && window.currentUserData) {
+        window.cacheOrionUserProfile(myUid, window.currentUserData);
+    }
+    const senderEntry = myUid ? window.orionUsersDirectoryCache.get(String(myUid)) : null;
+    const senderDisplayName = senderEntry?.displayName || senderName || getDisplayName(window.currentUserData || {}) || 'User';
+    const senderHandle = senderEntry?.handle || formatOrionUserHandle(window.currentUserData, senderDisplayName);
+    const senderAvatar = senderEntry?.avatar || (window.currentUserData?.profilePic ? window.toDisplayableDriveImageUrl(window.currentUserData.profilePic) : '') || (myUid && currentChatMemberPics?.get(myUid) ? window.toDisplayableDriveImageUrl(currentChatMemberPics.get(myUid)) : '');
+
+    let quoteText = '';
+    if (parsed.emptyBody) {
+        if (!replyMsg || !replyMsg.text) {
+            return { invalidEmpty: true };
+        }
+        const replyTxt = String(replyMsg.text).trim();
+        if (!replyTxt || replyTxt.startsWith('data:image/')) {
+            return { invalidEmpty: true };
+        }
+        // If replying to an existing /quote message, extract its inner quote text
+        const innerQuote = parseQuoteCommand(replyTxt);
+        quoteText = (innerQuote && !innerQuote.invalidEmpty && innerQuote.text) ? innerQuote.text : replyTxt;
+    } else if (parsed.invalidEmpty) {
+        return { invalidEmpty: true };
+    } else {
+        quoteText = parsed.text;
+    }
+
+    let quoteAuthorName = '';
+    let quoteAuthorHandle = '';
+    let quoteAuthorAvatar = '';
+
+    if (parsed.author) {
+        let matched = findCachedUserByAuthorQuery(parsed.author);
+        if (!matched) {
+            try {
+                const usersSnap = await get(ref(db, 'users'));
+                const usersObj = usersSnap.val() || {};
+                Object.entries(usersObj).forEach(([uId, uVal]) => {
+                    window.cacheOrionUserProfile(uId, uVal);
+                });
+                matched = findCachedUserByAuthorQuery(parsed.author);
+            } catch (_) {}
+        }
+        if (matched) {
+            quoteAuthorName = matched.displayName || parsed.author;
+            quoteAuthorHandle = matched.handle || '';
+            quoteAuthorAvatar = matched.avatar || '';
+        } else {
+            quoteAuthorName = parsed.author;
+            quoteAuthorHandle = '';
+            quoteAuthorAvatar = '';
+        }
+    } else if (replyMsg) {
+        const rUid = replyMsg.senderId ? String(replyMsg.senderId) : '';
+        let rEntry = rUid ? window.orionUsersDirectoryCache.get(rUid) : null;
+        if (!rEntry && rUid) {
+            try {
+                const rSnap = await get(ref(db, `users/${rUid}`));
+                if (rSnap.exists()) {
+                    window.cacheOrionUserProfile(rUid, rSnap.val());
+                    rEntry = window.orionUsersDirectoryCache.get(rUid);
+                }
+            } catch (_) {}
+        }
+        if (!rEntry && replyMsg.name) {
+            rEntry = findCachedUserByAuthorQuery(replyMsg.name);
+        }
+        quoteAuthorName = rEntry?.displayName || replyMsg.name || 'User';
+        quoteAuthorHandle = rEntry?.handle || formatOrionUserHandle(null, quoteAuthorName);
+        quoteAuthorAvatar = rEntry?.avatar || (rUid && currentChatMemberPics?.get(rUid) ? window.toDisplayableDriveImageUrl(currentChatMemberPics.get(rUid)) : '');
+    } else {
+        quoteAuthorName = senderDisplayName;
+        quoteAuthorHandle = senderHandle;
+        quoteAuthorAvatar = senderAvatar;
+    }
+
+    return {
+        quoteText,
+        quoteAuthorName,
+        quoteAuthorHandle,
+        quoteAuthorAvatar,
+        normalizedCommandText: `/quote ${quoteText}${quoteAuthorName ? ` | ${quoteAuthorName}` : ''}`
+    };
+}
+
+export function buildQuoteCardHtml(quoteInput, fallbackContext = null) {
+    if (!quoteInput) return '';
+    let quoteText = '';
+    let authorName = '';
+    let authorHandle = '';
+    let authorAvatar = '';
+
+    if (quoteInput.quoteText) {
+        quoteText = String(quoteInput.quoteText);
+        authorName = String(quoteInput.quoteAuthorName || '');
+        authorHandle = String(quoteInput.quoteAuthorHandle || '');
+        authorAvatar = String(quoteInput.quoteAuthorAvatar || '');
+    } else if (!quoteInput.invalidEmpty && quoteInput.text) {
+        quoteText = String(quoteInput.text);
+        const authorQuery = quoteInput.author ? String(quoteInput.author) : '';
+        if (authorQuery) {
+            const matched = findCachedUserByAuthorQuery(authorQuery);
+            if (matched) {
+                authorName = matched.displayName || authorQuery;
+                authorHandle = matched.handle || '';
+                authorAvatar = matched.avatar || '';
+            } else {
+                authorName = authorQuery;
+            }
+        } else if (fallbackContext) {
+            const fbUid = fallbackContext.senderUid ? String(fallbackContext.senderUid) : '';
+            const fbEntry = fbUid ? window.orionUsersDirectoryCache.get(fbUid) : null;
+            authorName = fbEntry?.displayName || fallbackContext.senderName || '';
+            authorHandle = fbEntry?.handle || formatOrionUserHandle(null, authorName);
+            authorAvatar = fbEntry?.avatar || (fbUid && currentChatMemberPics?.get(fbUid) ? window.toDisplayableDriveImageUrl(currentChatMemberPics.get(fbUid)) : '');
+        }
+    } else {
+        return '';
+    }
+
+    const safeQuote = escapeHTML(quoteText);
+    const len = quoteText.length;
+    const lenClass = len > 160 ? 'is-len-xl' : (len > 95 ? 'is-len-lg' : (len > 48 ? 'is-len-md' : ''));
+    const safeAuthor = authorName ? escapeHTML(authorName) : '';
+    const safeHandle = authorHandle ? escapeHTML(authorHandle.startsWith('@') ? authorHandle : `@${authorHandle}`) : '';
+    const resolvedAvatar = authorAvatar ? window.toDisplayableDriveImageUrl(authorAvatar) : '';
+    const initials = escapeHTML(buildQuoteInitials(authorName || 'Orion'));
+    const fallbackIcon = typeof window.getOrionSvg === 'function' ? window.getOrionSvg('user', 42) : '';
+    const fallbackInner = initials ? initials : fallbackIcon;
+
+    const avatarMediaHtml = resolvedAvatar
+        ? `<img src="${escapeHTML(resolvedAvatar)}" class="orion-quote-avatar-img" alt="${safeAuthor || 'Quoted author'}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this, '${escapeHTML(authorAvatar)}'); if(this.dataset.driveFallbackTried==='1'){ this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex'; }"><div class="orion-quote-avatar-fallback" style="display:none;">${fallbackInner}</div>`
+        : `<div class="orion-quote-avatar-fallback">${fallbackInner}</div>`;
+
+    const authorHtml = safeAuthor
+        ? `<div class="orion-quote-author">- ${safeAuthor}</div>`
+        : '';
+    const handleHtml = safeHandle
+        ? `<div class="orion-quote-handle">${safeHandle}</div>`
+        : '';
+
+    return `<div class="orion-quote-card"><div class="orion-quote-avatar-pane" aria-hidden="true">${avatarMediaHtml}<div class="orion-quote-avatar-mask"></div></div><div class="orion-quote-body"><div class="orion-quote-text ${lenClass}">${safeQuote}</div>${authorHtml}${handleHtml}</div><div class="orion-quote-watermark" aria-hidden="true">Orion Quote</div></div>`;
+}
+
+export function parseCountdownToken(dateStr, timeStr, rawTitle) {
+    if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+    const [y, m, d] = dateStr.split('-').map(Number);
+    if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return null;
+    if (y < 1970 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return null;
+
+    const probe = new Date(y, m - 1, d);
+    if (probe.getFullYear() !== y || probe.getMonth() !== (m - 1) || probe.getDate() !== d) {
+        return null;
+    }
+
+    const title = typeof rawTitle === 'string' ? rawTitle.trim().slice(0, 40) : '';
+
+    if (timeStr) {
+        if (!/^\d{2}:\d{2}$/.test(timeStr)) return null;
+        const [hh, mm] = timeStr.split(':').map(Number);
+        if (!Number.isInteger(hh) || !Number.isInteger(mm) || hh < 0 || hh > 23 || mm < 0 || mm > 59) {
+            return null;
+        }
+        const target = new Date(y, m - 1, d, hh, mm, 0, 0);
+        if (Number.isNaN(target.getTime())) return null;
+        return {
+            mode: 'datetime',
+            dateStr,
+            timeStr,
+            year: y,
+            month: m,
+            day: d,
+            hour: hh,
+            minute: mm,
+            targetMs: target.getTime(),
+            title
+        };
+    }
+
+    return {
+        mode: 'date',
+        dateStr,
+        timeStr: null,
+        year: y,
+        month: m,
+        day: d,
+        targetMs: null,
+        title
+    };
+}
+
+function formatCountdownTargetBadge(parsed) {
+    if (!parsed) return '';
+    if (parsed.mode === 'datetime') {
+        const dt = new Date(parsed.targetMs);
+        const datePart = dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        const timePart = dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+        return `${datePart} · ${timePart}`;
+    }
+    const dt = new Date(parsed.year, parsed.month - 1, parsed.day);
+    return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function computeCountdownDateDiffDays(year, month, day, now = new Date()) {
+    const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    const targetUtc = Date.UTC(year, month - 1, day);
+    return Math.round((targetUtc - todayUtc) / 86400000);
+}
+
+function buildCountdownCardHtml(parsed) {
+    const displayTitle = escapeHTML(parsed.title || 'Countdown');
+    const badgeText = escapeHTML(formatCountdownTargetBadge(parsed));
+    const iconSvg = typeof window.getOrionSvg === 'function' ? window.getOrionSvg('hourglass', 15) : '';
+
+    if (parsed.mode === 'datetime') {
+        const diffMs = parsed.targetMs - Date.now();
+        const isFinished = diffMs <= 0;
+        let bodyHtml = '';
+        if (isFinished) {
+            bodyHtml = `<div class="orion-countdown-status">Time's up!</div>`;
+        } else {
+            const totalSec = Math.floor(diffMs / 1000);
+            const days = Math.floor(totalSec / 86400);
+            const hrs = Math.floor((totalSec % 86400) / 3600);
+            const min = Math.floor((totalSec % 3600) / 60);
+            const sec = totalSec % 60;
+            const pad = (n) => String(n).padStart(2, '0');
+            bodyHtml = `<div class="orion-countdown-segments"><div class="orion-countdown-seg"><span class="orion-countdown-val" data-unit="days">${pad(days)}</span><span class="orion-countdown-lbl">Days</span></div><div class="orion-countdown-seg"><span class="orion-countdown-val" data-unit="hrs">${pad(hrs)}</span><span class="orion-countdown-lbl">Hrs</span></div><div class="orion-countdown-seg"><span class="orion-countdown-val" data-unit="min">${pad(min)}</span><span class="orion-countdown-lbl">Min</span></div><div class="orion-countdown-seg"><span class="orion-countdown-val" data-unit="sec">${pad(sec)}</span><span class="orion-countdown-lbl">Sec</span></div></div>`;
+        }
+        return `<div class="orion-countdown-card${isFinished ? ' is-finished' : ''}" data-countdown-mode="datetime" data-countdown-target="${parsed.targetMs}"${isFinished ? ' data-countdown-done="1"' : ''}><div class="orion-countdown-top"><span class="orion-countdown-icon" aria-hidden="true">${iconSvg}</span><div class="orion-countdown-meta"><div class="orion-countdown-title">${displayTitle}</div><div class="orion-countdown-target-badge">${badgeText}</div></div></div><div class="orion-countdown-body">${bodyHtml}</div></div>`;
+    }
+
+    const diffDays = computeCountdownDateDiffDays(parsed.year, parsed.month, parsed.day);
+    let statusText = 'Passed';
+    let extraClass = ' is-finished';
+    if (diffDays > 1) {
+        statusText = `${diffDays} days left`;
+        extraClass = '';
+    } else if (diffDays === 1) {
+        statusText = 'Tomorrow';
+        extraClass = '';
+    } else if (diffDays === 0) {
+        statusText = 'Today!';
+        extraClass = ' is-today';
+    }
+    return `<div class="orion-countdown-card${extraClass}" data-countdown-mode="date" data-countdown-target="${parsed.dateStr}"><div class="orion-countdown-top"><span class="orion-countdown-icon" aria-hidden="true">${iconSvg}</span><div class="orion-countdown-meta"><div class="orion-countdown-title">${displayTitle}</div><div class="orion-countdown-target-badge">${badgeText}</div></div></div><div class="orion-countdown-body"><div class="orion-countdown-status">${statusText}</div></div></div>`;
+}
+
+export function formatChatPreviewText(rawText) {
+    if (!rawText) return '';
+    const textStr = String(rawText);
+    const parsedQuote = parseQuoteCommand(textStr);
+    if (parsedQuote && !parsedQuote.invalidEmpty) {
+        return `\u201C${parsedQuote.text.replace(/\s+/g, ' ').trim()}\u201D`;
+    }
+    return textStr.replace(COUNTDOWN_TOKEN_REGEX, (match, dateStr, timeStr, rawTitle) => {
+        const parsed = parseCountdownToken(dateStr, timeStr, rawTitle);
+        if (!parsed) return match;
+        return parsed.title ? `Countdown: ${parsed.title}` : 'Countdown';
+    });
+}
+
+window.formatChatPreviewText = formatChatPreviewText;
+
+export function formatCountdownCompactStatus(parsed, now = new Date()) {
+    if (!parsed) return { text: '', isToday: false, isFinished: false };
+    const pad = (n) => String(n).padStart(2, '0');
+    if (parsed.mode === 'datetime') {
+        const diffMs = parsed.targetMs - now.getTime();
+        if (diffMs <= 0) {
+            return { text: "Time's up!", isToday: false, isFinished: true };
+        }
+        const totalSec = Math.floor(diffMs / 1000);
+        const days = Math.floor(totalSec / 86400);
+        const hrs = Math.floor((totalSec % 86400) / 3600);
+        const min = Math.floor((totalSec % 3600) / 60);
+        const sec = totalSec % 60;
+        return {
+            text: `${days}d ${pad(hrs)}h ${pad(min)}m ${pad(sec)}s`,
+            isToday: false,
+            isFinished: false
+        };
+    }
+    const diffDays = computeCountdownDateDiffDays(parsed.year, parsed.month, parsed.day, now);
+    if (diffDays > 1) return { text: `${diffDays} days left`, isToday: false, isFinished: false };
+    if (diffDays === 1) return { text: 'Tomorrow', isToday: false, isFinished: false };
+    if (diffDays === 0) return { text: 'Today!', isToday: true, isFinished: false };
+    return { text: 'Passed', isToday: false, isFinished: true };
+}
+
+export function updateAllCountdownCards() {
+    const targets = document.querySelectorAll('[data-countdown-target]');
+    if (!targets.length) return;
+    const now = new Date();
+    const nowMs = now.getTime();
+    const pad = (n) => String(n).padStart(2, '0');
+
+    targets.forEach((el) => {
+        const mode = el.dataset.countdownMode;
+        const targetRaw = el.dataset.countdownTarget;
+        if (!targetRaw) return;
+        const isCompact = el.dataset.countdownCompact === '1';
+
+        if (mode === 'datetime') {
+            if (el.dataset.countdownDone === '1') return;
+            const targetMs = Number(targetRaw);
+            if (!Number.isFinite(targetMs)) return;
+            const diffMs = targetMs - nowMs;
+
+            if (isCompact) {
+                if (diffMs <= 0) {
+                    el.dataset.countdownDone = '1';
+                    el.classList.add('is-finished');
+                    if (el.textContent !== "Time's up!") el.textContent = "Time's up!";
+                } else {
+                    const totalSec = Math.floor(diffMs / 1000);
+                    const days = Math.floor(totalSec / 86400);
+                    const hrs = Math.floor((totalSec % 86400) / 3600);
+                    const min = Math.floor((totalSec % 3600) / 60);
+                    const sec = totalSec % 60;
+                    const nextText = `${days}d ${pad(hrs)}h ${pad(min)}m ${pad(sec)}s`;
+                    if (el.textContent !== nextText) el.textContent = nextText;
+                }
+                return;
+            }
+
+            if (diffMs <= 0) {
+                el.dataset.countdownDone = '1';
+                el.classList.add('is-finished');
+                const body = el.querySelector('.orion-countdown-body');
+                if (body) {
+                    body.innerHTML = `<div class="orion-countdown-status">Time's up!</div>`;
+                }
+                return;
+            }
+            const totalSec = Math.floor(diffMs / 1000);
+            const vals = {
+                days: pad(Math.floor(totalSec / 86400)),
+                hrs: pad(Math.floor((totalSec % 86400) / 3600)),
+                min: pad(Math.floor((totalSec % 3600) / 60)),
+                sec: pad(totalSec % 60)
+            };
+            Object.entries(vals).forEach(([unit, val]) => {
+                const unitEl = el.querySelector(`.orion-countdown-val[data-unit="${unit}"]`);
+                if (unitEl && unitEl.textContent !== val) {
+                    unitEl.textContent = val;
+                }
+            });
+            return;
+        }
+
+        if (mode === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(targetRaw)) {
+            const [y, m, d] = targetRaw.split('-').map(Number);
+            const diffDays = computeCountdownDateDiffDays(y, m, d, now);
+            let nextText = 'Passed';
+            let isToday = false;
+            let isFinished = true;
+            if (diffDays > 1) {
+                nextText = `${diffDays} days left`;
+                isFinished = false;
+            } else if (diffDays === 1) {
+                nextText = 'Tomorrow';
+                isFinished = false;
+            } else if (diffDays === 0) {
+                nextText = 'Today!';
+                isToday = true;
+                isFinished = false;
+            }
+            el.classList.toggle('is-today', isToday);
+            el.classList.toggle('is-finished', isFinished);
+            if (isCompact) {
+                if (el.textContent !== nextText) el.textContent = nextText;
+            } else {
+                const statusEl = el.querySelector('.orion-countdown-status');
+                if (statusEl && statusEl.textContent !== nextText) {
+                    statusEl.textContent = nextText;
+                }
+            }
+        }
+    });
+}
+
+function initGlobalCountdownTicker() {
+    if (window._orionCountdownTickerId) return;
+    window._orionCountdownTickerId = setInterval(updateAllCountdownCards, 1000);
+}
+
+export function linkifyAndEmbed(rawText) {
+    if (!rawText) return { html: "", youtubeId: null, tiktokId: null, tiktokShort: false, instagramId: null, imageUrls: [], joinChatIds: [] };
+    const safeRaw = typeof rawText === 'string' ? rawText : String(rawText);
+    let text = sanitizeMojibakeEmoji(safeRaw);
+    if (text && text.startsWith('data:image/')) {
+        return { html: "", youtubeId: null, tiktokId: null, tiktokShort: false, instagramId: null, imageUrls: [text], joinChatIds: [] };
+    }
+
+    const parsedQuote = parseQuoteCommand(text);
+    if (parsedQuote && !parsedQuote.invalidEmpty) {
+        return {
+            html: buildQuoteCardHtml(parsedQuote),
+            youtubeId: null,
+            tiktokId: null,
+            tiktokShort: false,
+            instagramId: null,
+            imageUrls: [],
+            joinChatIds: []
+        };
+    }
+
+    const countdownCards = [];
+    const countdownNonce = Math.random().toString(36).slice(2, 8);
+    text = text.replace(COUNTDOWN_TOKEN_REGEX, (match, dateStr, timeStr, rawTitle) => {
+        const parsed = parseCountdownToken(dateStr, timeStr, rawTitle);
+        if (!parsed) return match;
+        const idx = countdownCards.length;
+        countdownCards.push(buildCountdownCardHtml(parsed));
+        return `ORIONCDTOKEN${countdownNonce}N${idx}END`;
+    });
+
+    let escaped = escapeHTML(text);
+    // More robust URL regex that avoids capturing trailing punctuation
+    const urlRegex = /https?:\/\/(?:www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&//=]*)/g;
+    // Improved YouTube regex to catch shorts, embed, and various watch formats
+    const ytRegex = /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|shorts\/|watch\?v=|watch\?.+&v=))([\w-]{11})/i;
+    const tiktokFullRegex = /tiktok\.com\/@[\w.-]+\/video\/(\d+)/i;
+    const tiktokShortRegex = /(?:vm\.tiktok\.com\/?|vt\.tiktok\.com\/?|tiktok\.com\/t\/)([\w-]+)/i;
+    const igRegex = /instagram\.com\/(?:p|reel)\/([a-zA-Z0-9_-]+)/i;
+    const imgRegex = /\.(jpeg|jpg|gif|png|webp|svg|bmp)(?:\/[^?#.]*)?(?:\?.*)?$/i;
+
+    let youtubeId = null;
+    let tiktokId = null;
+    let tiktokShort = false; // New flag for mobile links
+    let instagramId = null;
+    let imageUrls = [];
+    let joinChatIds = [];
+
+    let html = escaped.replace(urlRegex, (url) => {
+        const inviteCode = window.extractOrionInviteCode(url);
+        if (inviteCode) {
+            if (!joinChatIds.includes(inviteCode)) joinChatIds.push(inviteCode);
+            return ""; // Hide raw invite URL to show Group Invite Card instead
+        }
+
+        const ytMatch = url.match(ytRegex); 
+        if (ytMatch) {
+            if (!youtubeId) youtubeId = ytMatch[1];
+            return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link-inline" onclick="event.stopPropagation()">${url}</a>`;
+        }
+
+        const ttFullMatch = url.match(tiktokFullRegex);
+        if (ttFullMatch) {
+            if (!tiktokId) tiktokId = ttFullMatch[1];
+            return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link-inline" onclick="event.stopPropagation()">${url}</a>`;
+        }
+
+        const ttShortMatch = url.match(tiktokShortRegex);
+        if (ttShortMatch) {
+            tiktokShort = true;
+            return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link-inline" onclick="event.stopPropagation()">${url}</a>`;
+        }
+
+        const igMatch = url.match(igRegex);
+        if (igMatch) {
+            if (!instagramId) instagramId = igMatch[1];
+            return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link-inline" onclick="event.stopPropagation()">${url}</a>`;
+        }
+
+        const isDriveImage = /drive\.google\.com\/(?:file\/d\/|uc\?|open\?|thumbnail\?)|googleusercontent\.com/i.test(url);
+        if (imgRegex.test(url) || isDriveImage) {
+            imageUrls.push(url);
+            return ""; // Hide the link text as requested
+        }
+
+        return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link-inline" onclick="event.stopPropagation()">${url}</a>`;
+    });
+
+    // Client-Side Parser for [UPDATE_VERSION:x.x.x]
+    html = html.replace(/\[UPDATE_VERSION:([0-9\.]+)\]/g, (match, version) => {
+        return `<div class="channel-update-card"><span class="update-badge">v${version} Available</span><button type="button" class="channel-install-btn" onclick="window.triggerOtaUpdate('${version}')">⚡ Install Update & Reload</button></div>`;
+    });
+
+    if (countdownCards.length > 0) {
+        const restoreRegex = new RegExp(`ORIONCDTOKEN${countdownNonce}N(\\d+)END`, 'g');
+        html = html.replace(restoreRegex, (_, idxStr) => countdownCards[Number(idxStr)] || '');
+    }
+
+    return { html: html.trim(), youtubeId, tiktokId, tiktokShort, instagramId, imageUrls, joinChatIds };
+}
+
+function getPollTotalVotes(pollData) {
+    return Object.values(pollData?.options || {}).reduce((sum, opt) => {
+        return sum + (opt?.votes ? Object.keys(opt.votes).length : 0);
+    }, 0);
+}
+
+function buildPollOptionInnerHtml(opt, percent, hasVoted) {
+    return `
+        <div class="orion-poll-bar" style="width: ${percent}%;"></div>
+        <div class="orion-poll-option-content">
+            <span class="orion-poll-label">
+                ${hasVoted ? '<span class="orion-poll-check" aria-hidden="true">✓</span>' : ''}
+                <span>${escapeHTML(opt?.text || '')}</span>
+            </span>
+            <span class="orion-poll-pct">${percent}%</span>
+        </div>
+    `;
+}
+
+export function createPollCardElement(messageId, pollData) {
+    const totalVotes = getPollTotalVotes(pollData);
+    const card = document.createElement('div');
+    card.className = 'orion-poll-card';
+
+    const header = document.createElement('div');
+    header.className = 'orion-poll-header';
+    header.innerHTML = `
+        <span class="orion-poll-badge">POLL</span>
+        <span class="orion-poll-total">${totalVotes} ${totalVotes === 1 ? 'vote' : 'votes'}</span>
+    `;
+    card.appendChild(header);
+
+    const question = document.createElement('div');
+    question.className = 'orion-poll-question';
+    question.textContent = pollData?.question || '';
+    card.appendChild(question);
+
+    const optionsWrap = document.createElement('div');
+    optionsWrap.className = 'orion-poll-options';
+
+    (pollData?.options || []).forEach((opt, idx) => {
+        const voteCount = opt?.votes ? Object.keys(opt.votes).length : 0;
+        const percent = totalVotes > 0 ? Math.round((voteCount / totalVotes) * 100) : 0;
+        const hasVoted = Boolean(opt?.votes && opt.votes[auth.currentUser?.uid]);
+
+        const optBtn = document.createElement('button');
+        optBtn.type = 'button';
+        optBtn.className = hasVoted ? 'orion-poll-option voted' : 'orion-poll-option';
+        optBtn.innerHTML = buildPollOptionInnerHtml(opt, percent, hasVoted);
+        optBtn.onclick = (e) => {
+            e.stopPropagation();
+            togglePollVote(messageId, idx);
+        };
+        optionsWrap.appendChild(optBtn);
+    });
+    card.appendChild(optionsWrap);
+
+    const footer = document.createElement('div');
+    footer.className = 'orion-poll-footer';
+    const viewResultsBtn = document.createElement('button');
+    viewResultsBtn.type = 'button';
+    viewResultsBtn.className = 'orion-poll-results-btn';
+    viewResultsBtn.textContent = 'View Results';
+    viewResultsBtn.onclick = (e) => {
+        e.stopPropagation();
+        openPollResultsModal(messageId, pollData);
+    };
+    footer.appendChild(viewResultsBtn);
+    card.appendChild(footer);
+
+    return card;
+}
+
+export function patchPollCardInPlace(card, messageId, pollData) {
+    if (!card || !pollData) return;
+    const totalVotes = getPollTotalVotes(pollData);
+
+    const totalEl = card.querySelector('.orion-poll-total');
+    if (totalEl) {
+        totalEl.textContent = `${totalVotes} ${totalVotes === 1 ? 'vote' : 'votes'}`;
+    }
+
+    const questionEl = card.querySelector('.orion-poll-question');
+    if (questionEl) {
+        questionEl.textContent = pollData.question || '';
+        if (window.twemoji) twemoji.parse(questionEl);
+    }
+
+    const optionBtns = card.querySelectorAll('.orion-poll-option');
+    const optionsList = pollData.options || [];
+
+    if (optionBtns.length !== optionsList.length) {
+        card.replaceWith(createPollCardElement(messageId, pollData));
+        return;
+    }
+
+    optionsList.forEach((opt, idx) => {
+        const optBtn = optionBtns[idx];
+        const voteCount = opt?.votes ? Object.keys(opt.votes).length : 0;
+        const percent = totalVotes > 0 ? Math.round((voteCount / totalVotes) * 100) : 0;
+        const hasVoted = Boolean(opt?.votes && opt.votes[auth.currentUser?.uid]);
+
+        optBtn.classList.toggle('voted', hasVoted);
+
+        const barEl = optBtn.querySelector('.orion-poll-bar');
+        if (barEl) barEl.style.width = `${percent}%`;
+
+        const labelEl = optBtn.querySelector('.orion-poll-label');
+        if (labelEl) {
+            labelEl.innerHTML = `${hasVoted ? '<span class="orion-poll-check" aria-hidden="true">✓</span>' : ''}<span>${escapeHTML(opt?.text || '')}</span>`;
+            if (window.twemoji) twemoji.parse(labelEl);
+        }
+
+        const pctEl = optBtn.querySelector('.orion-poll-pct');
+        if (pctEl) pctEl.textContent = `${percent}%`;
+
+        optBtn.onclick = (e) => {
+            e.stopPropagation();
+            togglePollVote(messageId, idx);
+        };
+    });
+
+    const viewResultsBtn = card.querySelector('.orion-poll-results-btn');
+    if (viewResultsBtn) {
+        viewResultsBtn.onclick = (e) => {
+            e.stopPropagation();
+            openPollResultsModal(messageId, pollData);
+        };
+    }
+}
+
+export function populatePollMessageElement(wrap, msg, isConsecutive, messageId, isMe, isUserMentioned) {
+    wrap.className = (isMe ? 'msg-wrapper sent' : 'msg-wrapper rcv') + ' poll-msg';
+    if (isConsecutive) wrap.classList.add('consecutive');
+    if (isUserMentioned) wrap.classList.add('user-mentioned');
+
+    const bubble = document.createElement('div');
+    bubble.className = 'msg-bubble poll-bubble';
+    bubble.dataset.messageId = messageId;
+    bubble.dataset.senderName = msg.sender_name || (isMe ? (auth.currentUser?.displayName || 'You') : 'User');
+    bubble._replyData = {
+        messageId,
+        text: msg.poll?.question ? `[Poll: ${msg.poll.question}]` : '[Poll]',
+        senderName: msg.sender_name || (isMe ? (auth.currentUser?.displayName || 'You') : 'User')
+    };
+
+    bubble.appendChild(createPollCardElement(messageId, msg.poll));
+    attachTouchQuickActionsToggle(bubble, wrap);
+
+    const senderUid = msg.sender_id || msg.sender || msg.senderId || '';
+    assembleMessageWrapper(wrap, {
+        messageId,
+        msg,
+        senderUid,
+        isMe,
+        isSystem: false,
+        bubble
+    });
+
+    if (window.twemoji) twemoji.parse(wrap);
+    return wrap;
+}
+
+async function openPollResultsModal(messageId, pollData) {
+    const modal = document.getElementById('poll-results-modal');
+    const questionElem = document.getElementById('poll-results-question');
+    const totalBadge = document.getElementById('poll-results-total-badge');
+    const optionsContainer = document.getElementById('poll-results-options-container');
+
+    if (!modal || !questionElem || !optionsContainer) {
+        console.error("Poll results modal elements not found.");
+        return;
+    }
+
+    let resolvedPoll = window.chatMessageCache?.get(orionState.currentChatId)?.messages?.get(messageId)?.poll || pollData;
+    if (orionState.currentChatId && messageId) {
+        try {
+            const msgBasePath = getChatMessagesBasePath(orionState.currentChatId);
+    if (!msgBasePath) return;
+    const liveSnap = await get(ref(db, `${msgBasePath}/${messageId}`));
+            if (liveSnap.exists()) {
+                const liveMsg = liveSnap.val();
+                if (liveMsg) {
+                    const cacheEntry = window.chatMessageCache?.get(orionState.currentChatId);
+                    if (cacheEntry?.messages) {
+                        cacheEntry.messages.set(messageId, liveMsg);
+                    }
+                    if (liveMsg.poll) {
+                        resolvedPoll = liveMsg.poll;
+                        window.patchPollElementInPlace(messageId, liveMsg);
+                    }
+                }
+            }
+        } catch (_) {}
+    }
+    if (!resolvedPoll) return;
+
+    const totalVotes = getPollTotalVotes(resolvedPoll);
+    questionElem.textContent = resolvedPoll?.question || '';
+    if (totalBadge) {
+        totalBadge.textContent = `${totalVotes} total ${totalVotes === 1 ? 'vote' : 'votes'}`;
+    }
+    optionsContainer.innerHTML = '';
+
+    const allVoterUids = new Set();
+    Object.values(resolvedPoll?.options || {}).forEach(opt => {
+        if (opt?.votes) {
+            Object.keys(opt.votes).forEach(uid => allVoterUids.add(uid));
+        }
+    });
+
+    // Resolve all voter names and avatars in parallel
+    const voterProfilesMap = new Map();
+    await Promise.all(Array.from(allVoterUids).map(async (uid) => {
+        const cachedName = currentChatMemberNames.get(uid);
+        const cachedPic = currentChatMemberPics.get(uid);
+        if (cachedName && cachedPic !== undefined) {
+            voterProfilesMap.set(uid, { name: cachedName, pic: cachedPic });
+            return;
+        }
+        try {
+            const uSnap = await get(ref(db, `users/${uid}`));
+            const uData = uSnap.val() || {};
+            const name = cachedName || getDisplayName(uData) || 'Unknown User';
+            const pic = cachedPic || uData.profilePic || '';
+            currentChatMemberNames.set(uid, name);
+            if (pic) currentChatMemberPics.set(uid, pic);
+            voterProfilesMap.set(uid, { name, pic });
+        } catch (_) {
+            voterProfilesMap.set(uid, { name: cachedName || 'Unknown User', pic: cachedPic || '' });
+        }
+    }));
+
+    Object.values(resolvedPoll?.options || {}).forEach((opt) => {
+        const voterUids = opt?.votes ? Object.keys(opt.votes) : [];
+        const voteCount = voterUids.length;
+        const percent = totalVotes > 0 ? Math.round((voteCount / totalVotes) * 100) : 0;
+
+        const group = document.createElement('div');
+        group.className = 'poll-result-group';
+
+        const topRow = document.createElement('div');
+        topRow.className = 'poll-result-top';
+        topRow.innerHTML = `
+            <span class="poll-result-option-label">${escapeHTML(opt?.text || '')}</span>
+            <span class="poll-result-stat">${voteCount} ${voteCount === 1 ? 'vote' : 'votes'} · ${percent}%</span>
+        `;
+        group.appendChild(topRow);
+
+        const track = document.createElement('div');
+        track.className = 'poll-result-track';
+        track.innerHTML = `<div class="poll-result-fill" style="width: ${percent}%;"></div>`;
+        group.appendChild(track);
+
+        const chipsWrap = document.createElement('div');
+        chipsWrap.className = 'poll-voter-chips';
+
+        if (voterUids.length > 0) {
+            voterUids.forEach((uid) => {
+                const profile = voterProfilesMap.get(uid) || { name: 'Unknown User', pic: '' };
+                const truncatedName = String(profile.name || 'Unknown User').substring(0, 15);
+                const initial = truncatedName.trim().charAt(0).toUpperCase() || '?';
+
+                const chip = document.createElement('span');
+                chip.className = 'poll-voter-chip';
+
+                if (profile.pic) {
+                    const img = document.createElement('img');
+                    img.src = profile.pic;
+                    img.alt = truncatedName;
+                    img.className = 'poll-voter-avatar';
+                    img.loading = 'lazy';
+                    chip.appendChild(img);
+                } else {
+                    const fallback = document.createElement('span');
+                    fallback.className = 'poll-voter-avatar-fallback';
+                    fallback.textContent = initial;
+                    chip.appendChild(fallback);
+                }
+
+                const nameSpan = document.createElement('span');
+                nameSpan.className = 'poll-voter-name';
+                nameSpan.textContent = truncatedName;
+                chip.appendChild(nameSpan);
+
+                chipsWrap.appendChild(chip);
+            });
+        } else {
+            const noVotes = document.createElement('span');
+            noVotes.className = 'poll-no-votes';
+            noVotes.textContent = 'No votes yet';
+            chipsWrap.appendChild(noVotes);
+        }
+
+        group.appendChild(chipsWrap);
+        optionsContainer.appendChild(group);
+    });
+
+    if (window.twemoji) {
+        twemoji.parse(questionElem);
+        twemoji.parse(optionsContainer);
+    }
+
+    if (typeof openAnimatedModal === 'function') {
+        openAnimatedModal(modal);
+    } else {
+        modal.style.display = 'flex';
+    }
+}
+
+document.getElementById('close-poll-results-modal').onclick = () => {
+    closeAnimatedModal(document.getElementById('poll-results-modal'));
+};
+
+async function togglePollVote(messageId, optionIndex) {
+    const targetChatId = orionState.currentChatId;
+    if (!targetChatId || !auth.currentUser) return;
+    const myUid = auth.currentUser.uid;
+    const msgBasePath = getChatMessagesBasePath(targetChatId, myUid);
+    if (!msgBasePath) return;
+    const optionsRef = ref(db, `${msgBasePath}/${messageId}/poll/options`);
+
+    const snap = await get(optionsRef);
+    const rawOptions = snap.val();
+    if (!rawOptions) return;
+
+    const updates = {};
+    const optEntries = Array.isArray(rawOptions)
+        ? rawOptions.map((opt, idx) => [idx, opt])
+        : Object.entries(rawOptions);
+    const nextOptions = Array.isArray(rawOptions)
+        ? rawOptions.map(o => ({ ...o, votes: { ...(o?.votes || {}) } }))
+        : { ...rawOptions };
+
+    optEntries.forEach(([key, opt]) => {
+        const idx = Number(key);
+        const currentlyVoted = Boolean(opt?.votes && opt.votes[myUid]);
+        if (idx === optionIndex) {
+            updates[`${key}/votes/${myUid}`] = currentlyVoted ? null : true;
+            if (!nextOptions[key]) nextOptions[key] = { ...opt, votes: {} };
+            nextOptions[key].votes = { ...(nextOptions[key].votes || {}) };
+            if (currentlyVoted) delete nextOptions[key].votes[myUid];
+            else nextOptions[key].votes[myUid] = true;
+        } else {
+            updates[`${key}/votes/${myUid}`] = null;
+            if (nextOptions[key]?.votes) {
+                nextOptions[key].votes = { ...nextOptions[key].votes };
+                delete nextOptions[key].votes[myUid];
+            }
+        }
+    });
+
+    const cacheEntry = window.chatMessageCache.get(targetChatId);
+    const cachedMsg = cacheEntry?.messages?.get(messageId);
+    if (cachedMsg && orionState.currentChatId === targetChatId) {
+        const optimisticMsg = {
+            ...cachedMsg,
+            poll: { ...(cachedMsg.poll || {}), options: nextOptions }
+        };
+        cacheEntry.messages.set(messageId, optimisticMsg);
+        window.patchPollElementInPlace(messageId, optimisticMsg);
+    }
+
+    await update(optionsRef, updates);
+
+    try {
+        const updatedSnap = await get(ref(db, `${msgBasePath}/${messageId}`));
+        if (updatedSnap.exists() && orionState.currentChatId === targetChatId) {
+            const updatedData = updatedSnap.val();
+            if (cacheEntry?.messages) {
+                cacheEntry.messages.set(messageId, updatedData);
+            }
+            window.patchPollElementInPlace(messageId, updatedData);
+        }
+    } catch (_) {}
+}
+
+export function populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe, isUserMentioned) {
+    const cont = document.getElementById('messages-container');
+
+    wrap.className = (isMe ? 'msg-wrapper sent' : 'msg-wrapper rcv') + ' sticker-msg';
+    if (isConsecutive) wrap.classList.add('consecutive');
+    if (isUserMentioned) wrap.classList.add('user-mentioned');
+
+    const bubble = document.createElement('div');
+    bubble.className = 'msg-bubble sticker-bubble';
+    bubble.dataset.messageId = messageId;
+    bubble.dataset.senderName = msg.sender_name || (isMe ? (auth.currentUser?.displayName || 'You') : 'User');
+    bubble._replyData = {
+        messageId,
+        text: '[Sticker]',
+        senderName: msg.sender_name || (isMe ? (auth.currentUser?.displayName || 'You') : 'User')
+    };
+
+    const renderStickerContent = (stickerMeta) => {
+        const resolvedRaw = msg.stickerUrl || stickerMeta?.url || stickerMeta?.storagePath || '';
+        if (resolvedRaw) {
+            const isAnimatedGif = Boolean(
+                msg.stickerIsGif ||
+                stickerMeta?.isGif ||
+                /\.gif(?:[?#]|$)/i.test(resolvedRaw)
+            );
+            const stickerUrl = isAnimatedGif
+                ? window.toDisplayableDriveImageUrl(resolvedRaw)
+                : window.toDisplayableDriveImageUrl(resolvedRaw, 420);
+            const stickerImg = document.createElement('img');
+            stickerImg.src = stickerUrl;
+            stickerImg.alt = getStickerDisplayName(stickerMeta);
+            stickerImg.className = 'chat-sticker sticker-img';
+            stickerImg.loading = 'lazy';
+            stickerImg.decoding = 'async';
+            stickerImg.referrerPolicy = 'no-referrer';
+            stickerImg.setAttribute('referrerpolicy', 'no-referrer');
+            stickerImg.onerror = () => window.handleDriveImgError(stickerImg, resolvedRaw, isAnimatedGif ? null : 420);
+            stickerImg.onload = () => {
+                if (cont && (orionState.userPinnedToBottom || window.isUserNearBottom())) {
+                    cont.scrollTop = cont.scrollHeight;
+                }
+            };
+            stickerImg.onclick = (e) => {
+                e.stopPropagation();
+                openStickerPackPreview(msg.stickerId, msg.packId || stickerMeta?.packId || null, resolvedRaw);
+            };
+            bubble.insertBefore(stickerImg, bubble.firstChild);
+        } else {
+            const fallback = document.createElement('span');
+            fallback.innerText = "[Sticker not found]";
+            bubble.insertBefore(fallback, bubble.firstChild);
+        }
+    };
+
+    if (msg.stickerUrl || stickerMetadataCache.has(msg.stickerId)) {
+        renderStickerContent(stickerMetadataCache.get(msg.stickerId) || null);
+    } else if (msg.packId) {
+        get(ref(db, `sticker_packs/${msg.packId}/stickers/${msg.stickerId}`)).then(snap => {
+            const s = snap.val() || null;
+            if (s && s.url) {
+                const meta = { stickerId: msg.stickerId, packId: msg.packId, url: s.url, storagePath: s.url, thumbnailStoragePath: s.url };
+                stickerMetadataCache.set(msg.stickerId, meta);
+                if (wrap.isConnected) renderStickerContent(meta);
+            } else {
+                if (wrap.isConnected) renderStickerContent(null);
+            }
+        }).catch(() => {
+            if (wrap.isConnected) renderStickerContent(null);
+        });
+    } else {
+        get(ref(db, `sticker_metadata/${msg.stickerId}`)).then(snap => {
+            const meta = snap.val() || null;
+            if (meta) stickerMetadataCache.set(msg.stickerId, meta);
+            if (wrap.isConnected) renderStickerContent(meta);
+        }).catch(() => {
+            if (wrap.isConnected) renderStickerContent(null);
+        });
+    }
+
+    if ((msg.sender_id || msg.sender) !== 'system' && msg.type !== 'system') {
+        attachTouchQuickActionsToggle(bubble, wrap);
+    }
+    syncReactionsContainerInPlace(bubble, messageId, msg.reactions);
+
+    const senderUid = msg.sender_id || msg.sender || msg.senderId || '';
+    const isSystem = senderUid === 'system' || msg.type === 'system';
+    assembleMessageWrapper(wrap, {
+        messageId,
+        msg,
+        senderUid,
+        isMe,
+        isSystem,
+        bubble
+    });
+    if (window.twemoji) twemoji.parse(wrap);
+    return wrap;
+}
+
+setupInputAreaListeners();
+
+function setupInputAreaListeners() {
+    const addPollOptionBtn = document.getElementById('add-poll-option-btn');
+    const closePollModal = document.getElementById('close-poll-modal');
+    const confirmPollBtn = document.getElementById('confirm-poll-btn');
+    const pollModal = document.getElementById('poll-modal');
+    const pollQuestionInput = document.getElementById('poll-question');
+    const pollOptionsContainer = document.getElementById('poll-options-container');
+
+    const selectFlagGame = document.getElementById('select-flag-game');
+    if (selectFlagGame) {
+        selectFlagGame.onclick = () => {
+            closeAnimatedModal(document.getElementById('games-library-modal'));
+            setupGameLobby('flags');
+        };
+    }
+
+    const selectWordleGame = document.getElementById('select-wordle-game');
+    if (selectWordleGame) {
+        selectWordleGame.onclick = () => {
+            closeAnimatedModal(document.getElementById('games-library-modal'));
+            setupGameLobby('wordle');
+        };
+    }
+
+    const selectDoodleGame = document.getElementById('select-doodle-game');
+    if (selectDoodleGame) {
+        selectDoodleGame.onclick = () => {
+            closeAnimatedModal(document.getElementById('games-library-modal'));
+            setupGameLobby('doodle');
+        };
+    }
+
+    const selectSpyGame = document.getElementById('select-spy-game');
+    if (selectSpyGame) {
+        selectSpyGame.onclick = () => {
+            closeAnimatedModal(document.getElementById('games-library-modal'));
+            setupGameLobby('spy');
+        };
+    }
+
+    const cancelGameBtn = document.getElementById('cancel-game-btn');
+    if (cancelGameBtn) {
+        cancelGameBtn.onclick = async () => {
+            if (orionState.lobbyGameUnsub) {
+                orionState.lobbyGameUnsub();
+                orionState.lobbyGameUnsub = null;
+            }
+            orionState.gameStartedLocally = false;
+            closeAnimatedModal(document.getElementById('flag-game-lobby-modal'));
+            const targetChatId = orionState.activeGameChatId || orionState.currentChatId;
+            const targetGameId = orionState.activeGameId;
+            orionState.activeGameId = null;
+            orionState.activeGameChatId = null;
+            if (targetChatId && targetGameId && auth.currentUser) {
+                const myUid = auth.currentUser.uid;
+                const pRef = ref(db, `games/${targetChatId}/${targetGameId}/players/${myUid}`);
+                if (orionState.activeLobbyPlayerRef) {
+                    try { await onDisconnect(orionState.activeLobbyPlayerRef).cancel(); } catch (_) {}
+                    orionState.activeLobbyPlayerRef = null;
+                } else {
+                    try { await onDisconnect(pRef).cancel(); } catch (_) {}
+                }
+                const gSnap = await get(ref(db, `games/${targetChatId}/${targetGameId}`));
+                const gVal = gSnap.val();
+                if (gVal && gVal.status === 'lobby' && !gVal.rosterLocked) {
+                    await remove(pRef);
+
+                    // Track empty lobbies for 5-min closure
+                    const pSnap = await get(ref(db, `games/${targetChatId}/${targetGameId}/players`));
+                    if (!pSnap.exists() || Object.keys(pSnap.val()).length === 0) {
+                        await update(ref(db, `games/${targetChatId}/${targetGameId}`), { emptySince: serverTimestamp() });
+                    }
+                }
+            }
+        };
+    }
+
+    if (addPollOptionBtn) {
+        addPollOptionBtn.onclick = () => {
+            if (pollOptionsContainer) {
+                const count = pollOptionsContainer.querySelectorAll('input').length;
+                if (count >= 10) return; // Limit options
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.className = 'poll-option-input';
+                input.placeholder = `Option ${count + 1}`;
+                input.style.marginTop = '8px';
+                pollOptionsContainer.appendChild(input);
+            }
+        };
+    } else {
+        console.error("Element with ID 'add-poll-option-btn' not found.");
+    }
+
+    if (closePollModal) {
+        closePollModal.onclick = () => {
+            closeAnimatedModal(document.getElementById('poll-modal'));
+        };
+    } else {
+        console.error("Element with ID 'close-poll-modal' not found.");
+    }
+
+    if (confirmPollBtn) {
+        confirmPollBtn.onclick = async () => {
+            const question = pollQuestionInput ? pollQuestionInput.value.trim() : '';
+            const optionInputs = pollOptionsContainer ? pollOptionsContainer.querySelectorAll('.poll-option-input') : [];
+            const options = Array.from(optionInputs).map(i => i.value.trim()).filter(v => v !== "");
+
+            if (!question || options.length < 2) {
+                showNotification("Please enter a question and at least 2 options.", "info");
+                return;
+            }
+
+            if (!orionState.currentChatId || !auth.currentUser) {
+                showNotification("Please select a chat and be logged in to create a poll.", "error");
+                return;
+            }
+
+            const pollBasePath = getChatMessagesBasePath(orionState.currentChatId);
+            if (!pollBasePath) return;
+            const mKey = push(ref(db, pollBasePath)).key;
+            const senderName = document.getElementById('current-user-name').innerText;
+            const updates = {};
+
+            updates[`/${pollBasePath}/${mKey}`] = {
+                sender_id: auth.currentUser.uid,
+                sender_name: senderName,
+                text: `[Poll] ${question}`,
+                timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now(),
+                createdAt: serverTimestamp(),
+                poll: { question: question, options: options.map(t => ({ text: t })) }
+            };
+            if (orionState.currentChatId !== BUG_REPORTS_CHANNEL_ID) {
+                updates[`/chats/${orionState.currentChatId}/last_message`] = `Poll: ${question}`;
+                updates[`/chats/${orionState.currentChatId}/timestamp`] = serverTimestamp();
+            }
+
+            await update(ref(db), updates);
+            closeAnimatedModal(document.getElementById('poll-modal'));
+        };
+    } else {
+        console.error("Element with ID 'confirm-poll-btn' not found.");
+    }
+}
+
+function closeCameraModePopover() {
+    const camPopover = document.getElementById('camera-mode-popover');
+    if (camPopover) camPopover.style.display = 'none';
+}
+
+window.closeCameraModePopover = closeCameraModePopover;
+
+document.addEventListener('click', (e) => {
+    // 1. Toggle the Paperclip / Plus Menu
+    const plusBtnClick = e.target.closest('#plus-btn') || e.target.closest('#o2-action-plus');
+    const plusMenu = document.getElementById('plus-menu');
+
+    if (plusBtnClick) {
+        e.stopPropagation(); // Stop global click from immediately hiding it
+        if (plusMenu) {
+            const isOpening = plusMenu.style.display === 'none' || plusMenu.classList.contains('hidden');
+            if (isOpening) {
+                plusMenu.classList.remove('hidden');
+                plusMenu.style.display = 'flex';
+                const ep = document.getElementById('emoji-picker');
+                if (ep) ep.style.display = 'none';
+                closeCameraModePopover();
+                if (typeof window.closeCountdownPickerPopover === 'function') window.closeCountdownPickerPopover();
+                orionState.activeReactionMessageId = null;
+            } else {
+                plusMenu.style.display = 'none';
+                plusMenu.classList.add('hidden');
+            }
+        }
+        return;
+    }
+
+    // 2. Handle Menu Options dynamically
+    if (e.target.closest('#camera-option-btn')) {
+        e.stopPropagation();
+        if (plusMenu) {
+            plusMenu.style.display = 'none';
+            plusMenu.classList.add('hidden');
+        }
+        triggerCameraCapture();
+        return;
+    }
+
+    if (e.target.closest('#camera-take-photo-btn')) {
+        closeCameraModePopover();
+        document.getElementById('camera-photo-input')?.click();
+        return;
+    }
+
+    if (e.target.closest('#camera-record-video-btn')) {
+        closeCameraModePopover();
+        document.getElementById('camera-video-input')?.click();
+        return;
+    }
+    
+    if (e.target.closest('#upload-image-option') || e.target.closest('#upload-file-option')) {
+        if (plusMenu) {
+            plusMenu.style.display = 'none';
+            plusMenu.classList.add('hidden');
+        }
+        if (typeof window.syncFileUploadAcceptAttribute === 'function') {
+            window.syncFileUploadAcceptAttribute();
+        }
+        document.getElementById('file-upload-input')?.click();
+        return;
+    }
+    
+    if (e.target.closest('#create-poll-option')) {
+        if (plusMenu) {
+            plusMenu.style.display = 'none';
+            plusMenu.classList.add('hidden');
+        }
+        const pollModal = document.getElementById('poll-modal');
+        if (pollModal) {
+            pollModal.style.display = 'flex';
+            // Reset poll inputs
+            const pollQ = document.getElementById('poll-question');
+            if (pollQ) pollQ.value = '';
+            const pollOpts = document.getElementById('poll-options-container');
+            if (pollOpts) {
+                pollOpts.innerHTML = '<label>Options</label><input type="text" class="poll-option-input" placeholder="Option 1"><input type="text" class="poll-option-input" placeholder="Option 2">';
+            }
+        }
+        return;
+    }
+
+    if (e.target.closest('#quote-command-option')) {
+        if (plusMenu) {
+            plusMenu.style.display = 'none';
+            plusMenu.classList.add('hidden');
+        }
+        const msgInput = document.getElementById('message-input');
+        if (msgInput) {
+            const currentVal = msgInput.value || '';
+            if (!/^\s*\/quote\b/i.test(currentVal)) {
+                const trimmedLeft = currentVal.replace(/^\s+/, '');
+                msgInput.value = trimmedLeft ? `/quote ${trimmedLeft}` : '/quote ';
+            }
+            const endPos = msgInput.value.length;
+            try { msgInput.setSelectionRange(endPos, endPos); } catch (_) {}
+            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+            if (typeof updateInputButtons === 'function') updateInputButtons();
+            if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('input');
+            try {
+                msgInput.focus({ preventScroll: true });
+            } catch (_) {
+                msgInput.focus();
+            }
+        }
+        return;
+    }
+    
+    if (e.target.closest('#open-games-option')) {
+        if (plusMenu) {
+            plusMenu.style.display = 'none';
+            plusMenu.classList.add('hidden');
+        }
+        if (!orionState.currentChatId || isSystemChannelId(orionState.currentChatId)) {
+            showNotification("Select a chat first to launch a game.", "info");
+            return;
+        }
+        const gamesModal = document.getElementById('games-library-modal');
+        if (gamesModal) gamesModal.style.display = 'flex';
+        return;
+    }
+
+    if (e.target.closest('#countdown-option-btn')) {
+        if (plusMenu) {
+            plusMenu.style.display = 'none';
+            plusMenu.classList.add('hidden');
+        }
+        if (typeof window.toggleCountdownPickerPopover === 'function') {
+            window.toggleCountdownPickerPopover(true);
+        }
+        return;
+    }
+
+    if (e.target.closest('#clipboard-paste-option')) {
+        if (plusMenu) {
+            plusMenu.style.display = 'none';
+            plusMenu.classList.add('hidden');
+        }
+        window.pasteLastCopiedItem();
+        return;
+    }
+
+    // 3. Close menus when clicking outside
+    if (!e.target.closest('#plus-menu')) {
+        if (plusMenu && (plusMenu.style.display !== 'none' || !plusMenu.classList.contains('hidden'))) {
+            plusMenu.style.display = 'none';
+            plusMenu.classList.add('hidden');
+        }
+    }
+    if (!e.target.closest('#camera-mode-popover') && !e.target.closest('#o2-action-camera') && !e.target.closest('#camera-option-btn') && !e.target.closest('#camera-btn')) {
+        closeCameraModePopover();
+    }
+});
+
+function setupComposerCountdownPicker() {
+        const triggerBtn = document.getElementById('composer-countdown-btn');
+        const popover = document.getElementById('countdown-picker-popover');
+        const closeBtn = document.getElementById('countdown-picker-close');
+        const titleInput = document.getElementById('countdown-title-input');
+        const dateOnlyBtn = document.getElementById('countdown-mode-date');
+        const dateTimeBtn = document.getElementById('countdown-mode-datetime');
+        const dateInput = document.getElementById('countdown-date-input');
+        const timeField = document.getElementById('countdown-time-field');
+        const timeInput = document.getElementById('countdown-time-input');
+        const insertBtn = document.getElementById('countdown-insert-btn');
+        const sendCountdownBtn = document.getElementById('countdown-send-btn');
+
+        let activeMode = 'datetime';
+
+        function formatLocalDateInput(d) {
+            const y = d.getFullYear();
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${y}-${m}-${day}`;
+        }
+
+        function setCountdownMode(mode) {
+            activeMode = mode === 'date' ? 'date' : 'datetime';
+            if (dateOnlyBtn) {
+                dateOnlyBtn.classList.toggle('active', activeMode === 'date');
+                dateOnlyBtn.setAttribute('aria-pressed', activeMode === 'date' ? 'true' : 'false');
+            }
+            if (dateTimeBtn) {
+                dateTimeBtn.classList.toggle('active', activeMode === 'datetime');
+                dateTimeBtn.setAttribute('aria-pressed', activeMode === 'datetime' ? 'true' : 'false');
+            }
+            if (timeField) {
+                timeField.style.display = activeMode === 'datetime' ? 'flex' : 'none';
+            }
+        }
+
+        function resetCountdownDefaults() {
+            const now = new Date();
+            const nextHour = new Date(now.getTime() + 60 * 60 * 1000);
+            nextHour.setMinutes(0, 0, 0);
+            if (titleInput) titleInput.value = '';
+            if (dateInput) dateInput.value = formatLocalDateInput(nextHour);
+            if (timeInput) {
+                timeInput.value = `${String(nextHour.getHours()).padStart(2, '0')}:00`;
+            }
+            setCountdownMode('datetime');
+        }
+
+        function closeCountdownPickerPopover() {
+            if (popover) popover.style.display = 'none';
+            if (triggerBtn) triggerBtn.classList.remove('is-active');
+        }
+
+        function openCountdownPickerPopover(forceReset = true) {
+            if (!popover) return;
+            const ep = document.getElementById('emoji-picker');
+            if (ep) ep.style.display = 'none';
+            const pm = document.getElementById('plus-menu');
+            if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
+            orionState.activeReactionMessageId = null;
+
+            if (forceReset || !dateInput?.value) {
+                resetCountdownDefaults();
+            }
+            popover.style.display = 'flex';
+            if (triggerBtn) triggerBtn.classList.add('is-active');
+        }
+
+        function toggleCountdownPickerPopover(forceOpen = null) {
+            if (!popover) return;
+            const isOpen = popover.style.display !== 'none' && getComputedStyle(popover).display !== 'none';
+            const shouldOpen = forceOpen === null ? !isOpen : Boolean(forceOpen);
+            if (shouldOpen) {
+                openCountdownPickerPopover(true);
+            } else {
+                closeCountdownPickerPopover();
+            }
+        }
+
+        window.closeCountdownPickerPopover = closeCountdownPickerPopover;
+        window.toggleCountdownPickerPopover = toggleCountdownPickerPopover;
+
+        function buildCountdownTokenFromPicker() {
+            const dateVal = dateInput ? String(dateInput.value || '').trim() : '';
+            const timeVal = timeInput ? String(timeInput.value || '').trim() : '';
+            const rawTitle = titleInput ? String(titleInput.value || '').replace(/[\r\n\]|]+/g, ' ').trim().slice(0, 40) : '';
+            const parsed = parseCountdownToken(dateVal, activeMode === 'datetime' ? timeVal : null, rawTitle);
+            if (!parsed) {
+                if (typeof showNotification === 'function') {
+                    showNotification(activeMode === 'datetime' ? 'Please choose a valid date and time.' : 'Please choose a valid date.', 'info');
+                }
+                return null;
+            }
+            const titleSuffix = parsed.title ? `|${parsed.title}` : '';
+            return activeMode === 'datetime'
+                ? `[countdown:${parsed.dateStr} ${parsed.timeStr}${titleSuffix}]`
+                : `[countdown:${parsed.dateStr}${titleSuffix}]`;
+        }
+
+        triggerBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            toggleCountdownPickerPopover();
+        });
+        closeBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closeCountdownPickerPopover();
+        });
+        dateOnlyBtn?.addEventListener('click', () => setCountdownMode('date'));
+        dateTimeBtn?.addEventListener('click', () => setCountdownMode('datetime'));
+
+        insertBtn?.addEventListener('click', () => {
+            const token = buildCountdownTokenFromPicker();
+            if (!token) return;
+            const input = document.getElementById('message-input');
+            if (input) {
+                const val = input.value || '';
+                const start = typeof input.selectionStart === 'number' ? input.selectionStart : val.length;
+                const end = typeof input.selectionEnd === 'number' ? input.selectionEnd : val.length;
+                input.value = val.slice(0, start) + token + val.slice(end);
+                const nextPos = start + token.length;
+                try { input.setSelectionRange(nextPos, nextPos); } catch (_) {}
+                if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+                if (typeof updateInputButtons === 'function') updateInputButtons();
+                if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('input');
+                input.focus();
+            }
+            closeCountdownPickerPopover();
+        });
+
+        sendCountdownBtn?.addEventListener('click', async () => {
+            const token = buildCountdownTokenFromPicker();
+            if (!token) return;
+            if (!orionState.currentChatId || !auth?.currentUser) {
+                if (typeof showNotification === 'function') showNotification('Please select a chat first', 'info');
+                return;
+            }
+            closeCountdownPickerPopover();
+            await sendMessage(null, { overrideText: token });
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!popover || popover.style.display === 'none') return;
+            if (e.target.closest('#countdown-picker-popover') || e.target.closest('#composer-countdown-btn') || e.target.closest('#countdown-option-btn')) {
+                return;
+            }
+            closeCountdownPickerPopover();
+        });
+
+        initGlobalCountdownTicker();
+    }
+
+setupComposerCountdownPicker();

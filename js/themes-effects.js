@@ -1,0 +1,3119 @@
+/* OrionWeb/js/themes-effects.js — Themes, Customizer, Christmas Snow/Frost & New Year 2027 Super-Effects */
+
+import { orionState, Orion, userNameplateCache, auth, db, allChatsStore, isSystemChannelId, escapeHTML, showNotification, getDisplayName, openAnimatedModal, closeAnimatedModal, update, ref, get } from './config.js';
+
+// Late-bound cross-module callbacks registered on Orion.fn
+const openChat = (...args) => Orion.fn.openChat?.(...args);
+const closeSidebarDrawer = (...args) => Orion.fn.closeSidebarDrawer?.(...args);
+
+window.isChristmasSeason = function() {
+    const m = new Date().getMonth();
+    return m === 11 || m === 0;
+};
+
+window.isMobilePlatform = function() {
+    return Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ||
+        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+};
+
+function syncPlatformBodyClass() {
+    if (document.body) {
+        document.body.classList.toggle('orion-desktop-platform', !window.isMobilePlatform());
+    }
+}
+
+if (document.body) syncPlatformBodyClass();
+
+document.addEventListener('DOMContentLoaded', syncPlatformBodyClass);
+
+window.isChristmasReducedMotion = function() {
+    return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+};
+
+let composerSnowResizeObserver = null;
+
+let composerSnowResizeTimer = null;
+
+function createDeterministicPrng(seed) {
+    let s = seed >>> 0;
+    return function() {
+        s = (s + 0x6D2B79F5) >>> 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function hashNoise1D(n) {
+    let x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+    return x - Math.floor(x);
+}
+
+function smoothValueNoise1D(x) {
+    const i = Math.floor(x);
+    const f = x - i;
+    const u = f * f * (3 - 2 * f);
+    return hashNoise1D(i) * (1 - u) + hashNoise1D(i + 1) * u;
+}
+
+function renderComposerSnowCapCanvas(cap, pill) {
+    const canvas = cap?.querySelector('#orion-composer-snow-cap-canvas');
+    if (!canvas || !pill) return;
+    const w = Math.max(120, Math.round(cap.clientWidth || (pill.clientWidth - 8)));
+    const h = Math.max(12, Math.round(cap.clientHeight || 14));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    let pillRadius = 16;
+    try {
+        pillRadius = parseFloat(window.getComputedStyle(pill).borderTopLeftRadius || '16') || 16;
+    } catch (_) {}
+    const taper = Math.min(26, Math.max(18, Math.round(pillRadius * 0.95)));
+    const step = 1.5;
+
+    const topPts = [];
+    const botPts = [];
+
+    for (let x = 0; x <= w; x += step) {
+        const clampedX = Math.min(w, x);
+        // Edge factor tapers smoothly to 0 across ~18-26px at both rounded corners
+        let edgeFactor = 1;
+        let cornerDrop = 0;
+        if (clampedX < taper) {
+            const t = clampedX / taper;
+            edgeFactor = Math.pow(Math.sin(t * Math.PI * 0.5), 1.35);
+            cornerDrop = Math.pow(1 - t, 1.85) * 4.2;
+        } else if (clampedX > w - taper) {
+            const t = (w - clampedX) / taper;
+            edgeFactor = Math.pow(Math.sin(t * Math.PI * 0.5), 1.35);
+            cornerDrop = Math.pow(1 - t, 1.85) * 4.2;
+        }
+
+        // Layered multi-frequency noise for organic bumpy/jagged piled snow (never a smooth wave)
+        const macroDrift = smoothValueNoise1D(clampedX / 68) * 3.1;
+        const medBumps = smoothValueNoise1D(clampedX / 15 + 17.3) * 2.2;
+        const smallBumps = smoothValueNoise1D(clampedX / 4.2 + 41.9) * 1.45;
+        const microJag = smoothValueNoise1D(clampedX / 2.1 + 83.1) * 0.85;
+
+        const baseThickness = 3.2 + macroDrift + medBumps + smallBumps + microJag; // ~5..10.8px
+        const thickness = baseThickness * edgeFactor;
+
+        const baseY = h - 0.5 + cornerDrop * 0.45;
+        const ridgeY = Math.max(0.8, Math.min(baseY, h - 1.2 - thickness + cornerDrop));
+
+        topPts.push({ x: clampedX, y: ridgeY });
+        botPts.push({ x: clampedX, y: Math.min(h, baseY) });
+    }
+    if (topPts[topPts.length - 1].x < w) {
+        topPts.push({ x: w, y: h });
+        botPts.push({ x: w, y: h });
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(topPts[0].x, botPts[0].y);
+    for (let i = 0; i < topPts.length; i++) {
+        ctx.lineTo(topPts[i].x, topPts[i].y);
+    }
+    for (let i = botPts.length - 1; i >= 0; i--) {
+        ctx.lineTo(botPts[i].x, botPts[i].y);
+    }
+    ctx.closePath();
+
+    const grad = ctx.createLinearGradient(0, 1, 0, h);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.45, '#f4f9ff');
+    grad.addColorStop(1, '#c6dff6');
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Subtle crisp snow crest highlight & micro ice-dust along ridge
+    ctx.save();
+    ctx.clip();
+    ctx.beginPath();
+    for (let i = 0; i < topPts.length; i++) {
+        if (i === 0) ctx.moveTo(topPts[i].x, topPts[i].y + 0.55);
+        else ctx.lineTo(topPts[i].x, topPts[i].y + 0.55);
+    }
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    // Underside cool ice shadow right above composer border
+    const underGrad = ctx.createLinearGradient(0, h - 3.5, 0, h);
+    underGrad.addColorStop(0, 'rgba(176, 212, 245, 0)');
+    underGrad.addColorStop(1, 'rgba(176, 212, 245, 0.58)');
+    ctx.fillStyle = underGrad;
+    ctx.fillRect(0, h - 3.5, w, 3.5);
+    ctx.restore();
+
+    const shimmerEl = cap.querySelector('#orion-composer-snow-shimmer');
+    if (shimmerEl) {
+        try {
+            const maskUrl = `url("${canvas.toDataURL('image/png')}")`;
+            shimmerEl.style.webkitMaskImage = maskUrl;
+            shimmerEl.style.maskImage = maskUrl;
+        } catch (_) {}
+    }
+}
+
+function renderComposerFrostCanvas(frost, pill) {
+    const canvas = frost?.querySelector('#orion-composer-frost-canvas');
+    if (!canvas || !pill) return;
+    const w = Math.max(140, Math.round(frost.clientWidth || pill.clientWidth));
+    const h = Math.max(36, Math.round(frost.clientHeight || pill.clientHeight));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    // Constrain frost strictly to outer 12%-16% corner zones so center typing area stays 100% clean
+    const cornerSpan = Math.min(84, Math.max(46, Math.round(w * 0.145)));
+    const rng = createDeterministicPrng(20261225);
+
+    const drawCornerSide = (isRight) => {
+        const edgeX = isRight ? w : 0;
+        const dir = isRight ? -1 : 1;
+
+        // 1. Soft frosted-glass mist anchored to left/right corners & curved top/bottom corners
+        const mistMid = ctx.createRadialGradient(edgeX, h * 0.5, 1, edgeX, h * 0.5, cornerSpan);
+        mistMid.addColorStop(0, 'rgba(215, 240, 255, 0.24)');
+        mistMid.addColorStop(0.5, 'rgba(215, 240, 255, 0.11)');
+        mistMid.addColorStop(1, 'rgba(215, 240, 255, 0)');
+        ctx.fillStyle = mistMid;
+        ctx.fillRect(isRight ? w - cornerSpan : 0, 0, cornerSpan, h);
+
+        [0, h].forEach(cornerY => {
+            const cGrad = ctx.createRadialGradient(edgeX, cornerY, 1, edgeX, cornerY, cornerSpan * 0.92);
+            cGrad.addColorStop(0, 'rgba(225, 245, 255, 0.26)');
+            cGrad.addColorStop(0.55, 'rgba(215, 240, 255, 0.08)');
+            cGrad.addColorStop(1, 'rgba(215, 240, 255, 0)');
+            ctx.fillStyle = cGrad;
+            ctx.fillRect(isRight ? w - cornerSpan : 0, 0, cornerSpan, h);
+        });
+
+        // 2. Delicate frosty ice-needles / veins radiating inward & along curved corners
+        const needleCount = Math.round(28 + h * 0.35);
+        ctx.lineCap = 'round';
+        for (let i = 0; i < needleCount; i++) {
+            const anchorToCorner = rng() < 0.62;
+            const startX = edgeX + dir * (rng() * 14);
+            const startY = anchorToCorner
+                ? (rng() < 0.5 ? rng() * (h * 0.38) : h - rng() * (h * 0.38))
+                : rng() * h;
+
+            const baseAngle = isRight
+                ? Math.PI + (rng() - 0.5) * 1.45
+                : (rng() - 0.5) * 1.45;
+            const segLen = 9 + rng() * (cornerSpan * 0.42);
+            const endX = startX + Math.cos(baseAngle) * segLen;
+            const endY = startY + Math.sin(baseAngle) * segLen;
+
+            const distNorm = Math.min(1, Math.abs(endX - edgeX) / cornerSpan);
+            const alpha = (0.16 + rng() * 0.16) * (1 - distNorm * 0.55);
+
+            const veinGrad = ctx.createLinearGradient(startX, startY, endX, endY);
+            veinGrad.addColorStop(0, `rgba(235, 248, 255, ${alpha.toFixed(3)})`);
+            veinGrad.addColorStop(1, 'rgba(235, 248, 255, 0)');
+
+            ctx.beginPath();
+            ctx.moveTo(startX, startY);
+            const midX = (startX + endX) * 0.5 + (rng() - 0.5) * 5;
+            const midY = (startY + endY) * 0.5 + (rng() - 0.5) * 5;
+            ctx.lineTo(midX, midY);
+            ctx.lineTo(endX, endY);
+            ctx.strokeStyle = veinGrad;
+            ctx.lineWidth = 0.65 + rng() * 0.45;
+            ctx.stroke();
+
+            // Fine crystalline side-spur needle
+            if (rng() < 0.55) {
+                const spurAngle = baseAngle + (rng() < 0.5 ? 0.52 : -0.52) + (rng() - 0.5) * 0.25;
+                const spurLen = segLen * (0.35 + rng() * 0.3);
+                ctx.beginPath();
+                ctx.moveTo(midX, midY);
+                ctx.lineTo(midX + Math.cos(spurAngle) * spurLen, midY + Math.sin(spurAngle) * spurLen);
+                ctx.strokeStyle = `rgba(235, 248, 255, ${(alpha * 0.72).toFixed(3)})`;
+                ctx.lineWidth = 0.6;
+                ctx.stroke();
+            }
+        }
+
+        // 3. Dense micro ice-speckles / snow dust clustered near outer curved edges
+        const speckleCount = Math.round(75 + h * 0.9);
+        for (let i = 0; i < speckleCount; i++) {
+            const inwardT = Math.pow(rng(), 2.2); // Heavily clustered near edge, tapering out by cornerSpan
+            const sx = edgeX + dir * (inwardT * cornerSpan);
+            const sy = rng() * h;
+            const radius = 0.55 + rng() * 0.65; // ~1px - 1.5px micro grain
+            const alpha = (0.14 + rng() * 0.26) * (1 - inwardT);
+            ctx.beginPath();
+            ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(238, 250, 255, ${alpha.toFixed(3)})`;
+            ctx.fill();
+        }
+    };
+
+    drawCornerSide(false);
+    drawCornerSide(true);
+}
+
+window.removeComposerChristmasSnow = function() {
+    if (composerSnowResizeObserver) {
+        try { composerSnowResizeObserver.disconnect(); } catch (_) {}
+        composerSnowResizeObserver = null;
+    }
+    if (composerSnowResizeTimer) {
+        clearTimeout(composerSnowResizeTimer);
+        composerSnowResizeTimer = null;
+    }
+    document.querySelectorAll('#orion-composer-snow-cap, #orion-composer-frost, .christmas-composer-microsnow, .christmas-snow-puff-layer').forEach(el => el.remove());
+    document.querySelectorAll('.orion-xmas-pill, #message-input-wrapper').forEach(pill => {
+        pill.classList.remove('orion-xmas-pill');
+        pill.style.removeProperty('overflow');
+        pill.style.removeProperty('position');
+    });
+    document.querySelectorAll('.orion-xmas-footer').forEach(footer => {
+        footer.classList.remove('orion-xmas-footer');
+        footer.style.removeProperty('overflow');
+        footer.style.removeProperty('padding-top');
+    });
+};
+
+window.mountComposerChristmasSnow = function() {
+    const inputEl = document.getElementById('message-input');
+    const pill = (inputEl && inputEl.closest('#message-input-wrapper, .input-wrapper')) || document.getElementById('message-input-wrapper');
+    if (!pill) return;
+
+    pill.classList.add('orion-xmas-pill');
+    pill.style.setProperty('position', 'relative', 'important');
+    pill.style.setProperty('overflow', 'visible', 'important');
+
+    const footer = pill.closest('.glass-input-area, .chat-input-bar') || pill.parentElement;
+    if (footer) {
+        footer.classList.add('orion-xmas-footer');
+        footer.style.setProperty('overflow', 'visible', 'important');
+        try {
+            const padTop = parseFloat(window.getComputedStyle(footer).paddingTop || '0');
+            if (!Number.isFinite(padTop) || padTop < 12) {
+                footer.style.setProperty('padding-top', '14px', 'important');
+            }
+        } catch (_) {
+            footer.style.setProperty('padding-top', '14px', 'important');
+        }
+    }
+
+    document.querySelectorAll('#orion-composer-snow-cap, #orion-composer-frost').forEach(el => {
+        if (el.parentNode !== pill) el.remove();
+    });
+
+    let frost = pill.querySelector('#orion-composer-frost');
+    let needsFrostDraw = false;
+    if (!frost) {
+        frost = document.createElement('div');
+        frost.id = 'orion-composer-frost';
+        frost.setAttribute('aria-hidden', 'true');
+        frost.style.cssText = 'position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:0;display:block !important;';
+        const frostCanvas = document.createElement('canvas');
+        frostCanvas.id = 'orion-composer-frost-canvas';
+        frostCanvas.style.cssText = 'display:block;width:100%;height:100%;pointer-events:none;';
+        frost.appendChild(frostCanvas);
+        pill.prepend(frost);
+        needsFrostDraw = true;
+    }
+
+    let cap = pill.querySelector('#orion-composer-snow-cap');
+    let needsCapDraw = false;
+    if (!cap) {
+        cap = document.createElement('div');
+        cap.id = 'orion-composer-snow-cap';
+        cap.setAttribute('aria-hidden', 'true');
+        cap.style.cssText = 'position:absolute;top:-10px;left:4px;right:4px;height:14px;pointer-events:none;z-index:30;display:block !important;opacity:1 !important;overflow:hidden;filter:drop-shadow(0 -1px 3px rgba(190, 228, 255, 0.35));';
+        const capCanvas = document.createElement('canvas');
+        capCanvas.id = 'orion-composer-snow-cap-canvas';
+        capCanvas.style.cssText = 'display:block;width:100%;height:100%;pointer-events:none;';
+        const shimmer = document.createElement('span');
+        shimmer.id = 'orion-composer-snow-shimmer';
+        shimmer.setAttribute('aria-hidden', 'true');
+        cap.appendChild(capCanvas);
+        cap.appendChild(shimmer);
+        pill.prepend(cap);
+        needsCapDraw = true;
+    }
+
+    const currentW = pill.clientWidth || 0;
+    const currentH = pill.clientHeight || 0;
+    const sizeChanged = currentW > 0 && (Number(cap.dataset.lastPillW || 0) !== currentW || Number(frost.dataset.lastPillH || 0) !== currentH);
+
+    if (needsFrostDraw || needsCapDraw || sizeChanged) {
+        requestAnimationFrame(() => {
+            if (!document.body.contains(pill)) return;
+            cap.dataset.lastPillW = String(pill.clientWidth || 0);
+            frost.dataset.lastPillH = String(pill.clientHeight || 0);
+            renderComposerFrostCanvas(frost, pill);
+            renderComposerSnowCapCanvas(cap, pill);
+        });
+    }
+
+    if (!composerSnowResizeObserver && typeof ResizeObserver !== 'undefined') {
+        composerSnowResizeObserver = new ResizeObserver(() => {
+            if (composerSnowResizeTimer) clearTimeout(composerSnowResizeTimer);
+            composerSnowResizeTimer = setTimeout(() => {
+                const liveCap = document.getElementById('orion-composer-snow-cap');
+                const liveFrost = document.getElementById('orion-composer-frost');
+                const livePill = liveCap?.parentElement || liveFrost?.parentElement;
+                if (livePill && document.body.contains(livePill)) {
+                    if (liveFrost) renderComposerFrostCanvas(liveFrost, livePill);
+                    if (liveCap) renderComposerSnowCapCanvas(liveCap, livePill);
+                }
+            }, 60);
+        });
+        composerSnowResizeObserver.observe(pill);
+    }
+
+    if (!pill.querySelector('.christmas-snow-puff-layer')) {
+        const puffLayer = document.createElement('div');
+        puffLayer.className = 'christmas-snow-puff-layer';
+        puffLayer.setAttribute('aria-hidden', 'true');
+        pill.prepend(puffLayer);
+    }
+
+    let microLayer = pill.querySelector('.christmas-composer-microsnow');
+    if (!window.isChristmasReducedMotion()) {
+        if (!microLayer) {
+            microLayer = document.createElement('div');
+            microLayer.className = 'christmas-composer-microsnow';
+            microLayer.setAttribute('aria-hidden', 'true');
+            const microFlakeCount = 10;
+            for (let i = 0; i < microFlakeCount; i++) {
+                const flake = document.createElement('span');
+                flake.className = 'christmas-micro-flake';
+                const size = (1.8 + (i % 3) * 0.6 + Math.random() * 0.5).toFixed(1);
+                const leftPct = (5 + (i * (90 / microFlakeCount)) + (Math.random() * 5 - 2.5)).toFixed(1);
+                const sway = ((i % 2 === 0 ? 1 : -1) * (3 + Math.random() * 6)).toFixed(1);
+                const swayEnd = (Number(sway) * 0.65).toFixed(1);
+                const dur = (3.4 + Math.random() * 2.2).toFixed(2);
+                const delay = (-Math.random() * 5.0).toFixed(2);
+                flake.style.width = `${size}px`;
+                flake.style.height = `${size}px`;
+                flake.style.left = `${leftPct}%`;
+                flake.style.setProperty('--micro-sway', `${sway}px`);
+                flake.style.setProperty('--micro-sway-end', `${swayEnd}px`);
+                flake.style.setProperty('--micro-dur', `${dur}s`);
+                flake.style.setProperty('--micro-delay', `${delay}s`);
+                microLayer.appendChild(flake);
+            }
+            pill.prepend(microLayer);
+        }
+    } else if (microLayer) {
+        microLayer.remove();
+    }
+};
+
+(function initChristmasCanvasSnowfall() {
+    let snowRafId = null;
+    let snowCanvas = null;
+    let snowCtx = null;
+    let snowParticles = [];
+    let snowWidth = 0;
+    let snowHeight = 0;
+    let snowDpr = 1;
+    let lastFrameTs = 0;
+    let resizeHandler = null;
+    let visibilityHandler = null;
+    let focusHandler = null;
+    let blurHandler = null;
+    let pageHideHandler = null;
+    let pageShowHandler = null;
+    let capAppStateHandle = null;
+    let isBackgroundPaused = Boolean(typeof document !== 'undefined' && document.hidden);
+    let motionMql = null;
+    let motionListener = null;
+
+    function isReducedMotion() {
+        return Boolean(window.isChristmasReducedMotion && window.isChristmasReducedMotion());
+    }
+
+    function pauseSnowLoop() {
+        isBackgroundPaused = true;
+        lastFrameTs = 0;
+        if (snowRafId !== null) {
+            cancelAnimationFrame(snowRafId);
+            snowRafId = null;
+        }
+    }
+
+    function resumeSnowLoop() {
+        if (typeof document !== 'undefined' && document.hidden) return;
+        isBackgroundPaused = false;
+        lastFrameTs = 0;
+        if (
+            document.body?.classList?.contains('theme-christmas') &&
+            !isReducedMotion() &&
+            snowCanvas &&
+            snowRafId === null
+        ) {
+            snowRafId = requestAnimationFrame(tick);
+        }
+    }
+
+    function createSnowParticles(width, height) {
+        const area = Math.max(320 * 480, width * height);
+        const targetCount = Math.min(90, Math.max(65, Math.round(area / 18000)));
+        const list = [];
+        for (let i = 0; i < targetCount; i++) {
+            const layerRoll = Math.random();
+            // 0 = far, 1 = mid, 2 = near
+            const depth = layerRoll < 0.4 ? 0 : (layerRoll < 0.8 ? 1 : 2);
+            const radius = depth === 0
+                ? (1.2 + Math.random() * 0.55)       // 1.2px - 1.75px
+                : (depth === 1
+                    ? (1.75 + Math.random() * 0.75)  // 1.75px - 2.5px
+                    : (2.5 + Math.random() * 0.9));  // 2.5px - 3.4px
+            const baseOpacity = depth === 0
+                ? (0.45 + Math.random() * 0.14)
+                : (depth === 1
+                    ? (0.58 + Math.random() * 0.16)
+                    : (0.7 + Math.random() * 0.15));
+            const speedY = depth === 0
+                ? (18 + Math.random() * 14)
+                : (depth === 1
+                    ? (30 + Math.random() * 18)
+                    : (44 + Math.random() * 22));
+            const driftAmp = depth === 0 ? (8 + Math.random() * 8) : (depth === 1 ? (12 + Math.random() * 12) : (16 + Math.random() * 16));
+            const driftFreq = 0.35 + Math.random() * 0.65;
+            const phase = Math.random() * Math.PI * 2;
+            const twinklePhase = Math.random() * Math.PI * 2;
+            list.push({
+                x: Math.random() * width,
+                y: Math.random() * height,
+                radius,
+                baseOpacity,
+                speedY,
+                driftAmp,
+                driftFreq,
+                phase,
+                twinklePhase,
+                color: '235, 246, 255',
+                depth
+            });
+        }
+        return list;
+    }
+
+    function sizeCanvas() {
+        if (!snowCanvas || !snowCtx) return;
+        snowDpr = Math.min(window.devicePixelRatio || 1, 2);
+        snowWidth = Math.max(window.innerWidth || 0, document.documentElement?.clientWidth || 0, 320);
+        snowHeight = Math.max(window.innerHeight || 0, document.documentElement?.clientHeight || 0, 320);
+        snowCanvas.width = Math.max(1, Math.round(snowWidth * snowDpr));
+        snowCanvas.height = Math.max(1, Math.round(snowHeight * snowDpr));
+        snowCtx.setTransform(snowDpr, 0, 0, snowDpr, 0, 0);
+        if (!snowParticles.length) {
+            snowParticles = createSnowParticles(snowWidth, snowHeight);
+        }
+    }
+
+    function drawSnowFrame(nowSec, dtSec, isStatic) {
+        if (!snowCtx || !snowCanvas) return;
+        if (!snowWidth || !snowHeight) sizeCanvas();
+        snowCtx.clearRect(0, 0, snowWidth, snowHeight);
+        const count = snowParticles.length;
+        for (let i = 0; i < count; i++) {
+            const p = snowParticles[i];
+            if (!isStatic) {
+                p.y += p.speedY * dtSec;
+                const swayVx = Math.cos(nowSec * p.driftFreq + p.phase) * p.driftAmp * 0.45;
+                p.x += swayVx * dtSec;
+                if (p.y - p.radius > snowHeight + 6) {
+                    p.y = -p.radius - 4 - Math.random() * 16;
+                    p.x = Math.random() * snowWidth;
+                }
+                if (p.x < -12) p.x = snowWidth + 10;
+                else if (p.x > snowWidth + 12) p.x = -10;
+            }
+            const twinkle = isStatic
+                ? 0.85
+                : (0.86 + 0.14 * Math.sin(nowSec * 1.4 + p.twinklePhase));
+            const alpha = Math.min(0.85, Math.max(0.45, p.baseOpacity * twinkle * (isStatic ? 0.72 : 1)));
+            snowCtx.beginPath();
+            snowCtx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+            snowCtx.fillStyle = `rgba(${p.color}, ${alpha.toFixed(3)})`;
+            snowCtx.fill();
+        }
+    }
+
+    function tick(ts) {
+        if (!document.body?.classList?.contains('theme-christmas')) {
+            window.stopChristmasSnowfall();
+            return;
+        }
+        if (isReducedMotion()) {
+            snowRafId = null;
+            drawSnowFrame(0, 0, true);
+            return;
+        }
+        if (document.hidden || isBackgroundPaused) {
+            snowRafId = null;
+            lastFrameTs = 0;
+            return;
+        }
+        const dtSec = lastFrameTs ? Math.min(0.05, Math.max(0.001, (ts - lastFrameTs) / 1000)) : 0.016;
+        lastFrameTs = ts;
+        drawSnowFrame(ts / 1000, dtSec, false);
+        snowRafId = requestAnimationFrame(tick);
+    }
+
+    window.stopChristmasSnowfall = function() {
+        if (snowRafId !== null) {
+            cancelAnimationFrame(snowRafId);
+            snowRafId = null;
+        }
+        if (resizeHandler) {
+            window.removeEventListener('resize', resizeHandler);
+            resizeHandler = null;
+        }
+        if (visibilityHandler) {
+            document.removeEventListener('visibilitychange', visibilityHandler);
+            visibilityHandler = null;
+        }
+        if (focusHandler) {
+            window.removeEventListener('focus', focusHandler);
+            focusHandler = null;
+        }
+        if (blurHandler) {
+            window.removeEventListener('blur', blurHandler);
+            blurHandler = null;
+        }
+        if (pageHideHandler) {
+            window.removeEventListener('pagehide', pageHideHandler);
+            pageHideHandler = null;
+        }
+        if (pageShowHandler) {
+            window.removeEventListener('pageshow', pageShowHandler);
+            pageShowHandler = null;
+        }
+        if (capAppStateHandle && typeof capAppStateHandle.remove === 'function') {
+            try { capAppStateHandle.remove(); } catch (_) {}
+            capAppStateHandle = null;
+        }
+        if (motionMql && motionListener) {
+            if (typeof motionMql.removeEventListener === 'function') {
+                motionMql.removeEventListener('change', motionListener);
+            } else if (typeof motionMql.removeListener === 'function') {
+                motionMql.removeListener(motionListener);
+            }
+            motionMql = null;
+            motionListener = null;
+        }
+        const existing = document.getElementById('christmas-snow-canvas');
+        if (existing) existing.remove();
+        snowCanvas = null;
+        snowCtx = null;
+        snowParticles = [];
+        lastFrameTs = 0;
+        if (typeof window.removeComposerChristmasSnow === 'function') {
+            window.removeComposerChristmasSnow();
+        }
+    };
+
+    window.startChristmasSnowfall = function() {
+        if (!document.body || !document.body.classList.contains('theme-christmas')) {
+            window.stopChristmasSnowfall();
+            return;
+        }
+        if (typeof window.mountComposerChristmasSnow === 'function') {
+            window.mountComposerChristmasSnow();
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', () => {
+                    if (document.getElementById('christmas-snow-canvas') || document.body?.classList?.contains('theme-christmas')) {
+                        window.mountComposerChristmasSnow();
+                    }
+                }, { once: true });
+            }
+        }
+        let canvas = document.getElementById('christmas-snow-canvas');
+        if (!canvas) {
+            canvas = document.createElement('canvas');
+            canvas.id = 'christmas-snow-canvas';
+            canvas.setAttribute('aria-hidden', 'true');
+            canvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:90;display:block;';
+            document.body.appendChild(canvas);
+        } else if (canvas.parentNode !== document.body) {
+            document.body.appendChild(canvas);
+        }
+        snowCanvas = canvas;
+        snowCtx = canvas.getContext('2d');
+        if (!snowCtx) return;
+
+        sizeCanvas();
+        if (!snowParticles.length) {
+            snowParticles = createSnowParticles(snowWidth, snowHeight);
+        }
+
+        if (!resizeHandler) {
+            resizeHandler = () => {
+                if (!document.body?.classList?.contains('theme-christmas')) return;
+                const prevW = snowWidth || 1;
+                const prevH = snowHeight || 1;
+                sizeCanvas();
+                const scaleX = snowWidth / prevW;
+                const scaleY = snowHeight / prevH;
+                snowParticles.forEach(p => {
+                    p.x = Math.max(0, Math.min(snowWidth, p.x * scaleX));
+                    p.y = Math.max(0, Math.min(snowHeight, p.y * scaleY));
+                });
+                if (isReducedMotion()) {
+                    drawSnowFrame(0, 0, true);
+                }
+            };
+            window.addEventListener('resize', resizeHandler);
+        }
+
+        if (!visibilityHandler) {
+            visibilityHandler = () => {
+                if (document.hidden) {
+                    pauseSnowLoop();
+                } else {
+                    resumeSnowLoop();
+                }
+            };
+            document.addEventListener('visibilitychange', visibilityHandler);
+        }
+
+        if (!focusHandler) {
+            focusHandler = () => {
+                if (!document.hidden) resumeSnowLoop();
+            };
+            window.addEventListener('focus', focusHandler);
+        }
+
+        if (!blurHandler) {
+            blurHandler = () => {
+                const isMobile = typeof window.isMobilePlatform === 'function' && window.isMobilePlatform();
+                if (document.hidden || isMobile) {
+                    pauseSnowLoop();
+                }
+            };
+            window.addEventListener('blur', blurHandler);
+        }
+
+        if (!pageHideHandler) {
+            pageHideHandler = () => pauseSnowLoop();
+            window.addEventListener('pagehide', pageHideHandler);
+        }
+
+        if (!pageShowHandler) {
+            pageShowHandler = () => resumeSnowLoop();
+            window.addEventListener('pageshow', pageShowHandler);
+        }
+
+        if (!capAppStateHandle && window.Capacitor?.Plugins?.App?.addListener) {
+            try {
+                const maybePromise = window.Capacitor.Plugins.App.addListener('appStateChange', ({ isActive }) => {
+                    if (isActive) {
+                        resumeSnowLoop();
+                    } else {
+                        pauseSnowLoop();
+                    }
+                });
+                if (maybePromise && typeof maybePromise.then === 'function') {
+                    maybePromise.then(handle => { capAppStateHandle = handle; }).catch(() => {});
+                } else {
+                    capAppStateHandle = maybePromise;
+                }
+            } catch (_) {}
+        }
+
+        if (!motionMql && window.matchMedia) {
+            motionMql = window.matchMedia('(prefers-reduced-motion: reduce)');
+            motionListener = () => {
+                if (!document.body?.classList?.contains('theme-christmas')) return;
+                if (snowRafId !== null) {
+                    cancelAnimationFrame(snowRafId);
+                    snowRafId = null;
+                }
+                if (isReducedMotion()) {
+                    drawSnowFrame(0, 0, true);
+                } else {
+                    lastFrameTs = 0;
+                    snowRafId = requestAnimationFrame(tick);
+                }
+            };
+            if (typeof motionMql.addEventListener === 'function') {
+                motionMql.addEventListener('change', motionListener);
+            } else if (typeof motionMql.addListener === 'function') {
+                motionMql.addListener(motionListener);
+            }
+        }
+
+        if (isReducedMotion()) {
+            if (snowRafId !== null) {
+                cancelAnimationFrame(snowRafId);
+                snowRafId = null;
+            }
+            drawSnowFrame(0, 0, true);
+        } else if (document.hidden) {
+            pauseSnowLoop();
+        } else if (snowRafId === null) {
+            isBackgroundPaused = false;
+            lastFrameTs = 0;
+            snowRafId = requestAnimationFrame(tick);
+        }
+    };
+
+    window.syncChristmasSnowfall = function(isChristmasActive = Boolean(document.body?.classList?.contains('theme-christmas'))) {
+        if (isChristmasActive && document.body?.classList?.contains('theme-christmas')) {
+            window.startChristmasSnowfall();
+        } else {
+            window.stopChristmasSnowfall();
+        }
+    };
+
+    if (document.body && typeof MutationObserver !== 'undefined') {
+        const syncAllChristmasDecorations = () => {
+            const isXmas = Boolean(document.body?.classList?.contains('theme-christmas'));
+            const hasCanvas = Boolean(document.getElementById('christmas-snow-canvas'));
+            if (isXmas && !hasCanvas) {
+                window.startChristmasSnowfall();
+            } else if (!isXmas && (hasCanvas || snowRafId !== null)) {
+                window.stopChristmasSnowfall();
+            } else if (isXmas && typeof window.mountComposerChristmasSnow === 'function') {
+                window.mountComposerChristmasSnow();
+            }
+        };
+        const themeClassObserver = new MutationObserver(syncAllChristmasDecorations);
+        themeClassObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+        if (document.body.classList.contains('theme-christmas')) {
+            syncAllChristmasDecorations();
+        }
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', syncAllChristmasDecorations, { once: true });
+        }
+    }
+})();
+
+window.triggerChristmasSnowCapEntrance = function() {
+    if (!document.body?.classList?.contains('theme-christmas') && !document.getElementById('christmas-snow-canvas')) {
+        window.removeComposerChristmasSnow();
+        return;
+    }
+    window.mountComposerChristmasSnow();
+    if (window.isChristmasReducedMotion()) return;
+    const cap = document.getElementById('orion-composer-snow-cap');
+    if (!cap) return;
+    cap.classList.remove('is-snow-entering');
+    void cap.offsetWidth;
+    cap.classList.add('is-snow-entering');
+};
+
+window.triggerChristmasSendSnowPuff = function() {
+    if (!document.body?.classList?.contains('theme-christmas') && !document.getElementById('christmas-snow-canvas')) {
+        window.removeComposerChristmasSnow();
+        return;
+    }
+    if (window.isChristmasReducedMotion()) return;
+    window.mountComposerChristmasSnow();
+    const layer = document.querySelector('.orion-xmas-pill .christmas-snow-puff-layer, #message-input-wrapper .christmas-snow-puff-layer');
+    if (!layer) return;
+
+    while (layer.children.length > 24) {
+        layer.firstElementChild?.remove();
+    }
+
+    const flakeCount = 10;
+    for (let i = 0; i < flakeCount; i++) {
+        const flake = document.createElement('span');
+        flake.className = 'christmas-puff-flake';
+        const size = (3.0 + Math.random() * 3.5).toFixed(1);
+        const rightOffset = (12 + Math.random() * 88).toFixed(1);
+        const driftX = (-26 + Math.random() * 52).toFixed(1);
+        const driftY = (-18 - Math.random() * 24).toFixed(1);
+        const rot = (-180 + Math.random() * 360).toFixed(0);
+        const dur = Math.round(660 + Math.random() * 240);
+        const delay = Math.round(Math.random() * 110);
+
+        flake.style.width = `${size}px`;
+        flake.style.height = `${size}px`;
+        flake.style.right = `${rightOffset}px`;
+        flake.style.setProperty('--puff-x', `${driftX}px`);
+        flake.style.setProperty('--puff-y', `${driftY}px`);
+        flake.style.setProperty('--puff-rot', `${rot}deg`);
+        flake.style.setProperty('--puff-dur', `${dur}ms`);
+        flake.style.setProperty('--puff-delay', `${delay}ms`);
+
+        const cleanup = () => {
+            if (flake.parentNode) flake.remove();
+        };
+        flake.addEventListener('animationend', cleanup, { once: true });
+        setTimeout(cleanup, dur + delay + 140);
+        layer.appendChild(flake);
+    }
+};
+
+window.getSantaHatSvgHtml = function(extraClass = '') {
+    const cls = extraClass ? `avatar-santa-hat ${extraClass}` : 'avatar-santa-hat';
+    return `<svg class="${cls}" viewBox="0 0 64 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M12 34 C14 14, 30 6, 48 11 C53 12.5, 57 17, 56 22 C50 18, 43 18, 42 25 L41 34 Z" fill="#dc2626"/>
+        <path d="M16 32 C19 16, 32 9, 46 13" stroke="#f87171" stroke-width="2.5" stroke-linecap="round" opacity="0.55"/>
+        <rect x="8" y="30" width="38" height="10" rx="5" fill="#f8fafc"/>
+        <rect x="8" y="30" width="38" height="10" rx="5" stroke="#e2e8f0" stroke-width="1"/>
+        <circle cx="56" cy="22" r="5.5" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/>
+    </svg>`;
+};
+
+window.userHasSantaHat = function(uid, explicitNameplate = undefined) {
+    if (!window.isChristmasSeason()) return false;
+    const raw = explicitNameplate !== undefined
+        ? explicitNameplate
+        : (uid ? userNameplateCache.get(uid) : null);
+    return resolveNameplateId(raw) === 'seasonal-christmas';
+};
+
+window.syncSantaHatOnAvatarContainer = function(containerEl, hasHat) {
+    if (!containerEl) return;
+    containerEl.classList.add('avatar-wrap');
+    const existing = containerEl.querySelector(':scope > .avatar-santa-hat');
+    if (hasHat) {
+        if (!existing) {
+            containerEl.insertAdjacentHTML('beforeend', window.getSantaHatSvgHtml());
+        }
+    } else if (existing) {
+        existing.remove();
+    }
+};
+
+window.updateMessageSantaHatsForUser = function(targetUid) {
+    if (!targetUid) return;
+    const hasHat = window.userHasSantaHat(targetUid);
+    const cont = document.getElementById('messages-container');
+    if (!cont) return;
+    cont.querySelectorAll(`.msg-wrapper[data-sender-id="${targetUid}"] .msg-avatar-col .avatar-wrap`).forEach(wrap => {
+        window.syncSantaHatOnAvatarContainer(wrap, hasHat);
+    });
+};
+
+const ORION_NAMEPLATES = [
+    // Weather (6)
+    { id: 'weather-rain', name: 'Midnight Rain', category: 'weather', desc: 'Stormy slate with drifting rain' },
+    { id: 'weather-snow', name: 'Arctic Snowfall', category: 'weather', desc: 'Frost night with falling snow' },
+    { id: 'weather-storm', name: 'Thunderstorm', category: 'weather', desc: 'Charcoal indigo with lightning shimmer' },
+    { id: 'weather-aurora', name: 'Northern Lights', category: 'weather', desc: 'Flowing emerald-violet aurora' },
+    { id: 'weather-sunset', name: 'Golden Dusk', category: 'weather', desc: 'Twilight violet into warm amber' },
+    { id: 'weather-sakura', name: 'Sakura Breeze', category: 'weather', desc: 'Dusk plum with cherry blossom petals' },
+    // Animated (8)
+    { id: 'anim-starfield', name: 'Starfield Drift', category: 'animated', desc: 'Deep midnight indigo with drifting starlight' },
+    { id: 'anim-embers', name: 'Volcanic Embers', category: 'animated', desc: 'Obsidian crimson with rising ember sparks' },
+    { id: 'anim-ocean', name: 'Bioluminescent Tide', category: 'animated', desc: 'Abyssal navy with shifting teal caustics' },
+    { id: 'anim-matrix', name: 'Cyber Stream', category: 'animated', desc: 'Dark slate with falling neon data streaks' },
+    { id: 'anim-prism', name: 'Holographic Prism', category: 'animated', desc: 'Obsidian glass with sweeping pastel foil' },
+    { id: 'anim-eclipse', name: 'Solar Eclipse', category: 'animated', desc: 'Cosmic void with pulsing amber corona' },
+    { id: 'anim-plasma', name: 'Nebula Pulse', category: 'animated', desc: 'Flowing violet, magenta & electric-blue clouds' },
+    { id: 'anim-synthgrid', name: 'Neon Horizon', category: 'animated', desc: 'Retro purple-blue with scrolling neon grid' },
+    // Aesthetic (6)
+    { id: 'luxe-obsidian', name: 'Obsidian Gold', category: 'aesthetic', desc: 'Matte obsidian with champagne gold' },
+    { id: 'luxe-cyber', name: 'Cyber Neon', category: 'aesthetic', desc: 'Electric cyan and magenta grid' },
+    { id: 'luxe-crimson', name: 'Crimson Ember', category: 'aesthetic', desc: 'Volcanic black with glowing embers' },
+    { id: 'luxe-emerald', name: 'Emerald Velvet', category: 'aesthetic', desc: 'Deep jade with diagonal glass sheen' },
+    { id: 'luxe-nebula', name: 'Deep Nebula', category: 'aesthetic', desc: 'Violet space cloud with starlight' },
+    { id: 'luxe-synthwave', name: 'Synthwave', category: 'aesthetic', desc: 'Retro sunset with scanlines' },
+    // Seasonal (Dec & Jan)
+    { id: 'seasonal-christmas', name: 'Christmas Eve', category: 'seasonal', desc: 'Pine & crimson snowfall + Santa Hat on avatar' }
+];
+
+const LEGACY_NAMEPLATE_MAP = {
+    'flag-ie': null,
+    'flag-ua': null,
+    'flag-us': null,
+    'flag-gb': null,
+    'flag-jp': null,
+    'flag-de': null,
+    'flag-fr': null,
+    'flag-it': null,
+    'flag-es': null,
+    'flag-pl': null,
+    'flag-br': null,
+    'flag-ca': null,
+    'flag-kr': null,
+    'flag-in': null,
+    'flag-tr': null,
+    'flag-ru': null,
+    'gold-elite': 'luxe-obsidian',
+    'platinum': 'luxe-obsidian',
+    'diamond': 'weather-snow',
+    'obsidian': 'luxe-obsidian',
+    'titanium': 'luxe-obsidian',
+    'royal-black': 'luxe-obsidian',
+    'crystal-edge': 'weather-snow',
+    'glowing-neon': 'luxe-cyber',
+    'rgb-pulse': 'luxe-synthwave',
+    'electric-blue': 'luxe-cyber',
+    'flame-border': 'anim-embers',
+    'frozen-ice': 'weather-snow',
+    'galaxy-flow': 'anim-plasma',
+    'lightning-strike': 'weather-storm',
+    'sakura-bloom': 'weather-sakura',
+    'forest-vine': 'luxe-emerald',
+    'ocean-wave': 'anim-ocean',
+    'autumn-leaves': 'weather-sunset',
+    'snowfall': 'weather-snow',
+    'emerald-nature': 'luxe-emerald',
+    'sunset-glow': 'weather-sunset',
+    'cyberpunk-np': 'luxe-cyber',
+    'hacker-matrix': 'anim-matrix',
+    'pixel-retro': 'anim-synthgrid',
+    'sci-fi-hud': 'luxe-cyber',
+    'glitch': 'luxe-cyber',
+    'console-gamer': 'luxe-emerald',
+    'space-commander': 'anim-starfield',
+    'pink-hearts': 'weather-sakura',
+    'soft-pastel': 'anim-prism',
+    'cat-ears': 'weather-sakura',
+    'starry-dream': 'anim-starfield',
+    'cloud-nine': 'weather-rain',
+    'bubble-pop': 'anim-ocean',
+    'angel-wings': 'weather-snow',
+    'founder': 'luxe-crimson',
+    'og-member': 'luxe-obsidian',
+    'veteran': 'luxe-obsidian',
+    'moderator': 'luxe-cyber',
+    'vip': 'luxe-obsidian',
+    'legendary': 'anim-eclipse',
+    'mythic': 'anim-plasma',
+    'elite-member': 'luxe-cyber'
+};
+
+export function resolveNameplateId(rawId) {
+    if (!rawId || rawId === 'none') return null;
+    if (String(rawId).startsWith('flag-')) return null;
+    if (Object.prototype.hasOwnProperty.call(LEGACY_NAMEPLATE_MAP, rawId)) {
+        const mapped = LEGACY_NAMEPLATE_MAP[rawId];
+        if (!mapped) return null;
+        if (mapped === 'seasonal-christmas' && !window.isChristmasSeason()) return null;
+        return ORION_NAMEPLATES.some(n => n.id === mapped) ? mapped : null;
+    }
+    if (rawId === 'seasonal-christmas' && !window.isChristmasSeason()) return null;
+    return ORION_NAMEPLATES.some(n => n.id === rawId) ? rawId : null;
+}
+
+export function applyNameplateToElement(el, rawId, isEligible = true) {
+    if (!el) return null;
+    el.classList.remove('has-nameplate');
+    Array.from(el.classList).forEach(cls => {
+        if (cls.startsWith('nameplate-')) el.classList.remove(cls);
+    });
+    el.removeAttribute('data-nameplate');
+
+    const resolved = resolveNameplateId(rawId);
+    const allowSeasonal = resolved === 'seasonal-christmas' && window.isChristmasSeason();
+    const plateId = (isEligible || allowSeasonal) ? resolved : null;
+    if (plateId) {
+        el.setAttribute('data-nameplate', plateId);
+        el.classList.add('has-nameplate', `nameplate-${plateId}`);
+    }
+    return plateId;
+}
+
+window.ORION_NAMEPLATES = ORION_NAMEPLATES;
+
+window.resolveNameplateId = resolveNameplateId;
+
+window.applyNameplateToElement = applyNameplateToElement;
+
+const DEFAULT_NOTIF_SETTINGS = {
+    inAppSounds: true,
+    dmNotifications: 'all',    // 'all' | 'mentions' | 'none'
+    groupNotifications: 'all', // 'all' | 'mentions' | 'mute'
+    unreadBadges: true
+};
+
+export let notificationPrefs = { ...DEFAULT_NOTIF_SETTINGS };
+
+export function loadNotificationSettings() {
+    try {
+        const raw = localStorage.getItem('orion_notification_settings');
+        if (raw) {
+            notificationPrefs = Object.assign({}, DEFAULT_NOTIF_SETTINGS, JSON.parse(raw));
+        }
+    } catch (e) {
+        console.warn("Failed to parse local notification settings:", e);
+    }
+    applyNotificationSettingsUI();
+}
+
+function saveNotificationSettings(partialSettings) {
+    notificationPrefs = Object.assign(notificationPrefs, partialSettings);
+    try {
+        localStorage.setItem('orion_notification_settings', JSON.stringify(notificationPrefs));
+        if (auth.currentUser) {
+            update(ref(db, `users/${auth.currentUser.uid}/notificationSettings`), notificationPrefs).catch(() => {});
+        }
+    } catch (e) {
+        console.warn("Failed to persist notification settings:", e);
+    }
+    applyNotificationSettingsUI();
+}
+
+function applyNotificationSettingsUI() {
+    const soundEl = document.getElementById('toggle-inapp-sounds');
+    if (soundEl) soundEl.checked = !!notificationPrefs.inAppSounds;
+
+    const msgSoundEl = document.getElementById('toggle-message-sounds');
+    if (msgSoundEl) msgSoundEl.checked = localStorage.getItem('orion_sounds_enabled') !== 'false';
+
+    const badgeEl = document.getElementById('toggle-unread-badges');
+    if (badgeEl) badgeEl.checked = !!notificationPrefs.unreadBadges;
+
+    document.querySelectorAll('#dm-notification-options .seg-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.val === notificationPrefs.dmNotifications);
+    });
+    document.querySelectorAll('#group-notification-options .seg-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.val === notificationPrefs.groupNotifications);
+    });
+
+    const reqBadge = document.getElementById('friend-requests-badge');
+    if (reqBadge && (!notificationPrefs.unreadBadges || reqBadge.innerText === '0')) {
+        reqBadge.style.display = 'none';
+    }
+    document.querySelectorAll('.unread-dot, .mention-badge').forEach(el => {
+        el.style.display = notificationPrefs.unreadBadges ? '' : 'none';
+    });
+}
+
+function playNotificationChime() {
+    if (!notificationPrefs.inAppSounds) return;
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const now = ctx.currentTime;
+
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(587.33, now); // D5
+        osc.frequency.exponentialRampToValueAtTime(880, now + 0.12); // A5
+
+        gain.gain.setValueAtTime(0.12, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(now);
+        osc.stop(now + 0.35);
+    } catch (e) {
+        // Audio context may require interaction gesture, ignore gracefully
+    }
+}
+
+function playThemeNotification() {
+    if (!notificationPrefs.inAppSounds) return;
+    try {
+        // Detect active theme class (e.g., theme-retro, theme-cyberpunk)
+        const currentTheme = document.body.className.split(' ').find(c => c.startsWith('theme-')) || 'default';
+
+        // Map themes to local audio files
+        const soundMap = {
+            'theme-retro': 'sounds/retro.mp3',
+            'theme-cyberpunk': 'sounds/cyber.mp3',
+            'theme-tropical': 'sounds/marimba.mp3',
+            'theme-amoled': 'sounds/minimal.mp3',
+            'default': 'sounds/default.mp3'
+        };
+
+        const soundFile = soundMap[currentTheme] || soundMap['default'];
+        const audio = new Audio(soundFile);
+        audio.volume = 0.6;
+        audio.play().catch(e => {
+            console.warn("[Audio] Blocked by browser or missing file:", e);
+            playNotificationChime();
+        });
+    } catch (err) {
+        console.error("[Audio] Failed to play theme sound:", err);
+    }
+}
+
+window.playThemeNotification = playThemeNotification;
+
+window.playOrionSound = function(type = 'incoming') {
+    if (localStorage.getItem('orion_sounds_enabled') === 'false') return;
+    const now = Date.now();
+    if (now - (window._lastSoundAt || 0) < 350) return; // Anti-spam cooldown
+    window._lastSoundAt = now;
+
+    try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        if (!window._orionAudioCtx) window._orionAudioCtx = new AudioCtx();
+        const ctx = window._orionAudioCtx;
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+
+        const t = ctx.currentTime;
+        if (type === 'incoming') {
+            osc.frequency.setValueAtTime(520, t);
+            osc.frequency.exponentialRampToValueAtTime(740, t + 0.06);
+            gain.gain.setValueAtTime(0.001, t);
+            gain.gain.linearRampToValueAtTime(0.06, t + 0.012);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(t);
+            osc.stop(t + 0.14);
+        }
+    } catch (e) {}
+};
+
+const recentIncomingNotifyMap = new Map();
+
+export function notifyIncomingMessage({ chatId, title, body, fallbackText }) {
+    const incomingChatId = chatId || null;
+
+    if (incomingChatId && window.isActivelyReadingChat(incomingChatId)) {
+        // User is actively looking at this chat: do not show a toast or play sound
+        return;
+    }
+
+    const targetChatData = incomingChatId ? (allChatsStore.get(incomingChatId) || (incomingChatId === orionState.currentChatId ? orionState.currentChatData : null)) : null;
+    const isDm = incomingChatId ? (targetChatData ? !(targetChatData.isGroup || targetChatData.isChannel || targetChatData.type === 'channel' || isSystemChannelId(incomingChatId)) : !isSystemChannelId(incomingChatId)) : false;
+    if (isDm && notificationPrefs.dmNotifications === 'none') {
+        return;
+    }
+    if (incomingChatId && !isDm && notificationPrefs.groupNotifications === 'mute') {
+        return;
+    }
+
+    if (incomingChatId) {
+        const now = Date.now();
+        const lastAt = recentIncomingNotifyMap.get(incomingChatId) || 0;
+        if (now - lastAt < 2000) return; // Deduplicate FCM + RTDB double triggers
+        recentIncomingNotifyMap.set(incomingChatId, now);
+    }
+
+    const messageHtml = body
+        ? `<strong>${escapeHTML(title || 'New Message')}</strong><br>${escapeHTML(body)}`
+        : (fallbackText || `New message in ${escapeHTML(title || 'Chat')}`);
+
+    const onToastClick = incomingChatId ? () => {
+        if (typeof openChat === 'function') {
+            openChat(incomingChatId, title || 'Chat');
+        } else if (typeof window.loadChat === 'function') {
+            window.loadChat(incomingChatId);
+        } else if (typeof window.selectChat === 'function') {
+            window.selectChat(incomingChatId);
+        } else {
+            const sidebarItem = document.getElementById(`link-${incomingChatId}`) ||
+                document.getElementById(`chat-${incomingChatId}`) ||
+                document.querySelector(`[data-id="${incomingChatId}"]`);
+            if (sidebarItem) sidebarItem.click();
+        }
+
+        if (typeof closeSidebarDrawer === 'function') {
+            closeSidebarDrawer();
+        }
+        const sidebar = document.querySelector('.glass-sidebar');
+        if (sidebar && window.innerWidth <= 768) {
+            sidebar.classList.remove('sidebar-open');
+            document.body.classList.remove('sidebar-open');
+        }
+    } : null;
+
+    showNotification(messageHtml, 'info', onToastClick);
+    playThemeNotification();
+}
+
+const uiPrefs = {
+    get(k) {
+        try {
+            const val = localStorage.getItem('orion_' + k);
+            if (k === 'lg') {
+                return val !== 'false' && val !== '0';
+            }
+            return val === '1' || val === 'true';
+        } catch (e) {
+            return k === 'lg';
+        }
+    },
+    set(k, v) {
+        try {
+            if (k === 'lg') {
+                localStorage.setItem('orion_' + k, v ? '1' : 'false');
+            } else {
+                localStorage.setItem('orion_' + k, v ? '1' : '0');
+            }
+        } catch (e) {}
+    }
+};
+
+export function applyUiPrefs() {
+    const perf = uiPrefs.get('perf');
+    const isBeta = document.body.classList.contains('orion-beta');
+    document.body.classList.toggle('perf-mode', perf);
+    document.body.classList.toggle('no-blur', uiPrefs.get('noblur'));
+    document.body.classList.toggle('lg-still', uiPrefs.get('lgstill'));
+    // Liquid glass: enabled by default unless explicitly disabled, and paused cleanly when Orion 2.0 Beta is active
+    const lg = uiPrefs.get('lg') && !perf && !isBeta;
+    document.body.classList.toggle('liquid-glass', lg);
+    document.body.classList.toggle('theme-liquid-glass', lg);
+    setLiquidCursorLight(lg && !uiPrefs.get('lgstill'));
+}
+
+let _lgLightOn = false, _lgRaf = 0, _lgX = 0, _lgY = 0;
+
+function _lgMove(e) {
+    if (e.pointerType === 'touch') return;
+    _lgX = e.clientX; _lgY = e.clientY;
+    if (_lgRaf) return;
+    _lgRaf = requestAnimationFrame(() => {
+        _lgRaf = 0;
+        const el = document.getElementById('lg-cursor-light');
+        if (el) { el.style.transform = `translate3d(${_lgX - 280}px, ${_lgY - 280}px, 0)`; el.classList.add('on'); }
+    });
+}
+
+function _lgLeave() { document.getElementById('lg-cursor-light')?.classList.remove('on'); }
+
+function setLiquidCursorLight(on) {
+    if (on === _lgLightOn) return;
+    _lgLightOn = on;
+    if (on) {
+        window.addEventListener('pointermove', _lgMove, { passive: true });
+        document.documentElement.addEventListener('pointerleave', _lgLeave);
+    } else {
+        window.removeEventListener('pointermove', _lgMove);
+        document.documentElement.removeEventListener('pointerleave', _lgLeave);
+        _lgLeave();
+    }
+}
+
+export function syncUiPrefToggles() {
+    const set = (id, v) => { const el = document.getElementById(id); if (el) el.checked = v; };
+    set('toggle-liquid-glass', uiPrefs.get('lg'));
+    set('toggle-perf-mode', uiPrefs.get('perf'));
+    set('toggle-no-blur', uiPrefs.get('noblur'));
+    set('toggle-lg-anim', !uiPrefs.get('lgstill'));
+}
+
+document.addEventListener('DOMContentLoaded', applyUiPrefs);
+
+applyUiPrefs();
+
+const ORION_WALLPAPERS = [
+        { id: 'default', name: 'Default', swatch: 'linear-gradient(135deg, rgba(255,255,255,0.08), rgba(255,255,255,0.02))' },
+        { id: 'obsidian-grid', name: 'Obsidian Grid', swatch: 'radial-gradient(circle at 20% 20%, rgba(108,140,255,0.22), #0b0d14 75%)' },
+        { id: 'starlight', name: 'Starlight', swatch: 'radial-gradient(circle at 28% 35%, rgba(255,255,255,0.7) 1px, transparent 1.8px), radial-gradient(circle at 72% 65%, rgba(167,139,250,0.55) 1px, transparent 1.8px), #070a13' },
+        { id: 'aurora-mist', name: 'Aurora Mist', swatch: 'linear-gradient(135deg, rgba(16,185,129,0.34), rgba(99,102,241,0.32), #0a0f18)' },
+        { id: 'midnight-mesh', name: 'Midnight Mesh', swatch: 'radial-gradient(circle at 20% 20%, rgba(56,189,248,0.36), transparent 55%), radial-gradient(circle at 80% 80%, rgba(168,85,247,0.32), #090d16)' },
+        { id: 'warm-dusk', name: 'Warm Dusk', swatch: 'linear-gradient(135deg, rgba(244,63,94,0.32), rgba(245,158,11,0.26), #120c14)' },
+        { id: 'minimal-dots', name: 'Minimal Dots', swatch: 'radial-gradient(rgba(255,255,255,0.26) 1px, #0d1018 1px)' }
+    ];
+
+window.applyChatWallpaper = function(wpId) {
+        const cleanId = ORION_WALLPAPERS.some(w => w.id === wpId) ? wpId : 'default';
+        if (cleanId === 'default') {
+            document.body.removeAttribute('data-wallpaper');
+        } else {
+            document.body.setAttribute('data-wallpaper', cleanId);
+        }
+        try { localStorage.setItem('orion_chat_wallpaper', cleanId); } catch (_) {}
+    };
+
+try {
+        const savedWp = localStorage.getItem('orion_chat_wallpaper');
+        if (savedWp) window.applyChatWallpaper(savedWp);
+    } catch (_) {}
+
+function renderWallpaperOptions(gridEl) {
+        if (!gridEl) return;
+        const activeWp = document.body.getAttribute('data-wallpaper') || localStorage.getItem('orion_chat_wallpaper') || 'default';
+        gridEl.innerHTML = '';
+        ORION_WALLPAPERS.forEach(wp => {
+            const isActive = activeWp === wp.id;
+            const card = document.createElement('button');
+            card.type = 'button';
+            card.className = `wallpaper-card wallpaper-preview-btn ${isActive ? 'active' : ''}`;
+            card.setAttribute('data-wallpaper', wp.id);
+            card.innerHTML = `
+                <div class="wallpaper-swatch"></div>
+                <span class="wallpaper-name">${escapeHTML(wp.name)}</span>
+            `;
+            card.onclick = async () => {
+                window.applyChatWallpaper(wp.id);
+                renderWallpaperOptions(gridEl);
+                if (auth.currentUser) {
+                    try {
+                        await update(ref(db, `users/${auth.currentUser.uid}`), { wallpaper: wp.id === 'default' ? null : wp.id });
+                    } catch (_) {}
+                }
+                if (typeof showNotification === 'function') showNotification(`Wallpaper: ${wp.name}`, 'info');
+            };
+            gridEl.appendChild(card);
+        });
+    }
+
+function bindAppearanceCustomizationHandlers() {
+        const lgToggle = document.getElementById('toggle-liquid-glass');
+        if (lgToggle) {
+            lgToggle.onchange = () => {
+                uiPrefs.set('lg', lgToggle.checked);
+                if (lgToggle.checked && uiPrefs.get('perf')) {
+                    uiPrefs.set('perf', false);
+                    showNotification("Performance mode turned off so Liquid Glass can show.", "info");
+                }
+                applyUiPrefs();
+                syncUiPrefToggles();
+                showNotification(lgToggle.checked ? "Liquid Glass theme enabled." : "Minimalist Modern theme enabled.", "info");
+            };
+        }
+
+        const lgAnimToggle = document.getElementById('toggle-lg-anim');
+        if (lgAnimToggle) {
+            lgAnimToggle.onchange = () => {
+                uiPrefs.set('lgstill', !lgAnimToggle.checked);
+                applyUiPrefs();
+            };
+        }
+    }
+
+const uiVersionBtnEl = document.getElementById('toggle-ui-version-btn');
+
+if (uiVersionBtnEl) {
+        uiVersionBtnEl.onclick = () => {
+            let currentlyClassic = false;
+            try {
+                currentlyClassic = localStorage.getItem('orion_ui_mode') === 'classic';
+            } catch (_) {}
+            const nextMode = currentlyClassic ? 'main' : 'classic';
+            const nextMain = nextMode !== 'classic';
+            try {
+                localStorage.setItem('orion_ui_mode', nextMode);
+            } catch (_) {}
+            if (typeof window.applyBetaRedesignState === 'function') {
+                window.applyBetaRedesignState(nextMain);
+            } else {
+                document.body.classList.toggle('orion-beta', nextMain);
+            }
+            if (typeof window.syncBetaRedesignCard === 'function') {
+                window.syncBetaRedesignCard();
+            }
+            showNotification(
+                nextMain ? "Switched back to Orion 2.0." : "Switched to Old Version.",
+                "success"
+            );
+            // If Customization is open in background or re-opened later, keep Liquid Glass rows in sync
+            const o2Body = document.getElementById('o2-customization-body');
+            const modalBody = document.getElementById('customization-modal-body');
+            if (nextMain && document.body.classList.contains('o2-view-customization') && o2Body) {
+                renderCustomizationHub(o2Body, orionState.activeCustomizationSubTab);
+            } else if (!nextMain && modalBody && document.getElementById('customization-modal')?.style.display === 'flex') {
+                renderCustomizationHub(modalBody, orionState.activeCustomizationSubTab);
+            }
+        };
+    }
+
+async function renderSeasonalCustomizationSection(containerEl, targetBodyEl) {
+        if (!containerEl) return;
+        const isXmas = window.isChristmasSeason();
+
+        if (!isXmas) {
+            containerEl.innerHTML = `
+                <div class="seasonal-section-header">
+                    <h4 style="margin: 0;">Seasonal</h4>
+                </div>
+                <div class="seasonal-empty-note">No active seasonal items right now. Check back during upcoming holiday drops!</div>
+            `;
+            return;
+        }
+
+        const uid = auth.currentUser?.uid;
+        let currentTheme = document.body.className.match(/\btheme-(\S+)/)?.[1] || 'default';
+        let currentPlate = uid ? userNameplateCache.get(uid) : null;
+        if (uid) {
+            try {
+                const uSnap = await get(ref(db, `users/${uid}`));
+                const uVal = uSnap.val() || {};
+                currentTheme = uVal.theme || currentTheme || 'default';
+                currentPlate = resolveNameplateId(uVal.nameplate);
+            } catch (_) {}
+        }
+
+        const isXmasThemeActive = currentTheme === 'christmas';
+        const isXmasPlateActive = currentPlate === 'seasonal-christmas';
+        const myName = (window.currentUsername || getDisplayName(window.currentUserData || {}) || 'You').substring(0, 15);
+        const myPfpRaw = window.currentUserData?.profilePic;
+        const myPfp = myPfpRaw ? window.toDisplayableDriveImageUrl(myPfpRaw) : '';
+
+        containerEl.innerHTML = `
+            <div class="seasonal-section-header">
+                <h4 style="margin: 0;">Seasonal</h4>
+                <span class="seasonal-limited-pill">Dec &amp; Jan · Holiday Event</span>
+            </div>
+            <div class="seasonal-event-card seasonal-christmas-card">
+                <div class="seasonal-card-top">
+                    <div>
+                        <h5 class="seasonal-card-title">
+                            <span class="orion-ui-icon">${window.getOrionSvg('snowflake', 17)}</span>
+                            <span>Winter / Christmas Event</span>
+                        </h5>
+                        <p class="seasonal-card-sub">Festive dark holiday palette, animated banner, and Santa hat avatar overlay.</p>
+                    </div>
+                </div>
+                <div class="seasonal-items-grid">
+                    <button type="button" id="seasonal-christmas-theme-btn" class="seasonal-item-card ${isXmasThemeActive ? 'active' : ''}">
+                        <div>
+                            <div class="seasonal-item-head">
+                                <strong>Christmas Theme</strong>
+                                <span class="seasonal-item-status">${isXmasThemeActive ? 'Active' : '1-Click Apply'}</span>
+                            </div>
+                            <p style="margin: 6px 0 0; font-size: 12px; opacity: 0.76; line-height: 1.4;">Rich dark-pine surfaces, festive crimson &amp; warm gold accents, and gentle snowfall.</p>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:6px; font-size:11.5px; opacity:0.86;">
+                            <span style="width:14px;height:14px;border-radius:50%;background:linear-gradient(135deg,#11231f,#e03e4f,#f0c96b);display:inline-block;border:1px solid rgba(220,240,234,0.32);"></span>
+                            <span>${isXmasThemeActive ? 'Click to switch back to Default' : 'Works across Orion 2.0 & Classic'}</span>
+                        </div>
+                    </button>
+
+                    <button type="button" id="seasonal-christmas-nameplate-btn" class="seasonal-item-card ${isXmasPlateActive ? 'active' : ''}">
+                        <div>
+                            <div class="seasonal-item-head">
+                                <strong>Christmas Nameplate</strong>
+                                <span class="seasonal-item-badge">Includes Santa Hat on Avatar</span>
+                            </div>
+                            <div class="member-row has-nameplate nameplate-seasonal-christmas nameplate-live-preview" style="margin-top: 8px !important;">
+                                <div class="member-item-content">
+                                    <div class="member-avatar-container">
+                                        <div class="avatar-wrap">
+                                            ${myPfp ? `<img src="${escapeHTML(myPfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
+                                            ${window.getSantaHatSvgHtml()}
+                                        </div>
+                                        <span class="status-dot online"></span>
+                                    </div>
+                                    <div style="flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden;">
+                                        <span class="member-name" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(myName)}</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <span class="seasonal-item-status">${isXmasPlateActive ? 'Equipped · Click to Unequip' : 'Click to Equip'}</span>
+                    </button>
+                </div>
+            </div>
+        `;
+
+        const themeBtn = containerEl.querySelector('#seasonal-christmas-theme-btn');
+        if (themeBtn) {
+            themeBtn.onclick = async () => {
+                const nextTheme = isXmasThemeActive ? 'default' : 'christmas';
+                applyTheme(nextTheme);
+                if (auth.currentUser) {
+                    try {
+                        await update(ref(db, `users/${auth.currentUser.uid}`), { theme: nextTheme });
+                    } catch (_) {}
+                }
+                renderSeasonalCustomizationSection(containerEl, targetBodyEl);
+                renderThemeOptions();
+                if (typeof showNotification === 'function') {
+                    showNotification(nextTheme === 'christmas' ? 'Christmas Theme enabled!' : 'Switched back to Default Theme.', 'success');
+                }
+            };
+        }
+
+        const plateBtn = containerEl.querySelector('#seasonal-christmas-nameplate-btn');
+        if (plateBtn) {
+            plateBtn.onclick = async () => {
+                const nextPlate = isXmasPlateActive ? null : 'seasonal-christmas';
+                if (auth.currentUser) {
+                    try {
+                        await update(ref(db, `users/${auth.currentUser.uid}`), { nameplate: nextPlate });
+                    } catch (_) {}
+                }
+                renderSeasonalCustomizationSection(containerEl, targetBodyEl);
+                if (typeof showNotification === 'function') {
+                    showNotification(nextPlate ? 'Christmas Nameplate & Santa Hat equipped!' : 'Christmas Nameplate removed.', 'success');
+                }
+            };
+        }
+    }
+
+if (orionState.activeCustomizationSubTab === undefined) orionState.activeCustomizationSubTab = 'appearance';
+
+function renderCustomizationHub(targetBodyEl, subTab = orionState.activeCustomizationSubTab) {
+        if (!targetBodyEl) return;
+        orionState.activeCustomizationSubTab = subTab === 'nameplates' ? 'nameplates' : 'appearance';
+
+        // Clear inactive Customization host so IDs (theme grid, nameplate grid, toggles) never duplicate in DOM
+        const o2Body = document.getElementById('o2-customization-body');
+        const modalBody = document.getElementById('customization-modal-body');
+        if (o2Body && o2Body !== targetBodyEl) o2Body.innerHTML = '';
+        if (modalBody && modalBody !== targetBodyEl) modalBody.innerHTML = '';
+
+        document.querySelectorAll('[data-custom-tab]').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.customTab === orionState.activeCustomizationSubTab);
+        });
+
+        if (orionState.activeCustomizationSubTab === 'nameplates') {
+            targetBodyEl.innerHTML = `
+                <div id="seasonal-customization-section" class="seasonal-customization-section"></div>
+                <h4 style="margin-top: 0; margin-bottom: 4px;">Profile Nameplate</h4>
+                <small style="opacity: 0.72; display: block; margin-bottom: 12px;">Full-row animated banners for Members list, Profile, and dock.</small>
+                <div id="nameplate-category-tabs" class="nameplate-category-tabs"></div>
+                <div id="nameplate-selection-grid" class="nameplate-grid"></div>
+            `;
+            renderSeasonalCustomizationSection(document.getElementById('seasonal-customization-section'), targetBodyEl);
+            renderNameplateOptions();
+            return;
+        }
+
+        const isBetaActive = document.body.classList.contains('orion-beta');
+
+        targetBodyEl.innerHTML = `
+            <div id="seasonal-customization-section" class="seasonal-customization-section"></div>
+
+            <div id="lg-customization-section" class="customization-section orion-lg-setting-row" style="${isBetaActive ? 'display: none;' : ''} margin-bottom: 22px;">
+                <h4 style="margin-top: 0; margin-bottom: 12px;">Interface &amp; Effects</h4>
+                <div id="lg-theme-row" class="setting-row orion-lg-setting-row">
+                    <div class="setting-text">
+                        <strong>Liquid Glass theme</strong>
+                        <p>Translucent frosted glass over an animated background. Turn off for a simpler Minimalist look.</p>
+                    </div>
+                    <label class="switch">
+                        <input type="checkbox" id="toggle-liquid-glass" aria-label="Liquid Glass theme" checked>
+                        <span class="switch-slider"></span>
+                    </label>
+                </div>
+
+                <div class="setting-row orion-lg-setting-row" id="lg-anim-row">
+                    <div class="setting-text">
+                        <strong>Animate glass highlights</strong>
+                        <p>Soft moving sheen across the backdrop. Turn off to keep the backdrop still.</p>
+                    </div>
+                    <label class="switch">
+                        <input type="checkbox" id="toggle-lg-anim" aria-label="Animate glass highlights" checked>
+                        <span class="switch-slider"></span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="customization-section">
+                <h4 style="margin-top: 0; margin-bottom: 4px;">Chat Wallpaper</h4>
+                <small style="opacity: 0.72; display: block; margin-bottom: 12px;">Subtle backdrop texture behind your conversation feed.</small>
+                <div id="wallpaper-selection-grid" class="wallpaper-grid"></div>
+            </div>
+
+            <div class="customization-section" style="margin-top: 22px;">
+                <h4 style="margin-top: 0; margin-bottom: 4px;">App Theme</h4>
+                <small style="opacity: 0.72; display: block; margin-bottom: 10px;">Customize your color palette and atmospheric theme.</small>
+                <div id="theme-selection-grid" class="theme-grid"></div>
+            </div>
+        `;
+
+        renderSeasonalCustomizationSection(document.getElementById('seasonal-customization-section'), targetBodyEl);
+        bindAppearanceCustomizationHandlers();
+        syncUiPrefToggles();
+        if (typeof window.syncBetaRedesignCard === 'function') window.syncBetaRedesignCard();
+        renderWallpaperOptions(document.getElementById('wallpaper-selection-grid'));
+        renderThemeOptions();
+    }
+
+window.openCustomizationHub = function(subTab = 'appearance') {
+        orionState.activeCustomizationSubTab = subTab === 'nameplates' ? 'nameplates' : 'appearance';
+        if (typeof closeSidebarDrawer === 'function') closeSidebarDrawer();
+        if (document.body.classList.contains('orion-beta')) {
+            document.body.classList.remove('o2-view-friends');
+            document.body.classList.remove('o2-view-stickers');
+            document.body.classList.add('o2-view-customization');
+            if (typeof window.setO2RailActive === 'function') window.setO2RailActive('customization');
+            renderCustomizationHub(document.getElementById('o2-customization-body'), orionState.activeCustomizationSubTab);
+        } else {
+            const modal = document.getElementById('customization-modal');
+            if (modal) openAnimatedModal(modal);
+            renderCustomizationHub(document.getElementById('customization-modal-body'), orionState.activeCustomizationSubTab);
+        }
+    };
+
+document.querySelectorAll('[data-custom-tab]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const tab = btn.dataset.customTab === 'nameplates' ? 'nameplates' : 'appearance';
+            const bodyEl = document.body.classList.contains('orion-beta')
+                ? document.getElementById('o2-customization-body')
+                : document.getElementById('customization-modal-body');
+            renderCustomizationHub(bodyEl, tab);
+        });
+    });
+
+const closeCustomModalBtn = document.getElementById('close-customization-modal');
+
+if (closeCustomModalBtn) {
+        closeCustomModalBtn.onclick = () => closeAnimatedModal(document.getElementById('customization-modal'));
+    }
+
+const standardCustomBtn = document.getElementById('standard-customization-btn');
+
+if (standardCustomBtn) {
+        standardCustomBtn.onclick = () => window.openCustomizationHub('appearance');
+    }
+
+const perfToggle = document.getElementById('toggle-perf-mode');
+
+if (perfToggle) perfToggle.onchange = () => {
+        uiPrefs.set('perf', perfToggle.checked);
+        applyUiPrefs(); syncUiPrefToggles();
+    };
+
+const blurToggle = document.getElementById('toggle-no-blur');
+
+if (blurToggle) blurToggle.onchange = () => {
+        uiPrefs.set('noblur', blurToggle.checked);
+        applyUiPrefs();
+    };
+
+let activeNameplateFilter = 'all';
+
+async function renderNameplateOptions() {
+        const grid = document.getElementById('nameplate-selection-grid');
+        const tabsEl = document.getElementById('nameplate-category-tabs');
+        if (!grid) return;
+
+        const snap = await get(ref(db, `users/${auth.currentUser.uid}/nameplate`));
+        const currentNameplate = resolveNameplateId(snap.val()) || 'none';
+
+        const myName = (window.currentUsername || getDisplayName(window.currentUserData || {}) || 'You').substring(0, 15);
+        const myPfpRaw = window.currentUserData?.profilePic;
+        const myPfp = myPfpRaw ? window.toDisplayableDriveImageUrl(myPfpRaw) : '';
+        const myAvatarHtml = myPfp
+            ? `<img src="${escapeHTML(myPfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">`
+            : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`;
+
+        const isXmas = window.isChristmasSeason();
+        const filterDefs = [
+            { id: 'all', label: 'All' },
+            ...(isXmas ? [{ id: 'seasonal', label: 'Seasonal' }] : []),
+            { id: 'weather', label: 'Weather' },
+            { id: 'animated', label: 'Animated' },
+            { id: 'aesthetic', label: 'Aesthetic' }
+        ];
+        if (!filterDefs.some(f => f.id === activeNameplateFilter)) {
+            activeNameplateFilter = 'all';
+        }
+
+        if (tabsEl) {
+            tabsEl.innerHTML = '';
+            filterDefs.forEach(f => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = `nameplate-filter-pill ${activeNameplateFilter === f.id ? 'active' : ''}`;
+                btn.textContent = f.label;
+                btn.onclick = () => {
+                    activeNameplateFilter = f.id;
+                    renderNameplateOptions();
+                };
+                tabsEl.appendChild(btn);
+            });
+
+            const clearBtn = document.createElement('button');
+            clearBtn.type = 'button';
+            clearBtn.className = `nameplate-filter-pill nameplate-clear-pill ${currentNameplate === 'none' ? 'active' : ''}`;
+            clearBtn.textContent = 'None (Clear)';
+            clearBtn.onclick = async () => {
+                await update(ref(db, `users/${auth.currentUser.uid}`), { nameplate: null });
+                renderNameplateOptions();
+                const secEl = document.getElementById('seasonal-customization-section');
+                if (secEl) renderSeasonalCustomizationSection(secEl);
+                if (typeof showNotification === 'function') showNotification('Nameplate cleared', 'info');
+            };
+            tabsEl.appendChild(clearBtn);
+        }
+
+        grid.innerHTML = '';
+
+        const catLabels = { seasonal: 'Seasonal', weather: 'Weather', animated: 'Animated', aesthetic: 'Aesthetic' };
+        const defaultCatOrder = isXmas ? ['seasonal', 'weather', 'animated', 'aesthetic'] : ['weather', 'animated', 'aesthetic'];
+        const categoriesToShow = activeNameplateFilter === 'all'
+            ? defaultCatOrder
+            : [activeNameplateFilter];
+
+        categoriesToShow.forEach(catKey => {
+            if (catKey === 'seasonal' && !isXmas) return;
+            const items = ORION_NAMEPLATES.filter(n => n.category === catKey);
+            if (!items.length) return;
+
+            if (activeNameplateFilter === 'all') {
+                const header = document.createElement('h5');
+                header.className = 'nameplate-section-heading';
+                header.textContent = catLabels[catKey] || catKey;
+                grid.appendChild(header);
+            }
+
+            items.forEach(plate => {
+                const isActive = currentNameplate === plate.id;
+                const isSeasonalFree = plate.id === 'seasonal-christmas' && isXmas;
+                const isLocked = !orionState.isCurrentUserPremium && !isSeasonalFree;
+                const showHatPreview = plate.id === 'seasonal-christmas';
+
+                const card = document.createElement('div');
+                card.className = `nameplate-card nameplate-picker-card ${isActive ? 'active' : ''} ${isLocked ? 'is-locked' : ''}`;
+
+                const checkHtml = isActive
+                    ? `<span class="nameplate-active-check" title="Equipped">${window.getOrionSvg('check', 13)}</span>`
+                    : '';
+                const lockHtml = isLocked
+                    ? `<span class="cosmetic-lock-badge" title="Orion Premium">${window.getOrionSvg('lock', 13)}</span>`
+                    : '';
+
+                card.innerHTML = `
+                    ${lockHtml}
+                    ${checkHtml}
+                    <div class="member-row has-nameplate nameplate-${plate.id} ${showHatPreview ? 'has-santa-hat' : ''} nameplate-live-preview" data-nameplate="${plate.id}">
+                        <div class="member-item-content">
+                            <div class="member-avatar-container">
+                                <div class="avatar-wrap">
+                                    ${myAvatarHtml}
+                                    ${showHatPreview ? window.getSantaHatSvgHtml() : ''}
+                                </div>
+                                <span class="status-dot online"></span>
+                            </div>
+                            <div style="flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden;">
+                                <span class="member-name" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(myName)}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="nameplate-card-meta">
+                        <span class="nameplate-card-title">${escapeHTML(plate.name)}</span>
+                        ${showHatPreview ? '<span class="seasonal-item-badge">Includes Santa Hat</span>' : ''}
+                        ${isActive ? '<span class="nameplate-equipped-tag">Equipped</span>' : ''}
+                    </div>
+                `;
+
+                card.onclick = async () => {
+                    if (isLocked) {
+                        showNotification("Custom Nameplates are an Orion Premium feature. Support Orion to unlock!", "info");
+                        document.getElementById('payment-modal').style.display = 'flex';
+                        return;
+                    }
+                    await update(ref(db, `users/${auth.currentUser.uid}`), { nameplate: plate.id });
+                    renderNameplateOptions();
+                    const secEl = document.getElementById('seasonal-customization-section');
+                    if (secEl) renderSeasonalCustomizationSection(secEl);
+                };
+
+                grid.appendChild(card);
+            });
+        });
+
+        twemoji.parse(grid);
+    }
+
+const themeCategories = [
+        {
+            name: "Nature & Atmosphere",
+            themes: [
+                { id: 'default', name: 'Default', icon: 'sparkles' },
+                { id: 'forest', name: 'Forest', icon: 'trees' },
+                { id: 'ocean', name: 'Ocean', icon: 'waves' },
+                { id: 'rainy-night', name: 'Rainy Night', icon: 'cloudRain' },
+                { id: 'sunset', name: 'Sunset', icon: 'sun' },
+                { id: 'mountain', name: 'Mountain', icon: 'mountain' },
+                { id: 'aurora', name: 'Aurora', icon: 'sparkles' },
+                { id: 'desert', name: 'Desert', icon: 'sun' },
+                { id: 'tropical', name: 'Tropical', icon: 'waves' },
+                { id: 'space', name: 'Space', icon: 'rocket' }
+            ]
+        },
+        {
+            name: "Seasons",
+            themes: [
+                { id: 'spring', name: 'Spring', icon: 'leaf' },
+                { id: 'summer', name: 'Summer', icon: 'sun' },
+                { id: 'autumn', name: 'Autumn', icon: 'leaf' },
+                { id: 'winter', name: 'Winter', icon: 'snowflake' }
+            ]
+        },
+        {
+            name: "Modern / Aesthetic",
+            themes: [
+                { id: 'cyberpunk', name: 'Neon Cyberpunk', icon: 'zap' },
+                { id: 'amoled', name: 'AMOLED Black', icon: 'moon' },
+                { id: 'vaporwave', name: 'Vaporwave', icon: 'palette' },
+                { id: 'retro', name: 'Retro 2000s', icon: 'cpu' },
+                { id: 'frutiger', name: 'Frutiger Aero', icon: 'globe' },
+                { id: 'synthwave', name: 'Synthwave', icon: 'sun' }
+            ]
+        },
+        {
+            name: "Fun & Creative",
+            themes: [
+                { id: 'hacker', name: 'Hacker Terminal', icon: 'terminal' },
+                { id: 'pixel', name: 'Pixel Art', icon: 'gamepad' },
+                { id: 'pastel', name: 'Cute/Pastel', icon: 'star' },
+                { id: 'sci-fi', name: 'Sci-Fi', icon: 'rocket' }
+            ]
+        },
+        {
+            name: "Accessibility",
+            themes: [
+                { id: 'high-contrast', name: 'High Contrast', icon: 'contrast' }
+            ]
+        }
+    ];
+
+async function renderThemeOptions() {
+        const grid = document.getElementById('theme-selection-grid');
+        if (!grid) return;
+        grid.innerHTML = '';
+        const snap = await get(ref(db, `users/${auth.currentUser.uid}/theme`));
+        const currentTheme = snap.val() || 'default';
+
+        themeCategories.forEach(cat => {
+            const header = document.createElement('h5');
+            header.innerText = cat.name;
+            header.style.gridColumn = '1 / -1';
+            header.style.margin = '15px 0 5px 0';
+            header.style.opacity = '0.6';
+            grid.appendChild(header);
+
+            cat.themes.forEach(theme => {
+                const card = document.createElement('div');
+                const isLocked = theme.id !== 'default' && !orionState.isCurrentUserPremium;
+                card.className = `theme-card ${currentTheme === theme.id ? 'active' : ''} ${isLocked ? 'is-locked' : ''}`;
+                const lockHtml = isLocked ? `<span class="cosmetic-lock-badge" title="Orion Premium">${window.getOrionSvg('lock', 13)}</span>` : '';
+                card.innerHTML = `${lockHtml}<div style="display:flex; flex-direction:column; align-items:center; gap:6px;"><div class="orion-ui-icon">${window.getOrionSvg(theme.icon, 22)}</div><span>${theme.name}</span></div>`;
+                card.onclick = async () => {
+                    // Paywall gate: locked themes trigger upgrade modal without applying
+                    if (isLocked) {
+                        showNotification("Custom Themes are an Orion Premium feature. Support Orion to unlock!", "info");
+                        document.getElementById('payment-modal').style.display = 'flex';
+                        return;
+                    }
+                    await update(ref(db, `users/${auth.currentUser.uid}`), { theme: theme.id });
+                    applyTheme(theme.id);
+                    renderThemeOptions();
+                    const secEl = document.getElementById('seasonal-customization-section');
+                    if (secEl) renderSeasonalCustomizationSection(secEl);
+                };
+                grid.appendChild(card);
+            });
+        });
+        twemoji.parse(grid);
+    }
+
+async function renderBadgeOptions() {}
+
+export function renderNotificationSettingsTab() {
+        applyNotificationSettingsUI();
+    }
+
+const toggleSoundsInput = document.getElementById('toggle-inapp-sounds');
+
+if (toggleSoundsInput) {
+        toggleSoundsInput.onchange = () => {
+            saveNotificationSettings({ inAppSounds: toggleSoundsInput.checked });
+            if (toggleSoundsInput.checked) {
+                playThemeNotification();
+            }
+        };
+    }
+
+const toggleMessageSoundsInput = document.getElementById('toggle-message-sounds');
+
+if (toggleMessageSoundsInput) {
+        toggleMessageSoundsInput.checked = localStorage.getItem('orion_sounds_enabled') !== 'false';
+        toggleMessageSoundsInput.onchange = () => {
+            localStorage.setItem('orion_sounds_enabled', toggleMessageSoundsInput.checked ? 'true' : 'false');
+            if (toggleMessageSoundsInput.checked && typeof window.playOrionSound === 'function') {
+                window.playOrionSound('incoming');
+            }
+        };
+    }
+
+const toggleBadgesInput = document.getElementById('toggle-unread-badges');
+
+if (toggleBadgesInput) {
+        toggleBadgesInput.onchange = () => {
+            saveNotificationSettings({ unreadBadges: toggleBadgesInput.checked });
+        };
+    }
+
+document.querySelectorAll('#dm-notification-options .seg-btn').forEach(btn => {
+        btn.onclick = () => {
+            saveNotificationSettings({ dmNotifications: btn.dataset.val });
+        };
+    });
+
+document.querySelectorAll('#group-notification-options .seg-btn').forEach(btn => {
+        btn.onclick = () => {
+            saveNotificationSettings({ groupNotifications: btn.dataset.val });
+        };
+    });
+
+export function applyTheme(themeId) {
+        document.body.className = document.body.className.replace(/\btheme-\S+/g, '');
+        if (themeId !== 'default') document.body.classList.add(`theme-${themeId}`);
+        
+        const overlay = document.getElementById('theme-overlay');
+        if (overlay) overlay.innerHTML = '';
+
+        if (typeof window.syncChristmasSnowfall === 'function') {
+            window.syncChristmasSnowfall(themeId === 'christmas');
+        }
+
+        // Map themes to specific animation types
+        const particleThemes = ['winter', 'rainy-night', 'forest', 'autumn', 'spring', 'ocean', 'frutiger', 'desert', 'hacker'];
+        const starThemes = ['default', 'space', 'aurora', 'sci-fi', 'synthwave', 'cyberpunk'];
+
+        if (themeId === 'christmas') {
+            if (typeof window.triggerChristmasSnowCapEntrance === 'function') {
+                window.triggerChristmasSnowCapEntrance();
+            }
+        } else if (particleThemes.includes(themeId)) {
+            const count = (themeId === 'forest' || themeId === 'hacker') ? 15 : 30;
+            for (let i = 0; i < count; i++) {
+                createParticle(overlay, themeId);
+            }
+        } else if (starThemes.includes(themeId)) {
+            for (let i = 0; i < 50; i++) {
+                createStar(overlay);
+            }
+        } else {
+            // Baseline animation for others: subtle floating clouds/dust
+            for (let i = 0; i < 10; i++) {
+                createParticle(overlay, 'default');
+            }
+        }
+    }
+
+function createStar(container) {
+        const star = document.createElement('div');
+        star.className = 'star';
+        const size = Math.random() * 3;
+        star.style.width = size + 'px';
+        star.style.height = size + 'px';
+        star.style.left = Math.random() * 100 + '%';
+        star.style.top = Math.random() * 100 + '%';
+        star.style.setProperty('--duration', (2 + Math.random() * 3) + 's');
+        container.appendChild(star);
+    }
+
+function createParticle(container, themeId, christmasDepth = null, isInitialSpawn = false) {
+        const p = document.createElement('div');
+        let char = '';
+        if (themeId === 'winter') { char = '\u{2744}\u{FE0F}'; p.className = 'particle'; }
+        else if (themeId === 'christmas') {
+            if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                return;
+            }
+            const depth = christmasDepth || (['far', 'mid', 'near'][Math.floor(Math.random() * 3)]);
+            p.className = `particle christmas-snow-flake depth-${depth}`;
+
+            let size = 2.6;
+            let opacity = 0.28;
+            let duration = 13;
+            let swayRange = 16;
+
+            if (depth === 'far') {
+                size = 1.5 + Math.random() * 0.7;
+                opacity = 0.22 + Math.random() * 0.05;
+                duration = 15 + Math.random() * 6;
+                swayRange = 10;
+            } else if (depth === 'mid') {
+                size = 2.4 + Math.random() * 1.0;
+                opacity = 0.25 + Math.random() * 0.07;
+                duration = 11 + Math.random() * 5;
+                swayRange = 18;
+            } else {
+                size = 4.0 + Math.random() * 1.2;
+                opacity = 0.24 + Math.random() * 0.11;
+                duration = 8.5 + Math.random() * 4;
+                swayRange = 26;
+            }
+
+            const swayA = ((Math.random() > 0.5 ? 1 : -1) * (swayRange * (0.6 + Math.random() * 0.5))).toFixed(1);
+            const swayB = (-Number(swayA) * (0.55 + Math.random() * 0.45)).toFixed(1);
+
+            p.style.width = `${size.toFixed(1)}px`;
+            p.style.height = `${size.toFixed(1)}px`;
+            p.style.opacity = opacity.toFixed(2);
+            p.style.left = (Math.random() * 100).toFixed(2) + '%';
+            p.style.setProperty('--snow-sway', `${swayA}px`);
+            p.style.setProperty('--snow-sway-alt', `${swayB}px`);
+            p.style.animationDuration = `${duration.toFixed(2)}s`;
+            p.style.animationDelay = isInitialSpawn
+                ? `${(-Math.random() * duration).toFixed(2)}s`
+                : `${(Math.random() * 1.5).toFixed(2)}s`;
+
+            container.appendChild(p);
+            p.onanimationend = () => {
+                p.remove();
+                if (!document.body?.classList?.contains('theme-christmas')) return;
+                createParticle(container, themeId, depth, false);
+            };
+            return;
+        }
+        else if (themeId === 'autumn') { char = '\u{1F341}'; p.className = 'particle'; }
+        else if (themeId === 'spring') { char = '\u{1F338}'; p.className = 'particle'; }
+        else if (themeId === 'ocean' || themeId === 'frutiger') { char = '\u{1FAE7}'; p.className = 'bubble'; }
+        else if (themeId === 'desert') { char = '\u{23F3}'; p.className = 'particle'; p.style.filter = 'sepia(1)'; }
+        else if (themeId === 'hacker') { char = Math.random() > 0.5 ? '0' : '1'; p.className = 'matrix-char'; }
+        else if (themeId === 'rainy-night') { p.className = 'rain-drop'; }
+        else if (themeId === 'forest') { p.className = 'firefly'; }
+        else { char = '\u{2601}\u{FE0F}'; p.className = 'cloud'; }
+
+        p.innerText = char;
+        p.style.left = Math.random() * 100 + '%';
+        
+        if (themeId === 'rainy-night') {
+            p.style.animationDuration = (0.5 + Math.random() * 0.5) + 's';
+            p.style.opacity = Math.random() * 0.3;
+        } else if (themeId === 'forest') {
+            p.style.top = Math.random() * 100 + '%';
+            p.style.animationDuration = (3 + Math.random() * 4) + 's';
+            p.style.animationDelay = (Math.random() * 5) + 's';
+        } else if (themeId === 'ocean' || themeId === 'frutiger') {
+            p.style.top = '110%';
+            p.style.animationDuration = (4 + Math.random() * 6) + 's';
+            p.style.fontSize = (10 + Math.random() * 20) + 'px';
+        } else if (themeId === 'hacker') {
+            p.style.animationDuration = (2 + Math.random() * 3) + 's';
+            p.style.color = '#00ff00';
+            p.style.fontSize = '12px';
+        } else {
+            p.style.fontSize = (15 + Math.random() * 20) + 'px';
+            p.style.animationDuration = (5 + Math.random() * 10) + 's';
+        }
+
+        container.appendChild(p);
+        p.onanimationend = () => { p.remove(); createParticle(container, themeId); };
+    }
+
+(function initNewYear2027System() {
+    const NY2027_SEEN_KEY = 'orion_ny2027_seen';
+    let nyRafId = null;
+    let nyCleanupTimer = null;
+    let nyAutoFadeTimer = null;
+    let nyBootTimer = null;
+    let nyMidnightTimeout = null;
+    let nyMidnightInterval = null;
+    let nySimInterval = null;
+    let nyResizeHandler = null;
+    let nyKeydownHandler = null;
+    let nyPointerHandler = null;
+    let nyVisibilityHandler = null;
+    let nyExtraTimers = [];
+    let nyActiveMode = 'idle'; // 'idle' | 'countdown' | 'celebration'
+
+    function trackTimer(id) {
+        if (id) nyExtraTimers.push(id);
+        return id;
+    }
+
+    function clearExtraTimers() {
+        for (let i = 0; i < nyExtraTimers.length; i++) {
+            clearTimeout(nyExtraTimers[i]);
+        }
+        nyExtraTimers = [];
+    }
+
+    function stopActiveCelebration() {
+        nyActiveMode = 'idle';
+        if (nyRafId !== null) {
+            cancelAnimationFrame(nyRafId);
+            nyRafId = null;
+        }
+        if (nyAutoFadeTimer) {
+            clearTimeout(nyAutoFadeTimer);
+            nyAutoFadeTimer = null;
+        }
+        if (nyCleanupTimer) {
+            clearTimeout(nyCleanupTimer);
+            nyCleanupTimer = null;
+        }
+        if (nySimInterval) {
+            clearInterval(nySimInterval);
+            nySimInterval = null;
+        }
+        clearExtraTimers();
+        if (nyResizeHandler) {
+            window.removeEventListener('resize', nyResizeHandler);
+            nyResizeHandler = null;
+        }
+        if (nyKeydownHandler) {
+            document.removeEventListener('keydown', nyKeydownHandler);
+            nyKeydownHandler = null;
+        }
+        if (nyVisibilityHandler) {
+            document.removeEventListener('visibilitychange', nyVisibilityHandler);
+            nyVisibilityHandler = null;
+        }
+        const existing = document.getElementById('orion-ny2027-overlay');
+        if (existing) {
+            if (nyPointerHandler) {
+                existing.removeEventListener('pointerdown', nyPointerHandler);
+            }
+            existing.remove();
+        }
+        nyPointerHandler = null;
+    }
+
+    function stopSimulatedRollover() {
+        if (nySimInterval) {
+            clearInterval(nySimInterval);
+            nySimInterval = null;
+        }
+        if (nyActiveMode === 'countdown') {
+            stopActiveCelebration();
+        }
+    }
+
+    function createNyOverlayShell() {
+        stopActiveCelebration();
+        if (!document.body) return null;
+
+        const overlay = document.createElement('div');
+        overlay.id = 'orion-ny2027-overlay';
+        overlay.className = 'orion-ny2027-overlay';
+        overlay.setAttribute('role', 'dialog');
+        overlay.setAttribute('aria-modal', 'false');
+        overlay.setAttribute('aria-label', 'Happy New Year 2027');
+
+        overlay.innerHTML = `
+            <div class="orion-ny2027-aurora orion-ny2027-aurora--gold" aria-hidden="true"></div>
+            <div class="orion-ny2027-aurora orion-ny2027-aurora--cyan" aria-hidden="true"></div>
+            <div class="orion-ny2027-flash" id="orion-ny2027-flash" aria-hidden="true"></div>
+            <div class="orion-ny2027-shockwaves" id="orion-ny2027-shockwaves" aria-hidden="true"></div>
+            <canvas id="orion-ny2027-canvas" class="orion-ny2027-canvas" aria-hidden="true"></canvas>
+            <div class="orion-ny2027-stage" id="orion-ny2027-stage"></div>
+            <button type="button" id="orion-ny2027-close-btn" class="orion-ny2027-close-btn" aria-label="Close celebration">&times;</button>
+            <div class="orion-ny2027-hint" id="orion-ny2027-hint">Tap anywhere for fireworks · Press Esc to close</div>
+        `;
+        document.body.appendChild(overlay);
+        requestAnimationFrame(() => overlay.classList.add('is-visible'));
+
+        const dismissCelebration = () => {
+            if (!overlay.parentNode) return;
+            overlay.classList.add('is-fading-out');
+            overlay.classList.remove('is-visible');
+            if (nyAutoFadeTimer) {
+                clearTimeout(nyAutoFadeTimer);
+                nyAutoFadeTimer = null;
+            }
+            if (nySimInterval) {
+                clearInterval(nySimInterval);
+                nySimInterval = null;
+            }
+            clearExtraTimers();
+            if (nyCleanupTimer) clearTimeout(nyCleanupTimer);
+            nyCleanupTimer = setTimeout(() => {
+                stopActiveCelebration();
+            }, 600);
+        };
+
+        const closeBtn = overlay.querySelector('#orion-ny2027-close-btn');
+        if (closeBtn) {
+            closeBtn.onclick = (e) => {
+                e.stopPropagation();
+                dismissCelebration();
+            };
+        }
+
+        nyKeydownHandler = (e) => {
+            if (e.key === 'Escape') {
+                dismissCelebration();
+            }
+        };
+        document.addEventListener('keydown', nyKeydownHandler);
+
+        const canvas = overlay.querySelector('#orion-ny2027-canvas');
+        const ctx = canvas ? canvas.getContext('2d') : null;
+        const stage = overlay.querySelector('#orion-ny2027-stage');
+        const shockwavesEl = overlay.querySelector('#orion-ny2027-shockwaves');
+        const flashEl = overlay.querySelector('#orion-ny2027-flash');
+        const hintEl = overlay.querySelector('#orion-ny2027-hint');
+
+        const reducedMotion = Boolean(window.isChristmasReducedMotion && window.isChristmasReducedMotion());
+
+        let width = window.innerWidth || 1024;
+        let height = window.innerHeight || 768;
+        let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        const resize = () => {
+            dpr = Math.min(window.devicePixelRatio || 1, 2);
+            width = Math.max(window.innerWidth || 0, document.documentElement?.clientWidth || 0, 320);
+            height = Math.max(window.innerHeight || 0, document.documentElement?.clientHeight || 0, 320);
+            if (canvas && ctx) {
+                canvas.width = Math.round(width * dpr);
+                canvas.height = Math.round(height * dpr);
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            }
+        };
+        resize();
+        nyResizeHandler = resize;
+        window.addEventListener('resize', nyResizeHandler);
+
+        const vividPalette = ['#fde68a', '#fbbf24', '#67e8f9', '#38bdf8', '#fb7185', '#c4b5fd', '#fff7d6'];
+        const willowPalette = ['#fff7d6', '#fde68a', '#fbbf24', '#f59e0b'];
+        const confettiPalette = ['#fde68a', '#fbbf24', '#e2e8f0', '#67e8f9', '#fff7d6', '#f472b6'];
+
+        const rockets = [];
+        const sparks = [];
+        const strobePops = [];
+        const skyFlashes = [];
+        const bokehOrbs = [];
+        const confetti = [];
+
+        const orbCount = reducedMotion ? 14 : 34;
+        for (let i = 0; i < orbCount; i++) {
+            bokehOrbs.push({
+                x: Math.random() * width,
+                y: Math.random() * height,
+                vy: -(12 + Math.random() * 24),
+                drift: (Math.random() - 0.5) * 14,
+                phase: Math.random() * Math.PI * 2,
+                r: 6 + Math.random() * 20,
+                alpha: 0.08 + Math.random() * 0.18,
+                color: Math.random() > 0.28 ? '253, 230, 138' : '103, 232, 249'
+            });
+        }
+
+        const spawnConfettiSet = () => {
+            confetti.length = 0;
+            const count = reducedMotion ? 36 : 86;
+            for (let i = 0; i < count; i++) {
+                confetti.push({
+                    x: Math.random() * width,
+                    y: reducedMotion ? Math.random() * height : (-20 - Math.random() * height * 0.75),
+                    vx: (Math.random() - 0.5) * 44,
+                    vy: 58 + Math.random() * 82,
+                    w: 6 + Math.random() * 6,
+                    h: 3 + Math.random() * 4,
+                    color: confettiPalette[Math.floor(Math.random() * confettiPalette.length)],
+                    phase: Math.random() * Math.PI * 2,
+                    spin: 3.2 + Math.random() * 5.2,
+                    tiltPhase: Math.random() * Math.PI * 2,
+                    alpha: 0.78 + Math.random() * 0.22
+                });
+            }
+        };
+
+        let shakeAmp = 0;
+        let shakeUntil = 0;
+        const triggerMicroShake = (amp = 4, durationMs = 380) => {
+            if (reducedMotion) return;
+            shakeAmp = Math.max(shakeAmp, amp);
+            shakeUntil = Math.max(shakeUntil, performance.now() + durationMs);
+        };
+
+        const spawnShockwaveRing = (variant = 'gold') => {
+            if (!shockwavesEl || reducedMotion) return;
+            const ring = document.createElement('div');
+            ring.className = `orion-ny2027-shockwave-ring orion-ny2027-shockwave-ring--${variant}`;
+            shockwavesEl.appendChild(ring);
+            trackTimer(setTimeout(() => {
+                if (ring.parentNode) ring.remove();
+            }, 1700));
+        };
+
+        const addSkyFlash = (x, y, color, intensity = 0.34, radiusScale = 0.28) => {
+            skyFlashes.push({
+                x,
+                y,
+                radius: Math.max(width, height) * radiusScale,
+                color,
+                maxAlpha: intensity,
+                life: 0,
+                maxLife: 0.55
+            });
+        };
+
+        const burstTypes = ['willow', 'chrysanthemum', 'double_ring', 'strobe'];
+
+        const explode = (x, y, baseColor, style = null, isFinale = false) => {
+            const chosenStyle = style || burstTypes[Math.floor(Math.random() * burstTypes.length)];
+            const flashColor = chosenStyle === 'willow' ? '#fde68a' : baseColor;
+            addSkyFlash(x, y, flashColor, isFinale ? 0.42 : 0.32, isFinale ? 0.34 : 0.26);
+
+            if (isFinale) {
+                triggerMicroShake(2.6, 260);
+            }
+
+            if (chosenStyle === 'willow') {
+                const count = reducedMotion ? 26 : 82;
+                for (let i = 0; i < count; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = 70 + Math.random() * 145;
+                    const col = willowPalette[Math.floor(Math.random() * willowPalette.length)];
+                    sparks.push({
+                        x, y, px: x, py: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        color: col,
+                        life: 0,
+                        maxLife: 1.9 + Math.random() * 0.7,
+                        size: 1.8 + Math.random() * 1.4,
+                        drag: 0.14,
+                        gravity: 165,
+                        strobe: false,
+                        pts: [{ x, y }]
+                    });
+                }
+            } else if (chosenStyle === 'double_ring') {
+                const outerCount = reducedMotion ? 22 : 44;
+                const innerCount = reducedMotion ? 16 : 30;
+                const innerColor = (baseColor === '#67e8f9' || baseColor === '#38bdf8') ? '#fb7185' : '#67e8f9';
+                for (let i = 0; i < outerCount; i++) {
+                    const angle = (Math.PI * 2 * i) / outerCount + (Math.random() - 0.5) * 0.04;
+                    const speed = 180 + Math.random() * 28;
+                    sparks.push({
+                        x, y, px: x, py: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        color: '#fde68a',
+                        life: 0,
+                        maxLife: 1.15 + Math.random() * 0.32,
+                        size: 2.1 + Math.random() * 1.1,
+                        drag: 0.26,
+                        gravity: 78,
+                        strobe: false,
+                        pts: [{ x, y }]
+                    });
+                }
+                for (let i = 0; i < innerCount; i++) {
+                    const angle = (Math.PI * 2 * i) / innerCount + (Math.random() - 0.5) * 0.05;
+                    const speed = 104 + Math.random() * 20;
+                    sparks.push({
+                        x, y, px: x, py: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        color: innerColor,
+                        life: 0,
+                        maxLife: 1.05 + Math.random() * 0.3,
+                        size: 1.8 + Math.random() * 1.0,
+                        drag: 0.28,
+                        gravity: 72,
+                        strobe: false,
+                        pts: [{ x, y }]
+                    });
+                }
+            } else if (chosenStyle === 'strobe') {
+                const count = reducedMotion ? 22 : 66;
+                for (let i = 0; i < count; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = 60 + Math.random() * 175;
+                    const col = Math.random() > 0.35 ? baseColor : vividPalette[Math.floor(Math.random() * vividPalette.length)];
+                    sparks.push({
+                        x, y, px: x, py: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        color: col,
+                        life: 0,
+                        maxLife: 1.25 + Math.random() * 0.55,
+                        size: 1.7 + Math.random() * 1.3,
+                        drag: 0.22,
+                        gravity: 105,
+                        strobe: true,
+                        nextPopAt: 0.44 + Math.random() * 0.22,
+                        pts: [{ x, y }]
+                    });
+                }
+            } else {
+                // Chrysanthemum
+                const count = reducedMotion ? 26 : 88;
+                for (let i = 0; i < count; i++) {
+                    const isCore = i < count * 0.28;
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = isCore ? (42 + Math.random() * 68) : (125 + Math.random() * 95);
+                    const col = isCore
+                        ? '#fff7d6'
+                        : (Math.random() > 0.25 ? baseColor : vividPalette[Math.floor(Math.random() * vividPalette.length)]);
+                    sparks.push({
+                        x, y, px: x, py: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        color: col,
+                        life: 0,
+                        maxLife: 1.15 + Math.random() * 0.5,
+                        size: 1.8 + Math.random() * 1.4,
+                        drag: 0.24,
+                        gravity: 115,
+                        strobe: false,
+                        pts: [{ x, y }]
+                    });
+                }
+            }
+        };
+
+        const launchRocket = (opts = {}) => {
+            const targetXNorm = typeof opts.xNorm === 'number' ? opts.xNorm : (0.12 + Math.random() * 0.76);
+            const targetYNorm = typeof opts.yNorm === 'number' ? opts.yNorm : (0.14 + Math.random() * 0.34);
+            const startX = width * Math.min(0.92, Math.max(0.08, targetXNorm + (Math.random() - 0.5) * 0.08));
+            const targetX = width * targetXNorm;
+            const targetY = height * targetYNorm;
+            const travelTime = 0.65 + Math.random() * 0.24;
+            const gravity = 150;
+            const vx = (targetX - startX) / travelTime;
+            const vy = ((targetY - (height + 12)) - 0.5 * gravity * travelTime * travelTime) / travelTime;
+
+            rockets.push({
+                x: startX,
+                y: height + 12,
+                vx,
+                vy,
+                gravity,
+                targetY,
+                color: opts.color || vividPalette[Math.floor(Math.random() * vividPalette.length)],
+                style: opts.style || null,
+                isFinale: Boolean(opts.isFinale),
+                trail: []
+            });
+        };
+
+        const spawnInteractiveBurst = (clientX, clientY) => {
+            if (reducedMotion) return;
+            const x = Math.max(24, Math.min(width - 24, clientX));
+            const y = Math.max(24, Math.min(height - 24, clientY));
+            const col = vividPalette[Math.floor(Math.random() * vividPalette.length)];
+            // Brief upward comet tracer leading right into the tap point
+            for (let i = 0; i < 8; i++) {
+                const t = i / 7;
+                sparks.push({
+                    x: x + (Math.random() - 0.5) * 4,
+                    y: y + 48 * (1 - t),
+                    px: x,
+                    py: y + 54 * (1 - t),
+                    vx: (Math.random() - 0.5) * 18,
+                    vy: -70 - Math.random() * 40,
+                    color: '#fff7d6',
+                    life: 0,
+                    maxLife: 0.24 + Math.random() * 0.14,
+                    size: 1.6,
+                    drag: 0.2,
+                    gravity: 90,
+                    strobe: false,
+                    pts: [{ x, y: y + 48 * (1 - t) }]
+                });
+            }
+            explode(x, y, col, null, false);
+            triggerMicroShake(1.8, 160);
+        };
+
+        let showConfetti = false;
+        let celebrationStartMs = 0;
+        let nextLaunchAt = 0;
+        let finaleFired = false;
+
+        const beginCelebrationPhase = () => {
+            nyActiveMode = 'celebration';
+            celebrationStartMs = performance.now();
+            nextLaunchAt = 1250;
+            finaleFired = false;
+            showConfetti = false;
+
+            if (hintEl) {
+                hintEl.textContent = 'Tap anywhere for fireworks · Press Esc to close';
+            }
+            if (stage) {
+                stage.innerHTML = `
+                    <div class="orion-ny2027-hero" id="orion-ny2027-hero">
+                        <div class="orion-ny2027-kicker">HAPPY NEW YEAR</div>
+                        <div class="orion-ny2027-year-row" aria-label="2027">
+                            <span class="orion-ny2027-year-char">202</span><span class="orion-ny2027-digit-slot" id="orion-ny2027-digit-slot"><span class="orion-ny2027-digit-6">6</span><span class="orion-ny2027-year-char orion-ny2027-digit-7">7</span></span>
+                        </div>
+                    </div>
+                `;
+            }
+
+            const heroEl = stage ? stage.querySelector('#orion-ny2027-hero') : null;
+            const digitSlot = stage ? stage.querySelector('#orion-ny2027-digit-slot') : null;
+
+            const getDigitCenter = () => {
+                if (digitSlot) {
+                    const rect = digitSlot.getBoundingClientRect();
+                    if (rect.width > 0 && rect.height > 0) {
+                        return { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+                    }
+                }
+                return { x: width * 0.58, y: height * 0.5 };
+            };
+
+            if (reducedMotion) {
+                if (heroEl) heroEl.classList.add('is-phase2');
+                spawnConfettiSet();
+                showConfetti = true;
+                explode(width * 0.28, height * 0.28, '#fde68a', 'chrysanthemum');
+                explode(width * 0.72, height * 0.25, '#67e8f9', 'double_ring');
+            } else {
+                // 0.55s: roll/shatter "6" -> "7" with golden spark burst at the digit
+                trackTimer(setTimeout(() => {
+                    if (!overlay.parentNode) return;
+                    if (heroEl) heroEl.classList.add('is-rolling');
+                    const pt = getDigitCenter();
+                    for (let i = 0; i < 36; i++) {
+                        const angle = Math.random() * Math.PI * 2;
+                        const speed = 65 + Math.random() * 190;
+                        sparks.push({
+                            x: pt.x, y: pt.y, px: pt.x, py: pt.y,
+                            vx: Math.cos(angle) * speed,
+                            vy: Math.sin(angle) * speed - 40,
+                            color: willowPalette[Math.floor(Math.random() * willowPalette.length)],
+                            life: 0,
+                            maxLife: 0.65 + Math.random() * 0.45,
+                            size: 1.8 + Math.random() * 1.5,
+                            drag: 0.22,
+                            gravity: 140,
+                            strobe: false,
+                            pts: [{ x: pt.x, y: pt.y }]
+                        });
+                    }
+                    addSkyFlash(pt.x, pt.y, '#fde68a', 0.28, 0.22);
+                }, 550));
+
+                // 0.88s: "7" impact -> double shockwave ring, flash, 4px shake, spark fountain & confetti
+                trackTimer(setTimeout(() => {
+                    if (!overlay.parentNode) return;
+                    spawnShockwaveRing('gold');
+                    spawnShockwaveRing('cyan');
+                    if (flashEl) {
+                        flashEl.classList.remove('is-active');
+                        void flashEl.offsetWidth;
+                        flashEl.classList.add('is-active');
+                    }
+                    triggerMicroShake(4, 380);
+                    spawnConfettiSet();
+                    showConfetti = true;
+
+                    const pt = getDigitCenter();
+                    explode(pt.x, pt.y, '#fde68a', 'chrysanthemum', true);
+                    launchRocket({ xNorm: 0.22, yNorm: 0.24, color: '#67e8f9', style: 'double_ring' });
+                    launchRocket({ xNorm: 0.78, yNorm: 0.22, color: '#fde68a', style: 'willow' });
+                    launchRocket({ xNorm: 0.5, yNorm: 0.18, color: '#fb7185', style: 'strobe' });
+                }, 880));
+
+                // 1.8s: Transition to Phase 2 hero lockup + specular sweep
+                trackTimer(setTimeout(() => {
+                    if (!overlay.parentNode) return;
+                    if (heroEl) heroEl.classList.add('is-phase2');
+                }, 1800));
+            }
+
+            if (nyAutoFadeTimer) clearTimeout(nyAutoFadeTimer);
+            nyAutoFadeTimer = setTimeout(dismissCelebration, 13000);
+        };
+
+        nyPointerHandler = (e) => {
+            if (e.target && e.target.closest && e.target.closest('#orion-ny2027-close-btn')) return;
+            if (nyActiveMode === 'celebration') {
+                spawnInteractiveBurst(e.clientX, e.clientY);
+            }
+        };
+        overlay.addEventListener('pointerdown', nyPointerHandler);
+
+        let lastMs = performance.now();
+        const frame = (now) => {
+            if (!document.getElementById('orion-ny2027-overlay') || document.hidden) {
+                nyRafId = null;
+                return;
+            }
+            const dt = Math.min(0.05, Math.max(0.001, (now - lastMs) / 1000));
+            lastMs = now;
+
+            // Decaying 4px micro screen-shake on overlay
+            if (!reducedMotion && shakeUntil > now) {
+                const remainRatio = Math.max(0, (shakeUntil - now) / 380);
+                const curAmp = shakeAmp * remainRatio;
+                const sx = (Math.random() * 2 - 1) * curAmp;
+                const sy = (Math.random() * 2 - 1) * curAmp;
+                overlay.style.transform = `translate3d(${sx.toFixed(2)}px, ${sy.toFixed(2)}px, 0)`;
+            } else if (overlay.style.transform) {
+                overlay.style.transform = '';
+                shakeAmp = 0;
+            }
+
+            if (nyActiveMode === 'celebration' && !reducedMotion) {
+                const elapsed = now - celebrationStartMs;
+
+                // Regular multi-type comet launches
+                if (elapsed >= nextLaunchAt && elapsed < 7750) {
+                    launchRocket();
+                    if (Math.random() > 0.48) launchRocket();
+                    nextLaunchAt = elapsed + 540 + Math.random() * 480;
+                }
+
+                // Grand Finale (~8s - 10s): synchronized 5-rocket barrage
+                if (!finaleFired && elapsed >= 8000) {
+                    finaleFired = true;
+                    const spots = [0.16, 0.33, 0.5, 0.67, 0.84];
+                    const finaleStyles = ['willow', 'double_ring', 'chrysanthemum', 'strobe', 'willow'];
+                    spots.forEach((xNorm, idx) => {
+                        trackTimer(setTimeout(() => {
+                            if (!overlay.parentNode || nyActiveMode !== 'celebration') return;
+                            launchRocket({
+                                xNorm,
+                                yNorm: 0.16 + (idx % 2) * 0.09,
+                                style: finaleStyles[idx],
+                                isFinale: true
+                            });
+                        }, idx * 75));
+                    });
+                    // One trailing final willow pair around 9.4s
+                    trackTimer(setTimeout(() => {
+                        if (!overlay.parentNode || nyActiveMode !== 'celebration') return;
+                        launchRocket({ xNorm: 0.36, yNorm: 0.2, style: 'willow', isFinale: true });
+                        launchRocket({ xNorm: 0.64, yNorm: 0.2, style: 'double_ring', isFinale: true });
+                    }, 1150));
+                }
+            }
+
+            if (ctx) {
+                const elapsed = nyActiveMode === 'celebration' ? (now - celebrationStartMs) : 0;
+                const fadeOutFactor = (nyActiveMode === 'celebration' && elapsed > 11200)
+                    ? Math.max(0, 1 - (elapsed - 11200) / 1700)
+                    : 1;
+
+                ctx.globalCompositeOperation = 'source-over';
+                ctx.clearRect(0, 0, width, height);
+
+                // Additive pass for sky illumination, bokeh stardust, rockets, and fireworks
+                ctx.globalCompositeOperation = 'lighter';
+
+                // 1. Dynamic sky illumination flashes
+                let totalSkyEnergy = 0;
+                for (let i = skyFlashes.length - 1; i >= 0; i--) {
+                    const f = skyFlashes[i];
+                    f.life += dt;
+                    if (f.life >= f.maxLife) {
+                        skyFlashes.splice(i, 1);
+                        continue;
+                    }
+                    const prog = f.life / f.maxLife;
+                    const a = f.maxAlpha * Math.pow(1 - prog, 1.8) * fadeOutFactor;
+                    totalSkyEnergy += a;
+                    const grad = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.radius);
+                    grad.addColorStop(0, f.color);
+                    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                    ctx.globalAlpha = a;
+                    ctx.fillStyle = grad;
+                    ctx.beginPath();
+                    ctx.arc(f.x, f.y, f.radius, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                overlay.style.setProperty('--ny-sky-boost', Math.min(1, totalSkyEnergy * 2.1).toFixed(3));
+
+                // 2. Rising champagne & cyan bokeh stardust
+                for (let i = 0; i < bokehOrbs.length; i++) {
+                    const b = bokehOrbs[i];
+                    if (!reducedMotion) {
+                        b.phase += dt * 1.4;
+                        b.x += (b.drift + Math.sin(b.phase) * 9) * dt;
+                        b.y += b.vy * dt;
+                        if (b.y < -b.r * 2) {
+                            b.y = height + b.r * 2;
+                            b.x = Math.random() * width;
+                        }
+                        if (b.x < -b.r * 2) b.x = width + b.r * 2;
+                        else if (b.x > width + b.r * 2) b.x = -b.r * 2;
+                    }
+                    const pulseAlpha = b.alpha * (0.75 + 0.25 * Math.sin(b.phase * 1.5)) * fadeOutFactor;
+                    const grad = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+                    grad.addColorStop(0, `rgba(${b.color}, ${pulseAlpha.toFixed(3)})`);
+                    grad.addColorStop(0.55, `rgba(${b.color}, ${(pulseAlpha * 0.35).toFixed(3)})`);
+                    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                    ctx.globalAlpha = 1;
+                    ctx.fillStyle = grad;
+                    ctx.beginPath();
+                    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                if (!reducedMotion) {
+                    // 3. Comet launch rockets with flickering ember tails
+                    for (let i = rockets.length - 1; i >= 0; i--) {
+                        const r = rockets[i];
+                        r.trail.push({ x: r.x, y: r.y });
+                        if (r.trail.length > 10) r.trail.shift();
+                        r.x += r.vx * dt;
+                        r.y += r.vy * dt;
+                        r.vy += r.gravity * dt;
+
+                        // Flickering ember shed
+                        if (Math.random() > 0.35) {
+                            sparks.push({
+                                x: r.x + (Math.random() - 0.5) * 3,
+                                y: r.y + (Math.random() - 0.5) * 3,
+                                px: r.x,
+                                py: r.y,
+                                vx: (Math.random() - 0.5) * 26,
+                                vy: 28 + Math.random() * 45,
+                                color: '#fde68a',
+                                life: 0,
+                                maxLife: 0.28 + Math.random() * 0.22,
+                                size: 1.2,
+                                drag: 0.3,
+                                gravity: 90,
+                                strobe: false,
+                                pts: [{ x: r.x, y: r.y }]
+                            });
+                        }
+
+                        for (let t = 0; t < r.trail.length; t++) {
+                            const pt = r.trail[t];
+                            const ratio = (t + 1) / r.trail.length;
+                            ctx.fillStyle = r.color;
+                            ctx.globalAlpha = ratio * 0.65;
+                            ctx.beginPath();
+                            ctx.arc(pt.x, pt.y, 1.2 + ratio * 1.4, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+
+                        ctx.fillStyle = '#ffffff';
+                        ctx.globalAlpha = 0.96;
+                        ctx.beginPath();
+                        ctx.arc(r.x, r.y, 2.5, 0, Math.PI * 2);
+                        ctx.fill();
+
+                        if (r.y <= r.targetY || r.vy >= -35) {
+                            explode(r.x, r.y, r.color, r.style, r.isFinale);
+                            rockets.splice(i, 1);
+                        }
+                    }
+
+                    // 4. Firework burst sparks
+                    for (let i = sparks.length - 1; i >= 0; i--) {
+                        const s = sparks[i];
+                        s.life += dt;
+                        if (s.life >= s.maxLife) {
+                            sparks.splice(i, 1);
+                            continue;
+                        }
+                        s.px = s.x;
+                        s.py = s.y;
+                        const damp = Math.pow(s.drag, dt);
+                        s.vx *= damp;
+                        s.vy = s.vy * damp + s.gravity * dt;
+                        s.x += s.vx * dt;
+                        s.y += s.vy * dt;
+
+                        s.pts.push({ x: s.x, y: s.y });
+                        const maxPts = s.drag <= 0.16 ? 7 : 4;
+                        if (s.pts.length > maxPts) s.pts.shift();
+
+                        const prog = s.life / s.maxLife;
+                        const alpha = Math.max(0, (1 - prog) * (s.drag <= 0.16 ? (0.78 + 0.22 * Math.sin(s.life * 28)) : 1));
+
+                        if (s.strobe && prog > s.nextPopAt) {
+                            s.nextPopAt = prog + 0.08 + Math.random() * 0.1;
+                            strobePops.push({
+                                x: s.x + (Math.random() - 0.5) * 6,
+                                y: s.y + (Math.random() - 0.5) * 6,
+                                color: Math.random() > 0.4 ? '#ffffff' : s.color,
+                                life: 0,
+                                maxLife: 0.14 + Math.random() * 0.1,
+                                r: 2.2 + Math.random() * 2.4
+                            });
+                        }
+
+                        ctx.strokeStyle = s.color;
+                        ctx.lineWidth = s.size * (0.55 + 0.45 * (1 - prog));
+                        ctx.lineCap = 'round';
+                        ctx.lineJoin = 'round';
+                        ctx.globalAlpha = alpha;
+                        ctx.beginPath();
+                        ctx.moveTo(s.pts[0].x, s.pts[0].y);
+                        for (let p = 1; p < s.pts.length; p++) {
+                            ctx.lineTo(s.pts[p].x, s.pts[p].y);
+                        }
+                        ctx.stroke();
+
+                        // Bright ember tip
+                        ctx.fillStyle = '#ffffff';
+                        ctx.globalAlpha = alpha * 0.65;
+                        ctx.beginPath();
+                        ctx.arc(s.x, s.y, s.size * 0.55, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+
+                    // 5. Crackling strobe micro-sparkle pops
+                    for (let i = strobePops.length - 1; i >= 0; i--) {
+                        const p = strobePops[i];
+                        p.life += dt;
+                        if (p.life >= p.maxLife) {
+                            strobePops.splice(i, 1);
+                            continue;
+                        }
+                        const a = 1 - p.life / p.maxLife;
+                        ctx.fillStyle = p.color;
+                        ctx.globalAlpha = a * 0.95;
+                        ctx.beginPath();
+                        ctx.arc(p.x, p.y, p.r * a, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                } else if (nyActiveMode === 'celebration') {
+                    // Static sparks snapshot for reduced motion
+                    for (let i = 0; i < sparks.length; i++) {
+                        const s = sparks[i];
+                        ctx.fillStyle = s.color;
+                        ctx.globalAlpha = 0.78;
+                        ctx.beginPath();
+                        ctx.arc(s.x + s.vx * 0.28, s.y + s.vy * 0.28, s.size, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+
+                // 6. 3D Metallic Foil Confetti (source-over so foil tones stay crisp & rich)
+                if (showConfetti) {
+                    ctx.globalCompositeOperation = 'source-over';
+                    const confettiFade = (nyActiveMode === 'celebration' && elapsed > 10800)
+                        ? Math.max(0, 1 - (elapsed - 10800) / 1800)
+                        : 1;
+                    for (let i = 0; i < confetti.length; i++) {
+                        const c = confetti[i];
+                        if (!reducedMotion) {
+                            c.phase += c.spin * dt;
+                            c.tiltPhase += c.spin * 0.45 * dt;
+                            c.x += (c.vx + Math.sin(c.phase) * 30) * dt;
+                            c.y += c.vy * dt;
+                            if (c.y > height + 18 && elapsed < 10200) {
+                                c.y = -14;
+                                c.x = Math.random() * width;
+                            }
+                            if (c.x < -18) c.x = width + 14;
+                            else if (c.x > width + 18) c.x = -14;
+                        }
+                        const tumbleScale = reducedMotion ? 1 : Math.cos(c.phase);
+                        const glint = Math.abs(tumbleScale) > 0.88;
+                        ctx.save();
+                        ctx.translate(c.x, c.y);
+                        ctx.rotate(reducedMotion ? 0.3 : Math.sin(c.tiltPhase) * 0.85);
+                        ctx.scale(Math.max(0.16, Math.abs(tumbleScale)), 1);
+                        ctx.fillStyle = glint ? '#ffffff' : c.color;
+                        ctx.globalAlpha = c.alpha * confettiFade * (glint ? 0.92 : 0.86);
+                        ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+                        ctx.restore();
+                    }
+                }
+                ctx.globalAlpha = 1;
+            }
+
+            nyVisibilityHandler = () => {
+            if (document.hidden) {
+                if (nyRafId !== null) {
+                    cancelAnimationFrame(nyRafId);
+                    nyRafId = null;
+                }
+            } else if (document.getElementById('orion-ny2027-overlay') && nyRafId === null) {
+                lastMs = performance.now();
+                nyRafId = requestAnimationFrame(frame);
+            }
+        };
+        document.addEventListener('visibilitychange', nyVisibilityHandler);
+        if (!document.hidden) {
+            nyRafId = requestAnimationFrame(frame);
+        }
+        };
+        nyVisibilityHandler = () => {
+            if (document.hidden) {
+                if (nyRafId !== null) {
+                    cancelAnimationFrame(nyRafId);
+                    nyRafId = null;
+                }
+            } else if (document.getElementById('orion-ny2027-overlay') && nyRafId === null) {
+                lastMs = performance.now();
+                nyRafId = requestAnimationFrame(frame);
+            }
+        };
+        document.addEventListener('visibilitychange', nyVisibilityHandler);
+        if (!document.hidden) {
+            nyRafId = requestAnimationFrame(frame);
+        }
+
+        return {
+            overlay,
+            stage,
+            hintEl,
+            reducedMotion,
+            addSkyFlash,
+            spawnShockwaveRing,
+            beginCelebrationPhase,
+            dismissCelebration
+        };
+    }
+
+    window.triggerNewYear2027Celebration = function({ isBetaTest = false } = {}) {
+        const shell = createNyOverlayShell();
+        if (!shell) return;
+        shell.beginCelebrationPhase({ isBetaTest });
+    };
+
+    function startFullScreenMidnightSimulation() {
+        const shell = createNyOverlayShell();
+        if (!shell) return;
+        nyActiveMode = 'countdown';
+
+        let secLeft = 5;
+        if (shell.hintEl) {
+            shell.hintEl.textContent = 'Simulated midnight rollover · Press Esc or × to cancel';
+        }
+        if (shell.stage) {
+            shell.stage.innerHTML = `
+                <div class="orion-ny2027-countdown-wrap">
+                    <div class="orion-ny2027-countdown-label" id="orion-ny2027-countdown-clock">DEC 31 · 23:59:55</div>
+                    <div class="orion-ny2027-countdown-num is-pulsing" id="orion-ny2027-countdown-num">5</div>
+                </div>
+            `;
+        }
+
+        const pulseSecond = (numVal) => {
+            const numEl = document.getElementById('orion-ny2027-countdown-num');
+            const clockEl = document.getElementById('orion-ny2027-countdown-clock');
+            const secStr = String(60 - numVal).padStart(2, '0');
+            if (clockEl) {
+                clockEl.textContent = `DEC 31 · 23:59:${secStr}`;
+            }
+            if (numEl) {
+                numEl.textContent = String(numVal);
+                numEl.classList.remove('is-pulsing');
+                void numEl.offsetWidth;
+                numEl.classList.add('is-pulsing');
+            }
+            shell.spawnShockwaveRing('pulse');
+            shell.addSkyFlash(
+                (window.innerWidth || 1024) * 0.5,
+                (window.innerHeight || 768) * 0.5,
+                '#fde68a',
+                0.22,
+                0.24
+            );
+        };
+
+        // Initial shockwave pulse on "5"
+        shell.spawnShockwaveRing('pulse');
+        shell.addSkyFlash(
+            (window.innerWidth || 1024) * 0.5,
+            (window.innerHeight || 768) * 0.5,
+            '#fde68a',
+            0.22,
+            0.24
+        );
+
+        nySimInterval = setInterval(() => {
+            if (!document.getElementById('orion-ny2027-overlay')) {
+                clearInterval(nySimInterval);
+                nySimInterval = null;
+                return;
+            }
+            secLeft -= 1;
+            if (secLeft >= 1) {
+                pulseSecond(secLeft);
+            } else {
+                clearInterval(nySimInterval);
+                nySimInterval = null;
+                // Seamless explosion into 2026 -> 2027 shockwave & fireworks show (isBetaTest: true)
+                shell.beginCelebrationPhase({ isBetaTest: true });
+            }
+        }, 1000);
+    }
+
+    window.stopNewYear2027Watcher = function() {
+        if (nyBootTimer) {
+            clearTimeout(nyBootTimer);
+            nyBootTimer = null;
+        }
+        if (nyMidnightTimeout) {
+            clearTimeout(nyMidnightTimeout);
+            nyMidnightTimeout = null;
+        }
+        if (nyMidnightInterval) {
+            clearInterval(nyMidnightInterval);
+            nyMidnightInterval = null;
+        }
+        stopSimulatedRollover();
+    };
+
+    window.initNewYear2027Watcher = function() {
+        window.stopNewYear2027Watcher();
+        let alreadySeen = false;
+        try {
+            alreadySeen = Boolean(localStorage.getItem(NY2027_SEEN_KEY));
+        } catch (_) {}
+        if (alreadySeen) return;
+
+        const now = new Date();
+        const currentYear = now.getFullYear();
+
+        if (currentYear === 2027) {
+            nyBootTimer = setTimeout(() => {
+                if (!auth.currentUser) return;
+                try {
+                    if (localStorage.getItem(NY2027_SEEN_KEY)) return;
+                    localStorage.setItem(NY2027_SEEN_KEY, 'true');
+                } catch (_) {}
+                window.triggerNewYear2027Celebration({ isBetaTest: false });
+            }, 800);
+            return;
+        }
+
+        if (currentYear < 2027) {
+            const target2027Ms = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
+            const fireAtMidnight = () => {
+                window.stopNewYear2027Watcher();
+                if (!auth.currentUser) return;
+                try {
+                    if (localStorage.getItem(NY2027_SEEN_KEY)) return;
+                    localStorage.setItem(NY2027_SEEN_KEY, 'true');
+                } catch (_) {}
+                window.triggerNewYear2027Celebration({ isBetaTest: false });
+            };
+
+            const scheduleCheck = () => {
+                const diff = target2027Ms - Date.now();
+                if (diff <= 0) {
+                    fireAtMidnight();
+                    return;
+                }
+                if (diff <= 60000) {
+                    if (!nyMidnightInterval) {
+                        nyMidnightInterval = setInterval(() => {
+                            if (Date.now() >= target2027Ms) {
+                                fireAtMidnight();
+                            }
+                        }, 250);
+                    }
+                    return;
+                }
+                // Clamp setTimeout to 24 days (~2^31-1 ms safe range) and re-arm closer to midnight
+                const waitMs = Math.min(diff - 30000, 2000000000);
+                nyMidnightTimeout = setTimeout(scheduleCheck, Math.max(1000, waitMs));
+            };
+            scheduleCheck();
+        }
+    };
+
+    const previewBtn = document.getElementById('admin-preview-ny2027-btn');
+    if (previewBtn) {
+        previewBtn.onclick = () => {
+            if (!window.isGlobalAdmin()) return;
+            closeAnimatedModal(document.getElementById('admin-panel-modal'));
+            window.triggerNewYear2027Celebration({ isBetaTest: true });
+        };
+    }
+
+    const simBtn = document.getElementById('admin-sim-ny2027-btn');
+    if (simBtn) {
+        simBtn.onclick = () => {
+            if (!window.isGlobalAdmin()) return;
+            closeAnimatedModal(document.getElementById('admin-panel-modal'));
+            startFullScreenMidnightSimulation();
+        };
+    }
+})();

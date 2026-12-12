@@ -1,0 +1,945 @@
+/* OrionWeb/js/moderation.js — Admin/Mod Permissions, Role Modals, Mute Guards & Bug Reports */
+
+import { orionState, Orion, auth, allChatsStore, escapeHTML, BUG_REPORT_COOLDOWN_MS, fetchWorkerWithAuth, CLOUDFLARE_FCM_WORKER_URL, CURRENT_APP_VERSION, showNotification, BUG_REPORTS_CHANNEL_ID, db, getChatMessagesBasePath, getDisplayName, closeAnimatedModal, ref, get, set, serverTimestamp, update, query, limitToLast, push, orderByChild, equalTo } from './config.js';
+
+// Late-bound cross-module callbacks registered on Orion.fn
+const syncGroupMemberCount = (...args) => Orion.fn.syncGroupMemberCount?.(...args);
+
+window.isGlobalAdmin = function(userData = window.currentUserData) {
+    if (!userData) return false;
+    return userData.role === 'admin' || userData.isAdmin === true || String(userData.isAdmin).toLowerCase() === 'true';
+};
+
+window.isGroupAdmin = function(groupData, targetUid, extraContext = null) {
+    if (!targetUid) return false;
+    const uid = String(targetUid);
+    const hasAdminRole = (r) => {
+        const val = typeof r === 'string' ? r.trim().toLowerCase() : '';
+        return val === 'admin' || val === 'owner';
+    };
+
+    if (groupData && typeof groupData === 'object') {
+        if (groupData.creatorId === uid || groupData.owner === uid || groupData.createdBy === uid) {
+            return true;
+        }
+        if (groupData.admins && typeof groupData.admins === 'object' && Boolean(groupData.admins[uid])) {
+            return true;
+        }
+        if (groupData.roles && typeof groupData.roles === 'object' && hasAdminRole(groupData.roles[uid])) {
+            return true;
+        }
+        const gm = groupData.members && typeof groupData.members === 'object' ? groupData.members[uid] : null;
+        if (gm && typeof gm === 'object' && (hasAdminRole(gm.role) || gm.isAdmin === true || String(gm.isAdmin).toLowerCase() === 'true')) {
+            return true;
+        }
+    }
+
+    if (extraContext && typeof extraContext === 'object') {
+        if (extraContext.creatorId === uid || extraContext.owner === uid || extraContext.createdBy === uid) {
+            return true;
+        }
+        if (extraContext.chatData && (extraContext.chatData.creatorId === uid || extraContext.chatData.owner === uid || extraContext.chatData.createdBy === uid)) {
+            return true;
+        }
+        if (hasAdminRole(extraContext.memberRole)) {
+            return true;
+        }
+        const mEntry = extraContext.memberData && typeof extraContext.memberData === 'object' ? extraContext.memberData[uid] : null;
+        if (mEntry && typeof mEntry === 'object' && (hasAdminRole(mEntry.role) || mEntry.isAdmin === true || String(mEntry.isAdmin).toLowerCase() === 'true')) {
+            return true;
+        }
+    }
+    return false;
+};
+
+window.canAccessBetaRedesign = function() {
+    return true;
+};
+
+window.isGlobalModOrAdmin = function(userData = window.currentUserData) {
+    if (!userData) return false;
+    if (window.isGlobalAdmin(userData)) return true;
+    return userData.role === 'mod' ||
+        userData.role === 'moderator' ||
+        userData.isMod === true ||
+        String(userData.isMod).toLowerCase() === 'true';
+};
+
+window.isSystemMuteEntry = function(muteEntry) {
+    if (!muteEntry || typeof muteEntry !== 'object') return false;
+    return muteEntry.isSystem === true ||
+        muteEntry.isSystemMute === true ||
+        muteEntry.type === 'system' ||
+        muteEntry.mutedBy === 'system';
+};
+
+window.isActiveMuteEntry = function(muteEntry, now = Date.now()) {
+    if (!muteEntry) return false;
+    if (muteEntry === true) return true;
+    return typeof muteEntry === 'object' && Number(muteEntry.mutedUntil) > now;
+};
+
+window.canModerateChat = function(chatId = orionState.currentChatId, chatData = orionState.currentChatData) {
+    const myUid = auth.currentUser?.uid;
+    if (!myUid) return false;
+    if (window.isGlobalModOrAdmin()) return true;
+    const data = chatData || (chatId ? allChatsStore.get(chatId) : null);
+    if (!data) return false;
+    if (myUid === (data.creatorId || orionState.currentChatCreatorId)) return true;
+    const myRole = orionState.currentChatMemberData?.[myUid]?.role ||
+        window.currentActiveGroupData?.roles?.[myUid] ||
+        window.currentActiveGroupData?.members?.[myUid]?.role ||
+        data?.members?.[myUid]?.role ||
+        'member';
+    return myRole === 'admin' || myRole === 'mod' || myRole === 'moderator';
+};
+
+window.canDeleteMessage = function(msgData, chatId = orionState.currentChatId) {
+    const myUid = auth.currentUser?.uid;
+    if (!myUid || !msgData) return false;
+    const senderUid = msgData.sender_id || msgData.sender || msgData.senderId || '';
+    if (senderUid === myUid) return true;
+    if (!window.canModerateChat(chatId)) return false;
+    if (!window.isGlobalAdmin() && window.globalAdminUids?.has?.(senderUid)) return false;
+    return true;
+};
+
+export function formatRoleBadgeHtml(roleInfo, iconSize = 11) {
+    if (!roleInfo || !roleInfo.badge) return '';
+    const iconHtml = roleInfo.icon ? `<span class="orion-ui-icon">${window.getOrionSvg(roleInfo.icon, iconSize)}</span>` : '';
+    return `${iconHtml}<span>${escapeHTML(roleInfo.badge)}</span>`;
+}
+
+const GROUP_ROLES = [
+    { id: 'admin', label: 'Admin', badge: 'Admin', icon: 'shield', desc: 'Full group management permissions', canManage: true, color: '#ff4d6d' },
+    { id: 'mod', label: 'Moderator', badge: 'Mod', icon: 'shield', desc: 'Group moderation permissions', canManage: false, color: '#38ef7d' },
+    { id: 'vip', label: 'VIP', badge: 'VIP', icon: 'crown', desc: 'Distinguished group member', canManage: false, color: '#ffd700' },
+    { id: 'supporter', label: 'Supporter', badge: 'Supporter', icon: 'star', desc: 'Dedicated group supporter', canManage: false, color: '#ffb300' },
+    { id: 'diamond', label: 'Diamond', badge: 'Diamond', icon: 'gem', desc: 'Prestigious member status', canManage: false, color: '#00d2ff' },
+    { id: 'pioneer', label: 'Pioneer', badge: 'Pioneer', icon: 'rocket', desc: 'Early member / pioneer', canManage: false, color: '#9d4edd' },
+    { id: 'luminary', label: 'Luminary', badge: 'Luminary', icon: 'sparkles', desc: 'Honored group member', canManage: false, color: '#ff70a6' },
+    { id: 'overcharged', label: 'Overcharged', badge: 'Overcharged', icon: 'zap', desc: 'High-energy elite member', canManage: false, color: '#f72585' },
+    { id: 'member', label: 'Member', badge: '', icon: '', desc: 'Standard group member', canManage: false, color: '#888888' }
+];
+
+export function getGroupRoleInfo(roleId) {
+    if (!roleId) return GROUP_ROLES.find(r => r.id === 'member');
+    return GROUP_ROLES.find(r => r.id === roleId) || { id: roleId, label: roleId, badge: '', color: '#888888' };
+}
+
+function getBadgeInfo(badgeId) {
+    return getGroupRoleInfo(badgeId);
+}
+
+function updateCurrentUserBadgeUI() {
+    // Badges are group roles only; keep global profile badges hidden
+    const myProfileBadge = document.getElementById('my-profile-badge');
+    if (myProfileBadge) {
+        myProfileBadge.style.display = 'none';
+        myProfileBadge.innerHTML = '';
+    }
+    const profileModalBadge = document.getElementById('profile-modal-badge');
+    if (profileModalBadge) {
+        profileModalBadge.style.display = 'none';
+        profileModalBadge.innerHTML = '';
+    }
+}
+
+export function applyCustomBadge(badgeId) {
+    updateCurrentUserBadgeUI();
+}
+
+function getSenderBadge(msg) {
+    const isDM = !orionState.currentChatId || !(orionState.currentChatData?.isGroup || orionState.currentChatData?.isChannel);
+    if (isDM) return null; // Never show badges in DMs
+    const roleId = orionState.currentChatMemberData?.[msg.sender_id]?.role || msg.sender_role || msg.sender_badge;
+    return getGroupRoleInfo(roleId);
+}
+
+export function updateMessageBadgesForUser(uid, roleId) {
+    const isDM = !orionState.currentChatId || !(orionState.currentChatData?.isGroup || orionState.currentChatData?.isChannel);
+    const roleInfo = (!isDM && roleId) ? getGroupRoleInfo(roleId) : null;
+    document.querySelectorAll(`.msg-wrapper[data-sender-id="${uid}"]`).forEach(wrap => {
+        const author = wrap.querySelector('.msg-author');
+        if (author) {
+            let existingBadge = author.querySelector('.custom-user-badge');
+            if (roleInfo && roleInfo.badge) {
+                if (!existingBadge) {
+                    existingBadge = document.createElement('span');
+                    existingBadge.className = 'custom-user-badge';
+                    author.appendChild(existingBadge);
+                }
+                existingBadge.innerHTML = formatRoleBadgeHtml(roleInfo, 11);
+                if (roleInfo.color) {
+                    existingBadge.style.borderColor = roleInfo.color + '55';
+                    existingBadge.style.color = roleInfo.color;
+                }
+                existingBadge.style.display = 'inline-flex';
+            } else if (existingBadge) {
+                existingBadge.remove();
+            }
+        }
+    });
+}
+
+export const BUG_REPORT_MAX_CHARS = 1500;
+
+const lastBugReportSentAtByUid = new Map();
+
+function getBugReportPlatformLabel() {
+    if (window.Capacitor?.isNativePlatform?.()) {
+        return window.Capacitor.getPlatform?.() || 'mobile';
+    }
+    return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ? 'mobile-web' : 'web';
+}
+
+export function getRemainingBugReportCooldownSeconds(uid) {
+    if (!uid) return 0;
+    let lastAt = lastBugReportSentAtByUid.get(uid) || 0;
+    try {
+        const stored = Number(localStorage.getItem(`orion_last_bug_report_${uid}`) || 0);
+        if (Number.isFinite(stored) && stored > lastAt) lastAt = stored;
+    } catch (_) {}
+    const elapsed = Date.now() - lastAt;
+    if (elapsed >= BUG_REPORT_COOLDOWN_MS) return 0;
+    return Math.ceil((BUG_REPORT_COOLDOWN_MS - elapsed) / 1000);
+}
+
+export function markBugReportSentNow(uid) {
+    if (!uid) return;
+    const now = Date.now();
+    lastBugReportSentAtByUid.set(uid, now);
+    try {
+        localStorage.setItem(`orion_last_bug_report_${uid}`, String(now));
+    } catch (_) {}
+}
+
+export async function dispatchBugReportToAppsScript({ username, message }) {
+    const cleanMessage = String(message || '').trim().slice(0, BUG_REPORT_MAX_CHARS);
+    if (!cleanMessage) return;
+    try {
+        const res = await fetchWorkerWithAuth(`${CLOUDFLARE_FCM_WORKER_URL}/api/bug-report`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                username: username || 'User',
+                appVersion: CURRENT_APP_VERSION,
+                platform: getBugReportPlatformLabel(),
+                message: cleanMessage
+            })
+        });
+        if (res.status === 429) {
+            let retryAfter = Number(res.headers.get('Retry-After') || 60);
+            let msgText = '';
+            try {
+                const errJson = await res.json();
+                if (errJson?.retryAfter) retryAfter = Number(errJson.retryAfter) || retryAfter;
+                if (errJson?.error) msgText = errJson.error;
+            } catch (_) {}
+            showNotification(msgText || `Please wait ${retryAfter}s before sending another bug report.`, 'error');
+            return;
+        }
+        if (!res.ok) {
+            let errText = '';
+            try {
+                const errJson = await res.json();
+                errText = errJson?.error || '';
+            } catch (_) {}
+            console.warn('[BugReports] Worker bug report log failed:', res.status, errText);
+        }
+    } catch (err) {
+        console.warn('[BugReports] Background Worker bug report log failed:', err);
+    }
+}
+
+export async function ensureBugReportsChannel(myUid) {
+    if (!myUid) return;
+    const channelId = BUG_REPORTS_CHANNEL_ID;
+    const subtitle = "Private bug reports — only you and The Admin can see your messages here.";
+    const genericPreview = "🔒 Private bug reports — only you and The Admin can see your messages here.";
+    try {
+        const chatRef = ref(db, `chats/${channelId}`);
+        const chatSnap = await get(chatRef);
+        if (!chatSnap.exists()) {
+            await set(chatRef, {
+                id: channelId,
+                name: "Bug Reports",
+                title: "Bug Reports",
+                type: "channel",
+                isGroup: true,
+                isChannel: true,
+                isSystem: true,
+                readOnly: false,
+                creatorId: "system",
+                description: subtitle,
+                last_message: genericPreview,
+                timestamp: serverTimestamp()
+            }).catch(() => {});
+        } else {
+            const existing = chatSnap.val() || {};
+            if (existing.description !== subtitle || existing.title !== "Bug Reports" || existing.last_message !== genericPreview) {
+                await update(chatRef, {
+                    title: "Bug Reports",
+                    name: "Bug Reports",
+                    description: subtitle,
+                    last_message: genericPreview,
+                    readOnly: false
+                }).catch(() => {});
+            }
+        }
+        await set(ref(db, `user_chats/${myUid}/${channelId}`), true).catch(() => {});
+
+        const userBugBasePath = getChatMessagesBasePath(channelId, myUid);
+        const msgQuery = query(ref(db, userBugBasePath), limitToLast(1));
+        const msgSnap = await get(msgQuery);
+        if (!msgSnap.exists() || msgSnap.size === 0) {
+            const welcomeKey = push(ref(db, userBugBasePath)).key;
+            await set(ref(db, `${userBugBasePath}/${welcomeKey}`), {
+                sender_id: "system",
+                sender_name: "Orion System",
+                text: `🐞 Welcome to #bug-reports! ${subtitle}`,
+                timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now(),
+                createdAt: Date.now()
+            }).catch(() => {});
+        }
+    } catch (err) {
+        console.warn("[Bug Reports] Error subscribing to channel:", err);
+    }
+}
+
+window.ensureBugReportsChannel = ensureBugReportsChannel;
+
+export async function applyMute(chatId, targetUid, durationMinutes, reason, currentMemberData) {
+    // Check if target user is a global admin or group admin
+    const [userSnap, chatSnap] = await Promise.all([
+        get(ref(db, `users/${targetUid}`)),
+        chatId ? get(ref(db, `chats/${chatId}`)).catch(() => null) : Promise.resolve(null)
+    ]);
+    const userData = userSnap.val() || {};
+    if (userData.role === 'admin' || userData.isAdmin === true || String(userData.isAdmin).toLowerCase() === "true") {
+        console.log(`[applyMute] User ${targetUid} is a global admin and immune to muting.`);
+        return false;
+    }
+
+    const chatData = chatSnap?.val() || (chatId === orionState.currentChatId ? orionState.currentChatData : null);
+    const groupId = chatData?.groupId || chatId;
+    let groupData = (groupId && groupId === (orionState.currentChatData?.groupId || orionState.currentChatId)) ? window.currentActiveGroupData : null;
+    if (groupId && !groupData) {
+        try {
+            const gSnap = await get(ref(db, `groups/${groupId}`));
+            groupData = gSnap.val() || null;
+        } catch (_) {}
+    }
+    if (window.isGroupAdmin(groupData, targetUid, { chatData, memberData: currentMemberData || orionState.currentChatMemberData })) {
+        console.log(`[applyMute] User ${targetUid} is a group admin and immune to muting.`);
+        if (typeof showNotification === 'function') {
+            showNotification("Group admins cannot be muted.", "error");
+        }
+        return false;
+    }
+
+    const mutedUntil = Date.now() + (durationMinutes * 60 * 1000);
+    
+    const updates = {};
+    updates[`/members/${chatId}/${targetUid}`] = {
+        role: currentMemberData?.[targetUid]?.role || 'member', // Preserve existing role
+        mutedUntil,
+        muteReason: reason,
+        mutedBy: 'system',
+        isSystem: true,
+        isSystemMute: true,
+        type: 'system'
+    };
+
+    const userName = getDisplayName(userData);
+
+    // Post System Message
+    const readableTime = durationMinutes >= 1440 ? Math.floor(durationMinutes/1440) + "d" : durationMinutes >= 60 ? Math.floor(durationMinutes/60) + "h" : durationMinutes + "m";
+    const sysMsgKey = push(ref(db, `messages/${chatId}`)).key;
+    const sysText = `${userName} has been muted for ${readableTime}. Reason: ${reason}`;
+    
+    updates[`/messages/${chatId}/${sysMsgKey}`] = {
+        sender_id: "system",
+        sender_name: "System",
+        text: sysText,
+        createdAt: serverTimestamp(),
+        timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now()
+    };
+    updates[`/chats/${chatId}/last_message`] = sysText;
+    updates[`/chats/${chatId}/timestamp`] = serverTimestamp();
+
+    try {
+        await update(ref(db), updates);
+        // The checkMuteStatus will automatically update the input field for the muted user
+        return true; // Indicate success
+    } catch (error) {
+        console.error("Error applying mute:", error);
+        showNotification("Failed to apply mute.", "error");
+        return false; // Indicate failure
+    }
+}
+
+export function openGroupRoleModal(targetUid, chatId, currentRole = 'member', targetName = 'Member') {
+    const modal = document.getElementById('group-role-modal');
+    const nameLabel = document.getElementById('group-role-target-name');
+    const list = document.getElementById('group-role-options-list');
+    if (!modal || !list) return;
+
+    if (nameLabel) nameLabel.innerText = targetName;
+    list.innerHTML = '';
+
+    const myUid = auth.currentUser ? auth.currentUser.uid : null;
+    const amICreator = myUid && myUid === orionState.currentChatCreatorId;
+
+    GROUP_ROLES.forEach(role => {
+        // Only group creator can grant or assign the 'admin' role
+        if (role.id === 'admin' && !amICreator) return;
+
+        const card = document.createElement('div');
+        const isActive = (currentRole || 'member') === role.id;
+        card.className = `group-role-option-card ${isActive ? 'active' : ''}`;
+        card.style.display = 'flex';
+        card.style.alignItems = 'center';
+        card.style.justifyContent = 'space-between';
+        card.style.padding = '10px 14px';
+        card.style.borderRadius = '10px';
+        card.style.border = isActive ? '1px solid var(--accent)' : '1px solid var(--glass-border)';
+        card.style.background = isActive ? 'rgba(0, 210, 255, 0.12)' : 'rgba(255, 255, 255, 0.04)';
+        card.style.cursor = 'pointer';
+        card.style.transition = 'all 0.2s ease';
+
+        const badgeHtml = role.badge 
+            ? `<span class="custom-user-badge" style="border-color: ${role.color}55; color: ${role.color}; font-size: 12px; padding: 2px 8px;">${formatRoleBadgeHtml(role, 12)}</span>` 
+            : `<span style="opacity: 0.5; font-size: 12px;">(No badge)</span>`;
+
+        card.innerHTML = `
+            <div style="display: flex; flex-direction: column; gap: 2px;">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <strong style="color: ${role.color || 'var(--text)'}; font-size: 14px;">${role.label}</strong>
+                    ${badgeHtml}
+                </div>
+                <small style="opacity: 0.7; font-size: 11px;">${role.desc}</small>
+            </div>
+            <span class="orion-ui-icon" style="color: var(--accent);">${isActive ? window.getOrionSvg('check', 16) : ''}</span>
+        `;
+
+        card.onclick = async () => {
+            try {
+                const gid = orionState.currentChatData?.groupId || null;
+                const updates = {
+                    [`members/${chatId}/${targetUid}/role`]: role.id
+                };
+                if (gid) {
+                    updates[`groups/${gid}/roles/${targetUid}`] = role.id;
+                    if (role.id === 'admin') {
+                        updates[`groups/${gid}/mutedUsers/${targetUid}`] = null;
+                        updates[`members/${chatId}/${targetUid}/mutedUntil`] = null;
+                        updates[`members/${chatId}/${targetUid}/muteReason`] = null;
+                    }
+                    try {
+                        const groupChatsSnap = await get(query(ref(db, 'chats'), orderByChild('groupId'), equalTo(gid)));
+                        groupChatsSnap.forEach(cSnap => {
+                            if (cSnap.key) {
+                                updates[`members/${cSnap.key}/${targetUid}/role`] = role.id;
+                                if (role.id === 'admin') {
+                                    updates[`members/${cSnap.key}/${targetUid}/mutedUntil`] = null;
+                                    updates[`members/${cSnap.key}/${targetUid}/muteReason`] = null;
+                                }
+                            }
+                        });
+                    } catch (_) {}
+                }
+                await update(ref(db), updates);
+                updateMessageBadgesForUser(targetUid, role.id);
+                showNotification(`Role updated to ${role.label} for ${targetName}`, 'success');
+                closeAnimatedModal(modal);
+            } catch (err) {
+                console.error("Failed to update role:", err);
+                showNotification("Failed to update role: " + err.message, "error");
+            }
+        };
+
+        list.appendChild(card);
+    });
+
+    twemoji.parse(list);
+    modal.style.display = 'flex';
+}
+
+const closeRoleModalBtn = document.getElementById('close-group-role-modal-btn');
+
+if (closeRoleModalBtn) {
+    closeRoleModalBtn.onclick = () => {
+        const modal = document.getElementById('group-role-modal');
+        if (modal) closeAnimatedModal(modal);
+    };
+}
+
+export function updateGroupMuteUI(groupData, chatData = orionState.currentChatData) {
+    if (!auth.currentUser) return;
+    const isGroup = chatData?.isGroup === true || chatData?.type === 'group' || !!chatData?.groupId;
+
+    const inputWrapper = document.getElementById('message-input-wrapper') || document.querySelector('.input-wrapper');
+    const legacyBanner = document.getElementById('group-muted-banner');
+    if (legacyBanner) legacyBanner.style.display = 'none';
+
+    const myUid = auth.currentUser.uid;
+    const amIProtectedAdmin = window.isGlobalAdmin() || window.isGroupAdmin(groupData, myUid, { chatData, memberData: orionState.currentChatMemberData });
+    let muteData = !amIProtectedAdmin && isGroup && groupData && groupData.mutedUsers && groupData.mutedUsers[myUid];
+    if (muteData === true) {
+        muteData = { mutedUntil: 4102444800000, reason: "Muted by a moderator" };
+    }
+    const sysMuteData = !window.isGlobalAdmin() && window.isActiveMuteEntry(window.currentSystemMuteData)
+        ? window.currentSystemMuteData
+        : null;
+    const effectiveMuteData = sysMuteData || (window.isActiveMuteEntry(muteData) ? muteData : null);
+
+    if (effectiveMuteData && typeof effectiveMuteData === 'object' && effectiveMuteData.mutedUntil > Date.now()) {
+        window.currentGroupMuteData = effectiveMuteData;
+        const isSys = Boolean(sysMuteData || window.isSystemMuteEntry(effectiveMuteData));
+        // User is currently muted
+        const dateStr = new Date(effectiveMuteData.mutedUntil).toLocaleString();
+        const timeStr = effectiveMuteData.mutedUntil > 4000000000000 ? "Permanently" : `until ${dateStr}`;
+
+        // Hide chat input and show banner
+        if (inputWrapper) inputWrapper.style.display = 'none';
+        
+        let banner = document.getElementById('mute-banner');
+        if (!banner) {
+            banner = document.createElement('div');
+            banner.id = 'mute-banner';
+            banner.style.cssText = 'padding:12px;background:rgba(255,71,87,0.15);color:#ff4757;text-align:center;border-top:1px solid rgba(255,71,87,0.3);font-size:13px;line-height:1.5;';
+            const chatContainer = document.getElementById('chat-container') || document.querySelector('.chat-container') || document.querySelector('.glass-main');
+            if (chatContainer) chatContainer.appendChild(banner);
+        }
+        const muteLabel = isSys ? 'You are system muted' : 'You are muted';
+        banner.innerHTML = `<span style="display:inline-flex; align-items:center; justify-content:center; gap:6px;"><span class="orion-ui-icon">${window.getOrionSvg('ban', 15)}</span><span>${muteLabel} <strong>${timeStr}</strong></span></span><br><span style="opacity:0.8">Reason: ${escapeHTML(effectiveMuteData.reason || "No reason provided")}</span>`;
+
+        const typingInd = document.getElementById('typing-indicator');
+        if (typingInd) typingInd.style.display = 'none';
+    } else {
+        window.currentGroupMuteData = null;
+        // User is not muted (or mute expired)
+        if (inputWrapper) inputWrapper.style.display = 'flex';
+        const banner = document.getElementById('mute-banner');
+        if (banner) banner.remove();
+        checkMuteStatus();
+    }
+}
+
+window.updateGroupMuteUI = updateGroupMuteUI;
+
+export function checkMuteStatus() {
+    const myUid = auth.currentUser.uid;
+    const myData = orionState.currentChatMemberData?.[myUid];
+    const input = document.getElementById('message-input');
+    const sendBtn = document.getElementById('send-btn');
+    const typingInd = document.getElementById('typing-indicator');
+    const banner = document.getElementById('group-muted-banner');
+    const muteBanner = document.getElementById('mute-banner');
+
+    if ((banner && banner.style.display === 'block') || muteBanner) {
+        if (input) {
+            input.disabled = true;
+            input.style.display = 'none';
+        }
+        if (sendBtn) sendBtn.style.display = 'none';
+        if (typingInd) typingInd.style.display = 'none';
+        return;
+    }
+
+    const chatRef = ref(db, `chats/${orionState.currentChatId}`);
+
+    // Get chat type to check for Channel read-only mode
+    get(chatRef).then(snap => {
+        const chatData = snap.val();
+        const isChannel = chatData?.isChannel === true;
+        const isAdmin = myData?.role === 'admin' || myData?.role === 'system' || auth.currentUser.uid === chatData?.creatorId;
+        const amIProtectedGroupAdmin = window.isGlobalAdmin() || window.isGroupAdmin(window.currentActiveGroupData, myUid, { chatData, memberData: orionState.currentChatMemberData });
+
+        if (orionState.currentChatId === 'channel_orion_updates') {
+            if (!isAdmin) {
+                input.disabled = true;
+                sendBtn.disabled = true;
+                input.placeholder = "Only system and administrators can post here";
+                if (typingInd) typingInd.style.display = 'none';
+                return;
+            }
+        }
+
+        if (orionState.currentChatId === 'channel_bug_reports') {
+            input.disabled = false;
+            sendBtn.disabled = false;
+            input.placeholder = "Report a bug or glitch (include device & steps)...";
+        } else if (isChannel && !isAdmin) {
+            input.disabled = true;
+            sendBtn.disabled = true;
+            input.placeholder = "Only admins can post in this channel";
+            if (typingInd) typingInd.style.display = 'none';
+        } else if (!amIProtectedGroupAdmin && myData && myData.mutedUntil && myData.mutedUntil > Date.now()) {
+        const remaining = Math.ceil((myData.mutedUntil - Date.now()) / 60000);
+        input.disabled = true;
+        sendBtn.disabled = true;
+        input.placeholder = `Oops you're muted for ${remaining}m`;
+        if (typingInd) typingInd.style.display = 'none';
+    } else {
+        input.disabled = false;
+        sendBtn.disabled = false;
+        input.placeholder = "Type a message...";
+    }
+    });
+}
+
+async function toggleAdminRole(targetUid, currentRole) {
+    if (!orionState.currentChatId) return;
+    const newRole = currentRole === 'admin' ? 'member' : 'admin';
+    await update(ref(db, `members/${orionState.currentChatId}/${targetUid}`), { role: newRole });
+}
+
+function openMuteModal(targetUid, targetName) {
+    console.log("Attempting to open mute modal for:", targetName, "(UID:", targetUid, ")");
+    orionState.currentMuteTarget = targetUid;
+    orionState.currentMuteTargetName = targetName;
+    const muteUserNameElem = document.getElementById('mute-user-name');
+    const muteModalElem = document.getElementById('mute-modal');
+
+    if (!muteUserNameElem) {
+        console.error("Error: Element with ID 'mute-user-name' not found in the DOM.");
+        return;
+    }
+    if (!muteModalElem) {
+        console.error("Error: Element with ID 'mute-modal' not found in the DOM.");
+        return;
+    }
+    muteUserNameElem.innerText = targetName;
+    muteModalElem.style.display = 'flex';
+    console.log("Mute modal display set to flex.");
+
+    // Reset chips to default (1h)
+    document.querySelectorAll('.duration-chip').forEach(c => {
+        c.classList.remove('active');
+        if (c.dataset.value === "60") c.classList.add('active');
+    });
+    const hiddenInput = document.getElementById('mute-duration');
+    if (hiddenInput) hiddenInput.value = "60";
+}
+
+document.querySelectorAll('.duration-chip').forEach(chip => {
+    chip.addEventListener('click', () => {
+        document.querySelectorAll('.duration-chip').forEach(c => c.classList.remove('active'));
+        chip.classList.add('active');
+        const hiddenInput = document.getElementById('mute-duration');
+        if (hiddenInput) hiddenInput.value = chip.dataset.value;
+    });
+});
+
+const confirmMuteBtn = document.getElementById('confirm-mute-btn');
+
+if (confirmMuteBtn) {
+    confirmMuteBtn.onclick = async () => {
+        const durationElem = document.getElementById('mute-duration');
+        const reasonElem = document.getElementById('mute-reason');
+        
+        const duration = durationElem ? parseInt(durationElem.value) : 0;
+        const reason = (reasonElem ? reasonElem.value.trim() : "") || "No reason provided";
+        
+        if (!orionState.currentChatId || !orionState.currentMuteTarget) return;
+
+        const success = await applyMute(orionState.currentChatId, orionState.currentMuteTarget, duration, reason, orionState.currentChatMemberData);
+        if (success) {
+            closeAnimatedModal(document.getElementById('mute-modal'));
+            orionState.currentMuteTarget = null;
+            orionState.currentMuteTargetName = null;
+        }
+    };
+}
+
+const cancelMuteBtn = document.getElementById('cancel-mute-btn');
+
+if (cancelMuteBtn) {
+    cancelMuteBtn.onclick = () => {
+        closeAnimatedModal(document.getElementById('mute-modal'));
+    };
+}
+
+export async function removeMemberFromGroup(chatId, memberUid) {
+    try {
+        const updates = {};
+        let targetChatIds = [chatId];
+
+        const chatSnap = await get(ref(db, `chats/${chatId}`));
+        const chatData = chatSnap.val();
+        if (chatData?.groupId) {
+            updates[`/groups/${chatData.groupId}/members/${memberUid}`] = null;
+            updates[`/groups/${chatData.groupId}/roles/${memberUid}`] = null;
+            try {
+                const groupChatsSnap = await get(query(ref(db, 'chats'), orderByChild('groupId'), equalTo(chatData.groupId)));
+                const ids = [];
+                groupChatsSnap.forEach(cSnap => {
+                    if (cSnap.key) ids.push(cSnap.key);
+                });
+                if (ids.length > 0) targetChatIds = ids;
+            } catch (_) {}
+        }
+
+        targetChatIds.forEach(cid => {
+            updates[`/members/${cid}/${memberUid}`] = null;
+            updates[`/user_chats/${memberUid}/${cid}`] = null;
+            updates[`/unread/${memberUid}/${cid}`] = null;
+        });
+
+        await update(ref(db), updates);
+        if (chatData?.groupId) {
+            await syncGroupMemberCount(chatData.groupId);
+        }
+        showNotification("Member removed successfully!", "success");
+    } catch (err) {
+        console.error("Error removing member:", err);
+        showNotification("Failed to remove member", "error");
+    }
+}
+
+window.liftSystemMute = async function(targetUserId, groupId = null, chatId = orionState.currentChatId) {
+    if (!window.isGlobalAdmin()) {
+        showNotification("Only Orion Admins can lift system mutes.", "error");
+        return false;
+    }
+    try {
+        const updates = {
+            [`systemMutes/${targetUserId}`]: null
+        };
+        if (groupId) {
+            updates[`groups/${groupId}/mutedUsers/${targetUserId}`] = null;
+            updates[`groups/${groupId}/muted/${targetUserId}`] = null;
+        }
+        if (chatId) {
+            updates[`members/${chatId}/${targetUserId}/mutedUntil`] = null;
+            updates[`members/${chatId}/${targetUserId}/muteReason`] = null;
+            updates[`members/${chatId}/${targetUserId}/mutedBy`] = null;
+            updates[`members/${chatId}/${targetUserId}/isSystem`] = null;
+            updates[`members/${chatId}/${targetUserId}/isSystemMute`] = null;
+            updates[`members/${chatId}/${targetUserId}/type`] = null;
+        }
+        await update(ref(db), updates);
+        showNotification("System mute lifted.", "success");
+        return true;
+    } catch (err) {
+        console.error("Failed to lift system mute:", err);
+        showNotification("Failed to lift system mute.", "error");
+        return false;
+    }
+};
+
+window.openMuteModal = async function(groupId, targetUserId, targetUsername) {
+    const myUid = auth.currentUser?.uid;
+    if (!myUid) return;
+
+    let groupData = (groupId && groupId === (orionState.currentChatData?.groupId || orionState.currentChatId)) ? window.currentActiveGroupData : null;
+    if (groupId) {
+        try {
+            const gSnap = await get(ref(db, `groups/${groupId}`));
+            if (gSnap.exists()) groupData = gSnap.val();
+        } catch (_) {}
+    }
+
+    const canMod = window.canModerateChat(orionState.currentChatId, orionState.currentChatData) ||
+        Boolean(groupData?.roles?.[myUid] === 'admin' || groupData?.roles?.[myUid] === 'mod' || groupData?.roles?.[myUid] === 'moderator' || groupData?.creatorId === myUid);
+    if (!canMod) {
+        showNotification("You do not have permission to mute users here.", "error");
+        return;
+    }
+
+    try {
+        const uSnap = await get(ref(db, `users/${targetUserId}`));
+        const uVal = uSnap.val() || {};
+        if (uVal.role === 'admin' || uVal.isAdmin === true || String(uVal.isAdmin).toLowerCase() === "true") {
+            showNotification("Orion Admins cannot be muted.", "error");
+            return;
+        }
+    } catch (_) {}
+
+    if (window.isGroupAdmin(groupData, targetUserId, { chatData: orionState.currentChatData, memberData: orionState.currentChatMemberData })) {
+        showNotification("Group admins cannot be muted.", "error");
+        return;
+    }
+
+    const existingGroupMute = groupData?.mutedUsers?.[targetUserId];
+    if (window.isActiveMuteEntry(existingGroupMute) && window.isSystemMuteEntry(existingGroupMute) && !window.isGlobalAdmin()) {
+        showNotification("System mutes can only be edited or lifted by Orion Admins.", "error");
+        return;
+    }
+    try {
+        const sysSnap = await get(ref(db, `systemMutes/${targetUserId}`));
+        if (window.isActiveMuteEntry(sysSnap.val()) && !window.isGlobalAdmin()) {
+            showNotification("System mutes can only be edited or lifted by Orion Admins.", "error");
+            return;
+        }
+    } catch (_) {}
+
+    let modal = document.getElementById('mute-modal');
+    if (modal) modal.remove();
+
+    modal = document.createElement('div');
+    modal.id = 'mute-modal';
+    modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.7);display:flex;align-items:center;justify-content:center;z-index:9999;padding:20px;backdrop-filter:blur(4px);';
+    modal.innerHTML = `
+        <div style="background:#1e1e2a;border:1px solid rgba(255,255,255,0.1);border-radius:14px;padding:20px;max-width:340px;width:100%;color:#fff;box-shadow:0 10px 30px rgba(0,0,0,0.5);">
+            <h3 style="margin:0 0 16px 0;font-size:18px;text-align:center;color:#ff4757;">Mute ${escapeHTML(targetUsername || 'User')}</h3>
+            
+            <label style="display:block;margin-bottom:6px;font-size:13px;opacity:0.8;">Duration</label>
+            <div id="mute-duration-container" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">
+                <button type="button" class="mute-pill active" data-val="900000" style="flex:1;min-width:70px;padding:8px;background:#ff4757;color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:13px;font-weight:600;">15m</button>
+                <button type="button" class="mute-pill" data-val="3600000" style="flex:1;min-width:70px;padding:8px;background:rgba(255,255,255,0.1);color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:13px;">1h</button>
+                <button type="button" class="mute-pill" data-val="86400000" style="flex:1;min-width:70px;padding:8px;background:rgba(255,255,255,0.1);color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:13px;">24h</button>
+                <button type="button" class="mute-pill" data-val="604800000" style="flex:1;min-width:70px;padding:8px;background:rgba(255,255,255,0.1);color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:13px;">1w</button>
+                <button type="button" class="mute-pill" data-val="4102444800000" style="flex:1;min-width:70px;padding:8px;background:rgba(255,255,255,0.1);color:#fff;border:none;border-radius:8px;cursor:pointer;font-size:13px;">Perm</button>
+            </div>
+            <input type="hidden" id="mute-duration-val" value="900000">
+
+            <label style="display:block;margin-bottom:6px;font-size:13px;opacity:0.8;">Reason</label>
+            <input type="text" id="mute-reason" placeholder="e.g., Spamming, Toxic behavior..." autocomplete="off" style="width:100%;padding:10px;margin-bottom:20px;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.2);border-radius:8px;color:#fff;outline:none;font-size:14px;box-sizing:border-box;">
+
+            <div style="display:flex;gap:10px;">
+                <button type="button" onclick="document.getElementById('mute-modal').remove()" style="flex:1;padding:10px;border-radius:8px;border:none;background:rgba(255,255,255,0.1);color:#fff;cursor:pointer;font-weight:600;">Cancel</button>
+                <button type="button" id="confirm-dynamic-mute-btn" style="flex:1;padding:10px;border-radius:8px;border:none;background:#ff4757;color:#fff;cursor:pointer;font-weight:600;">Mute User</button>
+            </div>
+        </div>
+    `;
+    document.body.appendChild(modal);
+
+    const confirmBtn = modal.querySelector('#confirm-dynamic-mute-btn');
+    if (confirmBtn) {
+        confirmBtn.onclick = () => window.confirmMute(groupId, targetUserId);
+    }
+
+    const pills = document.querySelectorAll('.mute-pill');
+    pills.forEach(pill => {
+        pill.onclick = function() {
+            pills.forEach(p => { p.style.background = 'rgba(255,255,255,0.1)'; p.style.fontWeight = 'normal'; p.classList.remove('active'); });
+            this.style.background = '#ff4757';
+            this.style.fontWeight = '600';
+            this.classList.add('active');
+            document.getElementById('mute-duration-val').value = this.getAttribute('data-val');
+        };
+    });
+
+    const reasonInput = document.getElementById('mute-reason');
+    if (reasonInput) {
+        reasonInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                window.confirmMute(groupId, targetUserId);
+            }
+        });
+        reasonInput.focus();
+    }
+};
+
+window.confirmMute = async function(groupId, targetUserId) {
+    const durationMs = parseInt(document.getElementById('mute-duration-val').value);
+    const reason = document.getElementById('mute-reason').value.trim() || "No reason provided";
+    const mutedUntil = Date.now() + durationMs;
+
+    try {
+        const [uSnap, gSnap, sysSnap] = await Promise.all([
+            get(ref(db, `users/${targetUserId}`)),
+            groupId ? get(ref(db, `groups/${groupId}`)).catch(() => null) : Promise.resolve(null),
+            get(ref(db, `systemMutes/${targetUserId}`)).catch(() => null)
+        ]);
+        const uVal = uSnap.val() || {};
+        if (uVal.role === 'admin' || uVal.isAdmin === true || String(uVal.isAdmin).toLowerCase() === "true") {
+            showNotification("Global admins cannot be muted.", "error");
+            const modal = document.getElementById('mute-modal');
+            if (modal) modal.remove();
+            return;
+        }
+
+        const gVal = gSnap?.val() || null;
+        if (window.isGroupAdmin(gVal, targetUserId, { chatData: orionState.currentChatData, memberData: orionState.currentChatMemberData })) {
+            showNotification("Group admins cannot be muted.", "error");
+            const modal = document.getElementById('mute-modal');
+            if (modal) modal.remove();
+            return;
+        }
+
+        const existingGroupMute = gVal?.mutedUsers?.[targetUserId];
+        if ((window.isActiveMuteEntry(existingGroupMute) && window.isSystemMuteEntry(existingGroupMute)) ||
+            window.isActiveMuteEntry(sysSnap?.val())) {
+            if (!window.isGlobalAdmin()) {
+                showNotification("System mutes can only be edited or lifted by Orion Admins.", "error");
+                const modal = document.getElementById('mute-modal');
+                if (modal) modal.remove();
+                return;
+            }
+        }
+
+        await update(ref(db, `groups/${groupId}/mutedUsers/${targetUserId}`), {
+            mutedUntil: mutedUntil,
+            reason: reason,
+            mutedBy: auth.currentUser.uid,
+            timestamp: Date.now()
+        });
+        const modal = document.getElementById('mute-modal');
+        if (modal) modal.remove();
+        const liveBtn = document.querySelector(`#group-info-members-list .mute-toggle-btn[data-mute-uid="${CSS.escape(String(targetUserId))}"]`);
+        if (liveBtn) {
+            liveBtn.innerText = 'Unmute';
+            liveBtn.style.background = 'rgba(239, 68, 68, 0.2)';
+            liveBtn.style.color = '#f87171';
+            liveBtn.style.borderColor = 'rgba(239, 68, 68, 0.4)';
+        }
+        showNotification("User muted successfully", "success");
+    } catch (err) {
+        console.error("Error muting user:", err);
+        showNotification("Failed to mute user. Are you a mod?", "error");
+    }
+};
+
+window.unmuteUser = async function(groupId, targetUserId, chatId = orionState.currentChatId) {
+    try {
+        const [gSnap, mSnap, sysSnap] = await Promise.all([
+            groupId ? get(ref(db, `groups/${groupId}`)).catch(() => null) : Promise.resolve(null),
+            chatId ? get(ref(db, `members/${chatId}/${targetUserId}`)).catch(() => null) : Promise.resolve(null),
+            get(ref(db, `systemMutes/${targetUserId}`)).catch(() => null)
+        ]);
+        const gMute = gSnap?.val()?.mutedUsers?.[targetUserId];
+        const mMute = mSnap?.val();
+        const sysMute = sysSnap?.val();
+        const hasSysMute = window.isActiveMuteEntry(sysMute) ||
+            (window.isActiveMuteEntry(gMute) && window.isSystemMuteEntry(gMute)) ||
+            (mMute && Number(mMute.mutedUntil) > Date.now() && window.isSystemMuteEntry(mMute));
+
+        if (hasSysMute && !window.isGlobalAdmin()) {
+            showNotification("System mutes can only be lifted by Orion Admins.", "error");
+            return false;
+        }
+
+        const updates = {};
+        if (groupId) {
+            updates[`groups/${groupId}/mutedUsers/${targetUserId}`] = null;
+            updates[`groups/${groupId}/muted/${targetUserId}`] = null;
+        }
+        if (chatId && mMute && (!window.isSystemMuteEntry(mMute) || window.isGlobalAdmin())) {
+            updates[`members/${chatId}/${targetUserId}/mutedUntil`] = null;
+            updates[`members/${chatId}/${targetUserId}/muteReason`] = null;
+        }
+        if (window.isGlobalAdmin() && sysMute) {
+            updates[`systemMutes/${targetUserId}`] = null;
+        }
+        await update(ref(db), updates);
+        showNotification("User unmuted", "success");
+        return true;
+    } catch (err) {
+        console.error("Failed to unmute user:", err);
+        showNotification("Failed to unmute user", "error");
+        return false;
+    }
+};
+
+window.toggleUserMute = async function(groupId, targetUserId, muteStatus) {
+    if (muteStatus) {
+        window.openMuteModal(groupId, targetUserId, "User");
+    } else {
+        await window.unmuteUser(groupId, targetUserId, orionState.currentChatId);
+    }
+};
