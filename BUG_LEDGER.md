@@ -23,6 +23,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Social & Community Upgrades Part 2 — Games Leaderboard & Quote Hall of Fame:* Added per-group and global Games Leaderboards with podium rankings and personal-best tracking, plus a per-chat Quote Hall of Fame with upvoting, Quote of the Month spotlight, and pagination-aware jump-to-message.
+
 - *Social & Community Upgrades Part 1 — Custom Statuses, Quick Forwarding & Invite QR Codes:* Added auto-expiring custom emoji+text user statuses, one-tap message/media forwarding via the message action pill (respecting group mute rules), and offline-rendered QR code sharing modals for existing group invite links.
 
 - *Fixed Oversized YouTube Embed Aspect Ratio:* Locked standard YouTube/youtu.be embeds to a `max-width: 420px; aspect-ratio: 16 / 9` container with zero vertical letterboxing and skipped duplicate Rich Link Previews on embedded YouTube URLs.

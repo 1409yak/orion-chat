@@ -17543,3 +17543,469 @@ body.theme-retro .orion-header-custom-status,
 body.theme-retro .orion-forwarded-tag {
     color: rgba(15, 23, 42, 0.72);
 }
+
+/* === Social & Community Upgrades Part 2: Games Leaderboard & Quote Hall of Fame === */
+.orion-games-library-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.orion-games-lb-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    padding: 7px 12px;
+    width: auto;
+}
+
+.orion-podium-end-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.orion-podium-end-actions > button {
+    width: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.orion-lb-modal-card {
+    width: 520px;
+    max-width: 95vw;
+    max-height: 86vh;
+    display: flex;
+    flex-direction: column;
+}
+
+.orion-lb-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.orion-lb-game-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.orion-lb-game-pill,
+.orion-lb-scope-btn,
+.orion-hof-sort-pill {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.05);
+    color: rgba(248, 250, 252, 0.82);
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.orion-lb-game-pill:hover,
+.orion-lb-scope-btn:hover,
+.orion-hof-sort-pill:hover {
+    background: rgba(255, 255, 255, 0.11);
+}
+
+.orion-lb-game-pill.active,
+.orion-lb-scope-btn.active,
+.orion-hof-sort-pill.active {
+    background: color-mix(in srgb, var(--accent-color, var(--accent, #60a5fa)) 22%, transparent);
+    border-color: color-mix(in srgb, var(--accent-color, var(--accent, #60a5fa)) 55%, transparent);
+    color: #93c5fd;
+}
+
+.orion-lb-scope-toggle {
+    display: inline-flex;
+    align-self: flex-start;
+    gap: 6px;
+}
+
+.orion-lb-podium {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 10px;
+    align-items: end;
+    margin-bottom: 12px;
+}
+
+.orion-lb-podium:empty {
+    display: none;
+    margin-bottom: 0;
+}
+
+.orion-lb-podium-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 12px 8px;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.05);
+    gap: 4px;
+}
+
+.orion-lb-podium-card.is-gold {
+    border-color: rgba(251, 191, 36, 0.55);
+    background: linear-gradient(160deg, rgba(251, 191, 36, 0.18), rgba(251, 191, 36, 0.04));
+    padding-top: 16px;
+}
+
+.orion-lb-podium-card.is-silver {
+    border-color: rgba(203, 213, 225, 0.48);
+    background: linear-gradient(160deg, rgba(203, 213, 225, 0.14), rgba(203, 213, 225, 0.04));
+}
+
+.orion-lb-podium-card.is-bronze {
+    border-color: rgba(217, 119, 6, 0.48);
+    background: linear-gradient(160deg, rgba(217, 119, 6, 0.15), rgba(217, 119, 6, 0.04));
+}
+
+.orion-lb-podium-card.is-me {
+    box-shadow: 0 0 0 1px var(--accent-color, var(--accent, #60a5fa));
+}
+
+.orion-lb-podium-medal {
+    font-size: 20px;
+    line-height: 1;
+}
+
+.orion-lb-podium-avatar,
+.orion-lb-row-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    overflow: hidden;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.09);
+    flex-shrink: 0;
+}
+
+.orion-lb-row-avatar {
+    width: 32px;
+    height: 32px;
+}
+
+.orion-lb-podium-avatar img,
+.orion-lb-row-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.orion-lb-podium-name {
+    font-size: 12.5px;
+    font-weight: 700;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.orion-lb-podium-score {
+    font-size: 14px;
+    font-weight: 800;
+    color: #fbbf24;
+}
+
+.orion-lb-podium-meta {
+    font-size: 10.5px;
+    opacity: 0.68;
+}
+
+.orion-lb-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    overflow-y: auto;
+    max-height: 270px;
+    padding-right: 2px;
+}
+
+.orion-lb-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 11px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.orion-lb-row.is-me {
+    background: color-mix(in srgb, var(--accent-color, var(--accent, #60a5fa)) 16%, rgba(255, 255, 255, 0.05));
+    border-color: color-mix(in srgb, var(--accent-color, var(--accent, #60a5fa)) 48%, transparent);
+}
+
+.orion-lb-rank {
+    min-width: 28px;
+    font-size: 12.5px;
+    font-weight: 800;
+    opacity: 0.78;
+}
+
+.orion-lb-row-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.orion-lb-row-name {
+    font-size: 13px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.orion-lb-row-sub {
+    font-size: 11px;
+    opacity: 0.62;
+}
+
+.orion-lb-row-score {
+    font-size: 13px;
+    font-weight: 700;
+    color: #fbbf24;
+    flex-shrink: 0;
+}
+
+.orion-lb-my-rank {
+    margin-top: 10px;
+    padding: 9px 12px;
+    border-radius: 11px;
+    background: color-mix(in srgb, var(--accent-color, var(--accent, #60a5fa)) 18%, rgba(15, 23, 42, 0.7));
+    border: 1px solid color-mix(in srgb, var(--accent-color, var(--accent, #60a5fa)) 45%, transparent);
+    font-size: 12.5px;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+}
+
+.orion-lb-empty {
+    padding: 24px 12px;
+    text-align: center;
+    font-size: 13px;
+    opacity: 0.68;
+}
+
+/* Quote Hall of Fame */
+.orion-quote-hof-save-btn {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 6;
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(15, 23, 42, 0.68);
+    color: #fbbf24;
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    font-size: 13px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0.75;
+    transition: opacity 0.16s ease, transform 0.16s ease, background-color 0.16s ease;
+}
+
+.orion-quote-card:hover .orion-quote-hof-save-btn,
+.orion-quote-hof-save-btn:focus-visible {
+    opacity: 1;
+}
+
+.orion-quote-hof-save-btn:hover {
+    transform: scale(1.08);
+    background: rgba(15, 23, 42, 0.9);
+}
+
+.orion-hof-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.orion-hof-spotlight {
+    padding: 13px 14px;
+    border-radius: 14px;
+    border: 1px solid rgba(240, 201, 107, 0.52);
+    background: linear-gradient(145deg, rgba(240, 201, 107, 0.16), rgba(240, 201, 107, 0.04));
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.orion-hof-spotlight-badge {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #f7df9c;
+}
+
+.orion-hof-spotlight-footer,
+.orion-hof-card-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.orion-hof-sort-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.orion-hof-count {
+    font-size: 12px;
+    font-weight: 600;
+    opacity: 0.68;
+}
+
+.orion-hof-sort-pills {
+    display: inline-flex;
+    gap: 6px;
+}
+
+.orion-hof-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.orion-hof-card {
+    padding: 12px;
+    border-radius: 13px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.orion-hof-quote-text {
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 1.42;
+    word-break: break-word;
+}
+
+.orion-hof-author-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+
+.orion-hof-author-avatar {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+}
+
+.orion-hof-author-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.orion-hof-author-name {
+    font-size: 12px;
+    font-weight: 600;
+    opacity: 0.85;
+}
+
+.orion-hof-date {
+    font-size: 10.5px;
+    opacity: 0.56;
+}
+
+.orion-hof-card-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.orion-hof-upvote-btn,
+.orion-hof-act-btn {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(248, 250, 252, 0.9);
+    border-radius: 8px;
+    padding: 4px 9px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.orion-hof-upvote-btn:hover,
+.orion-hof-act-btn:hover {
+    background: rgba(255, 255, 255, 0.13);
+}
+
+.orion-hof-upvote-btn.is-upvoted {
+    background: rgba(251, 191, 36, 0.2);
+    border-color: rgba(251, 191, 36, 0.52);
+    color: #fde68a;
+}
+
+.orion-hof-act-btn.is-danger {
+    color: #fca5a5;
+    border-color: rgba(248, 113, 113, 0.28);
+    margin-left: auto;
+}
+
+body.theme-christmas .orion-lb-game-pill.active,
+body.theme-christmas .orion-lb-scope-btn.active,
+body.theme-christmas .orion-hof-sort-pill.active {
+    background: rgba(240, 201, 107, 0.18);
+    border-color: rgba(240, 201, 107, 0.45);
+    color: #f7df9c;
+}
+
+body.theme-retro .orion-lb-game-pill,
+body.theme-retro .orion-lb-scope-btn,
+body.theme-retro .orion-hof-sort-pill,
+body.theme-retro .orion-lb-row,
+body.theme-retro .orion-hof-card,
+body.theme-retro .orion-hof-upvote-btn,
+body.theme-retro .orion-hof-act-btn {
+    background: rgba(15, 23, 42, 0.05);
+    border-color: rgba(15, 23, 42, 0.13);
+    color: #0f172a;
+}
+
+body.theme-retro .orion-hof-spotlight-badge {
+    color: #b45309;
+}
+
+body.theme-retro .orion-lb-row-score,
+body.theme-retro .orion-lb-podium-score {
+    color: #b45309;
+}

@@ -1,7 +1,7 @@
 {
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.41/bundle.zip",
-  "version": "2.0.41",
-  "checksum": "3d21f5aac91d14593028e19954bf11c9d6d363687a9f0858eb9bcb6272034bf3",
+  "version": "2.0.42",
+  "checksum": "2179e712a0e0dbc87f735c3db6ffbc1d84af6033065d0009f43529759ab54a4d",
   "postToUpdates": true,
-  "notes": "Added custom statuses with auto-expiry, quick message forwarding, and scannable QR codes for group invite links!"
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.42/bundle.zip",
+  "notes": "Added Games Leaderboards (per-group and global rankings) and a Quote Hall of Fame with upvoting and Quote of the Month!"
 }

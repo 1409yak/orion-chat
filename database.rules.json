@@ -218,6 +218,39 @@
         ".read": "auth != null && auth.uid === $uid",
         ".write": "auth != null && auth.uid === $uid"
       }
+    },
+    "gameLeaderboards": {
+      ".read": "auth != null",
+      "$gameId": {
+        "global": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "!newData.exists() || (newData.hasChildren(['uid', 'bestScore', 'gamesPlayed']) && newData.child('uid').val() === $uid && newData.child('bestScore').isNumber() && newData.child('bestScore').val() >= 0 && newData.child('gamesPlayed').isNumber() && newData.child('gamesPlayed').val() >= 0 && (!newData.child('wins').exists() || (newData.child('wins').isNumber() && newData.child('wins').val() >= 0)))"
+          }
+        },
+        "groups": {
+          "$groupId": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid",
+              ".validate": "!newData.exists() || (newData.hasChildren(['uid', 'bestScore', 'gamesPlayed']) && newData.child('uid').val() === $uid && newData.child('bestScore').isNumber() && newData.child('bestScore').val() >= 0 && newData.child('gamesPlayed').isNumber() && newData.child('gamesPlayed').val() >= 0 && (!newData.child('wins').exists() || (newData.child('wins').isNumber() && newData.child('wins').val() >= 0)))"
+            }
+          }
+        }
+      }
+    },
+    "quoteHallOfFame": {
+      "$chatId": {
+        ".indexOn": ["createdAt", "upvoteCount"],
+        ".read": "auth != null && $chatId !== 'channel_bug_reports' && (!root.child('members').child($chatId).exists() || root.child('members').child($chatId).child(auth.uid).exists() || root.child('chats').child($chatId).child('creatorId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true')",
+        "$quoteId": {
+          ".write": "auth != null && $chatId !== 'channel_bug_reports' && (!root.child('members').child($chatId).exists() || root.child('members').child($chatId).child(auth.uid).exists() || root.child('chats').child($chatId).child('creatorId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true') && (newData.exists() || data.child('quotedBy').val() === auth.uid || root.child('chats').child($chatId).child('creatorId').val() === auth.uid || root.child('members').child($chatId).child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true')",
+          "upvotes": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid"
+            }
+          }
+        }
+      }
     }
   }
 }

@@ -6,7 +6,7 @@ import { markBugReportSentNow, dispatchBugReportToAppsScript, getGroupRoleInfo }
 
 import { renderQrToCanvas, generateQrDataUrl } from './qr.js';
 
-import { formatChatPreviewText, COUNTDOWN_TOKEN_REGEX, parseCountdownToken, formatCountdownCompactStatus, updateAllCountdownCards, findCachedUserByAuthorQuery, linkifyAndEmbed } from './commands.js';
+import { formatChatPreviewText, COUNTDOWN_TOKEN_REGEX, parseCountdownToken, formatCountdownCompactStatus, updateAllCountdownCards, findCachedUserByAuthorQuery, linkifyAndEmbed, parseQuoteCommand } from './commands.js';
 
 // Late-bound cross-module callbacks registered on Orion.fn
 const buildMessageElement = (...args) => Orion.fn.buildMessageElement?.(...args);
@@ -1483,6 +1483,9 @@ window.addEventListener('click', (e) => {
             }
 
             if (destChatId !== BUG_REPORTS_CHANNEL_ID && !isSavedMessagesChatId(destChatId)) {
+                if (entry.payload?.quoteText && typeof window.indexQuoteInHallOfFame === 'function') {
+                    window.indexQuoteInHallOfFame(destChatId, entry.msgId, entry.payload, { silent: true }).catch(() => {});
+                }
                 const metaUpdates = {};
                 metaUpdates[`/chats/${destChatId}/last_message`] = lastMsg;
                 metaUpdates[`/chats/${destChatId}/timestamp`] = serverTimestamp();
@@ -2015,10 +2018,143 @@ window.addEventListener('click', (e) => {
         isOpen: false,
         chatId: null,
         activeTab: 'media',
-        collected: { media: [], files: [], links: [] },
+        quoteSort: 'top',
+        collected: { media: [], files: [], links: [], quotes: [] },
         loading: false,
         fetchNonce: 0
     };
+
+    function canCurrentUserManageHofQuote(quoteItem, chatId) {
+        const myUid = auth?.currentUser?.uid;
+        if (!myUid || !quoteItem) return false;
+        if (quoteItem.quotedBy === myUid) return true;
+        if (window.isGlobalAdmin?.()) return true;
+        const chatData = allChatsStore.get(chatId) || (orionState.currentChatId === chatId ? orionState.currentChatData : null);
+        if (chatData?.creatorId === myUid) return true;
+        const myRole = (orionState.currentChatId === chatId ? orionState.currentChatMemberData?.[myUid]?.role : null)
+            || window.currentActiveGroupData?.roles?.[myUid];
+        return myRole === 'admin' || myRole === 'owner' || myRole === 'mod' || myRole === 'moderator';
+    }
+
+    function buildHofQuoteRecord(chatId, messageKey, msg) {
+        if (!msg || typeof msg !== 'object') return null;
+        let quoteText = String(msg.quoteText || '').trim();
+        let authorName = String(msg.quoteAuthorName || '').trim();
+        let authorHandle = String(msg.quoteAuthorHandle || '').trim();
+        let authorAvatar = String(msg.quoteAuthorAvatar || '').trim();
+
+        if (!quoteText && typeof msg.text === 'string') {
+            const parsed = parseQuoteCommand(msg.text);
+            if (parsed && !parsed.invalidEmpty && parsed.text) {
+                quoteText = String(parsed.text).trim();
+                authorName = authorName || String(parsed.author || msg.sender_name || 'User').trim();
+            }
+        }
+        if (!quoteText) return null;
+
+        const myUid = auth?.currentUser?.uid || '';
+        const quotedBy = String(msg.sender_id || msg.sender || msg.senderId || myUid || '');
+        const quotedByName = String(msg.sender_name || msg.senderName || 'User');
+        const createdAt = Number(msg.timestamp || Date.now());
+        return {
+            messageKey: String(messageKey),
+            quoteText: quoteText.slice(0, 600),
+            authorName: (authorName || quotedByName || 'Unknown').slice(0, 48),
+            authorHandle: authorHandle.slice(0, 48),
+            authorAvatar,
+            quotedBy,
+            quotedByName: quotedByName.slice(0, 48),
+            ...(msg.imageUrl ? { imageUrl: String(msg.imageUrl) } : {}),
+            upvotes: {},
+            upvoteCount: 0,
+            createdAt
+        };
+    }
+
+    async function indexQuoteInHallOfFame(chatId, messageKey, msg, opts = {}) {
+        const myUid = auth?.currentUser?.uid;
+        if (!myUid || !chatId || !messageKey || isSavedMessagesChatId(chatId) || chatId === BUG_REPORTS_CHANNEL_ID) {
+            return false;
+        }
+        const record = buildHofQuoteRecord(chatId, messageKey, msg);
+        if (!record) return false;
+        const targetRef = ref(db, `quoteHallOfFame/${chatId}/${messageKey}`);
+        try {
+            const snap = await get(targetRef);
+            if (snap.exists()) {
+                if (!opts.silent) {
+                    showNotification('Already saved in Quote Hall of Fame!', 'info');
+                }
+                return true;
+            }
+            await set(targetRef, record);
+            if (!opts.silent) {
+                showNotification('Saved quote to Hall of Fame!', 'success');
+            }
+            if (mediaDrawerState.isOpen && mediaDrawerState.chatId === chatId) {
+                loadMediaDrawerForChat(chatId);
+            }
+            return true;
+        } catch (err) {
+            console.warn('[QuoteHOF] Index error:', err);
+            if (!opts.silent) {
+                showNotification('Could not save quote to Hall of Fame.', 'error');
+            }
+            return false;
+        }
+    }
+
+    async function toggleQuoteHallOfFameUpvote(chatId, quoteId) {
+        const myUid = auth?.currentUser?.uid;
+        if (!myUid || !chatId || !quoteId) return null;
+        const quoteRef = ref(db, `quoteHallOfFame/${chatId}/${quoteId}`);
+        let updatedEntry = null;
+        await runTransaction(quoteRef, (curr) => {
+            if (!curr || typeof curr !== 'object') return curr;
+            const upvotes = (curr.upvotes && typeof curr.upvotes === 'object') ? { ...curr.upvotes } : {};
+            if (upvotes[myUid]) {
+                delete upvotes[myUid];
+            } else {
+                upvotes[myUid] = true;
+            }
+            curr.upvotes = upvotes;
+            curr.upvoteCount = Object.keys(upvotes).length;
+            updatedEntry = { ...curr, id: quoteId };
+            return curr;
+        });
+        if (updatedEntry && mediaDrawerState.chatId === chatId) {
+            const idx = (mediaDrawerState.collected.quotes || []).findIndex((q) => q.id === quoteId || q.messageKey === quoteId);
+            if (idx >= 0) {
+                mediaDrawerState.collected.quotes[idx] = updatedEntry;
+                if (mediaDrawerState.activeTab === 'quotes') {
+                    renderMediaDrawerContent();
+                }
+            }
+        }
+        return updatedEntry;
+    }
+
+    async function removeQuoteFromHallOfFame(chatId, quoteId) {
+        if (!chatId || !quoteId) return false;
+        try {
+            await remove(ref(db, `quoteHallOfFame/${chatId}/${quoteId}`));
+            mediaDrawerState.collected.quotes = (mediaDrawerState.collected.quotes || []).filter((q) => q.id !== quoteId && q.messageKey !== quoteId);
+            if (mediaDrawerState.activeTab === 'quotes') {
+                renderMediaDrawerContent();
+            }
+            showNotification('Removed from Quote Hall of Fame.', 'info');
+            return true;
+        } catch (err) {
+            console.warn('[QuoteHOF] Remove failed:', err);
+            showNotification('Failed to remove quote.', 'error');
+            return false;
+        }
+    }
+
+    window.indexQuoteInHallOfFame = indexQuoteInHallOfFame;
+    window.saveQuoteToHallOfFame = indexQuoteInHallOfFame;
+    window.toggleQuoteHallOfFameUpvote = toggleQuoteHallOfFameUpvote;
+    window.removeQuoteFromHallOfFame = removeQuoteFromHallOfFame;
 
     function extractChatGalleryItems(items) {
         const media = [];
@@ -2205,6 +2341,152 @@ window.addEventListener('click', (e) => {
             return;
         }
 
+        if (tab === 'quotes') {
+            const quotes = Array.isArray(mediaDrawerState.collected.quotes) ? [...mediaDrawerState.collected.quotes] : [];
+            const myUid = auth?.currentUser?.uid || '';
+            const chatId = mediaDrawerState.chatId || orionState.currentChatId;
+
+            if (quotes.length === 0) {
+                mediaBody.innerHTML = '<div class="chat-media-empty">No archived quotes in this chat yet.<br><small style="opacity:0.7;">Send a <code>/quote</code> or tap ⭐ on a quote card to feature it here!</small></div>';
+                return;
+            }
+
+            const nowDate = new Date();
+            const curMonth = nowDate.getMonth();
+            const curYear = nowDate.getFullYear();
+            const monthQuotes = quotes.filter((q) => {
+                const d = new Date(Number(q.createdAt || 0));
+                return d.getMonth() === curMonth && d.getFullYear() === curYear;
+            });
+            const spotlightQuote = (monthQuotes.length > 0 ? monthQuotes : [])
+                .slice()
+                .sort((a, b) => {
+                    const diff = Number(b.upvoteCount || 0) - Number(a.upvoteCount || 0);
+                    return diff !== 0 ? diff : (Number(b.createdAt || 0) - Number(a.createdAt || 0));
+                })[0] || null;
+
+            const sortedQuotes = quotes.slice().sort((a, b) => {
+                if (mediaDrawerState.quoteSort === 'newest') {
+                    return Number(b.createdAt || 0) - Number(a.createdAt || 0);
+                }
+                const diff = Number(b.upvoteCount || 0) - Number(a.upvoteCount || 0);
+                return diff !== 0 ? diff : (Number(b.createdAt || 0) - Number(a.createdAt || 0));
+            });
+
+            const container = document.createElement('div');
+            container.className = 'orion-hof-wrap';
+
+            if (spotlightQuote) {
+                const spotlightEl = document.createElement('div');
+                spotlightEl.className = 'orion-hof-spotlight';
+                const monthLabel = nowDate.toLocaleString('en-US', { month: 'long' });
+                const spUpvoted = Boolean(myUid && spotlightQuote.upvotes?.[myUid]);
+                const spAvatar = spotlightQuote.authorAvatar ? window.toDisplayableDriveImageUrl(spotlightQuote.authorAvatar) : '';
+                spotlightEl.innerHTML = `
+                    <div class="orion-hof-spotlight-badge">✨ Quote of the Month (${escapeHTML(monthLabel)})</div>
+                    <div class="orion-hof-quote-text">“${escapeHTML(spotlightQuote.quoteText || '')}”</div>
+                    <div class="orion-hof-spotlight-footer">
+                        <div class="orion-hof-author-row">
+                            ${spAvatar ? `<img class="orion-hof-author-avatar" src="${escapeHTML(spAvatar)}" referrerpolicy="no-referrer" onerror="this.style.display='none'">` : ''}
+                            <span class="orion-hof-author-name">— ${escapeHTML(spotlightQuote.authorName || 'Unknown')}</span>
+                        </div>
+                        <button type="button" class="orion-hof-upvote-btn${spUpvoted ? ' is-upvoted' : ''}" data-qid="${escapeHTML(spotlightQuote.id)}">⭐ ${Number(spotlightQuote.upvoteCount || 0)}</button>
+                    </div>
+                `;
+                spotlightEl.querySelector('.orion-hof-upvote-btn')?.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    toggleQuoteHallOfFameUpvote(chatId, spotlightQuote.id);
+                });
+                container.appendChild(spotlightEl);
+            }
+
+            const sortBar = document.createElement('div');
+            sortBar.className = 'orion-hof-sort-bar';
+            sortBar.innerHTML = `
+                <span class="orion-hof-count">${sortedQuotes.length} Quote${sortedQuotes.length === 1 ? '' : 's'}</span>
+                <div class="orion-hof-sort-pills">
+                    <button type="button" class="orion-hof-sort-pill${mediaDrawerState.quoteSort === 'top' ? ' active' : ''}" data-sort="top">Top Voted</button>
+                    <button type="button" class="orion-hof-sort-pill${mediaDrawerState.quoteSort === 'newest' ? ' active' : ''}" data-sort="newest">Newest</button>
+                </div>
+            `;
+            sortBar.querySelectorAll('.orion-hof-sort-pill').forEach((btn) => {
+                btn.onclick = () => {
+                    const nextSort = btn.dataset.sort || 'top';
+                    if (mediaDrawerState.quoteSort !== nextSort) {
+                        mediaDrawerState.quoteSort = nextSort;
+                        renderMediaDrawerContent();
+                    }
+                };
+            });
+            container.appendChild(sortBar);
+
+            const listEl = document.createElement('div');
+            listEl.className = 'orion-hof-list';
+
+            sortedQuotes.forEach((item) => {
+                const card = document.createElement('div');
+                card.className = 'orion-hof-card';
+                const isUpvoted = Boolean(myUid && item.upvotes?.[myUid]);
+                const upCount = Number(item.upvoteCount || (item.upvotes ? Object.keys(item.upvotes).length : 0));
+                const avatar = item.authorAvatar ? window.toDisplayableDriveImageUrl(item.authorAvatar) : '';
+                const canRemove = canCurrentUserManageHofQuote(item, chatId);
+                const dateStr = item.createdAt ? formatShortDateTime(item.createdAt) : '';
+
+                card.innerHTML = `
+                    <div class="orion-hof-quote-text">“${escapeHTML(item.quoteText || '')}”</div>
+                    <div class="orion-hof-card-meta">
+                        <div class="orion-hof-author-row">
+                            ${avatar ? `<img class="orion-hof-author-avatar" src="${escapeHTML(avatar)}" referrerpolicy="no-referrer" onerror="this.style.display='none'">` : ''}
+                            <div class="orion-hof-author-meta">
+                                <span class="orion-hof-author-name">— ${escapeHTML(item.authorName || 'Unknown')}</span>
+                                ${dateStr ? `<span class="orion-hof-date">${escapeHTML(dateStr)}</span>` : ''}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="orion-hof-card-actions">
+                        <button type="button" class="orion-hof-upvote-btn${isUpvoted ? ' is-upvoted' : ''}">⭐ ${upCount}</button>
+                        <button type="button" class="orion-hof-act-btn orion-hof-jump-btn">Jump</button>
+                        <button type="button" class="orion-hof-act-btn orion-hof-fwd-btn">Forward</button>
+                        ${canRemove ? '<button type="button" class="orion-hof-act-btn is-danger orion-hof-remove-btn">Remove</button>' : ''}
+                    </div>
+                `;
+
+                card.querySelector('.orion-hof-upvote-btn')?.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    toggleQuoteHallOfFameUpvote(chatId, item.id);
+                });
+                card.querySelector('.orion-hof-jump-btn')?.addEventListener('click', async () => {
+                    if (window.innerWidth <= 900) window.closeChatMediaDrawer();
+                    if (window._activeChatJumpHelper && window._activeChatJumpHelper.chatId === orionState.currentChatId) {
+                        const jumped = await window._activeChatJumpHelper.ensureAndJump(item.messageKey || item.id);
+                        if (!jumped) showNotification('Original quote message is no longer available.', 'info');
+                    }
+                });
+                card.querySelector('.orion-hof-fwd-btn')?.addEventListener('click', () => {
+                    if (typeof window.openOrionForwardModal === 'function') {
+                        window.openOrionForwardModal({
+                            text: `/quote ${item.quoteText || ''}${item.authorName ? ` | ${item.authorName}` : ''}`,
+                            quoteText: item.quoteText || '',
+                            quoteAuthorName: item.authorName || '',
+                            quoteAuthorHandle: item.authorHandle || '',
+                            quoteAuthorAvatar: item.authorAvatar || '',
+                            ...(item.imageUrl ? { imageUrl: item.imageUrl } : {})
+                        });
+                    }
+                });
+                card.querySelector('.orion-hof-remove-btn')?.addEventListener('click', () => {
+                    removeQuoteFromHallOfFame(chatId, item.id);
+                });
+
+                listEl.appendChild(card);
+            });
+
+            container.appendChild(listEl);
+            mediaBody.innerHTML = '';
+            mediaBody.appendChild(container);
+            return;
+        }
+
         // Links tab
         const wrap = document.createElement('div');
         wrap.className = 'chat-media-list';
@@ -2250,15 +2532,30 @@ window.addEventListener('click', (e) => {
         renderMediaDrawerContent();
 
         try {
-            const items = await fetchFullChatMessagesForTools(chatId, true);
+            const [items, hofSnap] = await Promise.all([
+                fetchFullChatMessagesForTools(chatId, true),
+                (!isSavedMessagesChatId(chatId) && chatId !== BUG_REPORTS_CHANNEL_ID)
+                    ? get(ref(db, `quoteHallOfFame/${chatId}`)).catch(() => null)
+                    : Promise.resolve(null)
+            ]);
             if (nonce !== mediaDrawerState.fetchNonce || !mediaDrawerState.isOpen || orionState.currentChatId !== chatId) return;
-            mediaDrawerState.collected = extractChatGalleryItems(items);
+            const extracted = extractChatGalleryItems(items);
+            const hofObj = hofSnap?.val() || {};
+            const quotesList = Object.entries(hofObj)
+                .filter(([, v]) => v && typeof v === 'object' && v.quoteText)
+                .map(([id, v]) => ({
+                    ...v,
+                    id,
+                    messageKey: v.messageKey || id,
+                    upvoteCount: Number(v.upvoteCount ?? (v.upvotes ? Object.keys(v.upvotes).length : 0))
+                }));
+            mediaDrawerState.collected = { ...extracted, quotes: quotesList };
             mediaDrawerState.loading = false;
             renderMediaDrawerContent();
         } catch (err) {
             console.error('[MediaDrawer] Load error:', err);
             mediaDrawerState.loading = false;
-            mediaDrawerState.collected = { media: [], files: [], links: [] };
+            mediaDrawerState.collected = { media: [], files: [], links: [], quotes: [] };
             renderMediaDrawerContent();
         }
     }
@@ -2266,7 +2563,7 @@ window.addEventListener('click', (e) => {
     window.openChatMediaDrawer = function(tab = 'media') {
         if (!orionState.currentChatId || !mediaDrawer) return;
         mediaDrawerState.isOpen = true;
-        mediaDrawerState.activeTab = ['media', 'files', 'links'].includes(tab) ? tab : 'media';
+        mediaDrawerState.activeTab = ['media', 'files', 'links', 'quotes'].includes(tab) ? tab : 'media';
         mediaDrawer.style.display = 'flex';
         if (mediaBackdrop) mediaBackdrop.style.display = 'block';
         requestAnimationFrame(() => {

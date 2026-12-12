@@ -1,6 +1,6 @@
 /* OrionWeb/js/commands.js — Special Commands, /quote, [countdown], Polls & Games Engine */
 
-import { orionState, Orion, getChatMessagesBasePath, db, activeLobbyCardUnsubs, showNotification, auth, openAnimatedModal, closeAnimatedModal, formatMoney, escapeHTML, currentChatMemberNames, currentChatMemberPics, formatOrionUserHandle, getDisplayName, sanitizeMojibakeEmoji, getStickerDisplayName, stickerMetadataCache, BUG_REPORTS_CHANNEL_ID, isSystemChannelId, isSavedMessagesChatId, ref, onValue, runTransaction, update, get, onDisconnect, push, remove, set, serverTimestamp, onChildAdded, increment } from './config.js';
+import { orionState, Orion, getChatMessagesBasePath, db, activeLobbyCardUnsubs, showNotification, auth, openAnimatedModal, closeAnimatedModal, formatMoney, escapeHTML, currentChatMemberNames, currentChatMemberPics, formatOrionUserHandle, getDisplayName, sanitizeMojibakeEmoji, getStickerDisplayName, stickerMetadataCache, BUG_REPORTS_CHANNEL_ID, isSystemChannelId, isSavedMessagesChatId, allChatsStore, ref, onValue, runTransaction, update, get, onDisconnect, push, remove, set, serverTimestamp, onChildAdded, increment, query, orderByChild, limitToLast } from './config.js';
 
 import { triggerCameraCapture } from './uploads.js';
 
@@ -1161,6 +1161,13 @@ function renderPodiumFromGameData(gameData, gameId, chatId) {
         }
     }
 
+    if (isFinished && gameId && typeof window.recordOrionGameLeaderboardResult === 'function') {
+        window.recordOrionGameLeaderboardResult(gameId, chatId, gType, gameData, sorted);
+    }
+    if (typeof window.syncGamePodiumActionButtons === 'function') {
+        window.syncGamePodiumActionButtons({ isFinished, gType, gameId, chatId, sorted });
+    }
+
     if (window.twemoji) twemoji.parse(podiumList);
 }
 
@@ -1332,6 +1339,20 @@ async function showPodium(customPlayers = null, gameId = orionState.activeGameId
             if (flagsUi) flagsUi.style.pointerEvents = 'auto';
             closeAnimatedModal(document.getElementById('flag-game-screen'));
         };
+    }
+
+    if (chatId && gameId && typeof window.recordOrionGameLeaderboardResult === 'function') {
+        const inferredType = isWordle ? 'wordle' : 'flags';
+        window.recordOrionGameLeaderboardResult(gameId, chatId, inferredType, { players: {}, status: 'finished' }, sorted);
+    }
+    if (typeof window.syncGamePodiumActionButtons === 'function') {
+        window.syncGamePodiumActionButtons({
+            isFinished: true,
+            gType: isWordle ? 'wordle' : 'flags',
+            gameId,
+            chatId,
+            sorted
+        });
     }
 
     twemoji.parse(podiumList);
@@ -2908,9 +2929,36 @@ function renderSpyStage(gameData) {
                     ${clueRows}
                 </div>
 
-                <button type="button" class="glass-btn-secondary" onclick="closeSpyGame()" style="width: 100%; margin-top: 4px;">Close</button>
+                <div class="orion-spy-end-actions" style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px;">
+                    <button type="button" id="spy-share-score-btn" class="glass-btn-primary" style="flex: 1; min-width: 140px;">Share Result</button>
+                    <button type="button" id="spy-open-lb-btn" class="glass-btn-secondary" style="flex: 1; min-width: 130px;">🏆 Leaderboard</button>
+                    <button type="button" class="glass-btn-secondary" onclick="closeSpyGame()" style="flex: 1; min-width: 100px;">Close</button>
+                </div>
             </div>
         `;
+        if (typeof window.recordOrionGameLeaderboardResult === 'function') {
+            window.recordOrionGameLeaderboardResult(activeSpyGameId, activeSpyChatId, 'spy', gameData, null);
+        }
+        const spyShareBtn = document.getElementById('spy-share-score-btn');
+        if (spyShareBtn) {
+            spyShareBtn.onclick = async () => {
+                const isSpy = myUid === gameData.spyUid;
+                const won = (civiliansWon && !isSpy) || (!civiliansWon && isSpy);
+                const roleLabel = isSpy ? 'the Spy' : 'a Civilian';
+                const text = won
+                    ? `🏆 **Spy Match Win!** Won as ${roleLabel} (Secret word: ${gameData.secretWord || '—'})`
+                    : `🕵️ Finished a **Spy** match (${civiliansWon ? 'Civilians won' : 'Spy escaped'})!`;
+                await sendMessage(null, { overrideText: text });
+                showNotification('Shared result to chat!', 'success');
+            };
+        }
+        const spyLbBtn = document.getElementById('spy-open-lb-btn');
+        if (spyLbBtn) {
+            spyLbBtn.onclick = () => {
+                window.closeSpyGame?.();
+                window.openOrionLeaderboardModal?.('spy');
+            };
+        }
     }
 
     if (window.twemoji) twemoji.parse(stage);
@@ -5352,3 +5400,374 @@ function setupComposerCountdownPicker() {
     }
 
 setupComposerCountdownPicker();
+
+// === Games Leaderboard (Global & Per-Group) ===
+(function initOrionGamesLeaderboard() {
+    const GAME_META = {
+        flags: { label: 'World Flags', formatScore: (s) => `$${formatMoney(Number(s || 0))}` },
+        wordle: { label: 'Word Rush', formatScore: (s) => `${Number(s || 0)} pts` },
+        doodle: { label: 'Doodle Dash', formatScore: (s) => `${Number(s || 0)} pts` },
+        spy: { label: 'Spy', formatScore: (s) => `${Number(s || 0)} win${Number(s || 0) === 1 ? '' : 's'}` }
+    };
+
+    const recordedMatchKeys = new Set();
+    let lastPlayerResult = null;
+    let lbState = {
+        gameId: 'flags',
+        scope: 'global',
+        groupId: null,
+        groupTitle: ''
+    };
+    let fetchNonce = 0;
+
+    function resolveGroupContextForChat(chatId) {
+        if (!chatId || isSavedMessagesChatId(chatId) || isSystemChannelId(chatId)) return null;
+        const stored = allChatsStore.get(chatId) || (orionState.currentChatId === chatId ? orionState.currentChatData : null);
+        if (!stored) return null;
+        if (stored.groupId || stored.isGroup) {
+            return {
+                groupId: stored.groupId || chatId,
+                title: stored.groupTitle || stored.title || stored.name || 'This Group'
+            };
+        }
+        return null;
+    }
+
+    function computeMyMatchOutcome(gType, gameData, sortedRoster, myUid) {
+        const roster = Array.isArray(sortedRoster) && sortedRoster.length > 0
+            ? sortedRoster
+            : getMergedGameRoster(gameData || {});
+        const myRosterEntry = roster.find((p) => (p.uid || p.id) === myUid) || null;
+        const inPlayers = Boolean(
+            myRosterEntry ||
+            gameData?.players?.[myUid] ||
+            gameData?.lockedPlayers?.[myUid] ||
+            gameData?.results?.[myUid]
+        );
+        if (!inPlayers) return null;
+
+        if (gType === 'flags') {
+            const gold = Math.max(0, Math.round(Number(myRosterEntry?.gold ?? gameData?.scores?.[myUid] ?? 0)));
+            const topGold = Number(roster[0]?.gold ?? 0);
+            const won = Boolean(gold > 0 && (roster[0]?.uid === myUid || gold === topGold));
+            return { score: gold, won, shareText: null };
+        }
+        if (gType === 'wordle') {
+            const won = Boolean(myRosterEntry?.won);
+            const attempts = Math.max(1, Math.min(6, Number(myRosterEntry?.attempts || 6)));
+            const score = won ? (7 - attempts) * 100 : 0;
+            return {
+                score,
+                won,
+                shareText: won
+                    ? `🏆 **Word Rush Result:** ${score} pts (${attempts}/6 attempts)!`
+                    : `📝 Played **Word Rush** (X/6)`
+            };
+        }
+        if (gType === 'doodle') {
+            const score = Math.max(0, Math.round(Number(myRosterEntry?.score || 0)));
+            const topScore = Number(roster[0]?.score || 0);
+            const won = Boolean(score > 0 && (roster[0]?.uid === myUid || score === topScore));
+            return {
+                score,
+                won,
+                shareText: null
+            };
+        }
+        if (gType === 'spy') {
+            const civiliansWon = gameData?.winner === 'civilians';
+            const isSpy = myUid === gameData?.spyUid;
+            const won = Boolean((civiliansWon && !isSpy) || (!civiliansWon && isSpy));
+            return {
+                score: won ? 1 : 0,
+                won,
+                shareText: null
+            };
+        }
+        return null;
+    }
+
+    async function updateLeaderboardNode(path, myUid, username, avatar, gType, score, won) {
+        let isNewBest = false;
+        let finalBest = score;
+        await runTransaction(ref(db, path), (curr) => {
+            const base = (curr && typeof curr === 'object') ? curr : {};
+            const prevBest = Number(base.bestScore || 0);
+            const prevPlayed = Number(base.gamesPlayed || 0);
+            const prevWins = Number(base.wins || 0);
+            const nextWins = prevWins + (won ? 1 : 0);
+            const nextBest = gType === 'spy' ? nextWins : (score > prevBest ? score : prevBest);
+            if ((gType === 'spy' && won) || (gType !== 'spy' && score > prevBest)) {
+                isNewBest = true;
+            }
+            finalBest = nextBest;
+            return {
+                uid: myUid,
+                username: String(username || 'Player').slice(0, 32),
+                avatar: String(avatar || ''),
+                bestScore: Math.max(0, Number(nextBest || 0)),
+                gamesPlayed: Math.max(1, prevPlayed + 1),
+                wins: Math.max(0, nextWins),
+                updatedAt: Date.now()
+            };
+        });
+        return { isNewBest, bestScore: finalBest };
+    }
+
+    async function recordOrionGameLeaderboardResult(matchGameId, chatId, gType, gameData, sortedRoster = null) {
+        const myUid = auth?.currentUser?.uid;
+        if (!myUid || !matchGameId || !gType) return null;
+        const normalizedType = normalizeGameTypeKey(gType);
+        const dedupeKey = `${normalizedType}:${matchGameId}`;
+        if (recordedMatchKeys.has(dedupeKey)) return null;
+
+        const outcome = computeMyMatchOutcome(normalizedType, gameData, sortedRoster, myUid);
+        if (!outcome) return null;
+        recordedMatchKeys.add(dedupeKey);
+
+        const username = getDisplayName(window.currentUserData || {}) || document.getElementById('current-user-name')?.innerText?.trim() || 'Player';
+        const avatar = String(window.currentUserData?.profilePic || '');
+
+        let isNewPersonalBest = false;
+        try {
+            const globalRes = await updateLeaderboardNode(
+                `gameLeaderboards/${normalizedType}/global/${myUid}`,
+                myUid, username, avatar, normalizedType, outcome.score, outcome.won
+            );
+            isNewPersonalBest = Boolean(globalRes?.isNewBest);
+
+            const groupCtx = resolveGroupContextForChat(chatId);
+            if (groupCtx?.groupId) {
+                await updateLeaderboardNode(
+                    `gameLeaderboards/${normalizedType}/groups/${groupCtx.groupId}/${myUid}`,
+                    myUid, username, avatar, normalizedType, outcome.score, outcome.won
+                );
+            }
+        } catch (err) {
+            console.warn('[Leaderboard] Failed saving score:', err);
+        }
+
+        const meta = GAME_META[normalizedType] || GAME_META.flags;
+        let shareMsg = outcome.shareText;
+        if (!shareMsg) {
+            if (isNewPersonalBest && outcome.score > 0 && normalizedType !== 'spy') {
+                shareMsg = `🏆 **New Personal Best in ${meta.label}:** ${meta.formatScore(outcome.score)}!`;
+            } else {
+                shareMsg = `🏆 **${meta.label} Result:** ${meta.formatScore(outcome.score)}!`;
+            }
+        } else if (isNewPersonalBest && outcome.score > 0) {
+            shareMsg = `🏆 **New Personal Best in ${meta.label}:** ${meta.formatScore(outcome.score)}!`;
+        }
+
+        lastPlayerResult = {
+            gameId: matchGameId,
+            gType: normalizedType,
+            chatId,
+            score: outcome.score,
+            won: outcome.won,
+            isNewPersonalBest,
+            shareMsg
+        };
+        syncGamePodiumActionButtons({ isFinished: true, gType: normalizedType, gameId: matchGameId, chatId, sorted: sortedRoster });
+        return lastPlayerResult;
+    }
+
+    function syncGamePodiumActionButtons({ isFinished, gType, gameId, chatId }) {
+        const shareBtn = document.getElementById('podium-share-score-btn');
+        const lbBtn = document.getElementById('podium-leaderboard-btn');
+        if (shareBtn) {
+            const canShare = Boolean(isFinished && lastPlayerResult && lastPlayerResult.gameId === gameId && orionState.currentChatId);
+            shareBtn.style.display = canShare ? 'inline-flex' : 'none';
+            shareBtn.textContent = lastPlayerResult?.isNewPersonalBest ? 'Share New Best 🏆' : 'Share Score to Chat';
+            shareBtn.onclick = async () => {
+                if (!lastPlayerResult?.shareMsg) return;
+                await sendMessage(null, { overrideText: lastPlayerResult.shareMsg });
+                showNotification('Shared score to chat!', 'success');
+                shareBtn.style.display = 'none';
+            };
+        }
+        if (lbBtn) {
+            lbBtn.onclick = () => {
+                closeAnimatedModal(document.getElementById('flag-game-screen'));
+                openOrionLeaderboardModal(normalizeGameTypeKey(gType), { chatId });
+            };
+        }
+    }
+
+    function getAvatarMarkup(row) {
+        const pic = row.avatar ? window.toDisplayableDriveImageUrl(row.avatar) : '';
+        if (pic) {
+            return `<img src="${escapeHTML(pic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`;
+        }
+        return window.getOrionSvg ? window.getOrionSvg('user', 18) : '👤';
+    }
+
+    async function loadAndRenderLeaderboard() {
+        const podiumEl = document.getElementById('orion-lb-podium');
+        const listEl = document.getElementById('orion-lb-list');
+        const myRankEl = document.getElementById('orion-lb-my-rank');
+        const subtitleEl = document.getElementById('orion-lb-subtitle');
+        if (!podiumEl || !listEl) return;
+
+        document.querySelectorAll('#orion-lb-game-pills .orion-lb-game-pill').forEach((pill) => {
+            pill.classList.toggle('active', pill.dataset.game === lbState.gameId);
+        });
+        document.querySelectorAll('#orion-lb-scope-toggle .orion-lb-scope-btn').forEach((btn) => {
+            if (btn.dataset.scope === 'group') {
+                btn.style.display = lbState.groupId ? 'inline-flex' : 'none';
+            }
+            btn.classList.toggle('active', btn.dataset.scope === lbState.scope);
+        });
+
+        const meta = GAME_META[lbState.gameId] || GAME_META.flags;
+        if (subtitleEl) {
+            subtitleEl.textContent = lbState.scope === 'group' && lbState.groupId
+                ? `${meta.label} · ${lbState.groupTitle || 'This Group'}`
+                : `${meta.label} · Global Rankings`;
+        }
+
+        const token = ++fetchNonce;
+        podiumEl.innerHTML = '';
+        listEl.innerHTML = '<div class="orion-lb-empty">Loading leaderboard...</div>';
+        if (myRankEl) myRankEl.style.display = 'none';
+
+        const path = (lbState.scope === 'group' && lbState.groupId)
+            ? `gameLeaderboards/${lbState.gameId}/groups/${lbState.groupId}`
+            : `gameLeaderboards/${lbState.gameId}/global`;
+
+        try {
+            const snap = await get(ref(db, path));
+            if (token !== fetchNonce) return;
+            const raw = snap.val() || {};
+            const allRows = Object.entries(raw)
+                .map(([uid, entry]) => ({
+                    uid,
+                    username: String(entry?.username || 'Player'),
+                    avatar: String(entry?.avatar || ''),
+                    bestScore: Number(entry?.bestScore || 0),
+                    gamesPlayed: Number(entry?.gamesPlayed || 0),
+                    wins: Number(entry?.wins || 0),
+                    updatedAt: Number(entry?.updatedAt || 0)
+                }))
+                .sort((a, b) => {
+                    if (b.bestScore !== a.bestScore) return b.bestScore - a.bestScore;
+                    if (b.wins !== a.wins) return b.wins - a.wins;
+                    return b.gamesPlayed - a.gamesPlayed;
+                });
+
+            if (allRows.length === 0) {
+                podiumEl.innerHTML = '';
+                listEl.innerHTML = `<div class="orion-lb-empty">No ${escapeHTML(meta.label)} matches recorded here yet. Play a game to claim #1!</div>`;
+                return;
+            }
+
+            const myUid = auth?.currentUser?.uid || '';
+            const top3 = allRows.slice(0, 3);
+            const podiumOrder = [top3[1], top3[0], top3[2]].filter(Boolean);
+
+            podiumEl.innerHTML = podiumOrder.map((row) => {
+                const rank = allRows.indexOf(row) + 1;
+                const placeCls = rank === 1 ? 'is-gold' : (rank === 2 ? 'is-silver' : 'is-bronze');
+                const medal = rank === 1 ? '🥇' : (rank === 2 ? '🥈' : '🥉');
+                return `
+                    <div class="orion-lb-podium-card ${placeCls}${row.uid === myUid ? ' is-me' : ''}">
+                        <div class="orion-lb-podium-medal">${medal}</div>
+                        <div class="orion-lb-podium-avatar">${getAvatarMarkup(row)}</div>
+                        <div class="orion-lb-podium-name" title="${escapeHTML(row.username)}">${escapeHTML(row.username)}</div>
+                        <div class="orion-lb-podium-score">${escapeHTML(meta.formatScore(row.bestScore))}</div>
+                        <div class="orion-lb-podium-meta">${row.wins}W · ${row.gamesPlayed}G</div>
+                    </div>
+                `;
+            }).join('');
+
+            const top50 = allRows.slice(0, 50);
+            const remainingRows = top50.slice(3);
+            if (remainingRows.length === 0) {
+                listEl.innerHTML = '';
+            } else {
+                listEl.innerHTML = remainingRows.map((row, idx) => {
+                    const rank = idx + 4;
+                    const isMe = row.uid === myUid;
+                    return `
+                        <div class="orion-lb-row${isMe ? ' is-me' : ''}">
+                            <span class="orion-lb-rank">#${rank}</span>
+                            <div class="orion-lb-row-avatar">${getAvatarMarkup(row)}</div>
+                            <div class="orion-lb-row-info">
+                                <span class="orion-lb-row-name">${escapeHTML(row.username)}${isMe ? ' <small>(You)</small>' : ''}</span>
+                                <span class="orion-lb-row-sub">${row.wins} win${row.wins === 1 ? '' : 's'} · ${row.gamesPlayed} played</span>
+                            </div>
+                            <span class="orion-lb-row-score">${escapeHTML(meta.formatScore(row.bestScore))}</span>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            const myIndex = myUid ? allRows.findIndex((r) => r.uid === myUid) : -1;
+            if (myRankEl) {
+                if (myIndex >= 10) {
+                    const me = allRows[myIndex];
+                    myRankEl.innerHTML = `
+                        <span>Your Rank: <strong>#${myIndex + 1}</strong> of ${allRows.length}</span>
+                        <span>Best: <strong>${escapeHTML(meta.formatScore(me.bestScore))}</strong> (${me.wins}W / ${me.gamesPlayed}G)</span>
+                    `;
+                    myRankEl.style.display = 'flex';
+                } else {
+                    myRankEl.style.display = 'none';
+                }
+            }
+        } catch (err) {
+            console.error('[Leaderboard] Fetch failed:', err);
+            podiumEl.innerHTML = '';
+            listEl.innerHTML = '<div class="orion-lb-empty">Could not load leaderboard right now.</div>';
+        }
+    }
+
+    function openOrionLeaderboardModal(defaultGame = 'flags', opts = {}) {
+        const modal = document.getElementById('orion-leaderboard-modal');
+        if (!modal) return;
+        const chatId = opts.chatId || orionState.currentChatId;
+        const groupCtx = resolveGroupContextForChat(chatId);
+
+        lbState.gameId = GAME_META[defaultGame] ? defaultGame : 'flags';
+        lbState.groupId = groupCtx?.groupId || null;
+        lbState.groupTitle = groupCtx?.title || '';
+        lbState.scope = opts.scope
+            ? (opts.scope === 'group' && lbState.groupId ? 'group' : 'global')
+            : (lbState.groupId ? 'group' : 'global');
+
+        openAnimatedModal(modal);
+        loadAndRenderLeaderboard();
+    }
+
+    document.querySelectorAll('#orion-lb-game-pills .orion-lb-game-pill').forEach((pill) => {
+        pill.addEventListener('click', () => {
+            const g = pill.dataset.game;
+            if (g && GAME_META[g] && lbState.gameId !== g) {
+                lbState.gameId = g;
+                loadAndRenderLeaderboard();
+            }
+        });
+    });
+
+    document.querySelectorAll('#orion-lb-scope-toggle .orion-lb-scope-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const sc = btn.dataset.scope;
+            if ((sc === 'group' && !lbState.groupId) || lbState.scope === sc) return;
+            lbState.scope = sc;
+            loadAndRenderLeaderboard();
+        });
+    });
+
+    document.getElementById('close-orion-lb-modal')?.addEventListener('click', () => {
+        closeAnimatedModal(document.getElementById('orion-leaderboard-modal'));
+    });
+
+    document.getElementById('open-games-leaderboard-btn')?.addEventListener('click', () => {
+        closeAnimatedModal(document.getElementById('games-library-modal'));
+        openOrionLeaderboardModal('flags');
+    });
+
+    window.recordOrionGameLeaderboardResult = recordOrionGameLeaderboardResult;
+    window.syncGamePodiumActionButtons = syncGamePodiumActionButtons;
+    window.openOrionLeaderboardModal = openOrionLeaderboardModal;
+})();

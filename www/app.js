@@ -1217,7 +1217,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.41';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.42';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -6772,6 +6772,26 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
         bar.appendChild(fwdBtn);
     }
 
+    // 2c. Save to Quote Hall of Fame (if this is a /quote card in an eligible chat)
+    const isQuoteMessage = Boolean(msg.quoteText || (typeof msg.text === 'string' && parseQuoteCommand(msg.text)));
+    const activeCid = orionState.currentChatId;
+    if (isQuoteMessage && activeCid && !isSavedMessagesChatId(activeCid) && activeCid !== BUG_REPORTS_CHANNEL_ID) {
+        const hofBtn = document.createElement('button');
+        hofBtn.type = 'button';
+        hofBtn.title = 'Save to Hall of Fame';
+        hofBtn.setAttribute('aria-label', 'Save quote to Hall of Fame');
+        hofBtn.innerHTML = createQuickActionSvg('<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>');
+        hofBtn.onclick = (e) => {
+            e.stopPropagation();
+            window.closeTouchMessageActions();
+            window.closeDesktopContextQuickActions();
+            if (typeof window.saveQuoteToHallOfFame === 'function') {
+                window.saveQuoteToHallOfFame(activeCid, messageId, msg);
+            }
+        };
+        bar.appendChild(hofBtn);
+    }
+
     // 3. Copy (if message has text and is not a poll/sticker)
     const canCopy = !msg.poll && !msg.stickerId && typeof msg.text === 'string' && msg.text.trim().length > 0;
     if (canCopy) {
@@ -7241,6 +7261,24 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         const textNode = document.createElement('div');
         textNode.className = hasMediaAttachment ? 'msg-text-body msg-media-caption' : 'msg-text-body';
         textNode.innerHTML = htmlContent;
+        if (formatted.isQuoteCard && orionState.currentChatId && !isSavedMessagesChatId(orionState.currentChatId) && orionState.currentChatId !== BUG_REPORTS_CHANNEL_ID) {
+            const qCard = textNode.querySelector('.orion-quote-card');
+            if (qCard) {
+                const saveBtn = document.createElement('button');
+                saveBtn.type = 'button';
+                saveBtn.className = 'orion-quote-hof-save-btn';
+                saveBtn.title = 'Save to Quote Hall of Fame';
+                saveBtn.setAttribute('aria-label', 'Save quote to Hall of Fame');
+                saveBtn.innerHTML = '⭐';
+                saveBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    if (typeof window.saveQuoteToHallOfFame === 'function') {
+                        window.saveQuoteToHallOfFame(orionState.currentChatId, messageId, msg);
+                    }
+                };
+                qCard.appendChild(saveBtn);
+            }
+        }
         const firstEmbed = !hasMediaAttachment
             ? msgContent.querySelector('.image-embed-wrapper, .chat-video-wrapper, .drive-video-wrapper, .chat-file-card, .channel-update-card')
             : null;
@@ -8181,6 +8219,12 @@ async function sendMessage(eventOrUnused = null, options = null) {
 
     try {
         await set(newMsgRef, payload);
+
+        if (resolvedQuotePayload && destChatId !== BUG_REPORTS_CHANNEL_ID && !isSavedMessagesChatId(destChatId)) {
+            if (typeof window.indexQuoteInHallOfFame === 'function') {
+                window.indexQuoteInHallOfFame(destChatId, msgId, payload, { silent: true }).catch(() => {});
+            }
+        }
 
         if (destChatId === BUG_REPORTS_CHANNEL_ID) {
             markBugReportSentNow(myUid);
@@ -10267,6 +10311,28 @@ async function openGroupInfoModal(chatId, chatData) {
     }
 
     const groupId = chatData.groupId || chatId;
+    const quotesGroupBtn = document.getElementById('group-info-quotes-btn');
+    if (quotesGroupBtn) {
+        quotesGroupBtn.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'inline-flex';
+        quotesGroupBtn.onclick = () => {
+            closeAnimatedModal(modal, () => {
+                if (typeof window.openChatMediaDrawer === 'function') {
+                    window.openChatMediaDrawer('quotes');
+                }
+            });
+        };
+    }
+    const lbGroupBtn = document.getElementById('group-info-leaderboard-btn');
+    if (lbGroupBtn) {
+        lbGroupBtn.style.display = (isSavedMessagesChatId(chatId) || chatData.isChannel) ? 'none' : 'inline-flex';
+        lbGroupBtn.onclick = () => {
+            closeAnimatedModal(modal, () => {
+                if (typeof window.openOrionLeaderboardModal === 'function') {
+                    window.openOrionLeaderboardModal('flags', { chatId, scope: 'group' });
+                }
+            });
+        };
+    }
     const notifGroupBtn = document.getElementById('group-info-notif-btn');
     if (notifGroupBtn) {
         notifGroupBtn.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'inline-flex';
