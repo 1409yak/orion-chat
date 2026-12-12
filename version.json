@@ -1,6 +1,6 @@
 {
-  "version": "2.0.35",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.35/bundle.zip",
-  "checksum": "1b2dafe268a684f79b7cc3583118ca4922def363234c426817afb7aecd0762b4",
-  "notes": "Strengthened account security with server-side upload verification and spam protection!"
+  "version": "2.0.36",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.36/bundle.zip",
+  "checksum": "8cbfcae6caf22bf2fe44d401410f8fbb9918a218b9a19b1d76c414e853e2ca65",
+  "notes": "Under-the-hood code and stylesheet cleanup for faster loading and smoother future updates!"
 }
