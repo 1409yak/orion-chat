@@ -17155,8 +17155,12 @@ body.theme-retro .chat-notif-menu-item.is-active {
 }
 
 .orion-status-modal-card {
-    width: 420px;
+    width: 430px;
     max-width: 94vw;
+    border-radius: 18px !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55) !important;
+    padding: 22px !important;
 }
 
 .orion-modal-header-row {
@@ -17164,7 +17168,7 @@ body.theme-retro .chat-notif-menu-item.is-active {
     align-items: flex-start;
     justify-content: space-between;
     gap: 12px;
-    margin-bottom: 14px;
+    margin-bottom: 16px;
 }
 
 .orion-modal-subtitle {
@@ -17173,88 +17177,225 @@ body.theme-retro .chat-notif-menu-item.is-active {
     opacity: 0.68;
 }
 
+.orion-status-close-btn {
+    appearance: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(248, 250, 252, 0.78);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.orion-status-close-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.2);
+    color: #ffffff;
+}
+
 .orion-status-quick-emojis {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-bottom: 12px;
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 8px;
+    margin-bottom: 14px;
+}
+
+@media (max-width: 420px) {
+    .orion-status-quick-emojis {
+        grid-template-columns: repeat(4, 1fr);
+    }
 }
 
 .orion-status-emoji-chip {
     appearance: none;
-    width: 36px;
-    height: 36px;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
     border-radius: 10px;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.04);
     font-size: 18px;
     cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    transition: transform 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    transition: transform 0.15s ease, border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .orion-status-emoji-chip:hover {
     transform: translateY(-1px);
-    background: rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.09);
+    border-color: rgba(255, 255, 255, 0.16);
 }
 
 .orion-status-emoji-chip.is-selected {
-    border-color: var(--accent-color, var(--accent, #60a5fa));
-    background: color-mix(in srgb, var(--accent-color, var(--accent, #60a5fa)) 22%, transparent);
+    border-color: var(--accent-color, var(--accent, #e0485a));
+    background: color-mix(in srgb, var(--accent-color, var(--accent, #e0485a)) 20%, rgba(255, 255, 255, 0.04));
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color, var(--accent, #e0485a)) 22%, transparent);
 }
 
-.orion-status-input-row {
+.orion-status-unified-bar {
     display: flex;
-    gap: 8px;
     align-items: center;
+    gap: 10px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 12px;
+    padding: 6px 12px;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-.orion-status-emoji-input {
-    width: 56px !important;
-    text-align: center;
-    font-size: 18px;
-    padding: 8px 6px !important;
+.orion-status-unified-bar:focus-within {
+    border-color: var(--accent-color, var(--accent, #e0485a));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-color, var(--accent, #e0485a)) 18%, transparent);
+}
+
+#orion-status-modal .orion-status-emoji-input {
+    width: 36px !important;
+    height: 36px !important;
+    min-height: 36px !important;
     flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.06) !important;
+    color: var(--text-primary, #f2f5f7) !important;
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    border-radius: 8px !important;
+    text-align: center;
+    font-size: 18px !important;
+    padding: 0 !important;
+    margin: 0 !important;
 }
 
-.orion-status-text-input {
+#orion-status-modal .orion-status-text-input {
     flex: 1;
     min-width: 0;
+    width: auto !important;
+    background: transparent !important;
+    color: var(--text-primary, #f2f5f7) !important;
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    font-size: 14px !important;
+    padding: 6px 0 !important;
+    margin: 0 !important;
+}
+
+#orion-status-modal .orion-status-text-input::placeholder,
+#orion-status-modal .orion-status-emoji-input::placeholder {
+    color: rgba(255, 255, 255, 0.4);
+}
+
+.orion-status-char-counter {
+    font-size: 11px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.42);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+    user-select: none;
 }
 
 .orion-status-meta-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-top: 5px;
+    margin-top: 6px;
+    padding: 0 2px;
 }
 
 .orion-status-hint {
     font-size: 11px;
-    opacity: 0.58;
+    opacity: 0.55;
 }
 
-.orion-status-expiry-select {
-    width: 100%;
-    padding: 10px 12px;
-    border-radius: 10px;
-    border: 1px solid var(--glass-border, rgba(255, 255, 255, 0.16));
-    background: rgba(15, 23, 42, 0.72);
-    color: #f8fafc;
-    font-size: 13.5px;
+.orion-status-expiry-group {
+    margin-top: 14px;
+    margin-bottom: 18px;
+}
+
+.orion-status-field-label {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    opacity: 0.65;
+    margin-bottom: 8px;
+}
+
+.orion-status-expiry-pills {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+}
+
+.orion-status-expiry-pill {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.04);
+    color: rgba(248, 250, 252, 0.78);
+    border-radius: 999px;
+    padding: 7px 6px;
+    font-size: 12px;
+    font-weight: 600;
+    text-align: center;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.orion-status-expiry-pill:hover {
+    background: rgba(255, 255, 255, 0.09);
+    color: #ffffff;
+}
+
+.orion-status-expiry-pill.active {
+    background: color-mix(in srgb, var(--accent-color, var(--accent, #e0485a)) 22%, rgba(255, 255, 255, 0.05));
+    border-color: color-mix(in srgb, var(--accent-color, var(--accent, #e0485a)) 60%, transparent);
+    color: #ffffff;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-color, var(--accent, #e0485a)) 25%, transparent);
 }
 
 .orion-status-modal-actions {
     display: flex;
     gap: 10px;
+    align-items: center;
     justify-content: flex-end;
-    margin-top: 6px;
+    margin-top: 4px;
 }
 
 .orion-status-modal-actions > button {
     flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+}
+
+#orion-status-clear-btn {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: rgba(248, 250, 252, 0.85);
+}
+
+#orion-status-clear-btn:hover {
+    background: rgba(248, 113, 113, 0.14);
+    border-color: rgba(248, 113, 113, 0.35);
+    color: #fecaca;
+}
+
+#orion-status-save-btn {
+    transition: filter 0.15s ease, transform 0.15s ease;
+}
+
+#orion-status-save-btn:hover {
+    filter: brightness(1.08);
 }
 
 /* Forwarded message header tag & Modal */
@@ -17504,9 +17645,55 @@ body.theme-retro .chat-notif-menu-item.is-active {
 }
 
 /* Christmas & Retro Light Theme Harmonization */
-body.theme-christmas .orion-status-expiry-select {
-    background: rgba(8, 28, 22, 0.85);
-    border-color: rgba(240, 201, 107, 0.34);
+body.theme-christmas .orion-status-modal-card {
+    border-color: rgba(240, 201, 107, 0.28) !important;
+}
+
+body.theme-christmas .orion-status-unified-bar:focus-within {
+    border-color: #f0c96b;
+    box-shadow: 0 0 0 3px rgba(240, 201, 107, 0.2);
+}
+
+body.theme-christmas .orion-status-emoji-chip.is-selected,
+body.theme-christmas .orion-status-expiry-pill.active {
+    border-color: rgba(240, 201, 107, 0.65);
+    background: rgba(240, 201, 107, 0.18);
+    color: #fef3c7;
+    box-shadow: 0 0 0 1px rgba(240, 201, 107, 0.25);
+}
+
+body.theme-retro .orion-status-unified-bar {
+    background: rgba(15, 23, 42, 0.04);
+    border-color: rgba(15, 23, 42, 0.16);
+}
+
+body.theme-retro #orion-status-modal .orion-status-emoji-input {
+    background: rgba(15, 23, 42, 0.06) !important;
+    color: #0f172a !important;
+}
+
+body.theme-retro #orion-status-modal .orion-status-text-input {
+    color: #0f172a !important;
+}
+
+body.theme-retro #orion-status-modal .orion-status-text-input::placeholder,
+body.theme-retro .orion-status-char-counter {
+    color: rgba(15, 23, 42, 0.48);
+}
+
+body.theme-retro .orion-status-emoji-chip,
+body.theme-retro .orion-status-expiry-pill,
+body.theme-retro .orion-status-close-btn,
+body.theme-retro #orion-status-clear-btn {
+    background: rgba(15, 23, 42, 0.05);
+    border-color: rgba(15, 23, 42, 0.14);
+    color: #0f172a;
+}
+
+body.theme-retro .orion-status-expiry-pill.active {
+    background: rgba(37, 99, 235, 0.14);
+    border-color: rgba(37, 99, 235, 0.55);
+    color: #1d4ed8;
 }
 
 body.theme-christmas .orion-sidebar-status-pill.has-active-status,

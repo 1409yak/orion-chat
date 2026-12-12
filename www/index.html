@@ -1189,7 +1189,7 @@
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.42</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.43</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
@@ -1808,8 +1808,8 @@
                     <h3 style="margin: 0;">Set Custom Status</h3>
                     <p class="orion-modal-subtitle">Share what you're up to with your friends and groups.</p>
                 </div>
-                <button type="button" id="close-orion-status-modal" class="cancel-edit-btn" style="margin: 0;" aria-label="Close">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                <button type="button" id="close-orion-status-modal" class="orion-status-close-btn" aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                 </button>
             </div>
 
@@ -1824,24 +1824,24 @@
                 <button type="button" class="orion-status-emoji-chip" data-emoji="🎵" title="Vibing">🎵</button>
             </div>
 
-            <div class="orion-status-input-row">
-                <input type="text" id="orion-status-emoji-input" class="orion-status-emoji-input" maxlength="8" placeholder="😊" aria-label="Status emoji">
-                <input type="text" id="orion-status-text-input" class="orion-status-text-input" maxlength="60" placeholder="What's happening?" aria-label="Status text">
+            <div class="orion-status-unified-bar" id="orion-status-unified-bar">
+                <input type="text" id="orion-status-emoji-input" class="orion-status-emoji-input" maxlength="8" placeholder="😊" aria-label="Status emoji" autocomplete="off">
+                <input type="text" id="orion-status-text-input" class="orion-status-text-input" maxlength="60" placeholder="What's happening?" aria-label="Status text" autocomplete="off">
+                <span id="orion-status-char-counter" class="orion-status-char-counter">0/60</span>
             </div>
             <div class="orion-status-meta-row">
                 <span class="orion-status-hint">Tip: leave emoji blank or pick one above</span>
-                <small id="orion-status-char-counter" class="profile-char-counter">0 / 60</small>
             </div>
 
-            <div class="field-group" style="margin-top: 12px; margin-bottom: 14px;">
-                <label for="orion-status-expiry-select">Clear After</label>
-                <select id="orion-status-expiry-select" class="orion-status-expiry-select">
-                    <option value="30m">30 mins</option>
-                    <option value="1h" selected>1 hour</option>
-                    <option value="4h">4 hours</option>
-                    <option value="today">Today (midnight)</option>
-                    <option value="never">Don't clear</option>
-                </select>
+            <div class="orion-status-expiry-group">
+                <label class="orion-status-field-label">Clear After</label>
+                <div class="orion-status-expiry-pills" id="orion-status-expiry-pills" role="radiogroup" aria-label="Clear status after">
+                    <button type="button" class="orion-status-expiry-pill" data-expiry="30m" role="radio" aria-checked="false">30m</button>
+                    <button type="button" class="orion-status-expiry-pill active" data-expiry="1h" role="radio" aria-checked="true">1h</button>
+                    <button type="button" class="orion-status-expiry-pill" data-expiry="4h" role="radio" aria-checked="false">4h</button>
+                    <button type="button" class="orion-status-expiry-pill" data-expiry="today" role="radio" aria-checked="false">Today</button>
+                    <button type="button" class="orion-status-expiry-pill" data-expiry="never" role="radio" aria-checked="false">Never</button>
+                </div>
             </div>
 
             <div class="orion-status-modal-actions">

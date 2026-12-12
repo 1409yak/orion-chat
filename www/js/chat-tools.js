@@ -3696,21 +3696,32 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         });
     }
 
+    let selectedExpiryPreset = '1h';
+
+    function setSelectedExpiryPreset(preset) {
+        const valid = ['30m', '1h', '4h', 'today', 'never'].includes(preset) ? preset : '1h';
+        selectedExpiryPreset = valid;
+        document.querySelectorAll('#orion-status-expiry-pills .orion-status-expiry-pill').forEach((pill) => {
+            const active = pill.dataset.expiry === valid;
+            pill.classList.toggle('active', active);
+            pill.setAttribute('aria-checked', active ? 'true' : 'false');
+        });
+    }
+
     function openOrionStatusModal() {
         const modal = document.getElementById('orion-status-modal');
         if (!modal) return;
         const emojiInput = document.getElementById('orion-status-emoji-input');
         const textInput = document.getElementById('orion-status-text-input');
         const counter = document.getElementById('orion-status-char-counter');
-        const expirySel = document.getElementById('orion-status-expiry-select');
         const clearBtn = document.getElementById('orion-status-clear-btn');
 
         const current = window.currentUserData?.customStatus;
         const active = isOrionCustomStatusActive(current);
         if (emojiInput) emojiInput.value = active ? sanitizeStatusEmoji(current.emoji) : '🎧';
         if (textInput) textInput.value = active ? sanitizeStatusText(current.text) : '';
-        if (counter && textInput) counter.textContent = `${textInput.value.length} / 60`;
-        if (expirySel) expirySel.value = active ? inferExpiryPreset(current.expiresAt) : '1h';
+        if (counter && textInput) counter.textContent = `${textInput.value.length}/60`;
+        setSelectedExpiryPreset(active ? inferExpiryPreset(current.expiresAt) : '1h');
         if (clearBtn) clearBtn.style.display = active ? 'inline-flex' : 'none';
 
         document.querySelectorAll('#orion-status-emoji-chips .orion-status-emoji-chip').forEach((chip) => {
@@ -3726,7 +3737,6 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         if (!uid) return;
         const emojiInput = document.getElementById('orion-status-emoji-input');
         const textInput = document.getElementById('orion-status-text-input');
-        const expirySel = document.getElementById('orion-status-expiry-select');
 
         const emoji = sanitizeStatusEmoji(emojiInput?.value);
         const text = sanitizeStatusText(textInput?.value);
@@ -3738,7 +3748,7 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         const payload = {
             emoji,
             text,
-            expiresAt: computeStatusExpiryMs(expirySel?.value || '1h'),
+            expiresAt: computeStatusExpiryMs(selectedExpiryPreset || '1h'),
             updatedAt: Date.now()
         };
 
@@ -3814,7 +3824,7 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
             if (statusTextInput.value.length > 60) {
                 statusTextInput.value = statusTextInput.value.slice(0, 60);
             }
-            if (statusCounter) statusCounter.textContent = `${statusTextInput.value.length} / 60`;
+            if (statusCounter) statusCounter.textContent = `${statusTextInput.value.length}/60`;
         });
         statusTextInput.addEventListener('keydown', (e) => {
             if (e.key === 'Enter') {
@@ -3823,6 +3833,11 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
             }
         });
     }
+    document.querySelectorAll('#orion-status-expiry-pills .orion-status-expiry-pill').forEach((pill) => {
+        pill.addEventListener('click', () => {
+            setSelectedExpiryPreset(pill.dataset.expiry || '1h');
+        });
+    });
     document.querySelectorAll('#orion-status-emoji-chips .orion-status-emoji-chip').forEach((chip) => {
         chip.addEventListener('click', () => {
             const em = chip.dataset.emoji || '';

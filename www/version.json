@@ -1,7 +1,7 @@
 {
-  "version": "2.0.42",
-  "checksum": "2179e712a0e0dbc87f735c3db6ffbc1d84af6033065d0009f43529759ab54a4d",
-  "postToUpdates": true,
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.42/bundle.zip",
-  "notes": "Added Games Leaderboards (per-group and global rankings) and a Quote Hall of Fame with upvoting and Quote of the Month!"
+  "checksum": "00dcae0e09113053135bfa5438deefc8fa83b843caef004bf99eb81514712c8f",
+  "postToUpdates": false,
+  "notes": "Polished Set Custom Status modal UI with unified dark input bar, 8-column emoji grid, and segmented duration pills.",
+  "version": "2.0.43",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.43/bundle.zip"
 }

@@ -23,6 +23,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Polished Custom Status Modal UI:* Replaced unstyled white inputs with a unified dark themed emoji+text input bar, fixed the 7+1 emoji grid wrap into a clean 8-column (4×2 mobile) grid, upgraded Clear After to segmented duration pills, and added modal header close/surface polish.
+
 - *Social & Community Upgrades Part 2 — Games Leaderboard & Quote Hall of Fame:* Added per-group and global Games Leaderboards with podium rankings and personal-best tracking, plus a per-chat Quote Hall of Fame with upvoting, Quote of the Month spotlight, and pagination-aware jump-to-message.
 
 - *Social & Community Upgrades Part 1 — Custom Statuses, Quick Forwarding & Invite QR Codes:* Added auto-expiring custom emoji+text user statuses, one-tap message/media forwarding via the message action pill (respecting group mute rules), and offline-rendered QR code sharing modals for existing group invite links.
