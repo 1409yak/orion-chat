@@ -72,9 +72,11 @@
        "version": "<NEW_VERSION>",
        "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v<NEW_VERSION>/bundle.zip",
        "checksum": "<CALCULATED_SHA256>",
+       "postToUpdates": false,
        "notes": "Orion Chat v<NEW_VERSION> release"
      }
      ```
+   - Set `"postToUpdates": true` **ONLY** when the release delivers user-facing changes (what users see or can do in Orion). Set `"postToUpdates": false` for backend changes, file sorting/modularization, CSS merges, Worker/Firebase security hardening, or internal refactors.
    - Commit and push `OrionWeb` to `1409yak/orion-web` on branch `main`:
      ```powershell
      git -C "..\OrionWeb" add app.js index.html version.json
@@ -95,15 +97,17 @@
 
 ---
 
-## Phase 3: In-App Announcement (Broadcast)
+## Phase 3: In-App Announcement (Broadcast — Opt-In Only)
 
-1. **Broadcast to `channel_orion_updates`:**
-   - Execute the update announcement script from `OrionTests`:
+> **Updates Channel Policy:**
+> NEVER post backend changes, file sorting/modularization, CSS merges, Worker/Firebase security hardening, or internal refactors to the user-facing Updates channel (`channel_orion_updates`). Only post updates that directly change what users see or can do in Orion (`"postToUpdates": true` in `version.json`).
+
+1. **Broadcast to `channel_orion_updates` (User-Facing Releases Only):**
+   - Execute the update announcement script from `OrionTests` (only posts when `version.json` has `"postToUpdates": true` or `--post-to-updates` is passed without `postToUpdates: false`):
      ```powershell
      node "..\OrionTests\scripts\post-update-announcement.js" "<NEW_VERSION>" "<BRIEF_SUMMARY_OF_CHANGES>"
      ```
-   - This automatically injects the update card `[UPDATE_VERSION:<NEW_VERSION>]` and system announcement into Firebase Realtime Database.
-   - Users viewing the announcement channel can install the update with one tap.
+   - If `"postToUpdates": false`, the script silently skips posting so internal/maintenance OTAs never spam users.
 
 ---
 

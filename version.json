@@ -2,5 +2,6 @@
   "version": "2.0.36",
   "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.36/bundle.zip",
   "checksum": "8cbfcae6caf22bf2fe44d401410f8fbb9918a218b9a19b1d76c414e853e2ca65",
+  "postToUpdates": false,
   "notes": "Under-the-hood code and stylesheet cleanup for faster loading and smoother future updates!"
 }

@@ -3,6 +3,9 @@
 > **PURPOSE:**  
 > This ledger documents critical historical bugs, their root causes, and verified architectural solutions. Before refactoring or implementing fixes, review this ledger to prevent regressions.
 
+> **UPDATES CHANNEL POLICY:**  
+> NEVER post backend changes, file sorting/modularization, CSS merges, Worker/Firebase security hardening, or internal refactors to the user-facing Updates channel (`channel_orion_updates`). Only post updates that directly change what users see or can do in Orion, gated via `"postToUpdates": true` in `version.json`.
+
 ---
 
 | Bug ID | Bug Symptom | Root Cause | Solution & Architectural Rule |

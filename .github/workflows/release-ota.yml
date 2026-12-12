@@ -44,6 +44,7 @@ jobs:
             "version": "${TAG_VERSION}",
             "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/${TAG_NAME}/bundle.zip",
             "checksum": "${CHECKSUM}",
+            "postToUpdates": false,
             "notes": "Automated update release ${TAG_NAME}"
           }
           EOF
