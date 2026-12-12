@@ -39,15 +39,9 @@
 > **STRICT ZERO-TOLERANCE ANTI-MISMATCH RULE:**  
 > The SHA-256 hash must be calculated **ONLY AFTER** `bundle.zip` is completely packaged. If even a single byte or file is modified, the zip **MUST** be deleted, re-packaged, and re-hashed. Never guess or pre-populate the checksum.
 
-1. **Package Verified Bundle:**
-   - Navigate into the `OrionWeb` directory.
-   - Compress all web assets with `index.html` at the zip root (excluding `.git` and `bundle.zip`):
-     ```powershell
-     Set-Location "..\OrionWeb"
-     Remove-Item "bundle.zip" -Force -ErrorAction SilentlyContinue
-     Get-ChildItem -Exclude "bundle.zip",".git" | Compress-Archive -DestinationPath "bundle.zip" -Force
-     ```
-   - Verify archive structure using `tar -tf bundle.zip` (`index.html`, `app.js`, `style.css` must be at root).
+1. **Package Verified Bundle (NO `./` entries and NO `\` backslashes):**
+   - Never use `tar -a ... -C OrionWeb .` (it inserts a `./` root entry rejected by `@capgo/capacitor-updater` v8.53.1's `resolvePathInsideDirectory()`).
+   - Build `bundle.zip` with clean root-level POSIX relative paths (`index.html`, `app.js`, `style.css`, `js/config.js`, `sounds/default.mp3`, etc.) excluding `.git`, `*.zip`, and `version.json`, and verify every ZIP entry has zero leading `./` and zero `\` characters!
 
 2. **Calculate True Checksum:**
    - Calculate strict lowercase SHA-256 hash in PowerShell:

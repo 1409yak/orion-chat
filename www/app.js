@@ -1187,7 +1187,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.36';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.37';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -1237,18 +1237,22 @@ async function getCapacitorUpdater() {
 
 async function initCapacitorUpdater() {
     try {
-        if (window.Capacitor?.isPluginAvailable('CapacitorUpdater')) {
-            await window.Capacitor.Plugins.CapacitorUpdater.notifyAppReady();
-            console.log('[OTA] notifyAppReady() called successfully.');
-            if (typeof window.pruneInactiveOtaBundles === 'function' && !window._didAutoPruneOtaOnBoot) {
-                window._didAutoPruneOtaOnBoot = true;
-                window.pruneInactiveOtaBundles().catch(() => {});
-            }
-            return;
+        const plugin = window.Capacitor?.isPluginAvailable('CapacitorUpdater')
+            ? window.Capacitor.Plugins.CapacitorUpdater
+            : await getCapacitorUpdater();
+
+        if (plugin && !window._capgoFailureListenerAttached && typeof plugin.addListener === 'function') {
+            window._capgoFailureListenerAttached = true;
+            try {
+                plugin.addListener('downloadFailed', (info) => {
+                    window._lastCapgoDownloadFailure = { ...(info || {}), at: Date.now() };
+                    console.error('[OTA] Native downloadFailed event:', JSON.stringify(info || {}));
+                });
+            } catch (_) {}
         }
-        const updater = await getCapacitorUpdater();
-        if (updater && typeof updater.notifyAppReady === 'function') {
-            await updater.notifyAppReady();
+
+        if (plugin && typeof plugin.notifyAppReady === 'function') {
+            await plugin.notifyAppReady();
             console.log('[OTA] notifyAppReady() called successfully.');
             if (typeof window.pruneInactiveOtaBundles === 'function' && !window._didAutoPruneOtaOnBoot) {
                 window._didAutoPruneOtaOnBoot = true;
@@ -1590,15 +1594,24 @@ async function downloadAndApplyUpdate(targetVersion, bundleUrl, checksum = null)
             btn.textContent = "Downloading (please wait)...";
         });
 
+        const cleanTargetVer = String(targetVersion || '').replace(/^v+/i, '').trim();
+        if (downloadUrl && cleanTargetVer && !/[?&]v=/.test(downloadUrl)) {
+            downloadUrl += (downloadUrl.includes('?') ? '&' : '?') + `v=${encodeURIComponent(cleanTargetVer)}`;
+        }
+
         bundleUrl = downloadUrl;
         const manifestChecksum = checksum || (orionState.activeOtaManifest && orionState.activeOtaManifest.checksum);
+        if (!manifestChecksum) {
+            throw new Error(`Missing SHA-256 checksum for v${cleanTargetVer || targetVersion} (${bundleUrl})`);
+        }
 
         const downloadOptions = {
             url: bundleUrl,
-            version: String(targetVersion),
-            checksum: manifestChecksum || '25cb5c41e94305a32b7d743ac33df4eb05fe0c595b6a49abc00b26cd99f63cd0'
+            version: String(cleanTargetVer || targetVersion),
+            checksum: String(manifestChecksum).trim().toLowerCase()
         };
 
+        window._lastCapgoDownloadFailure = null;
         console.log('[OTA] Downloading bundle with checksum:', downloadOptions);
         const bundle = await window.Capacitor.Plugins.CapacitorUpdater.download(downloadOptions);
         btns.forEach(btn => {
@@ -1612,12 +1625,41 @@ async function downloadAndApplyUpdate(targetVersion, bundleUrl, checksum = null)
         console.log('[OTA] Reloading app via CapacitorUpdater.reload()...');
         window.Capacitor.Plugins.CapacitorUpdater.reload();
     } catch (err) {
-        console.error("Full update failure details:", err);
+        let httpDiag = '';
+        try {
+            const probeCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const probeTimer = probeCtrl ? setTimeout(() => probeCtrl.abort(), 4000) : null;
+            const headRes = await fetch(bundleUrl, {
+                method: 'HEAD',
+                cache: 'no-store',
+                signal: probeCtrl ? probeCtrl.signal : undefined
+            });
+            if (probeTimer) clearTimeout(probeTimer);
+            const cl = headRes.headers?.get?.('content-length');
+            httpDiag = `HTTP ${headRes.status}${cl ? ` (${cl} bytes)` : ''}`;
+        } catch (probeErr) {
+            httpDiag = `HTTP probe failed (${probeErr?.message || 'network error'})`;
+        }
+
+        const errReason = err?.message || err?.errorMessage || JSON.stringify(err);
+        const nativeEvt = window._lastCapgoDownloadFailure ? ` | Native event: ${JSON.stringify(window._lastCapgoDownloadFailure)}` : '';
+        const diagMessage = `${errReason} | ${httpDiag} | URL: ${bundleUrl}${nativeEvt}`;
+        console.error("[OTA] Full update failure details:", {
+            version: targetVersion,
+            url: bundleUrl,
+            checksum: checksum || orionState.activeOtaManifest?.checksum || null,
+            httpDiag,
+            error: err,
+            nativeEvent: window._lastCapgoDownloadFailure || null
+        });
         btns.forEach(btn => {
             btn.disabled = false;
             btn.textContent = "Failed (Tap to retry)";
         });
-        alert("Download failed: " + (err.message || JSON.stringify(err)));
+        if (typeof showNotification === 'function') {
+            showNotification(`OTA update failed (${httpDiag}): ${errReason}`, 'error');
+        }
+        alert(`Download failed: ${diagMessage}`);
     }
 }
 
