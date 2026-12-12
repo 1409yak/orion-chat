@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Removed Games from Primary Nav, 50-Sticker Pack Limit & Tiered Upload Limits (v2.0.32):* Removed the standalone Games button from the primary nav panel (keeping Games accessible via composer Special Commands). Increased `MAX_STICKERS_PER_PACK` to 50 across validation and UI counters. Audited and unified file upload size limits by role: Admin (200 MB), Premium (100 MB), and Basic (25 MB) with dynamic tier-aware error messages and chunked upload support.
+
 - *Full-Screen Cinematic New Year 2027 Super-Effects Overhaul (v2.0.31):* Replaced the boxed New Year modal with a borderless full-viewport celebration featuring a `2026 -> 2027` shockwave transition, metallic light-sweep typography, multi-type additive-blend canvas fireworks (willow, chrysanthemum, double-ring, crackling strobe), sky illumination flashes, micro screen-shake, 3D foil confetti, interactive tap-to-launch bursts, and a full-screen 5-second Admin countdown simulator.
 
 - *Refined Christmas Composer Snowdrift Curve & Crystalline Corner Frost (v2.0.30):* Replaced the smooth snow wave with a high-DPI bumpy snowdrift that tapers and curves down into the rounded composer corners, and upgraded the inner corner frost to a textured crystalline ice-needle and snow-speckle effect.

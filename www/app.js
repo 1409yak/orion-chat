@@ -353,19 +353,56 @@ window.isGroupAdmin = function(groupData, targetUid, extraContext = null) {
     return false;
 };
 
-const STANDARD_UPLOAD_LIMIT_BYTES = 50 * 1024 * 1024;
-const ADMIN_UPLOAD_LIMIT_BYTES = 200 * 1024 * 1024;
+const BASIC_UPLOAD_LIMIT_MB = 25;
+const PREMIUM_UPLOAD_LIMIT_MB = 100;
+const ADMIN_UPLOAD_LIMIT_MB = 200;
+
+const BASIC_UPLOAD_LIMIT_BYTES = BASIC_UPLOAD_LIMIT_MB * 1024 * 1024;
+const PREMIUM_UPLOAD_LIMIT_BYTES = PREMIUM_UPLOAD_LIMIT_MB * 1024 * 1024;
+const ADMIN_UPLOAD_LIMIT_BYTES = ADMIN_UPLOAD_LIMIT_MB * 1024 * 1024;
 const RESUMABLE_UPLOAD_THRESHOLD_BYTES = 2 * 1024 * 1024;
 const RESUMABLE_FALLBACK_MAX_BYTES = 20 * 1024 * 1024;
 const RESUMABLE_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024; // Multiple of 256 KB as required by Drive
 
-window.getUploadMaxSizeBytes = function() {
-    return window.isGlobalAdmin() ? ADMIN_UPLOAD_LIMIT_BYTES : STANDARD_UPLOAD_LIMIT_BYTES;
+window.getUserUploadTier = function(userProfile = window.currentUserData) {
+    if (window.isGlobalAdmin(userProfile)) return 'Admin';
+    const profile = userProfile || window.currentUserData;
+    const hasPremiumFlag = Boolean(
+        (profile && (
+            profile.type === 'Premium' ||
+            profile.isPremium === true ||
+            String(profile.isPremium).toLowerCase() === 'true'
+        )) ||
+        (!userProfile && typeof isCurrentUserPremium !== 'undefined' && isCurrentUserPremium)
+    );
+    return hasPremiumFlag ? 'Premium' : 'Basic';
 };
 
-window.getUploadMaxSizeMB = function() {
-    return Math.round(window.getUploadMaxSizeBytes() / (1024 * 1024));
+window.getUserMaxUploadMB = function(userProfile = window.currentUserData) {
+    const tier = window.getUserUploadTier(userProfile);
+    if (tier === 'Admin') return ADMIN_UPLOAD_LIMIT_MB;
+    if (tier === 'Premium') return PREMIUM_UPLOAD_LIMIT_MB;
+    return BASIC_UPLOAD_LIMIT_MB;
 };
+
+window.getUserMaxUploadBytes = function(userProfile = window.currentUserData) {
+    return window.getUserMaxUploadMB(userProfile) * 1024 * 1024;
+};
+
+window.getUploadLimitErrorMessage = function(userProfile = window.currentUserData, prefix = 'File') {
+    const tier = window.getUserUploadTier(userProfile);
+    const maxMB = window.getUserMaxUploadMB(userProfile);
+    if (tier === 'Admin') {
+        return `${prefix} exceeds the ${maxMB} MB Admin upload limit.`;
+    }
+    if (tier === 'Premium') {
+        return `${prefix} exceeds your ${maxMB} MB Premium upload limit.`;
+    }
+    return `${prefix} is too large. Your Basic limit is ${maxMB} MB (Premium: ${PREMIUM_UPLOAD_LIMIT_MB} MB).`;
+};
+
+window.getUploadMaxSizeBytes = window.getUserMaxUploadBytes;
+window.getUploadMaxSizeMB = window.getUserMaxUploadMB;
 
 window.syncFileUploadAcceptAttribute = function() {
     const fileInput = document.getElementById('file-upload-input');
@@ -718,8 +755,9 @@ let currentStickerPickerUrl = null; // Direct sticker URL queued to send
 let currentStickerRequest = null; // To store the current sticker request being viewed by the owner
 let activePickerTab = 'emojis'; // Tab switcher in message input picker ('emojis' or 'stickers')
 let currentPackPreviewId = null; // Currently previewed pack ID in pop-up modal
-const STICKER_UPLOAD_LIMIT = 30; // Max stickers per collection
-const STICKERS_PER_PACK_LIMIT = 30;
+const MAX_STICKERS_PER_PACK = 50; // Single source of truth for max stickers per collection
+const STICKER_UPLOAD_LIMIT = MAX_STICKERS_PER_PACK;
+const STICKERS_PER_PACK_LIMIT = MAX_STICKERS_PER_PACK;
 let currentMuteTarget = null; // Track who we are about to mute
 let currentMuteTargetName = null; // Track the name for system announcements
 const activeMemberStatusOffs = new Map(); // Store individual status listeners
@@ -8030,7 +8068,7 @@ async function applyMute(chatId, targetUid, durationMinutes, reason, currentMemb
     }
 }
 
-// --- Telegram-Style Sticker Collections System (up to 30 stickers per pack) ---
+// --- Telegram-Style Sticker Collections System (up to 50 stickers per pack) ---
 window.stickerPackPreviewCache = window.stickerPackPreviewCache || new Map();
 let activeStickerUploadProgress = null; // { packId, current, total }
 
@@ -8373,8 +8411,8 @@ async function uploadStickersToPack(packId, fileList) {
 
     const existingList = getPackStickersList(pack);
     const existingCount = existingList.length;
-    if (existingCount >= STICKERS_PER_PACK_LIMIT) {
-        showNotification(`Collection is full (${STICKERS_PER_PACK_LIMIT}/${STICKERS_PER_PACK_LIMIT} stickers max).`, "error");
+    if (existingCount >= MAX_STICKERS_PER_PACK) {
+        showNotification(`Collection is full (${MAX_STICKERS_PER_PACK}/${MAX_STICKERS_PER_PACK} stickers max).`, "error");
         return;
     }
 
@@ -8383,7 +8421,7 @@ async function uploadStickersToPack(packId, fileList) {
         .filter(o => o !== null && o !== undefined && Number.isFinite(o));
     let nextOrder = existingOrders.length > 0 ? Math.max(...existingOrders) + 1 : null;
 
-    const remaining = STICKERS_PER_PACK_LIMIT - existingCount;
+    const remaining = MAX_STICKERS_PER_PACK - existingCount;
     const batch = files.slice(0, remaining);
     if (files.length > remaining) {
         showNotification(`Only ${remaining} slot${remaining === 1 ? '' : 's'} left in this collection — uploading first ${remaining}.`, "info");
@@ -8611,7 +8649,7 @@ async function openStickerPackPreview(stickerId, explicitPackId = null, fallback
         authorElem.innerText = `By ${pack.creatorName || 'User'}`;
         if (statsElem) {
             statsElem.innerHTML = `
-                <span class="sticker-stat-pill">${stickers.length} / ${STICKERS_PER_PACK_LIMIT} stickers</span>
+                <span class="sticker-stat-pill">${stickers.length} / ${MAX_STICKERS_PER_PACK} stickers</span>
                 <span class="sticker-stat-pill"><span class="orion-ui-icon">${window.getOrionSvg('users', 13)}</span><span>${formatMoney(pack.savedCount)} saved</span></span>
                 <span class="sticker-stat-pill"><span class="orion-ui-icon">${window.getOrionSvg('flame', 13)}</span><span>${formatMoney(pack.usageCount)} uses</span></span>
             `;
@@ -8969,7 +9007,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.31';
+const CURRENT_APP_VERSION = '2.0.32';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -9013,7 +9051,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.31';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.32';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -16045,6 +16083,10 @@ async function uploadMediaToDrive(file, folderType = 'chat', onProgress = null) 
     if (!file || typeof file.size !== 'number' || file.size === 0) {
         throw new Error('Standard upload failed: selected file is empty (0 bytes)');
     }
+    const maxAllowedBytes = window.getUserMaxUploadBytes();
+    if (file.size > maxAllowedBytes) {
+        throw new Error(window.getUploadLimitErrorMessage(undefined, 'File'));
+    }
     const resolvedFolderType = folderType || 'chat';
     if (file.size > RESUMABLE_UPLOAD_THRESHOLD_BYTES) {
         try {
@@ -16162,6 +16204,10 @@ async function sendImageMessage(imageData, targetChatId = null) {
     let base64Data = null;
 
     if (imageData instanceof Blob || imageData instanceof File) {
+        if (imageData.size > window.getUserMaxUploadBytes()) {
+            showNotification(window.getUploadLimitErrorMessage(undefined, 'File'), "error");
+            return;
+        }
         try {
             console.log(`[UPLOAD] Uploading media to Google Drive backend...`);
             driveUrl = await uploadMediaToDrive(imageData, 'chat');
@@ -17175,6 +17221,10 @@ document.addEventListener('click', (e) => {
             plusMenu.style.display = 'none';
             plusMenu.classList.add('hidden');
         }
+        if (!currentChatId || isSystemChannelId(currentChatId)) {
+            showNotification("Select a chat first to launch a game.", "info");
+            return;
+        }
         const gamesModal = document.getElementById('games-library-modal');
         if (gamesModal) gamesModal.style.display = 'flex';
         return;
@@ -17249,10 +17299,9 @@ window.pasteLastCopiedItem = async function() {
             const imageType = item.types.find(type => type.startsWith('image/'));
             if (imageType) {
                 const blob = await item.getType(imageType);
-                const maxSizeBytes = window.getUploadMaxSizeBytes();
-                const maxSizeMB = window.getUploadMaxSizeMB();
+                const maxSizeBytes = window.getUserMaxUploadBytes();
                 if (blob.size > maxSizeBytes) {
-                    return showNotification(`Pasted image is too large! Max upload size is ${maxSizeMB} MB.`, "error");
+                    return showNotification(window.getUploadLimitErrorMessage(undefined, 'Pasted image'), "error");
                 }
 
                 const ext = (imageType.split('/')[1] || 'png').replace(/[^a-z0-9]/gi, '');
@@ -17305,10 +17354,9 @@ window.uploadPastedChatImage = async function(blob) {
         return;
     }
 
-    const maxSizeBytes = window.getUploadMaxSizeBytes();
-    const maxSizeMB = window.getUploadMaxSizeMB();
+    const maxSizeBytes = window.getUserMaxUploadBytes();
     if (blob.size > maxSizeBytes) {
-        if (typeof showNotification === 'function') showNotification(`Pasted image is too large! Max upload size is ${maxSizeMB} MB.`, "error");
+        if (typeof showNotification === 'function') showNotification(window.getUploadLimitErrorMessage(undefined, 'Pasted image'), "error");
         return;
     }
 
@@ -17856,8 +17904,7 @@ function stageAttachmentsForComposer(fileList, sourceLabel = 'File') {
         return false;
     }
 
-    const maxSizeBytes = window.getUploadMaxSizeBytes();
-    const maxSizeMB = window.getUploadMaxSizeMB();
+    const maxSizeBytes = window.getUserMaxUploadBytes();
     const allowAnyFile = window.isGlobalAdmin();
     let stagedCount = 0;
 
@@ -17867,7 +17914,7 @@ function stageAttachmentsForComposer(fileList, sourceLabel = 'File') {
             continue;
         }
         if (file.size > maxSizeBytes) {
-            showNotification(`File is too large! Max upload size for your account is ${maxSizeMB} MB.`, "error");
+            showNotification(window.getUploadLimitErrorMessage(undefined, 'File'), "error");
             continue;
         }
 
@@ -17911,6 +17958,10 @@ async function sendStagedAttachmentMessage(stagedItem, { destChatId = currentCha
     if (!file) return;
     if (!destChatId) {
         showNotification("Please select a chat first", "error");
+        return;
+    }
+    if (file.size > window.getUserMaxUploadBytes()) {
+        showNotification(window.getUploadLimitErrorMessage(undefined, 'File'), "error");
         return;
     }
 
@@ -18109,10 +18160,9 @@ async function handleMediaUpload(file, sourceLabel = 'File') {
         return;
     }
 
-    const maxSizeBytes = window.getUploadMaxSizeBytes();
-    const maxSizeMB = window.getUploadMaxSizeMB();
+    const maxSizeBytes = window.getUserMaxUploadBytes();
     if (file.size > maxSizeBytes) {
-        return showNotification(`File is too large! Max upload size for your account is ${maxSizeMB} MB.`, "error");
+        return showNotification(window.getUploadLimitErrorMessage(undefined, 'File'), "error");
     }
 
     console.log(`[UPLOAD] ${sourceLabel} selected: ${file.name}, Size: ${(file.size / 1024 / 1024).toFixed(2)} MB`);
@@ -19924,7 +19974,7 @@ document.addEventListener('click', (e) => {
                 <div class="sticker-pack-card-info">
                     <div class="sticker-pack-card-title">
                         <span class="pack-name-text">${escapeHTML(pack.name)}</span>
-                        <span class="sticker-count-pill">${stickers.length}/${STICKERS_PER_PACK_LIMIT}</span>
+                        <span class="sticker-count-pill">${stickers.length}/${MAX_STICKERS_PER_PACK}</span>
                     </div>
                     <div class="sticker-pack-card-sub">
                         <span>By ${escapeHTML(pack.creatorName || 'User')}</span>
@@ -19935,7 +19985,7 @@ document.addEventListener('click', (e) => {
                 </div>
                 ${rightBtnHtml}
             </div>
-            ${stickers.length > 0 ? `<div class="sticker-pack-strip">${stripThumbs}</div>` : `<small style="opacity:0.55; font-size:12px;">No stickers yet \u{2014} open to upload up to ${STICKERS_PER_PACK_LIMIT} stickers.</small>`}
+            ${stickers.length > 0 ? `<div class="sticker-pack-strip">${stripThumbs}</div>` : `<small style="opacity:0.55; font-size:12px;">No stickers yet \u{2014} open to upload up to ${MAX_STICKERS_PER_PACK} stickers.</small>`}
         `;
 
         const libBtn = card.querySelector('.pack-card-lib-btn');
@@ -20048,7 +20098,7 @@ document.addEventListener('click', (e) => {
                 const pack = window.stickerPacksCache.get(stickerEditingPackId);
                 const stickers = getPackStickersList(pack);
                 const canEdit = isPackCreator(pack);
-                const isFull = stickers.length >= STICKERS_PER_PACK_LIMIT;
+                const isFull = stickers.length >= MAX_STICKERS_PER_PACK;
 
                 const isUploadingToThisPack = Boolean(activeStickerUploadProgress && activeStickerUploadProgress.packId === pack.id);
                 const shuffleSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>`;
@@ -20062,13 +20112,13 @@ document.addEventListener('click', (e) => {
                         <button type="button" class="glass-btn-secondary" id="stk-ed-back" style="padding:6px 10px; width:auto; font-size:12px;">\u{2039} Back</button>
                         <div style="min-width:0;">
                             <div style="font-weight:700; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHTML(pack.name)}</div>
-                            <small style="opacity:0.68;">${stickers.length} / ${STICKERS_PER_PACK_LIMIT} stickers</small>
+                            <small style="opacity:0.68;">${stickers.length} / ${MAX_STICKERS_PER_PACK} stickers</small>
                         </div>
                     </div>
                     <div class="sticker-editor-actions" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                         ${canEdit ? `<button type="button" class="glass-btn-secondary" id="stk-ed-rename" style="padding:6px 11px; font-size:12px; width:auto;">Rename</button>` : ''}
                         ${canEdit ? `<button type="button" class="glass-btn-secondary" id="stk-ed-shuffle" title="Shuffle Order" style="padding:6px 11px; font-size:12px; width:auto; display:inline-flex; align-items:center; gap:5px;" ${stickers.length <= 1 ? 'disabled' : ''}>${shuffleSvg}<span>Shuffle Order</span></button>` : ''}
-                        ${canEdit ? `<button type="button" class="glass-btn-primary sticker-accent-btn" id="stk-ed-add" style="padding:7px 13px; font-size:12px; width:auto;" ${(isFull || isUploadingToThisPack) ? 'disabled' : ''}>${isFull ? '30/30 Full' : (isUploadingToThisPack ? `Uploading ${activeStickerUploadProgress.current} / ${activeStickerUploadProgress.total}...` : '+ Add Stickers')}</button>` : ''}
+                        ${canEdit ? `<button type="button" class="glass-btn-primary sticker-accent-btn" id="stk-ed-add" style="padding:7px 13px; font-size:12px; width:auto;" ${(isFull || isUploadingToThisPack) ? 'disabled' : ''}>${isFull ? `${MAX_STICKERS_PER_PACK}/${MAX_STICKERS_PER_PACK} Full` : (isUploadingToThisPack ? `Uploading ${activeStickerUploadProgress.current} / ${activeStickerUploadProgress.total}...` : '+ Add Stickers')}</button>` : ''}
                         ${canEdit ? `<button type="button" class="glass-btn-secondary" id="stk-ed-delete" style="padding:6px 11px; font-size:12px; width:auto; color:#f87171;">Delete Pack</button>` : ''}
                     </div>
                 `;
@@ -20125,7 +20175,7 @@ document.addEventListener('click', (e) => {
                 if (stickers.length === 0) {
                     const empty = document.createElement('div');
                     empty.style.cssText = 'text-align:center; padding:30px 16px; opacity:0.7;';
-                    empty.innerHTML = `<p style="margin:0 0 12px; font-size:13.5px;">This collection has 0 stickers.</p><p style="margin:0; font-size:12px; opacity:0.75;">Tap "+ Add Stickers" above to upload PNG, JPG, WEBP, GIF, AVIF, or BMP stickers (up to 30).</p>`;
+                    empty.innerHTML = `<p style="margin:0 0 12px; font-size:13.5px;">This collection has 0 stickers.</p><p style="margin:0; font-size:12px; opacity:0.75;">Tap "+ Add Stickers" above to upload PNG, JPG, WEBP, GIF, AVIF, or BMP stickers (up to ${MAX_STICKERS_PER_PACK}).</p>`;
                     body.appendChild(empty);
                 } else {
                     const grid = document.createElement('div');
@@ -20231,7 +20281,7 @@ document.addEventListener('click', (e) => {
                 if (myPacks.length === 0) {
                     const empty = document.createElement('div');
                     empty.style.cssText = 'text-align:center; padding:32px 16px; opacity:0.72;';
-                    empty.innerHTML = `<p style="margin:0 0 10px; font-size:14px;">You haven't created any sticker collections yet.</p><p style="margin:0; font-size:12.5px; opacity:0.75;">Create a pack and upload up to 30 custom stickers to share across chats.</p>`;
+                    empty.innerHTML = `<p style="margin:0 0 10px; font-size:14px;">You haven't created any sticker collections yet.</p><p style="margin:0; font-size:12.5px; opacity:0.75;">Create a pack and upload up to ${MAX_STICKERS_PER_PACK} custom stickers to share across chats.</p>`;
                     body.appendChild(empty);
                 } else {
                     const list = document.createElement('div');
@@ -23241,17 +23291,6 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             if (typeof window.openCustomizationHub === 'function') {
                 window.openCustomizationHub('appearance');
             }
-        };
-    }
-    const railGames = document.getElementById('o2-rail-games');
-    if (railGames) {
-        railGames.onclick = () => {
-            if (!currentChatId || currentChatId === 'channel_orion_updates') {
-                showNotification("Select a chat first to launch a game.", "info");
-                return;
-            }
-            const gamesModal = document.getElementById('games-library-modal');
-            if (gamesModal) gamesModal.style.display = 'flex';
         };
     }
     const railSearch = document.getElementById('o2-rail-search');
