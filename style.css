@@ -3958,6 +3958,20 @@ body.theme-christmas #theme-overlay::before {
     background-size: 200% 100%;
     animation: orionWinterTopShimmer 14s ease-in-out infinite;
 }
+.orion-xmas-footer {
+    overflow: visible !important;
+    padding-top: 14px !important;
+    position: relative;
+    z-index: 20;
+}
+.orion-xmas-pill {
+    position: relative !important;
+    overflow: visible !important;
+}
+.orion-xmas-pill > :not(#orion-composer-snow-cap):not(#orion-composer-frost):not(.christmas-composer-microsnow):not(.christmas-snow-puff-layer) {
+    position: relative;
+    z-index: 2;
+}
 body.theme-christmas .input-wrapper {
     position: relative;
     overflow: visible !important;
@@ -3968,65 +3982,31 @@ body.theme-christmas .input-wrapper {
 }
 body.theme-christmas .input-wrapper:focus-within {
     border-color: rgba(215, 242, 255, 0.44);
-    box-shadow: inset 0 1px 0 rgba(242, 250, 255, 0.34), 0 0 26px rgba(170, 225, 255, 0.16);
+    box-shadow: inset 0 1px 0 rgba(242, 250, 255, 0.34), 0 0 28px rgba(170, 225, 255, 0.22);
 }
-.christmas-composer-frost,
-.christmas-snowdrift-cap,
-.christmas-composer-microsnow,
-.christmas-micro-flake,
-.christmas-snow-puff-layer,
-.christmas-puff-flake,
-body:not(.theme-christmas) .christmas-composer-frost,
-body:not(.theme-christmas) .christmas-snowdrift-cap,
-body:not(.theme-christmas) .christmas-composer-microsnow,
-body:not(.theme-christmas) .christmas-micro-flake,
-body:not(.theme-christmas) .christmas-snow-puff-layer,
-body:not(.theme-christmas) .christmas-puff-flake {
-    display: none !important;
-    animation: none !important;
-}
-body.theme-christmas .input-wrapper > :not(.christmas-composer-frost):not(.christmas-snowdrift-cap):not(.christmas-composer-microsnow):not(.christmas-snow-puff-layer) {
-    position: relative;
-    z-index: 1;
-}
-@keyframes christmasFrostBreathe {
-    0%, 100% { opacity: 0.76; }
-    50% { opacity: 0.94; }
-}
-body.theme-christmas .christmas-composer-frost {
-    display: block;
+
+#orion-composer-frost {
+    display: block !important;
     position: absolute;
     inset: 0;
     border-radius: inherit;
     overflow: hidden;
     pointer-events: none;
     z-index: 0;
-    opacity: 0.85;
-    transition: opacity 0.35s ease, filter 0.35s ease;
-    animation: christmasFrostBreathe 7s ease-in-out infinite;
-    background:
-        radial-gradient(ellipse 26% 135% at 0% 50%, rgba(215, 240, 255, 0.25) 0%, rgba(190, 228, 252, 0.1) 48%, transparent 78%),
-        radial-gradient(ellipse 26% 135% at 100% 50%, rgba(215, 240, 255, 0.25) 0%, rgba(190, 228, 252, 0.1) 48%, transparent 78%);
+    opacity: 0.9;
+    box-shadow: inset 0 1px 0 rgba(235, 248, 255, 0.28);
+    transition: opacity 0.25s ease, filter 0.25s ease, box-shadow 0.25s ease;
 }
-body.theme-christmas .christmas-composer-frost::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    pointer-events: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='72' viewBox='0 0 180 72'%3E%3Cg stroke='rgba(225,245,255,0.44)' stroke-width='0.9' fill='none' stroke-linecap='round'%3E%3Cpath d='M0 10 L18 18 L28 11 M18 18 L14 31 M6 42 L22 36 L34 45 M22 36 L26 54 M4 62 L19 58 L29 66'/%3E%3Cpath d='M180 12 L162 20 L151 12 M162 20 L166 34 M174 44 L158 37 L146 46 M158 37 L154 55 M176 61 L160 57 L149 65'/%3E%3C/g%3E%3Cg fill='rgba(235,248,255,0.58)'%3E%3Ccircle cx='9' cy='24' r='1.1'/%3E%3Ccircle cx='30' cy='26' r='0.9'/%3E%3Ccircle cx='12' cy='50' r='1.2'/%3E%3Ccircle cx='35' cy='56' r='0.8'/%3E%3Ccircle cx='171' cy='25' r='1.1'/%3E%3Ccircle cx='150' cy='27' r='0.9'/%3E%3Ccircle cx='168' cy='51' r='1.2'/%3E%3Ccircle cx='145' cy='56' r='0.8'/%3E%3C/g%3E%3C/svg%3E");
-    background-size: 100% 100%;
-    background-repeat: no-repeat;
-    -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,0.95) 0%, transparent 24%, transparent 76%, rgba(0,0,0,0.95) 100%);
-    mask-image: linear-gradient(90deg, rgba(0,0,0,0.95) 0%, transparent 24%, transparent 76%, rgba(0,0,0,0.95) 100%);
-}
-@keyframes christmasFrostPulse {
-    0%, 100% { opacity: 0.94; filter: brightness(1.06); }
-    50% { opacity: 1; filter: brightness(1.16); }
-}
-body.theme-christmas .input-wrapper:focus-within .christmas-composer-frost {
+.orion-xmas-pill:focus-within #orion-composer-frost {
     opacity: 1;
-    animation: christmasFrostPulse 3.6s ease-in-out infinite;
+    filter: brightness(1.16);
+    box-shadow: inset 0 1px 0 rgba(240, 250, 255, 0.44);
+}
+#orion-composer-frost-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
 }
 
 @keyframes christmasSnowSettle {
@@ -4034,38 +4014,40 @@ body.theme-christmas .input-wrapper:focus-within .christmas-composer-frost {
     100% { opacity: 1; transform: scaleY(1); }
 }
 @keyframes christmasSnowShimmer {
-    0%, 68% { transform: translateX(-115%); opacity: 0; }
-    78% { opacity: 0.92; }
-    92% { transform: translateX(120%); opacity: 0.85; }
+    0%, 66% { transform: translateX(-115%); opacity: 0; }
+    76% { opacity: 0.85; }
+    92% { transform: translateX(120%); opacity: 0.8; }
     100% { transform: translateX(120%); opacity: 0; }
 }
-body.theme-christmas .christmas-snowdrift-cap {
-    display: block;
+#orion-composer-snow-cap {
+    display: block !important;
+    opacity: 1 !important;
     position: absolute;
-    bottom: calc(100% - 2px);
-    left: 12px;
-    right: 12px;
-    height: 13px;
+    top: -10px;
+    left: 4px;
+    right: 4px;
+    height: 14px;
     pointer-events: none;
-    z-index: 4;
+    z-index: 30;
     overflow: hidden;
     transform-origin: bottom;
-    filter: drop-shadow(0 -2px 6px rgba(185, 228, 255, 0.36)) drop-shadow(0 1px 2px rgba(140, 200, 245, 0.22));
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 22' preserveAspectRatio='none'%3E%3Cpath d='M0,22 L0,16 C16,7 36,7 56,13 C78,19 102,4 132,9 C160,14 184,18 212,10 C240,3 268,6 296,14 C322,20 348,4 380,8 C410,12 436,18 464,10 C492,3 524,6 550,14 C570,19 586,11 600,15 L600,22 Z' fill='%23c4e0f7'/%3E%3Cpath d='M0,20 C18,9 38,8 58,13 C80,18 104,4 134,8 C162,12 186,16 214,9 C242,2 270,5 298,12 C324,18 350,3 382,7 C412,11 438,16 466,8 C494,2 526,5 552,12 C572,17 586,10 600,13 L600,18 C584,15 568,20 548,16 C522,10 492,7 464,13 C436,19 410,15 380,11 C350,7 322,20 296,16 C268,9 240,6 212,13 C184,19 162,17 134,12 C104,8 80,20 58,15 C38,11 18,10 0,20 Z' fill='%23e1f1ff'/%3E%3Cpath d='M12,15 C34,8 52,11 72,14 C104,5 128,8 158,12 C192,15 218,5 248,6 C276,7 300,15 330,11 C358,5 388,7 418,12 C446,15 474,5 504,7 C530,9 558,15 588,12' stroke='%23f7fbff' stroke-width='1.5' stroke-linecap='round' fill='none' opacity='0.9'/%3E%3C/svg%3E");
-    background-size: 100% 100%;
-    background-repeat: no-repeat;
+    filter: drop-shadow(0 -1px 3px rgba(190, 228, 255, 0.35));
 }
-body.theme-christmas .christmas-snowdrift-cap.is-snow-entering {
+#orion-composer-snow-cap-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
+#orion-composer-snow-cap.is-snow-entering {
     animation: christmasSnowSettle 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
-body.theme-christmas .christmas-snowdrift-cap::after {
-    content: "";
+#orion-composer-snow-shimmer {
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background: linear-gradient(108deg, transparent 28%, rgba(255, 255, 255, 0.88) 50%, transparent 72%);
-    -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 22' preserveAspectRatio='none'%3E%3Cpath d='M0,22 L0,16 C16,7 36,7 56,13 C78,19 102,4 132,9 C160,14 184,18 212,10 C240,3 268,6 296,14 C322,20 348,4 380,8 C410,12 436,18 464,10 C492,3 524,6 550,14 C570,19 586,11 600,15 L600,22 Z' fill='%23000'/%3E%3C/svg%3E");
-    mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 600 22' preserveAspectRatio='none'%3E%3Cpath d='M0,22 L0,16 C16,7 36,7 56,13 C78,19 102,4 132,9 C160,14 184,18 212,10 C240,3 268,6 296,14 C322,20 348,4 380,8 C410,12 436,18 464,10 C492,3 524,6 550,14 C570,19 586,11 600,15 L600,22 Z' fill='%23000'/%3E%3C/svg%3E");
+    background: linear-gradient(108deg, transparent 34%, rgba(255, 255, 255, 0.78) 50%, transparent 66%);
+    mix-blend-mode: screen;
     -webkit-mask-size: 100% 100%;
     mask-size: 100% 100%;
     -webkit-mask-repeat: no-repeat;
@@ -4073,7 +4055,7 @@ body.theme-christmas .christmas-snowdrift-cap::after {
     animation: christmasSnowShimmer 6.5s ease-in-out infinite;
 }
 
-body.theme-christmas .christmas-composer-microsnow {
+.christmas-composer-microsnow {
     display: block;
     position: absolute;
     bottom: calc(100% - 1px);
@@ -4101,7 +4083,7 @@ body.theme-christmas .christmas-composer-microsnow {
         transform: translate3d(var(--micro-sway-end, 4px), 25px, 0) scale(0.65);
     }
 }
-body.theme-christmas .christmas-micro-flake {
+.christmas-micro-flake {
     display: block;
     position: absolute;
     top: 0;
@@ -4113,7 +4095,7 @@ body.theme-christmas .christmas-micro-flake {
     will-change: transform, opacity;
 }
 
-body.theme-christmas .christmas-snow-puff-layer {
+.christmas-snow-puff-layer {
     display: block;
     position: absolute;
     inset: 0;
@@ -4135,7 +4117,7 @@ body.theme-christmas .christmas-snow-puff-layer {
         transform: translate3d(var(--puff-x, 12px), calc(var(--puff-y, -24px) * 0.62 + 8px), 0) scale(0.28) rotate(var(--puff-rot, 120deg));
     }
 }
-body.theme-christmas .christmas-puff-flake {
+.christmas-puff-flake {
     display: block;
     position: absolute;
     top: -4px;
@@ -4177,15 +4159,15 @@ body.theme-christmas #theme-overlay .particle.christmas-snow-flake.depth-near {
 
 @media (prefers-reduced-motion: reduce) {
     body.theme-christmas #theme-overlay::before,
-    body.theme-christmas .christmas-snowdrift-cap,
-    body.theme-christmas .christmas-snowdrift-cap::after,
-    body.theme-christmas .christmas-composer-frost,
-    body.theme-christmas .christmas-composer-microsnow,
-    body.theme-christmas .christmas-micro-flake,
-    body.theme-christmas .christmas-puff-flake {
+    #orion-composer-snow-cap,
+    #orion-composer-snow-shimmer,
+    #orion-composer-frost,
+    .christmas-composer-microsnow,
+    .christmas-micro-flake,
+    .christmas-puff-flake {
         animation: none !important;
     }
-    body.theme-christmas .christmas-composer-microsnow {
+    .christmas-composer-microsnow {
         display: none !important;
     }
     body.theme-christmas #theme-overlay .particle {
@@ -7893,25 +7875,51 @@ button:not(:disabled):active {
 
 #jump-to-bottom-btn {
     position: absolute;
-    bottom: 78px;
-    left: 12px;
-    right: 12px;
-    width: fit-content;
-    margin: 0 auto;
+    bottom: 84px;
+    left: auto;
+    right: 16px;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    margin: 0;
     z-index: 19;
-    border-radius: 999px;
-    padding: 7px 14px;
-    font-size: 12px;
-    font-weight: 600;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    background: color-mix(in srgb, var(--accent) 30%, rgba(20, 20, 34, 0.9));
-    border: 1px solid color-mix(in srgb, var(--accent) 55%, rgba(255, 255, 255, 0.14));
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    background: color-mix(in srgb, var(--accent) 28%, rgba(20, 22, 36, 0.92));
+    border: 1px solid color-mix(in srgb, var(--accent) 55%, rgba(255, 255, 255, 0.16));
     color: #ffffff;
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.44);
     cursor: pointer;
-    white-space: nowrap;
+    transition: transform 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
     animation: orionPopIn 0.16s var(--ease-snappy);
+}
+
+#jump-to-bottom-btn:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.52);
+}
+
+.jump-to-bottom-badge {
+    position: absolute;
+    top: -6px;
+    right: -4px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--o2-accent, var(--accent, #7000ff));
+    color: #ffffff;
+    font-size: 10.5px;
+    font-weight: 800;
+    line-height: 18px;
+    text-align: center;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+    font-variant-numeric: tabular-nums;
 }
 
 .load-older-messages-btn {
@@ -7921,16 +7929,34 @@ button:not(:disabled):active {
     border-radius: 999px;
     font-size: 12px;
     font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
     background: rgba(255, 255, 255, 0.08);
     border: var(--surface-border);
     color: rgba(255, 255, 255, 0.8);
     cursor: pointer;
     flex-shrink: 0;
+    transition: background 0.15s ease, opacity 0.15s ease;
 }
 
 .load-older-messages-btn:disabled {
-    opacity: 0.55;
+    opacity: 0.72;
     cursor: default;
+}
+
+.load-older-spinner {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 2px solid rgba(255, 255, 255, 0.25);
+    border-top-color: #ffffff;
+    animation: orionOlderSpin 0.7s linear infinite;
+    flex-shrink: 0;
+}
+
+@keyframes orionOlderSpin {
+    to { transform: rotate(360deg); }
 }
 
 /* =====================================================================
@@ -8004,17 +8030,7 @@ button:not(:disabled):active {
     right: 10px;
 }
 
-/* Enable hover pill on desktop pointer devices; tap or long-press message on touch screens toggles .msg-actions-open */
-@media (hover: hover) and (pointer: fine) {
-    .msg-wrapper:hover .msg-quick-actions,
-    .message:hover .msg-quick-actions,
-    .message-row:hover .msg-quick-actions {
-        opacity: 1;
-        pointer-events: auto;
-        transform: translateY(0);
-    }
-}
-
+/* Desktop uses right-click context menu (.msg-quick-actions--context); touch devices tap/long-press for .msg-actions-open */
 @media (hover: none), (pointer: coarse) {
     .msg-wrapper.msg-actions-open .msg-quick-actions {
         opacity: 1;
@@ -8076,13 +8092,6 @@ button:not(:disabled):active {
 .msg-quick-actions.msg-quick-actions--context.is-open {
     opacity: 1 !important;
     transform: scale(1) !important;
-}
-
-body.orion-context-menu-open .msg-wrapper:hover .msg-quick-actions:not(.msg-quick-actions--context),
-body.orion-context-menu-open .message:hover .msg-quick-actions:not(.msg-quick-actions--context),
-body.orion-context-menu-open .message-row:hover .msg-quick-actions:not(.msg-quick-actions--context) {
-    opacity: 0 !important;
-    pointer-events: none !important;
 }
 
 /* Subtle @mention Pill Styling */
@@ -8268,6 +8277,42 @@ body:not(.theme-retro):not(.theme-amoled):not(.theme-hacker):not(.liquid-glass):
     flex: 1;
     height: 1px;
     background: rgba(255, 255, 255, 0.09);
+}
+
+.chat-unread-divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 14px 12px 10px;
+    user-select: none;
+    transition: opacity 0.28s ease, transform 0.28s ease;
+}
+
+.chat-unread-divider::before,
+.chat-unread-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: color-mix(in srgb, var(--o2-accent, var(--accent, #38bdf8)) 55%, rgba(255, 255, 255, 0.15));
+}
+
+.chat-unread-divider span {
+    padding: 3px 11px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #ffffff;
+    background: color-mix(in srgb, var(--o2-accent, var(--accent, #38bdf8)) 28%, rgba(16, 20, 36, 0.88));
+    border: 1px solid color-mix(in srgb, var(--o2-accent, var(--accent, #38bdf8)) 55%, rgba(255, 255, 255, 0.16));
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.24);
+    white-space: nowrap;
+}
+
+.chat-unread-divider.is-fading-out {
+    opacity: 0;
+    transform: translateY(-4px);
 }
 
 /* =====================================================================
@@ -11664,14 +11709,19 @@ body.theme-christmas .orion-countdown-card.is-today .orion-countdown-status {
     position: fixed;
     inset: 0;
     z-index: 99999;
+    overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 20px;
-    pointer-events: none;
-    background: radial-gradient(circle at 50% 45%, rgba(8, 12, 26, 0.45), rgba(4, 6, 14, 0.72));
+    pointer-events: auto;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    background: radial-gradient(circle at 50% 45%, rgba(10, 16, 38, 0.72) 0%, rgba(4, 6, 16, 0.88) 62%, rgba(2, 3, 10, 0.96) 100%);
+    box-shadow: 0 0 0 24px rgba(4, 6, 16, 0.94);
     opacity: 0;
     transition: opacity 0.55s ease;
+    will-change: opacity, transform;
 }
 
 .orion-ny2027-overlay.is-visible {
@@ -11680,161 +11730,464 @@ body.theme-christmas .orion-countdown-card.is-today .orion-countdown-status {
 
 .orion-ny2027-overlay.is-fading-out {
     opacity: 0;
+    pointer-events: none;
+}
+
+.orion-ny2027-aurora {
+    position: absolute;
+    inset: -12%;
+    pointer-events: none;
+    z-index: 1;
+    opacity: calc(0.45 + var(--ny-sky-boost, 0) * 0.55);
+    transition: opacity 0.14s ease-out;
+    will-change: transform, opacity;
+}
+
+.orion-ny2027-aurora--gold {
+    background:
+        radial-gradient(ellipse 52% 38% at 28% 34%, rgba(251, 191, 36, 0.18), transparent 72%),
+        radial-gradient(ellipse 46% 34% at 74% 62%, rgba(245, 158, 11, 0.14), transparent 72%);
+    animation: ny2027AuroraDriftA 11s ease-in-out infinite alternate;
+}
+
+.orion-ny2027-aurora--cyan {
+    background:
+        radial-gradient(ellipse 50% 36% at 72% 28%, rgba(56, 189, 248, 0.16), transparent 72%),
+        radial-gradient(ellipse 44% 34% at 30% 70%, rgba(167, 139, 250, 0.13), transparent 72%);
+    animation: ny2027AuroraDriftB 13s ease-in-out infinite alternate;
+}
+
+@keyframes ny2027AuroraDriftA {
+    0% { transform: translate3d(-2%, -1.5%, 0) scale(1); }
+    100% { transform: translate3d(2.5%, 2%, 0) scale(1.07); }
+}
+
+@keyframes ny2027AuroraDriftB {
+    0% { transform: translate3d(2%, 1.5%, 0) scale(1.04); }
+    100% { transform: translate3d(-2.5%, -2%, 0) scale(0.98); }
+}
+
+.orion-ny2027-flash {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(circle at 50% 50%, rgba(255, 250, 224, 0.92) 0%, rgba(253, 224, 71, 0.42) 32%, rgba(56, 189, 248, 0.18) 65%, transparent 100%);
+    will-change: opacity;
+}
+
+.orion-ny2027-flash.is-active {
+    animation: ny2027ImpactFlash 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes ny2027ImpactFlash {
+    0% { opacity: 0.9; }
+    22% { opacity: 0.45; }
+    100% { opacity: 0; }
+}
+
+.orion-ny2027-shockwaves {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+.orion-ny2027-shockwave-ring {
+    position: absolute;
+    width: 100vmax;
+    height: 100vmax;
+    border-radius: 50%;
+    pointer-events: none;
+    opacity: 0;
+    transform: scale(0);
+    will-change: transform, opacity, filter;
+}
+
+.orion-ny2027-shockwave-ring--gold {
+    border: 3px solid rgba(253, 230, 138, 0.95);
+    box-shadow:
+        0 0 36px rgba(251, 191, 36, 0.72),
+        inset 0 0 28px rgba(253, 230, 138, 0.42);
+    animation: ny2027ShockwaveExpand 1.35s cubic-bezier(0.12, 0.85, 0.22, 1) forwards;
+}
+
+.orion-ny2027-shockwave-ring--cyan {
+    border: 2px solid rgba(103, 232, 249, 0.85);
+    box-shadow:
+        0 0 44px rgba(56, 189, 248, 0.65),
+        inset 0 0 24px rgba(103, 232, 249, 0.35);
+    animation: ny2027ShockwaveExpand 1.5s cubic-bezier(0.12, 0.85, 0.22, 1) 0.06s forwards;
+}
+
+.orion-ny2027-shockwave-ring--pulse {
+    border: 2px solid rgba(253, 230, 138, 0.65);
+    box-shadow: 0 0 28px rgba(250, 204, 21, 0.4);
+    animation: ny2027CountdownShockwave 0.88s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes ny2027ShockwaveExpand {
+    0% {
+        opacity: 0.95;
+        transform: scale(0.02);
+        filter: blur(0px);
+    }
+    45% {
+        opacity: 0.68;
+        filter: blur(1.5px);
+    }
+    100% {
+        opacity: 0;
+        transform: scale(1.8);
+        filter: blur(8px);
+    }
+}
+
+@keyframes ny2027CountdownShockwave {
+    0% {
+        opacity: 0.72;
+        transform: scale(0.04);
+        filter: blur(0px);
+    }
+    100% {
+        opacity: 0;
+        transform: scale(0.92);
+        filter: blur(5px);
+    }
 }
 
 .orion-ny2027-canvas {
-    position: fixed;
+    position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
     pointer-events: none;
-    z-index: 1;
+    z-index: 4;
 }
 
-.orion-ny2027-beta-pill {
-    position: fixed;
-    top: 20px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 3;
-    padding: 5px 13px;
-    border-radius: 999px;
-    background: rgba(15, 23, 42, 0.78);
-    border: 1px solid rgba(250, 204, 21, 0.45);
-    color: #fde68a;
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.9px;
+.orion-ny2027-stage {
+    position: relative;
+    z-index: 5;
     pointer-events: none;
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 0 24px;
+    width: 100%;
+    max-width: 100vw;
+    box-sizing: border-box;
 }
 
-@keyframes ny2027Shimmer {
+/* 5-Second Midnight Countdown Numerals */
+.orion-ny2027-countdown-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+}
+
+.orion-ny2027-countdown-label {
+    font-size: clamp(11px, 2vw, 13px);
+    font-weight: 700;
+    letter-spacing: 0.36em;
+    text-transform: uppercase;
+    color: rgba(253, 230, 138, 0.72);
+    text-shadow: 0 0 18px rgba(251, 191, 36, 0.35);
+    font-variant-numeric: tabular-nums;
+}
+
+.orion-ny2027-countdown-num {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: clamp(96px, 23vw, 220px);
+    font-weight: 900;
+    line-height: 0.92;
+    letter-spacing: -0.04em;
+    font-variant-numeric: tabular-nums;
+    background: linear-gradient(160deg, #ffffff 0%, #fde68a 40%, #67e8f9 78%, #fef9c3 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter:
+        drop-shadow(0 0 24px rgba(253, 230, 138, 0.55))
+        drop-shadow(0 0 60px rgba(56, 189, 248, 0.28));
+    will-change: transform, opacity;
+}
+
+.orion-ny2027-countdown-num.is-pulsing {
+    animation: ny2027CountdownPulse 0.88s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes ny2027CountdownPulse {
+    0% {
+        opacity: 0;
+        transform: scale(1.42);
+        filter:
+            drop-shadow(0 0 42px rgba(253, 230, 138, 0.9))
+            drop-shadow(0 0 85px rgba(56, 189, 248, 0.55));
+    }
+    28% {
+        opacity: 1;
+        transform: scale(1);
+    }
+    100% {
+        opacity: 0.85;
+        transform: scale(0.94);
+    }
+}
+
+/* Phase 1 & Phase 2 Borderless Hero Typography */
+.orion-ny2027-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(8px, 1.8vw, 18px);
+}
+
+.orion-ny2027-kicker {
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: clamp(13px, 2.4vw, 22px);
+    font-weight: 700;
+    letter-spacing: 0.42em;
+    text-transform: uppercase;
+    color: rgba(255, 248, 225, 0.94);
+    text-shadow:
+        0 0 18px rgba(253, 230, 138, 0.55),
+        0 0 40px rgba(56, 189, 248, 0.35);
+    opacity: 0;
+    transform: translateY(16px);
+    transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1), transform 0.85s cubic-bezier(0.22, 1, 0.36, 1), letter-spacing 1.1s cubic-bezier(0.22, 1, 0.36, 1);
+    padding-left: 0.36em;
+}
+
+.orion-ny2027-hero.is-phase2 .orion-ny2027-kicker {
+    opacity: 1;
+    transform: translateY(0);
+    letter-spacing: 0.36em;
+}
+
+.orion-ny2027-year-row {
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: center;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: clamp(76px, 17vw, 180px);
+    font-weight: 900;
+    line-height: 0.95;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    perspective: 700px;
+    animation: ny2027YearEnter 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes ny2027YearEnter {
+    0% { opacity: 0; transform: scale(0.86); }
+    100% { opacity: 1; transform: scale(1); }
+}
+
+.orion-ny2027-year-char {
+    display: inline-block;
+    background: linear-gradient(
+        115deg,
+        #fff9db 0%,
+        #facc15 18%,
+        #fef08a 34%,
+        #67e8f9 50%,
+        #fde68a 66%,
+        #ffffff 82%,
+        #f59e0b 100%
+    );
+    background-size: 260% 260%;
+    background-position: 15% 50%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter:
+        drop-shadow(0 0 18px rgba(253, 230, 138, 0.35))
+        drop-shadow(0 6px 32px rgba(251, 191, 36, 0.22));
+    transition: filter 0.6s ease;
+}
+
+.orion-ny2027-hero.is-phase2 .orion-ny2027-year-char {
+    filter:
+        drop-shadow(0 0 24px rgba(253, 230, 138, 0.62))
+        drop-shadow(0 0 58px rgba(56, 189, 248, 0.34))
+        drop-shadow(0 12px 38px rgba(245, 158, 11, 0.32));
+    animation: ny2027MetallicSweep 4.2s ease-in-out infinite;
+}
+
+@keyframes ny2027MetallicSweep {
     0% { background-position: 0% 50%; }
     50% { background-position: 100% 50%; }
     100% { background-position: 0% 50%; }
 }
 
-@keyframes ny2027CardEnter {
-    0% { opacity: 0; transform: scale(0.92) translateY(14px); }
-    100% { opacity: 1; transform: scale(1) translateY(0); }
-}
-
-.orion-ny2027-card {
+.orion-ny2027-digit-slot {
     position: relative;
-    z-index: 2;
-    pointer-events: auto;
-    width: min(440px, 100%);
-    padding: 30px 26px 24px;
-    border-radius: 22px;
-    text-align: center;
-    background: linear-gradient(155deg, rgba(16, 22, 42, 0.84), rgba(10, 14, 28, 0.92));
-    border: 1px solid rgba(253, 230, 138, 0.34);
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 42px rgba(250, 204, 21, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-    backdrop-filter: blur(18px) saturate(160%);
-    -webkit-backdrop-filter: blur(18px) saturate(160%);
-    animation: ny2027CardEnter 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-    box-sizing: border-box;
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: center;
+    width: 0.64em;
+    height: 1em;
 }
 
-.orion-ny2027-year-badge {
+.orion-ny2027-digit-6,
+.orion-ny2027-digit-7 {
+    position: absolute;
+    inset: 0;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 4px 12px;
-    border-radius: 999px;
-    font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 1.4px;
-    text-transform: uppercase;
-    color: #fde68a;
-    background: rgba(250, 204, 21, 0.12);
-    border: 1px solid rgba(250, 204, 21, 0.32);
-    margin-bottom: 14px;
+    justify-content: center;
 }
 
-.orion-ny2027-title {
-    margin: 0;
-    font-size: clamp(26px, 5vw, 34px);
-    font-weight: 800;
-    line-height: 1.15;
-    letter-spacing: -0.02em;
-    background: linear-gradient(120deg, #fff6d1 0%, #f6d365 28%, #67e8f9 55%, #fde68a 82%, #ffffff 100%);
-    background-size: 240% 240%;
+.orion-ny2027-digit-6 {
+    background: linear-gradient(160deg, #f8fafc 0%, #cbd5e1 45%, #94a3b8 100%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    filter: drop-shadow(0 2px 16px rgba(250, 204, 21, 0.25));
-    animation: ny2027Shimmer 5s ease infinite;
+    filter: drop-shadow(0 0 20px rgba(226, 232, 240, 0.45));
+    opacity: 1;
+    transform: translateY(0) scale(1) rotateX(0deg);
 }
 
-.orion-ny2027-subtitle {
-    margin: 12px 0 22px;
-    font-size: 14.5px;
-    line-height: 1.5;
-    color: rgba(241, 245, 249, 0.86);
+.orion-ny2027-digit-7 {
+    opacity: 0;
+    transform: translateY(46%) scale(1.36) rotateX(-52deg);
 }
 
-.orion-ny2027-dismiss-btn {
-    padding: 11px 24px;
-    border-radius: 999px;
-    border: 1px solid rgba(253, 230, 138, 0.45);
-    background: linear-gradient(135deg, rgba(250, 204, 21, 0.24), rgba(56, 189, 248, 0.2));
-    color: #fffbeb;
-    font-size: 13.5px;
-    font-weight: 700;
-    letter-spacing: 0.2px;
-    cursor: pointer;
-    transition: transform 0.18s ease, box-shadow 0.2s ease, background 0.2s ease;
+.orion-ny2027-hero.is-rolling .orion-ny2027-digit-6 {
+    animation: ny2027DigitSixShatter 0.48s cubic-bezier(0.55, 0.05, 0.85, 0.25) forwards;
 }
 
-.orion-ny2027-dismiss-btn:hover {
-    transform: translateY(-1px);
-    background: linear-gradient(135deg, rgba(250, 204, 21, 0.36), rgba(56, 189, 248, 0.3));
-    box-shadow: 0 8px 24px rgba(250, 204, 21, 0.22);
+.orion-ny2027-hero.is-rolling .orion-ny2027-digit-7 {
+    animation: ny2027DigitSevenImpact 0.56s cubic-bezier(0.16, 1, 0.3, 1) 0.14s forwards;
 }
 
-.orion-ny2027-sim-pill {
+.orion-ny2027-hero.is-phase2 .orion-ny2027-digit-6 {
+    display: none;
+}
+
+.orion-ny2027-hero.is-phase2 .orion-ny2027-digit-7 {
+    position: static;
+    opacity: 1;
+    transform: none;
+}
+
+@keyframes ny2027DigitSixShatter {
+    0% {
+        opacity: 1;
+        transform: translateY(0) scale(1) rotateX(0deg);
+        filter: drop-shadow(0 0 20px rgba(253, 230, 138, 0.5)) blur(0px);
+    }
+    45% {
+        opacity: 0.9;
+        transform: translateY(-18%) scale(1.18) rotateX(28deg);
+        filter: drop-shadow(0 0 38px rgba(251, 191, 36, 0.95)) blur(1px);
+    }
+    100% {
+        opacity: 0;
+        transform: translateY(-56%) scale(1.42) rotateX(72deg);
+        filter: drop-shadow(0 0 46px rgba(251, 191, 36, 0)) blur(10px);
+    }
+}
+
+@keyframes ny2027DigitSevenImpact {
+    0% {
+        opacity: 0;
+        transform: translateY(46%) scale(1.42) rotateX(-55deg);
+        filter: drop-shadow(0 0 42px rgba(253, 230, 138, 0.95)) blur(6px);
+    }
+    58% {
+        opacity: 1;
+        transform: translateY(-4%) scale(1.06) rotateX(6deg);
+        filter: drop-shadow(0 0 44px rgba(253, 230, 138, 0.9)) blur(0px);
+    }
+    100% {
+        opacity: 1;
+        transform: translateY(0) scale(1) rotateX(0deg);
+        filter:
+            drop-shadow(0 0 24px rgba(253, 230, 138, 0.62))
+            drop-shadow(0 0 58px rgba(56, 189, 248, 0.34));
+    }
+}
+
+/* Minimal Chrome: Close Button & Subtle Hint */
+.orion-ny2027-close-btn {
     position: fixed;
-    top: 18px;
-    right: 18px;
-    z-index: 99998;
-    display: flex;
+    top: max(18px, env(safe-area-inset-top, 18px));
+    right: max(18px, env(safe-area-inset-right, 18px));
+    z-index: 10;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(15, 23, 42, 0.42);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    color: rgba(248, 250, 252, 0.78);
+    font-size: 22px;
+    line-height: 1;
+    display: inline-flex;
     align-items: center;
-    gap: 10px;
-    padding: 10px 14px;
-    border-radius: 14px;
-    background: rgba(13, 18, 34, 0.9);
-    border: 1px solid rgba(250, 204, 21, 0.42);
-    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    color: #f8fafc;
-    font-size: 13px;
-}
-
-.orion-ny2027-sim-clock {
-    font-variant-numeric: tabular-nums;
-    font-weight: 800;
-    font-size: 15px;
-    color: #fde68a;
-}
-
-.orion-ny2027-sim-cancel {
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    color: #e2e8f0;
-    border-radius: 8px;
-    padding: 4px 8px;
-    font-size: 11px;
+    justify-content: center;
     cursor: pointer;
+    pointer-events: auto;
+    transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.18s ease;
+}
+
+.orion-ny2027-close-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(253, 230, 138, 0.45);
+    color: #ffffff;
+    transform: scale(1.06);
+}
+
+.orion-ny2027-hint {
+    position: fixed;
+    left: 50%;
+    bottom: max(18px, env(safe-area-inset-bottom, 18px));
+    transform: translateX(-50%);
+    z-index: 10;
+    pointer-events: none;
+    white-space: nowrap;
+    font-size: 11.5px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    color: rgba(226, 232, 240, 0.42);
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .orion-ny2027-title,
-    .orion-ny2027-card {
+    .orion-ny2027-aurora,
+    .orion-ny2027-flash,
+    .orion-ny2027-shockwave-ring,
+    .orion-ny2027-countdown-num,
+    .orion-ny2027-year-row,
+    .orion-ny2027-year-char,
+    .orion-ny2027-digit-6,
+    .orion-ny2027-digit-7 {
         animation: none !important;
+        transition: none !important;
+    }
+    .orion-ny2027-kicker {
+        opacity: 1 !important;
+        transform: none !important;
+    }
+    .orion-ny2027-digit-6 {
+        display: none !important;
+    }
+    .orion-ny2027-digit-7 {
+        position: static !important;
+        opacity: 1 !important;
+        transform: none !important;
     }
 }
 

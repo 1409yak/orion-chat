@@ -303,7 +303,8 @@ window.stickerPacksCache = new Map();
 window.myStickerPackIds = new Set();
 window._skeletonTimer = null;
 const MAX_CACHED_CHATS = 20;
-window.chatMessageCache = new Map(); // chatId -> { messages: Map<msgId, msgData>, scrollTop: number | null, hasMore: boolean }
+const CHAT_PAGE_SIZE = 50;
+window.chatMessageCache = new Map(); // chatId -> { messages: Map<msgId, msgData>, scrollTop: number | null, hasMore: boolean, hasMoreMessages: boolean, oldestLoadedKey: string | null, oldestLoadedTimestamp: number }
 window.globalAdminUids = new Set();
 
 window.isGlobalAdmin = function(userData = window.currentUserData) {
@@ -353,19 +354,56 @@ window.isGroupAdmin = function(groupData, targetUid, extraContext = null) {
     return false;
 };
 
-const STANDARD_UPLOAD_LIMIT_BYTES = 50 * 1024 * 1024;
-const ADMIN_UPLOAD_LIMIT_BYTES = 200 * 1024 * 1024;
+const BASIC_UPLOAD_LIMIT_MB = 25;
+const PREMIUM_UPLOAD_LIMIT_MB = 100;
+const ADMIN_UPLOAD_LIMIT_MB = 200;
+
+const BASIC_UPLOAD_LIMIT_BYTES = BASIC_UPLOAD_LIMIT_MB * 1024 * 1024;
+const PREMIUM_UPLOAD_LIMIT_BYTES = PREMIUM_UPLOAD_LIMIT_MB * 1024 * 1024;
+const ADMIN_UPLOAD_LIMIT_BYTES = ADMIN_UPLOAD_LIMIT_MB * 1024 * 1024;
 const RESUMABLE_UPLOAD_THRESHOLD_BYTES = 2 * 1024 * 1024;
 const RESUMABLE_FALLBACK_MAX_BYTES = 20 * 1024 * 1024;
 const RESUMABLE_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024; // Multiple of 256 KB as required by Drive
 
-window.getUploadMaxSizeBytes = function() {
-    return window.isGlobalAdmin() ? ADMIN_UPLOAD_LIMIT_BYTES : STANDARD_UPLOAD_LIMIT_BYTES;
+window.getUserUploadTier = function(userProfile = window.currentUserData) {
+    if (window.isGlobalAdmin(userProfile)) return 'Admin';
+    const profile = userProfile || window.currentUserData;
+    const hasPremiumFlag = Boolean(
+        (profile && (
+            profile.type === 'Premium' ||
+            profile.isPremium === true ||
+            String(profile.isPremium).toLowerCase() === 'true'
+        )) ||
+        (!userProfile && typeof isCurrentUserPremium !== 'undefined' && isCurrentUserPremium)
+    );
+    return hasPremiumFlag ? 'Premium' : 'Basic';
 };
 
-window.getUploadMaxSizeMB = function() {
-    return Math.round(window.getUploadMaxSizeBytes() / (1024 * 1024));
+window.getUserMaxUploadMB = function(userProfile = window.currentUserData) {
+    const tier = window.getUserUploadTier(userProfile);
+    if (tier === 'Admin') return ADMIN_UPLOAD_LIMIT_MB;
+    if (tier === 'Premium') return PREMIUM_UPLOAD_LIMIT_MB;
+    return BASIC_UPLOAD_LIMIT_MB;
 };
+
+window.getUserMaxUploadBytes = function(userProfile = window.currentUserData) {
+    return window.getUserMaxUploadMB(userProfile) * 1024 * 1024;
+};
+
+window.getUploadLimitErrorMessage = function(userProfile = window.currentUserData, prefix = 'File') {
+    const tier = window.getUserUploadTier(userProfile);
+    const maxMB = window.getUserMaxUploadMB(userProfile);
+    if (tier === 'Admin') {
+        return `${prefix} exceeds the ${maxMB} MB Admin upload limit.`;
+    }
+    if (tier === 'Premium') {
+        return `${prefix} exceeds your ${maxMB} MB Premium upload limit.`;
+    }
+    return `${prefix} is too large. Your Basic limit is ${maxMB} MB (Premium: ${PREMIUM_UPLOAD_LIMIT_MB} MB).`;
+};
+
+window.getUploadMaxSizeBytes = window.getUserMaxUploadBytes;
+window.getUploadMaxSizeMB = window.getUserMaxUploadMB;
 
 window.syncFileUploadAcceptAttribute = function() {
     const fileInput = document.getElementById('file-upload-input');
@@ -718,8 +756,9 @@ let currentStickerPickerUrl = null; // Direct sticker URL queued to send
 let currentStickerRequest = null; // To store the current sticker request being viewed by the owner
 let activePickerTab = 'emojis'; // Tab switcher in message input picker ('emojis' or 'stickers')
 let currentPackPreviewId = null; // Currently previewed pack ID in pop-up modal
-const STICKER_UPLOAD_LIMIT = 30; // Max stickers per collection
-const STICKERS_PER_PACK_LIMIT = 30;
+const MAX_STICKERS_PER_PACK = 50; // Single source of truth for max stickers per collection
+const STICKER_UPLOAD_LIMIT = MAX_STICKERS_PER_PACK;
+const STICKERS_PER_PACK_LIMIT = MAX_STICKERS_PER_PACK;
 let currentMuteTarget = null; // Track who we are about to mute
 let currentMuteTargetName = null; // Track the name for system announcements
 const activeMemberStatusOffs = new Map(); // Store individual status listeners
@@ -863,10 +902,392 @@ window.isChristmasReducedMotion = function() {
     return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 };
 
-window.cleanupChristmasComposerEffects = function() {
-    const wrapper = document.getElementById('message-input-wrapper');
-    if (!wrapper) return;
-    wrapper.querySelectorAll('.christmas-composer-frost, .christmas-snowdrift-cap, .christmas-composer-microsnow, .christmas-snow-puff-layer').forEach(el => el.remove());
+let composerSnowResizeObserver = null;
+let composerSnowResizeTimer = null;
+
+function createDeterministicPrng(seed) {
+    let s = seed >>> 0;
+    return function() {
+        s = (s + 0x6D2B79F5) >>> 0;
+        let t = Math.imul(s ^ (s >>> 15), 1 | s);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+function hashNoise1D(n) {
+    let x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+    return x - Math.floor(x);
+}
+
+function smoothValueNoise1D(x) {
+    const i = Math.floor(x);
+    const f = x - i;
+    const u = f * f * (3 - 2 * f);
+    return hashNoise1D(i) * (1 - u) + hashNoise1D(i + 1) * u;
+}
+
+function renderComposerSnowCapCanvas(cap, pill) {
+    const canvas = cap?.querySelector('#orion-composer-snow-cap-canvas');
+    if (!canvas || !pill) return;
+    const w = Math.max(120, Math.round(cap.clientWidth || (pill.clientWidth - 8)));
+    const h = Math.max(12, Math.round(cap.clientHeight || 14));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    let pillRadius = 16;
+    try {
+        pillRadius = parseFloat(window.getComputedStyle(pill).borderTopLeftRadius || '16') || 16;
+    } catch (_) {}
+    const taper = Math.min(26, Math.max(18, Math.round(pillRadius * 0.95)));
+    const step = 1.5;
+
+    const topPts = [];
+    const botPts = [];
+
+    for (let x = 0; x <= w; x += step) {
+        const clampedX = Math.min(w, x);
+        // Edge factor tapers smoothly to 0 across ~18-26px at both rounded corners
+        let edgeFactor = 1;
+        let cornerDrop = 0;
+        if (clampedX < taper) {
+            const t = clampedX / taper;
+            edgeFactor = Math.pow(Math.sin(t * Math.PI * 0.5), 1.35);
+            cornerDrop = Math.pow(1 - t, 1.85) * 4.2;
+        } else if (clampedX > w - taper) {
+            const t = (w - clampedX) / taper;
+            edgeFactor = Math.pow(Math.sin(t * Math.PI * 0.5), 1.35);
+            cornerDrop = Math.pow(1 - t, 1.85) * 4.2;
+        }
+
+        // Layered multi-frequency noise for organic bumpy/jagged piled snow (never a smooth wave)
+        const macroDrift = smoothValueNoise1D(clampedX / 68) * 3.1;
+        const medBumps = smoothValueNoise1D(clampedX / 15 + 17.3) * 2.2;
+        const smallBumps = smoothValueNoise1D(clampedX / 4.2 + 41.9) * 1.45;
+        const microJag = smoothValueNoise1D(clampedX / 2.1 + 83.1) * 0.85;
+
+        const baseThickness = 3.2 + macroDrift + medBumps + smallBumps + microJag; // ~5..10.8px
+        const thickness = baseThickness * edgeFactor;
+
+        const baseY = h - 0.5 + cornerDrop * 0.45;
+        const ridgeY = Math.max(0.8, Math.min(baseY, h - 1.2 - thickness + cornerDrop));
+
+        topPts.push({ x: clampedX, y: ridgeY });
+        botPts.push({ x: clampedX, y: Math.min(h, baseY) });
+    }
+    if (topPts[topPts.length - 1].x < w) {
+        topPts.push({ x: w, y: h });
+        botPts.push({ x: w, y: h });
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(topPts[0].x, botPts[0].y);
+    for (let i = 0; i < topPts.length; i++) {
+        ctx.lineTo(topPts[i].x, topPts[i].y);
+    }
+    for (let i = botPts.length - 1; i >= 0; i--) {
+        ctx.lineTo(botPts[i].x, botPts[i].y);
+    }
+    ctx.closePath();
+
+    const grad = ctx.createLinearGradient(0, 1, 0, h);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.45, '#f4f9ff');
+    grad.addColorStop(1, '#c6dff6');
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Subtle crisp snow crest highlight & micro ice-dust along ridge
+    ctx.save();
+    ctx.clip();
+    ctx.beginPath();
+    for (let i = 0; i < topPts.length; i++) {
+        if (i === 0) ctx.moveTo(topPts[i].x, topPts[i].y + 0.55);
+        else ctx.lineTo(topPts[i].x, topPts[i].y + 0.55);
+    }
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    // Underside cool ice shadow right above composer border
+    const underGrad = ctx.createLinearGradient(0, h - 3.5, 0, h);
+    underGrad.addColorStop(0, 'rgba(176, 212, 245, 0)');
+    underGrad.addColorStop(1, 'rgba(176, 212, 245, 0.58)');
+    ctx.fillStyle = underGrad;
+    ctx.fillRect(0, h - 3.5, w, 3.5);
+    ctx.restore();
+
+    const shimmerEl = cap.querySelector('#orion-composer-snow-shimmer');
+    if (shimmerEl) {
+        try {
+            const maskUrl = `url("${canvas.toDataURL('image/png')}")`;
+            shimmerEl.style.webkitMaskImage = maskUrl;
+            shimmerEl.style.maskImage = maskUrl;
+        } catch (_) {}
+    }
+}
+
+function renderComposerFrostCanvas(frost, pill) {
+    const canvas = frost?.querySelector('#orion-composer-frost-canvas');
+    if (!canvas || !pill) return;
+    const w = Math.max(140, Math.round(frost.clientWidth || pill.clientWidth));
+    const h = Math.max(36, Math.round(frost.clientHeight || pill.clientHeight));
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    // Constrain frost strictly to outer 12%-16% corner zones so center typing area stays 100% clean
+    const cornerSpan = Math.min(84, Math.max(46, Math.round(w * 0.145)));
+    const rng = createDeterministicPrng(20261225);
+
+    const drawCornerSide = (isRight) => {
+        const edgeX = isRight ? w : 0;
+        const dir = isRight ? -1 : 1;
+
+        // 1. Soft frosted-glass mist anchored to left/right corners & curved top/bottom corners
+        const mistMid = ctx.createRadialGradient(edgeX, h * 0.5, 1, edgeX, h * 0.5, cornerSpan);
+        mistMid.addColorStop(0, 'rgba(215, 240, 255, 0.24)');
+        mistMid.addColorStop(0.5, 'rgba(215, 240, 255, 0.11)');
+        mistMid.addColorStop(1, 'rgba(215, 240, 255, 0)');
+        ctx.fillStyle = mistMid;
+        ctx.fillRect(isRight ? w - cornerSpan : 0, 0, cornerSpan, h);
+
+        [0, h].forEach(cornerY => {
+            const cGrad = ctx.createRadialGradient(edgeX, cornerY, 1, edgeX, cornerY, cornerSpan * 0.92);
+            cGrad.addColorStop(0, 'rgba(225, 245, 255, 0.26)');
+            cGrad.addColorStop(0.55, 'rgba(215, 240, 255, 0.08)');
+            cGrad.addColorStop(1, 'rgba(215, 240, 255, 0)');
+            ctx.fillStyle = cGrad;
+            ctx.fillRect(isRight ? w - cornerSpan : 0, 0, cornerSpan, h);
+        });
+
+        // 2. Delicate frosty ice-needles / veins radiating inward & along curved corners
+        const needleCount = Math.round(28 + h * 0.35);
+        ctx.lineCap = 'round';
+        for (let i = 0; i < needleCount; i++) {
+            const anchorToCorner = rng() < 0.62;
+            const startX = edgeX + dir * (rng() * 14);
+            const startY = anchorToCorner
+                ? (rng() < 0.5 ? rng() * (h * 0.38) : h - rng() * (h * 0.38))
+                : rng() * h;
+
+            const baseAngle = isRight
+                ? Math.PI + (rng() - 0.5) * 1.45
+                : (rng() - 0.5) * 1.45;
+            const segLen = 9 + rng() * (cornerSpan * 0.42);
+            const endX = startX + Math.cos(baseAngle) * segLen;
+            const endY = startY + Math.sin(baseAngle) * segLen;
+
+            const distNorm = Math.min(1, Math.abs(endX - edgeX) / cornerSpan);
+            const alpha = (0.16 + rng() * 0.16) * (1 - distNorm * 0.55);
+
+            const veinGrad = ctx.createLinearGradient(startX, startY, endX, endY);
+            veinGrad.addColorStop(0, `rgba(235, 248, 255, ${alpha.toFixed(3)})`);
+            veinGrad.addColorStop(1, 'rgba(235, 248, 255, 0)');
+
+            ctx.beginPath();
+            ctx.moveTo(startX, startY);
+            const midX = (startX + endX) * 0.5 + (rng() - 0.5) * 5;
+            const midY = (startY + endY) * 0.5 + (rng() - 0.5) * 5;
+            ctx.lineTo(midX, midY);
+            ctx.lineTo(endX, endY);
+            ctx.strokeStyle = veinGrad;
+            ctx.lineWidth = 0.65 + rng() * 0.45;
+            ctx.stroke();
+
+            // Fine crystalline side-spur needle
+            if (rng() < 0.55) {
+                const spurAngle = baseAngle + (rng() < 0.5 ? 0.52 : -0.52) + (rng() - 0.5) * 0.25;
+                const spurLen = segLen * (0.35 + rng() * 0.3);
+                ctx.beginPath();
+                ctx.moveTo(midX, midY);
+                ctx.lineTo(midX + Math.cos(spurAngle) * spurLen, midY + Math.sin(spurAngle) * spurLen);
+                ctx.strokeStyle = `rgba(235, 248, 255, ${(alpha * 0.72).toFixed(3)})`;
+                ctx.lineWidth = 0.6;
+                ctx.stroke();
+            }
+        }
+
+        // 3. Dense micro ice-speckles / snow dust clustered near outer curved edges
+        const speckleCount = Math.round(75 + h * 0.9);
+        for (let i = 0; i < speckleCount; i++) {
+            const inwardT = Math.pow(rng(), 2.2); // Heavily clustered near edge, tapering out by cornerSpan
+            const sx = edgeX + dir * (inwardT * cornerSpan);
+            const sy = rng() * h;
+            const radius = 0.55 + rng() * 0.65; // ~1px - 1.5px micro grain
+            const alpha = (0.14 + rng() * 0.26) * (1 - inwardT);
+            ctx.beginPath();
+            ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+            ctx.fillStyle = `rgba(238, 250, 255, ${alpha.toFixed(3)})`;
+            ctx.fill();
+        }
+    };
+
+    drawCornerSide(false);
+    drawCornerSide(true);
+}
+
+window.removeComposerChristmasSnow = function() {
+    if (composerSnowResizeObserver) {
+        try { composerSnowResizeObserver.disconnect(); } catch (_) {}
+        composerSnowResizeObserver = null;
+    }
+    if (composerSnowResizeTimer) {
+        clearTimeout(composerSnowResizeTimer);
+        composerSnowResizeTimer = null;
+    }
+    document.querySelectorAll('#orion-composer-snow-cap, #orion-composer-frost, .christmas-composer-microsnow, .christmas-snow-puff-layer').forEach(el => el.remove());
+    document.querySelectorAll('.orion-xmas-pill, #message-input-wrapper').forEach(pill => {
+        pill.classList.remove('orion-xmas-pill');
+        pill.style.removeProperty('overflow');
+        pill.style.removeProperty('position');
+    });
+    document.querySelectorAll('.orion-xmas-footer').forEach(footer => {
+        footer.classList.remove('orion-xmas-footer');
+        footer.style.removeProperty('overflow');
+        footer.style.removeProperty('padding-top');
+    });
+};
+
+window.mountComposerChristmasSnow = function() {
+    const inputEl = document.getElementById('message-input');
+    const pill = (inputEl && inputEl.closest('#message-input-wrapper, .input-wrapper')) || document.getElementById('message-input-wrapper');
+    if (!pill) return;
+
+    pill.classList.add('orion-xmas-pill');
+    pill.style.setProperty('position', 'relative', 'important');
+    pill.style.setProperty('overflow', 'visible', 'important');
+
+    const footer = pill.closest('.glass-input-area, .chat-input-bar') || pill.parentElement;
+    if (footer) {
+        footer.classList.add('orion-xmas-footer');
+        footer.style.setProperty('overflow', 'visible', 'important');
+        try {
+            const padTop = parseFloat(window.getComputedStyle(footer).paddingTop || '0');
+            if (!Number.isFinite(padTop) || padTop < 12) {
+                footer.style.setProperty('padding-top', '14px', 'important');
+            }
+        } catch (_) {
+            footer.style.setProperty('padding-top', '14px', 'important');
+        }
+    }
+
+    document.querySelectorAll('#orion-composer-snow-cap, #orion-composer-frost').forEach(el => {
+        if (el.parentNode !== pill) el.remove();
+    });
+
+    let frost = pill.querySelector('#orion-composer-frost');
+    let needsFrostDraw = false;
+    if (!frost) {
+        frost = document.createElement('div');
+        frost.id = 'orion-composer-frost';
+        frost.setAttribute('aria-hidden', 'true');
+        frost.style.cssText = 'position:absolute;inset:0;border-radius:inherit;overflow:hidden;pointer-events:none;z-index:0;display:block !important;';
+        const frostCanvas = document.createElement('canvas');
+        frostCanvas.id = 'orion-composer-frost-canvas';
+        frostCanvas.style.cssText = 'display:block;width:100%;height:100%;pointer-events:none;';
+        frost.appendChild(frostCanvas);
+        pill.prepend(frost);
+        needsFrostDraw = true;
+    }
+
+    let cap = pill.querySelector('#orion-composer-snow-cap');
+    let needsCapDraw = false;
+    if (!cap) {
+        cap = document.createElement('div');
+        cap.id = 'orion-composer-snow-cap';
+        cap.setAttribute('aria-hidden', 'true');
+        cap.style.cssText = 'position:absolute;top:-10px;left:4px;right:4px;height:14px;pointer-events:none;z-index:30;display:block !important;opacity:1 !important;overflow:hidden;filter:drop-shadow(0 -1px 3px rgba(190, 228, 255, 0.35));';
+        const capCanvas = document.createElement('canvas');
+        capCanvas.id = 'orion-composer-snow-cap-canvas';
+        capCanvas.style.cssText = 'display:block;width:100%;height:100%;pointer-events:none;';
+        const shimmer = document.createElement('span');
+        shimmer.id = 'orion-composer-snow-shimmer';
+        shimmer.setAttribute('aria-hidden', 'true');
+        cap.appendChild(capCanvas);
+        cap.appendChild(shimmer);
+        pill.prepend(cap);
+        needsCapDraw = true;
+    }
+
+    const currentW = pill.clientWidth || 0;
+    const currentH = pill.clientHeight || 0;
+    const sizeChanged = currentW > 0 && (Number(cap.dataset.lastPillW || 0) !== currentW || Number(frost.dataset.lastPillH || 0) !== currentH);
+
+    if (needsFrostDraw || needsCapDraw || sizeChanged) {
+        requestAnimationFrame(() => {
+            if (!document.body.contains(pill)) return;
+            cap.dataset.lastPillW = String(pill.clientWidth || 0);
+            frost.dataset.lastPillH = String(pill.clientHeight || 0);
+            renderComposerFrostCanvas(frost, pill);
+            renderComposerSnowCapCanvas(cap, pill);
+        });
+    }
+
+    if (!composerSnowResizeObserver && typeof ResizeObserver !== 'undefined') {
+        composerSnowResizeObserver = new ResizeObserver(() => {
+            if (composerSnowResizeTimer) clearTimeout(composerSnowResizeTimer);
+            composerSnowResizeTimer = setTimeout(() => {
+                const liveCap = document.getElementById('orion-composer-snow-cap');
+                const liveFrost = document.getElementById('orion-composer-frost');
+                const livePill = liveCap?.parentElement || liveFrost?.parentElement;
+                if (livePill && document.body.contains(livePill)) {
+                    if (liveFrost) renderComposerFrostCanvas(liveFrost, livePill);
+                    if (liveCap) renderComposerSnowCapCanvas(liveCap, livePill);
+                }
+            }, 60);
+        });
+        composerSnowResizeObserver.observe(pill);
+    }
+
+    if (!pill.querySelector('.christmas-snow-puff-layer')) {
+        const puffLayer = document.createElement('div');
+        puffLayer.className = 'christmas-snow-puff-layer';
+        puffLayer.setAttribute('aria-hidden', 'true');
+        pill.prepend(puffLayer);
+    }
+
+    let microLayer = pill.querySelector('.christmas-composer-microsnow');
+    if (!window.isChristmasReducedMotion()) {
+        if (!microLayer) {
+            microLayer = document.createElement('div');
+            microLayer.className = 'christmas-composer-microsnow';
+            microLayer.setAttribute('aria-hidden', 'true');
+            const microFlakeCount = 10;
+            for (let i = 0; i < microFlakeCount; i++) {
+                const flake = document.createElement('span');
+                flake.className = 'christmas-micro-flake';
+                const size = (1.8 + (i % 3) * 0.6 + Math.random() * 0.5).toFixed(1);
+                const leftPct = (5 + (i * (90 / microFlakeCount)) + (Math.random() * 5 - 2.5)).toFixed(1);
+                const sway = ((i % 2 === 0 ? 1 : -1) * (3 + Math.random() * 6)).toFixed(1);
+                const swayEnd = (Number(sway) * 0.65).toFixed(1);
+                const dur = (3.4 + Math.random() * 2.2).toFixed(2);
+                const delay = (-Math.random() * 5.0).toFixed(2);
+                flake.style.width = `${size}px`;
+                flake.style.height = `${size}px`;
+                flake.style.left = `${leftPct}%`;
+                flake.style.setProperty('--micro-sway', `${sway}px`);
+                flake.style.setProperty('--micro-sway-end', `${swayEnd}px`);
+                flake.style.setProperty('--micro-dur', `${dur}s`);
+                flake.style.setProperty('--micro-delay', `${delay}s`);
+                microLayer.appendChild(flake);
+            }
+            pill.prepend(microLayer);
+        }
+    } else if (microLayer) {
+        microLayer.remove();
+    }
 };
 
 (function initChristmasCanvasSnowfall() {
@@ -880,11 +1301,40 @@ window.cleanupChristmasComposerEffects = function() {
     let lastFrameTs = 0;
     let resizeHandler = null;
     let visibilityHandler = null;
+    let focusHandler = null;
+    let blurHandler = null;
+    let pageHideHandler = null;
+    let pageShowHandler = null;
+    let capAppStateHandle = null;
+    let isBackgroundPaused = Boolean(typeof document !== 'undefined' && document.hidden);
     let motionMql = null;
     let motionListener = null;
 
     function isReducedMotion() {
         return Boolean(window.isChristmasReducedMotion && window.isChristmasReducedMotion());
+    }
+
+    function pauseSnowLoop() {
+        isBackgroundPaused = true;
+        lastFrameTs = 0;
+        if (snowRafId !== null) {
+            cancelAnimationFrame(snowRafId);
+            snowRafId = null;
+        }
+    }
+
+    function resumeSnowLoop() {
+        if (typeof document !== 'undefined' && document.hidden) return;
+        isBackgroundPaused = false;
+        lastFrameTs = 0;
+        if (
+            document.body?.classList?.contains('theme-christmas') &&
+            !isReducedMotion() &&
+            snowCanvas &&
+            snowRafId === null
+        ) {
+            snowRafId = requestAnimationFrame(tick);
+        }
     }
 
     function createSnowParticles(width, height) {
@@ -983,9 +1433,9 @@ window.cleanupChristmasComposerEffects = function() {
             drawSnowFrame(0, 0, true);
             return;
         }
-        if (document.hidden) {
-            lastFrameTs = ts;
-            snowRafId = requestAnimationFrame(tick);
+        if (document.hidden || isBackgroundPaused) {
+            snowRafId = null;
+            lastFrameTs = 0;
             return;
         }
         const dtSec = lastFrameTs ? Math.min(0.05, Math.max(0.001, (ts - lastFrameTs) / 1000)) : 0.016;
@@ -1007,6 +1457,26 @@ window.cleanupChristmasComposerEffects = function() {
             document.removeEventListener('visibilitychange', visibilityHandler);
             visibilityHandler = null;
         }
+        if (focusHandler) {
+            window.removeEventListener('focus', focusHandler);
+            focusHandler = null;
+        }
+        if (blurHandler) {
+            window.removeEventListener('blur', blurHandler);
+            blurHandler = null;
+        }
+        if (pageHideHandler) {
+            window.removeEventListener('pagehide', pageHideHandler);
+            pageHideHandler = null;
+        }
+        if (pageShowHandler) {
+            window.removeEventListener('pageshow', pageShowHandler);
+            pageShowHandler = null;
+        }
+        if (capAppStateHandle && typeof capAppStateHandle.remove === 'function') {
+            try { capAppStateHandle.remove(); } catch (_) {}
+            capAppStateHandle = null;
+        }
         if (motionMql && motionListener) {
             if (typeof motionMql.removeEventListener === 'function') {
                 motionMql.removeEventListener('change', motionListener);
@@ -1022,12 +1492,25 @@ window.cleanupChristmasComposerEffects = function() {
         snowCtx = null;
         snowParticles = [];
         lastFrameTs = 0;
+        if (typeof window.removeComposerChristmasSnow === 'function') {
+            window.removeComposerChristmasSnow();
+        }
     };
 
     window.startChristmasSnowfall = function() {
         if (!document.body || !document.body.classList.contains('theme-christmas')) {
             window.stopChristmasSnowfall();
             return;
+        }
+        if (typeof window.mountComposerChristmasSnow === 'function') {
+            window.mountComposerChristmasSnow();
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', () => {
+                    if (document.getElementById('christmas-snow-canvas') || document.body?.classList?.contains('theme-christmas')) {
+                        window.mountComposerChristmasSnow();
+                    }
+                }, { once: true });
+            }
         }
         let canvas = document.getElementById('christmas-snow-canvas');
         if (!canvas) {
@@ -1069,9 +1552,57 @@ window.cleanupChristmasComposerEffects = function() {
 
         if (!visibilityHandler) {
             visibilityHandler = () => {
-                if (!document.hidden) lastFrameTs = performance.now();
+                if (document.hidden) {
+                    pauseSnowLoop();
+                } else {
+                    resumeSnowLoop();
+                }
             };
             document.addEventListener('visibilitychange', visibilityHandler);
+        }
+
+        if (!focusHandler) {
+            focusHandler = () => {
+                if (!document.hidden) resumeSnowLoop();
+            };
+            window.addEventListener('focus', focusHandler);
+        }
+
+        if (!blurHandler) {
+            blurHandler = () => {
+                const isMobile = typeof window.isMobilePlatform === 'function' && window.isMobilePlatform();
+                if (document.hidden || isMobile) {
+                    pauseSnowLoop();
+                }
+            };
+            window.addEventListener('blur', blurHandler);
+        }
+
+        if (!pageHideHandler) {
+            pageHideHandler = () => pauseSnowLoop();
+            window.addEventListener('pagehide', pageHideHandler);
+        }
+
+        if (!pageShowHandler) {
+            pageShowHandler = () => resumeSnowLoop();
+            window.addEventListener('pageshow', pageShowHandler);
+        }
+
+        if (!capAppStateHandle && window.Capacitor?.Plugins?.App?.addListener) {
+            try {
+                const maybePromise = window.Capacitor.Plugins.App.addListener('appStateChange', ({ isActive }) => {
+                    if (isActive) {
+                        resumeSnowLoop();
+                    } else {
+                        pauseSnowLoop();
+                    }
+                });
+                if (maybePromise && typeof maybePromise.then === 'function') {
+                    maybePromise.then(handle => { capAppStateHandle = handle; }).catch(() => {});
+                } else {
+                    capAppStateHandle = maybePromise;
+                }
+            } catch (_) {}
         }
 
         if (!motionMql && window.matchMedia) {
@@ -1102,7 +1633,10 @@ window.cleanupChristmasComposerEffects = function() {
                 snowRafId = null;
             }
             drawSnowFrame(0, 0, true);
+        } else if (document.hidden) {
+            pauseSnowLoop();
         } else if (snowRafId === null) {
+            isBackgroundPaused = false;
             lastFrameTs = 0;
             snowRafId = requestAnimationFrame(tick);
         }
@@ -1117,85 +1651,36 @@ window.cleanupChristmasComposerEffects = function() {
     };
 
     if (document.body && typeof MutationObserver !== 'undefined') {
-        const themeClassObserver = new MutationObserver(() => {
+        const syncAllChristmasDecorations = () => {
             const isXmas = Boolean(document.body?.classList?.contains('theme-christmas'));
             const hasCanvas = Boolean(document.getElementById('christmas-snow-canvas'));
             if (isXmas && !hasCanvas) {
                 window.startChristmasSnowfall();
             } else if (!isXmas && (hasCanvas || snowRafId !== null)) {
                 window.stopChristmasSnowfall();
+            } else if (isXmas && typeof window.mountComposerChristmasSnow === 'function') {
+                window.mountComposerChristmasSnow();
             }
-        });
+        };
+        const themeClassObserver = new MutationObserver(syncAllChristmasDecorations);
         themeClassObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
         if (document.body.classList.contains('theme-christmas')) {
-            window.startChristmasSnowfall();
+            syncAllChristmasDecorations();
+        }
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', syncAllChristmasDecorations, { once: true });
         }
     }
 })();
 
-window.syncChristmasComposerEffects = function(isChristmasActive = Boolean(document.body?.classList?.contains('theme-christmas'))) {
-    if (!isChristmasActive || !document.body?.classList?.contains('theme-christmas')) {
-        window.cleanupChristmasComposerEffects();
-        return;
-    }
-    const wrapper = document.getElementById('message-input-wrapper');
-    if (!wrapper) return;
-
-    const createLayer = (cls) => {
-        const el = document.createElement('div');
-        el.className = cls;
-        el.setAttribute('aria-hidden', 'true');
-        return el;
-    };
-
-    if (!wrapper.querySelector('.christmas-composer-frost')) {
-        wrapper.prepend(createLayer('christmas-composer-frost'));
-    }
-    if (!wrapper.querySelector('.christmas-snowdrift-cap')) {
-        wrapper.prepend(createLayer('christmas-snowdrift-cap'));
-    }
-    if (!wrapper.querySelector('.christmas-snow-puff-layer')) {
-        wrapper.prepend(createLayer('christmas-snow-puff-layer'));
-    }
-
-    let microLayer = wrapper.querySelector('.christmas-composer-microsnow');
-    if (!window.isChristmasReducedMotion()) {
-        if (!microLayer) {
-            microLayer = createLayer('christmas-composer-microsnow');
-            const microFlakeCount = 10;
-            for (let i = 0; i < microFlakeCount; i++) {
-                const flake = document.createElement('span');
-                flake.className = 'christmas-micro-flake';
-                const size = (1.8 + (i % 3) * 0.6 + Math.random() * 0.5).toFixed(1);
-                const leftPct = (5 + (i * (90 / microFlakeCount)) + (Math.random() * 5 - 2.5)).toFixed(1);
-                const sway = ((i % 2 === 0 ? 1 : -1) * (3 + Math.random() * 6)).toFixed(1);
-                const swayEnd = (Number(sway) * 0.65).toFixed(1);
-                const dur = (3.4 + Math.random() * 2.2).toFixed(2);
-                const delay = (-Math.random() * 5.0).toFixed(2);
-                flake.style.width = `${size}px`;
-                flake.style.height = `${size}px`;
-                flake.style.left = `${leftPct}%`;
-                flake.style.setProperty('--micro-sway', `${sway}px`);
-                flake.style.setProperty('--micro-sway-end', `${swayEnd}px`);
-                flake.style.setProperty('--micro-dur', `${dur}s`);
-                flake.style.setProperty('--micro-delay', `${delay}s`);
-                microLayer.appendChild(flake);
-            }
-            wrapper.prepend(microLayer);
-        }
-    } else if (microLayer) {
-        microLayer.remove();
-    }
-};
-
 window.triggerChristmasSnowCapEntrance = function() {
-    if (!document.body?.classList?.contains('theme-christmas')) {
-        window.cleanupChristmasComposerEffects();
+    if (!document.body?.classList?.contains('theme-christmas') && !document.getElementById('christmas-snow-canvas')) {
+        window.removeComposerChristmasSnow();
         return;
     }
-    window.syncChristmasComposerEffects(true);
+    window.mountComposerChristmasSnow();
     if (window.isChristmasReducedMotion()) return;
-    const cap = document.querySelector('#message-input-wrapper .christmas-snowdrift-cap');
+    const cap = document.getElementById('orion-composer-snow-cap');
     if (!cap) return;
     cap.classList.remove('is-snow-entering');
     void cap.offsetWidth;
@@ -1203,13 +1688,13 @@ window.triggerChristmasSnowCapEntrance = function() {
 };
 
 window.triggerChristmasSendSnowPuff = function() {
-    if (!document.body?.classList?.contains('theme-christmas')) {
-        window.cleanupChristmasComposerEffects();
+    if (!document.body?.classList?.contains('theme-christmas') && !document.getElementById('christmas-snow-canvas')) {
+        window.removeComposerChristmasSnow();
         return;
     }
     if (window.isChristmasReducedMotion()) return;
-    window.syncChristmasComposerEffects(true);
-    const layer = document.querySelector('#message-input-wrapper .christmas-snow-puff-layer');
+    window.mountComposerChristmasSnow();
+    const layer = document.querySelector('.orion-xmas-pill .christmas-snow-puff-layer, #message-input-wrapper .christmas-snow-puff-layer');
     if (!layer) return;
 
     while (layer.children.length > 24) {
@@ -6332,11 +6817,127 @@ window.syncDateDividers = function(container) {
             divider.className = 'chat-date-divider';
             divider.dataset.dateKey = dayKey;
             divider.textContent = window.formatDateDividerLabel(ts);
-            container.insertBefore(divider, msgEl);
+            const anchorEl = (msgEl.previousElementSibling && msgEl.previousElementSibling.classList?.contains('chat-unread-divider'))
+                ? msgEl.previousElementSibling
+                : msgEl;
+            container.insertBefore(divider, anchorEl);
             lastDayKey = dayKey;
         }
     });
 };
+
+const chatLastReadTimestamps = new Map();
+
+function getLastReadStorageKey() {
+    const uid = (typeof auth !== 'undefined' && auth?.currentUser?.uid) || 'anon';
+    return `orion_chat_last_read_${uid}`;
+}
+
+function getChatLastReadTimestamp(chatId) {
+    if (!chatId) return 0;
+    if (chatLastReadTimestamps.has(chatId)) {
+        return Number(chatLastReadTimestamps.get(chatId) || 0);
+    }
+    try {
+        const raw = localStorage.getItem(getLastReadStorageKey());
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') {
+                Object.entries(parsed).forEach(([cid, ts]) => {
+                    const num = Number(ts || 0);
+                    if (num > 0) chatLastReadTimestamps.set(cid, num);
+                });
+            }
+        }
+    } catch (_) {}
+    return Number(chatLastReadTimestamps.get(chatId) || 0);
+}
+
+function saveChatLastReadTimestamp(chatId, ts) {
+    if (!chatId) return;
+    const nextTs = Number(ts || 0);
+    if (!Number.isFinite(nextTs) || nextTs <= 0) return;
+    const prevTs = getChatLastReadTimestamp(chatId);
+    if (nextTs <= prevTs) return;
+    chatLastReadTimestamps.set(chatId, nextTs);
+    try {
+        const key = getLastReadStorageKey();
+        const obj = {};
+        chatLastReadTimestamps.forEach((v, k) => {
+            if (v > 0) obj[k] = v;
+        });
+        localStorage.setItem(key, JSON.stringify(obj));
+    } catch (_) {}
+}
+
+function getLatestLoadedMessageTimestamp(cacheEntry, container) {
+    let maxTs = 0;
+    if (cacheEntry?.messages instanceof Map) {
+        cacheEntry.messages.forEach((m) => {
+            const t = Number(m?.timestamp || 0);
+            if (t > maxTs) maxTs = t;
+        });
+    }
+    if (maxTs === 0 && container) {
+        const msgEls = container.querySelectorAll('[data-msg-id]');
+        if (msgEls.length > 0) {
+            maxTs = Number(msgEls[msgEls.length - 1].dataset.timestamp || 0);
+        }
+    }
+    return maxTs;
+}
+
+function findFirstUnreadMessageId(items, myUid, prevLastReadTs, wasUnreadOnOpen) {
+    if (!Array.isArray(items) || items.length === 0) return null;
+    if (!wasUnreadOnOpen && prevLastReadTs <= 0) return null;
+
+    let firstUnreadId = null;
+    for (let i = items.length - 1; i >= 0; i--) {
+        const item = items[i];
+        const mData = item?.data;
+        if (!item?.id || !mData) continue;
+        const sUid = mData.sender_id || mData.sender;
+        const ts = Number(mData.timestamp || 0);
+        const alreadyViewed = Boolean(myUid && mData.viewedBy && mData.viewedBy[myUid]);
+        const isOwnOrSystem = Boolean((myUid && sUid === myUid) || sUid === 'system' || mData.type === 'system');
+        const isBeforeOrAtLastRead = Boolean(prevLastReadTs > 0 && ts > 0 && ts <= prevLastReadTs);
+
+        if (isOwnOrSystem || alreadyViewed || isBeforeOrAtLastRead) {
+            break;
+        }
+        firstUnreadId = item.id;
+    }
+    return firstUnreadId;
+}
+
+function renderUnreadMessagesDividerBefore(container, targetMsgEl) {
+    if (!container || !targetMsgEl) return null;
+    container.querySelectorAll('.chat-unread-divider').forEach(el => el.remove());
+    const divider = document.createElement('div');
+    divider.id = 'chat-unread-divider';
+    divider.className = 'chat-unread-divider';
+    divider.setAttribute('role', 'separator');
+    divider.setAttribute('aria-label', 'Unread Messages');
+    divider.innerHTML = '<span>Unread Messages</span>';
+    container.insertBefore(divider, targetMsgEl);
+    return divider;
+}
+
+function clearUnreadMessagesDivider(animate = false) {
+    const cont = document.getElementById('messages-container');
+    if (!cont) return;
+    cont.querySelectorAll('.chat-unread-divider').forEach((el) => {
+        if (!animate) {
+            el.remove();
+            return;
+        }
+        el.classList.add('is-fading-out');
+        setTimeout(() => {
+            if (el.parentNode) el.remove();
+        }, 280);
+    });
+}
+window.clearUnreadMessagesDivider = clearUnreadMessagesDivider;
 
 function renderChatSkeleton(container) {
     if (!container) return;
@@ -6396,25 +6997,34 @@ window.isUserNearBottom = () => {
 
 function updateJumpToBottomButton(forceHide = false) {
     const btn = document.getElementById('jump-to-bottom-btn');
+    const badge = document.getElementById('jump-to-bottom-badge');
     const feed = document.getElementById('messages-container');
     if (!btn || !feed || forceHide || !currentChatId) {
         if (btn) btn.style.display = 'none';
+        if (badge) badge.style.display = 'none';
         return;
     }
     const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
     if (distFromBottom < 120) {
         unreadBelowCount = 0;
         btn.style.display = 'none';
+        if (badge) badge.style.display = 'none';
         return;
     }
     if (distFromBottom > 280 || unreadBelowCount > 0) {
-        btn.textContent = unreadBelowCount > 0
-            ? `↓ ${unreadBelowCount} new message${unreadBelowCount === 1 ? '' : 's'}`
-            : '↓ Jump to latest';
+        if (badge) {
+            if (unreadBelowCount > 0) {
+                badge.textContent = unreadBelowCount > 99 ? '99+' : String(unreadBelowCount);
+                badge.style.display = 'inline-block';
+            } else {
+                badge.style.display = 'none';
+            }
+        }
         btn.style.display = 'inline-flex';
         if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
     } else {
         btn.style.display = 'none';
+        if (badge) badge.style.display = 'none';
     }
 }
 
@@ -6427,6 +7037,8 @@ if (jumpToBottomBtnEl) {
         }
         unreadBelowCount = 0;
         userPinnedToBottom = true;
+        const badge = document.getElementById('jump-to-bottom-badge');
+        if (badge) badge.style.display = 'none';
         jumpToBottomBtnEl.style.display = 'none';
         if (typeof resetPinnedCycleToLatest === 'function') resetPinnedCycleToLatest();
     };
@@ -6490,13 +7102,14 @@ window.positionReplyPreview = function() {
 
     const jumpBtn = document.getElementById('jump-to-bottom-btn');
     const typingEl = document.getElementById('typing-indicator');
-    const baseBottom = bottomOffset > 50 ? bottomOffset : 78;
+    const snowCapOffset = document.body.classList.contains('theme-christmas') ? 16 : 0;
+    const baseBottom = (bottomOffset > 50 ? bottomOffset : 78) + snowCapOffset;
     const previewStackHeight = activePreviewHeight > 0 ? activePreviewHeight + (isBeta ? 16 : 8) : 0;
     let typingStackHeight = 0;
 
     if (typingEl) {
         typingEl.style.left = isBeta ? '20px' : '16px';
-        typingEl.style.right = `${rightOffset}px`;
+        typingEl.style.right = `${rightOffset + 48}px`;
         typingEl.style.bottom = `${baseBottom + previewStackHeight}px`;
         if (window.getComputedStyle(typingEl).display !== 'none') {
             typingStackHeight = Math.ceil(typingEl.getBoundingClientRect().height) + 8;
@@ -6504,11 +7117,11 @@ window.positionReplyPreview = function() {
     }
 
     if (jumpBtn) {
-        jumpBtn.style.left = leftEdge;
+        jumpBtn.style.left = 'auto';
         jumpBtn.style.right = `${rightOffset}px`;
         const jumpBottom = (previewStackHeight || typingStackHeight)
             ? baseBottom + previewStackHeight + typingStackHeight
-            : Math.max(78, bottomOffset + (isBeta ? 12 : -6));
+            : Math.max(84, bottomOffset + snowCapOffset + (isBeta ? 12 : 4));
         jumpBtn.style.bottom = `${jumpBottom}px`;
     }
 };
@@ -7103,11 +7716,11 @@ async function jumpToPinnedMessage(pinMsgId) {
         if (targetEl) {
             applyJumpHighlight(targetEl);
         } else {
-            showNotification("Original pinned message is no longer in chat", "info");
+            showNotification("Pinned message is further up — scroll up to load older messages.", "info");
         }
     } catch (err) {
         console.warn('[Pins] Failed to jump to pinned message:', err);
-        showNotification("Original pinned message is no longer in chat", "info");
+        showNotification("Pinned message is further up — scroll up to load older messages.", "info");
     }
 }
 window.jumpToPinnedMessage = jumpToPinnedMessage;
@@ -7684,7 +8297,7 @@ async function applyMute(chatId, targetUid, durationMinutes, reason, currentMemb
     }
 }
 
-// --- Telegram-Style Sticker Collections System (up to 30 stickers per pack) ---
+// --- Telegram-Style Sticker Collections System (up to 50 stickers per pack) ---
 window.stickerPackPreviewCache = window.stickerPackPreviewCache || new Map();
 let activeStickerUploadProgress = null; // { packId, current, total }
 
@@ -8027,8 +8640,8 @@ async function uploadStickersToPack(packId, fileList) {
 
     const existingList = getPackStickersList(pack);
     const existingCount = existingList.length;
-    if (existingCount >= STICKERS_PER_PACK_LIMIT) {
-        showNotification(`Collection is full (${STICKERS_PER_PACK_LIMIT}/${STICKERS_PER_PACK_LIMIT} stickers max).`, "error");
+    if (existingCount >= MAX_STICKERS_PER_PACK) {
+        showNotification(`Collection is full (${MAX_STICKERS_PER_PACK}/${MAX_STICKERS_PER_PACK} stickers max).`, "error");
         return;
     }
 
@@ -8037,7 +8650,7 @@ async function uploadStickersToPack(packId, fileList) {
         .filter(o => o !== null && o !== undefined && Number.isFinite(o));
     let nextOrder = existingOrders.length > 0 ? Math.max(...existingOrders) + 1 : null;
 
-    const remaining = STICKERS_PER_PACK_LIMIT - existingCount;
+    const remaining = MAX_STICKERS_PER_PACK - existingCount;
     const batch = files.slice(0, remaining);
     if (files.length > remaining) {
         showNotification(`Only ${remaining} slot${remaining === 1 ? '' : 's'} left in this collection — uploading first ${remaining}.`, "info");
@@ -8265,7 +8878,7 @@ async function openStickerPackPreview(stickerId, explicitPackId = null, fallback
         authorElem.innerText = `By ${pack.creatorName || 'User'}`;
         if (statsElem) {
             statsElem.innerHTML = `
-                <span class="sticker-stat-pill">${stickers.length} / ${STICKERS_PER_PACK_LIMIT} stickers</span>
+                <span class="sticker-stat-pill">${stickers.length} / ${MAX_STICKERS_PER_PACK} stickers</span>
                 <span class="sticker-stat-pill"><span class="orion-ui-icon">${window.getOrionSvg('users', 13)}</span><span>${formatMoney(pack.savedCount)} saved</span></span>
                 <span class="sticker-stat-pill"><span class="orion-ui-icon">${window.getOrionSvg('flame', 13)}</span><span>${formatMoney(pack.usageCount)} uses</span></span>
             `;
@@ -8623,7 +9236,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.27';
+const CURRENT_APP_VERSION = '2.0.33';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -8667,7 +9280,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.27';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.33';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -11906,6 +12519,11 @@ async function openChat(chatId, title) {
         window._skeletonTimer = null;
     }
     if (currentChatId && currentChatId !== chatId) {
+        const prevCont = document.getElementById('messages-container');
+        const prevCache = window.chatMessageCache?.get(currentChatId);
+        const latestPrevTs = getLatestLoadedMessageTimestamp(prevCache, prevCont);
+        if (latestPrevTs > 0) saveChatLastReadTimestamp(currentChatId, latestPrevTs);
+        clearUnreadMessagesDivider(false);
         saveChatScrollToCache(currentChatId);
     }
     if (typeof updateTypingStatus === 'function') updateTypingStatus(false);
@@ -11913,6 +12531,14 @@ async function openChat(chatId, title) {
     const openToken = ++currentChatOpenToken;
     window._chatSwitchToken = openToken;
     dismissKeyboard();
+    const wasUnreadOnOpen = Boolean(
+        globalUnreadMap?.[chatId] ||
+        localPendingUnreadChatIds.has(chatId) ||
+        window.unreadChatIds.has(chatId) ||
+        allChatsStore.get(chatId)?.isUnread ||
+        Number(allChatsStore.get(chatId)?.mentionCount || 0) > 0
+    );
+    const prevLastReadTs = getChatLastReadTimestamp(chatId);
     const existingCache = window.chatMessageCache.get(chatId);
     const isCacheHit = Boolean(existingCache && existingCache.messages instanceof Map);
     const cacheEntry = getOrCreateChatCacheEntry(chatId);
@@ -12033,18 +12659,18 @@ async function openChat(chatId, title) {
     userPinnedToBottom = true;
     updateJumpToBottomButton(true);
 
-    // Subtle "Load older messages" button at the top of the feed (shown when batch has >= 60 messages)
+    // Subtle "Load older messages" pill at the top of the feed (shown when batch has >= 50 messages)
     const loadOlderBtn = document.createElement('button');
     loadOlderBtn.type = 'button';
     loadOlderBtn.id = 'load-older-messages-btn';
     loadOlderBtn.className = 'load-older-messages-btn';
     loadOlderBtn.textContent = 'Load older messages';
-    loadOlderBtn.style.display = (isCacheHit && cacheEntry.hasMore) ? 'inline-flex' : 'none';
+    let hasMoreMessages = isCacheHit ? Boolean(cacheEntry.hasMoreMessages ?? cacheEntry.hasMore) : false;
+    loadOlderBtn.style.display = hasMoreMessages ? 'inline-flex' : 'none';
 
-    let currentOldestMessageKey = null;
-    let currentOldestMessageTs = null;
+    let oldestLoadedKey = isCacheHit ? (cacheEntry.oldestLoadedKey || null) : null;
+    let oldestLoadedTimestamp = isCacheHit ? Number(cacheEntry.oldestLoadedTimestamp || 0) : 0;
     let isLoadingOlderMessages = false;
-    let hasMoreOlderMessages = isCacheHit ? Boolean(cacheEntry.hasMore) : false;
     let lastSenderId = null;
 
     if (cont) {
@@ -12058,8 +12684,14 @@ async function openChat(chatId, title) {
                 cont.replaceChildren(frag);
                 showChatEmptyState(cont);
             } else {
-                currentOldestMessageKey = cachedList[0].id;
-                currentOldestMessageTs = Number(cachedList[0].data?.timestamp || 0);
+                if (!oldestLoadedKey) {
+                    oldestLoadedKey = cachedList.reduce((minKey, it) => (!minKey || it.id < minKey) ? it.id : minKey, null);
+                    cacheEntry.oldestLoadedKey = oldestLoadedKey;
+                }
+                if (!oldestLoadedTimestamp) {
+                    oldestLoadedTimestamp = Number(cachedList[0].data?.timestamp || 0);
+                    cacheEntry.oldestLoadedTimestamp = oldestLoadedTimestamp;
+                }
                 let prevSender = null;
                 for (let i = 0; i < cachedList.length; i++) {
                     const { id: mId, data: mData } = cachedList[i];
@@ -12069,20 +12701,40 @@ async function openChat(chatId, title) {
                     prevSender = sUid;
                     lastSenderId = sUid;
                     frag.appendChild(el);
-                    if (i < cachedList.length - 60 && (mData.type === 'poll' || mData.poll)) {
+                    if (i < cachedList.length - CHAT_PAGE_SIZE && (mData.type === 'poll' || mData.poll)) {
                         window.watchPollLive(chatId, mId);
                     }
                 }
                 cont.replaceChildren(frag);
                 cont.querySelectorAll('.msg-wrapper[data-msg-id]').forEach(el => window.updateMessageGrouping(el));
-                window.syncDateDividers(cont);
+                const firstUnreadId = findFirstUnreadMessageId(cachedList, auth.currentUser?.uid, prevLastReadTs, wasUnreadOnOpen);
+                if (firstUnreadId) {
+                    const targetEl = cont.querySelector(`[data-msg-id="${firstUnreadId}"]`);
+                    const dividerEl = targetEl ? renderUnreadMessagesDividerBefore(cont, targetEl) : null;
+                    window.syncDateDividers(cont);
+                    if (dividerEl) {
+                        cont.scrollTop = Math.max(0, dividerEl.offsetTop - 52);
+                        userPinnedToBottom = window.isUserNearBottom();
+                    }
+                } else {
+                    clearUnreadMessagesDivider(false);
+                    window.syncDateDividers(cont);
+                    if (cacheEntry.scrollTop === null || cacheEntry.scrollTop === undefined) {
+                        userPinnedToBottom = true;
+                        cont.scrollTop = cont.scrollHeight;
+                    } else {
+                        cont.scrollTop = cacheEntry.scrollTop;
+                        userPinnedToBottom = window.isUserNearBottom();
+                    }
+                    const latestTs = getLatestLoadedMessageTimestamp(cacheEntry, cont);
+                    if (latestTs > 0) saveChatLastReadTimestamp(chatId, latestTs);
+                }
             }
-            if (cacheEntry.scrollTop === null || cacheEntry.scrollTop === undefined) {
-                userPinnedToBottom = true;
-                cont.scrollTop = cont.scrollHeight;
-            } else {
-                cont.scrollTop = cacheEntry.scrollTop;
-                userPinnedToBottom = window.isUserNearBottom();
+            if (!cont.querySelector('.chat-unread-divider')) {
+                if (cacheEntry.scrollTop === null || cacheEntry.scrollTop === undefined) {
+                    userPinnedToBottom = true;
+                    cont.scrollTop = cont.scrollHeight;
+                }
             }
             updateJumpToBottomButton(userPinnedToBottom);
         } else {
@@ -12525,49 +13177,66 @@ async function openChat(chatId, title) {
     if (!cont) return;
     let initialLoadDone = isCacheHit;
 
-    // Fetch previous 60 messages on demand via endBefore() cursor
+    // Fetch previous 50 messages on demand via orderByKey().endBefore() cursor
     async function loadOlderMessages() {
-        if (isLoadingOlderMessages || !hasMoreOlderMessages || !currentOldestMessageKey || currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
+        if (isLoadingOlderMessages || !hasMoreMessages || !oldestLoadedKey || currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
         isLoadingOlderMessages = true;
         loadOlderBtn.disabled = true;
-        loadOlderBtn.textContent = 'Loading older messages...';
+        loadOlderBtn.classList.add('is-loading');
+        loadOlderBtn.innerHTML = '<span class="load-older-spinner" aria-hidden="true"></span><span>Loading older messages...</span>';
 
-        const prevOldestKey = currentOldestMessageKey;
-        const prevOldestTs = Number(currentOldestMessageTs || 0);
-        const oldScrollHeight = cont.scrollHeight;
-        const oldScrollTop = cont.scrollTop;
+        const prevOldestKey = oldestLoadedKey;
+        const prevScrollHeight = cont.scrollHeight;
+        const prevScrollTop = cont.scrollTop;
 
         try {
             const olderQuery = query(
                 ref(db, msgBasePath),
-                orderByChild('timestamp'),
-                endBefore(prevOldestTs, prevOldestKey),
-                limitToLast(60)
+                orderByKey(),
+                endBefore(prevOldestKey),
+                limitToLast(CHAT_PAGE_SIZE)
             );
             const olderSnap = await get(olderQuery);
             if (currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
 
             if (!olderSnap.exists() || olderSnap.size === 0) {
-                hasMoreOlderMessages = false;
+                hasMoreMessages = false;
                 cacheEntry.hasMore = false;
+                cacheEntry.hasMoreMessages = false;
                 loadOlderBtn.style.display = 'none';
                 return;
             }
 
             const olderMessages = [];
+            let batchMinKey = null;
             olderSnap.forEach(child => {
-                olderMessages.push({ id: child.key, data: child.val() });
+                if (child.key && child.val()) {
+                    olderMessages.push({ id: child.key, data: child.val() });
+                    if (!batchMinKey || child.key < batchMinKey) {
+                        batchMinKey = child.key;
+                    }
+                }
             });
             olderMessages.sort(window.compareMessages);
 
-            if (olderMessages.length < 60) {
-                hasMoreOlderMessages = false;
+            if (olderMessages.length < CHAT_PAGE_SIZE) {
+                hasMoreMessages = false;
                 cacheEntry.hasMore = false;
+                cacheEntry.hasMoreMessages = false;
                 loadOlderBtn.style.display = 'none';
             }
 
-            currentOldestMessageKey = olderMessages[0].id;
-            currentOldestMessageTs = Number(olderMessages[0].data?.timestamp || 0);
+            if (batchMinKey) {
+                oldestLoadedKey = batchMinKey;
+                cacheEntry.oldestLoadedKey = batchMinKey;
+            }
+            if (olderMessages.length > 0) {
+                const batchOldestTs = Number(olderMessages[0].data?.timestamp || 0);
+                if (!oldestLoadedTimestamp || (batchOldestTs > 0 && batchOldestTs < oldestLoadedTimestamp)) {
+                    oldestLoadedTimestamp = batchOldestTs;
+                    cacheEntry.oldestLoadedTimestamp = batchOldestTs;
+                }
+            }
 
             let prevSender = null;
             const insertedElements = [];
@@ -12594,27 +13263,32 @@ async function openChat(chatId, title) {
                 window.syncDateDividers(cont);
             }
 
-            // Preserve scroll position smoothly
+            // Preserve exact scroll position so the viewport never jumps
             const newScrollHeight = cont.scrollHeight;
-            cont.scrollTop = oldScrollTop + (newScrollHeight - oldScrollHeight);
+            cont.scrollTop = newScrollHeight - prevScrollHeight + prevScrollTop;
             cacheEntry.scrollTop = window.isUserNearBottom() ? null : cont.scrollTop;
         } catch (err) {
             console.error("Error loading older messages:", err);
         } finally {
             isLoadingOlderMessages = false;
             loadOlderBtn.disabled = false;
+            loadOlderBtn.classList.remove('is-loading');
             loadOlderBtn.textContent = 'Load older messages';
         }
     }
 
     loadOlderBtn.onclick = loadOlderMessages;
 
-    // Smart auto-scroll & Jump to latest pill listener
+    // Smart auto-scroll, top pagination auto-load & Jump-to-bottom listener
     const onChatScroll = () => {
         if (currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
         userPinnedToBottom = window.isUserNearBottom();
         cacheEntry.scrollTop = userPinnedToBottom ? null : cont.scrollTop;
         updateJumpToBottomButton();
+
+        if (initialLoadDone && hasMoreMessages && !isLoadingOlderMessages && cont.scrollTop <= 80 && cont.scrollHeight > cont.clientHeight + 40) {
+            loadOlderMessages();
+        }
 
         if (!isJumpingToPinned && cont.scrollHeight > cont.clientHeight + 20) {
             const distFromBottom = cont.scrollHeight - cont.scrollTop - cont.clientHeight;
@@ -12626,7 +13300,7 @@ async function openChat(chatId, title) {
     cont.addEventListener('scroll', onChatScroll, { passive: true });
     window.registerChatCleanup(() => cont.removeEventListener('scroll', onChatScroll));
 
-    const msgQuery = query(ref(db, msgBasePath), orderByChild('timestamp'), limitToLast(60));
+    const msgQuery = query(ref(db, msgBasePath), orderByKey(), limitToLast(CHAT_PAGE_SIZE));
 
     const markMessageViewedIfNeeded = (msgId, senderUid) => {
         if (!isSystemChannelId(chatId) && senderUid !== auth.currentUser?.uid && !viewedMessagesInSession.has(msgId)) {
@@ -12653,15 +13327,13 @@ async function openChat(chatId, title) {
             cacheEntry.messages.set(msgId, msgData);
 
             const msgTs = Number(msgData.timestamp || 0);
-            if (
-                currentOldestMessageKey === null ||
-                window.compareMessages(
-                    { id: msgId, data: msgData },
-                    { id: currentOldestMessageKey, data: { timestamp: currentOldestMessageTs } }
-                ) < 0
-            ) {
-                currentOldestMessageKey = msgId;
-                currentOldestMessageTs = msgTs;
+            if (oldestLoadedKey === null || msgId < oldestLoadedKey) {
+                oldestLoadedKey = msgId;
+                cacheEntry.oldestLoadedKey = msgId;
+            }
+            if (!oldestLoadedTimestamp || (msgTs > 0 && msgTs < oldestLoadedTimestamp)) {
+                oldestLoadedTimestamp = msgTs;
+                cacheEntry.oldestLoadedTimestamp = msgTs;
             }
 
             const senderUid = msgData.sender_id || msgData.sender;
@@ -12706,6 +13378,7 @@ async function openChat(chatId, title) {
                 markMessageViewedIfNeeded(msgId, senderUid);
                 if (initialLoadDone && isIncomingFromOther && window.isActivelyReadingChat(chatId)) {
                     window.markChatAsRead(chatId);
+                    if (msgTs > 0) saveChatLastReadTimestamp(chatId, msgTs);
                 }
             } else {
                 if (!isSystemChannelId(chatId)) {
@@ -12834,11 +13507,12 @@ async function openChat(chatId, title) {
             });
             serverItems.sort(window.compareMessages);
             const oldestServerItem = serverItems[0] || null;
-            hasMoreOlderMessages = cacheEntry.messages.size <= serverKeys.size
-                ? initialSnap.size >= 60
-                : Boolean(cacheEntry.hasMore);
-            cacheEntry.hasMore = hasMoreOlderMessages;
-            loadOlderBtn.style.display = hasMoreOlderMessages ? 'inline-flex' : 'none';
+            hasMoreMessages = cacheEntry.messages.size <= serverKeys.size
+                ? initialSnap.size >= CHAT_PAGE_SIZE
+                : Boolean(cacheEntry.hasMoreMessages ?? cacheEntry.hasMore);
+            cacheEntry.hasMore = hasMoreMessages;
+            cacheEntry.hasMoreMessages = hasMoreMessages;
+            loadOlderBtn.style.display = hasMoreMessages ? 'inline-flex' : 'none';
 
             // Reconcile any messages deleted from the recent window while viewing another tab,
             // and attach live poll watchers to any cached older polls outside the live window
@@ -12874,29 +13548,43 @@ async function openChat(chatId, title) {
         return;
     }
 
-    // Cache Miss: Wait for initial limitToLast(60) batch and render atomically in one DocumentFragment
+    // Cache Miss: Wait for initial limitToLast(50) batch and render atomically in one DocumentFragment
+    let didRenderUnreadDivider = false;
     try {
         const initialSnap = await get(msgQuery);
         if (currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
 
         const batch = [];
+        let batchMinKey = null;
         initialSnap.forEach(child => {
-            batch.push({ id: child.key, data: child.val() });
+            if (child.key && child.val()) {
+                batch.push({ id: child.key, data: child.val() });
+                if (!batchMinKey || child.key < batchMinKey) {
+                    batchMinKey = child.key;
+                }
+            }
         });
         batch.sort(window.compareMessages);
 
         clearChatSkeleton(cont);
 
-        hasMoreOlderMessages = batch.length >= 60;
-        cacheEntry.hasMore = hasMoreOlderMessages;
-        loadOlderBtn.style.display = hasMoreOlderMessages ? 'inline-flex' : 'none';
+        hasMoreMessages = batch.length >= CHAT_PAGE_SIZE;
+        cacheEntry.hasMore = hasMoreMessages;
+        cacheEntry.hasMoreMessages = hasMoreMessages;
+        loadOlderBtn.style.display = hasMoreMessages ? 'inline-flex' : 'none';
 
         if (batch.length === 0) {
             cont.replaceChildren(loadOlderBtn);
             showChatEmptyState(cont);
         } else {
-            currentOldestMessageKey = batch[0].id;
-            currentOldestMessageTs = Number(batch[0].data?.timestamp || 0);
+            oldestLoadedKey = batchMinKey || batch[0].id;
+            oldestLoadedTimestamp = Number(batch[0].data?.timestamp || 0);
+            cacheEntry.oldestLoadedKey = oldestLoadedKey;
+            cacheEntry.oldestLoadedTimestamp = oldestLoadedTimestamp;
+
+            const myUid = auth.currentUser?.uid;
+            const firstUnreadId = findFirstUnreadMessageId(batch, myUid, prevLastReadTs, wasUnreadOnOpen);
+
             const frag = document.createDocumentFragment();
             frag.appendChild(loadOlderBtn);
             let prevSender = null;
@@ -12915,7 +13603,18 @@ async function openChat(chatId, title) {
 
             cont.replaceChildren(frag);
             cont.querySelectorAll('.msg-wrapper[data-msg-id]').forEach(el => window.updateMessageGrouping(el));
-            window.syncDateDividers(cont);
+
+            if (firstUnreadId) {
+                const targetUnreadEl = cont.querySelector(`[data-msg-id="${firstUnreadId}"]`);
+                const dividerEl = targetUnreadEl ? renderUnreadMessagesDividerBefore(cont, targetUnreadEl) : null;
+                window.syncDateDividers(cont);
+                if (dividerEl) {
+                    didRenderUnreadDivider = true;
+                    cont.scrollTop = Math.max(0, dividerEl.offsetTop - 52);
+                }
+            } else {
+                window.syncDateDividers(cont);
+            }
         }
     } catch (err) {
         clearChatSkeleton(cont);
@@ -12924,11 +13623,20 @@ async function openChat(chatId, title) {
 
     if (currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
     initialLoadDone = true;
-    userPinnedToBottom = true;
-    cacheEntry.scrollTop = null;
-    unreadBelowCount = 0;
-    cont.scrollTop = cont.scrollHeight;
-    updateJumpToBottomButton(true);
+    if (didRenderUnreadDivider) {
+        userPinnedToBottom = window.isUserNearBottom();
+        cacheEntry.scrollTop = userPinnedToBottom ? null : cont.scrollTop;
+        unreadBelowCount = 0;
+        updateJumpToBottomButton();
+    } else {
+        userPinnedToBottom = true;
+        cacheEntry.scrollTop = null;
+        unreadBelowCount = 0;
+        cont.scrollTop = cont.scrollHeight;
+        updateJumpToBottomButton(true);
+        const latestTs = getLatestLoadedMessageTimestamp(cacheEntry, cont);
+        if (latestTs > 0) saveChatLastReadTimestamp(chatId, latestTs);
+    }
     updateInputButtons();
     attachLiveMessageListeners();
 }
@@ -15699,6 +16407,10 @@ async function uploadMediaToDrive(file, folderType = 'chat', onProgress = null) 
     if (!file || typeof file.size !== 'number' || file.size === 0) {
         throw new Error('Standard upload failed: selected file is empty (0 bytes)');
     }
+    const maxAllowedBytes = window.getUserMaxUploadBytes();
+    if (file.size > maxAllowedBytes) {
+        throw new Error(window.getUploadLimitErrorMessage(undefined, 'File'));
+    }
     const resolvedFolderType = folderType || 'chat';
     if (file.size > RESUMABLE_UPLOAD_THRESHOLD_BYTES) {
         try {
@@ -15816,6 +16528,10 @@ async function sendImageMessage(imageData, targetChatId = null) {
     let base64Data = null;
 
     if (imageData instanceof Blob || imageData instanceof File) {
+        if (imageData.size > window.getUserMaxUploadBytes()) {
+            showNotification(window.getUploadLimitErrorMessage(undefined, 'File'), "error");
+            return;
+        }
         try {
             console.log(`[UPLOAD] Uploading media to Google Drive backend...`);
             driveUrl = await uploadMediaToDrive(imageData, 'chat');
@@ -16294,6 +17010,8 @@ async function sendMessage(eventOrUnused = null, options = null) {
 
         const feed = document.getElementById('messages-container');
         if (feed) {
+            clearUnreadMessagesDivider(true);
+            saveChatLastReadTimestamp(destChatId, currentTime);
             userPinnedToBottom = true;
             unreadBelowCount = 0;
             feed.scrollTop = feed.scrollHeight;
@@ -16443,6 +17161,8 @@ async function sendMessage(eventOrUnused = null, options = null) {
     closeAnimatedModal(document.getElementById('sticker-picker-modal'));
 
     if (feed) {
+        clearUnreadMessagesDivider(true);
+        saveChatLastReadTimestamp(destChatId, localTimestamp);
         userPinnedToBottom = true;
         unreadBelowCount = 0;
         feed.scrollTop = feed.scrollHeight;
@@ -16829,6 +17549,10 @@ document.addEventListener('click', (e) => {
             plusMenu.style.display = 'none';
             plusMenu.classList.add('hidden');
         }
+        if (!currentChatId || isSystemChannelId(currentChatId)) {
+            showNotification("Select a chat first to launch a game.", "info");
+            return;
+        }
         const gamesModal = document.getElementById('games-library-modal');
         if (gamesModal) gamesModal.style.display = 'flex';
         return;
@@ -16903,10 +17627,9 @@ window.pasteLastCopiedItem = async function() {
             const imageType = item.types.find(type => type.startsWith('image/'));
             if (imageType) {
                 const blob = await item.getType(imageType);
-                const maxSizeBytes = window.getUploadMaxSizeBytes();
-                const maxSizeMB = window.getUploadMaxSizeMB();
+                const maxSizeBytes = window.getUserMaxUploadBytes();
                 if (blob.size > maxSizeBytes) {
-                    return showNotification(`Pasted image is too large! Max upload size is ${maxSizeMB} MB.`, "error");
+                    return showNotification(window.getUploadLimitErrorMessage(undefined, 'Pasted image'), "error");
                 }
 
                 const ext = (imageType.split('/')[1] || 'png').replace(/[^a-z0-9]/gi, '');
@@ -16959,10 +17682,9 @@ window.uploadPastedChatImage = async function(blob) {
         return;
     }
 
-    const maxSizeBytes = window.getUploadMaxSizeBytes();
-    const maxSizeMB = window.getUploadMaxSizeMB();
+    const maxSizeBytes = window.getUserMaxUploadBytes();
     if (blob.size > maxSizeBytes) {
-        if (typeof showNotification === 'function') showNotification(`Pasted image is too large! Max upload size is ${maxSizeMB} MB.`, "error");
+        if (typeof showNotification === 'function') showNotification(window.getUploadLimitErrorMessage(undefined, 'Pasted image'), "error");
         return;
     }
 
@@ -17510,8 +18232,7 @@ function stageAttachmentsForComposer(fileList, sourceLabel = 'File') {
         return false;
     }
 
-    const maxSizeBytes = window.getUploadMaxSizeBytes();
-    const maxSizeMB = window.getUploadMaxSizeMB();
+    const maxSizeBytes = window.getUserMaxUploadBytes();
     const allowAnyFile = window.isGlobalAdmin();
     let stagedCount = 0;
 
@@ -17521,7 +18242,7 @@ function stageAttachmentsForComposer(fileList, sourceLabel = 'File') {
             continue;
         }
         if (file.size > maxSizeBytes) {
-            showNotification(`File is too large! Max upload size for your account is ${maxSizeMB} MB.`, "error");
+            showNotification(window.getUploadLimitErrorMessage(undefined, 'File'), "error");
             continue;
         }
 
@@ -17565,6 +18286,10 @@ async function sendStagedAttachmentMessage(stagedItem, { destChatId = currentCha
     if (!file) return;
     if (!destChatId) {
         showNotification("Please select a chat first", "error");
+        return;
+    }
+    if (file.size > window.getUserMaxUploadBytes()) {
+        showNotification(window.getUploadLimitErrorMessage(undefined, 'File'), "error");
         return;
     }
 
@@ -17763,10 +18488,9 @@ async function handleMediaUpload(file, sourceLabel = 'File') {
         return;
     }
 
-    const maxSizeBytes = window.getUploadMaxSizeBytes();
-    const maxSizeMB = window.getUploadMaxSizeMB();
+    const maxSizeBytes = window.getUserMaxUploadBytes();
     if (file.size > maxSizeBytes) {
-        return showNotification(`File is too large! Max upload size for your account is ${maxSizeMB} MB.`, "error");
+        return showNotification(window.getUploadLimitErrorMessage(undefined, 'File'), "error");
     }
 
     console.log(`[UPLOAD] ${sourceLabel} selected: ${file.name}, Size: ${(file.size / 1024 / 1024).toFixed(2)} MB`);
@@ -19578,7 +20302,7 @@ document.addEventListener('click', (e) => {
                 <div class="sticker-pack-card-info">
                     <div class="sticker-pack-card-title">
                         <span class="pack-name-text">${escapeHTML(pack.name)}</span>
-                        <span class="sticker-count-pill">${stickers.length}/${STICKERS_PER_PACK_LIMIT}</span>
+                        <span class="sticker-count-pill">${stickers.length}/${MAX_STICKERS_PER_PACK}</span>
                     </div>
                     <div class="sticker-pack-card-sub">
                         <span>By ${escapeHTML(pack.creatorName || 'User')}</span>
@@ -19589,7 +20313,7 @@ document.addEventListener('click', (e) => {
                 </div>
                 ${rightBtnHtml}
             </div>
-            ${stickers.length > 0 ? `<div class="sticker-pack-strip">${stripThumbs}</div>` : `<small style="opacity:0.55; font-size:12px;">No stickers yet \u{2014} open to upload up to ${STICKERS_PER_PACK_LIMIT} stickers.</small>`}
+            ${stickers.length > 0 ? `<div class="sticker-pack-strip">${stripThumbs}</div>` : `<small style="opacity:0.55; font-size:12px;">No stickers yet \u{2014} open to upload up to ${MAX_STICKERS_PER_PACK} stickers.</small>`}
         `;
 
         const libBtn = card.querySelector('.pack-card-lib-btn');
@@ -19702,7 +20426,7 @@ document.addEventListener('click', (e) => {
                 const pack = window.stickerPacksCache.get(stickerEditingPackId);
                 const stickers = getPackStickersList(pack);
                 const canEdit = isPackCreator(pack);
-                const isFull = stickers.length >= STICKERS_PER_PACK_LIMIT;
+                const isFull = stickers.length >= MAX_STICKERS_PER_PACK;
 
                 const isUploadingToThisPack = Boolean(activeStickerUploadProgress && activeStickerUploadProgress.packId === pack.id);
                 const shuffleSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/></svg>`;
@@ -19716,13 +20440,13 @@ document.addEventListener('click', (e) => {
                         <button type="button" class="glass-btn-secondary" id="stk-ed-back" style="padding:6px 10px; width:auto; font-size:12px;">\u{2039} Back</button>
                         <div style="min-width:0;">
                             <div style="font-weight:700; font-size:15px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHTML(pack.name)}</div>
-                            <small style="opacity:0.68;">${stickers.length} / ${STICKERS_PER_PACK_LIMIT} stickers</small>
+                            <small style="opacity:0.68;">${stickers.length} / ${MAX_STICKERS_PER_PACK} stickers</small>
                         </div>
                     </div>
                     <div class="sticker-editor-actions" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                         ${canEdit ? `<button type="button" class="glass-btn-secondary" id="stk-ed-rename" style="padding:6px 11px; font-size:12px; width:auto;">Rename</button>` : ''}
                         ${canEdit ? `<button type="button" class="glass-btn-secondary" id="stk-ed-shuffle" title="Shuffle Order" style="padding:6px 11px; font-size:12px; width:auto; display:inline-flex; align-items:center; gap:5px;" ${stickers.length <= 1 ? 'disabled' : ''}>${shuffleSvg}<span>Shuffle Order</span></button>` : ''}
-                        ${canEdit ? `<button type="button" class="glass-btn-primary sticker-accent-btn" id="stk-ed-add" style="padding:7px 13px; font-size:12px; width:auto;" ${(isFull || isUploadingToThisPack) ? 'disabled' : ''}>${isFull ? '30/30 Full' : (isUploadingToThisPack ? `Uploading ${activeStickerUploadProgress.current} / ${activeStickerUploadProgress.total}...` : '+ Add Stickers')}</button>` : ''}
+                        ${canEdit ? `<button type="button" class="glass-btn-primary sticker-accent-btn" id="stk-ed-add" style="padding:7px 13px; font-size:12px; width:auto;" ${(isFull || isUploadingToThisPack) ? 'disabled' : ''}>${isFull ? `${MAX_STICKERS_PER_PACK}/${MAX_STICKERS_PER_PACK} Full` : (isUploadingToThisPack ? `Uploading ${activeStickerUploadProgress.current} / ${activeStickerUploadProgress.total}...` : '+ Add Stickers')}</button>` : ''}
                         ${canEdit ? `<button type="button" class="glass-btn-secondary" id="stk-ed-delete" style="padding:6px 11px; font-size:12px; width:auto; color:#f87171;">Delete Pack</button>` : ''}
                     </div>
                 `;
@@ -19779,7 +20503,7 @@ document.addEventListener('click', (e) => {
                 if (stickers.length === 0) {
                     const empty = document.createElement('div');
                     empty.style.cssText = 'text-align:center; padding:30px 16px; opacity:0.7;';
-                    empty.innerHTML = `<p style="margin:0 0 12px; font-size:13.5px;">This collection has 0 stickers.</p><p style="margin:0; font-size:12px; opacity:0.75;">Tap "+ Add Stickers" above to upload PNG, JPG, WEBP, GIF, AVIF, or BMP stickers (up to 30).</p>`;
+                    empty.innerHTML = `<p style="margin:0 0 12px; font-size:13.5px;">This collection has 0 stickers.</p><p style="margin:0; font-size:12px; opacity:0.75;">Tap "+ Add Stickers" above to upload PNG, JPG, WEBP, GIF, AVIF, or BMP stickers (up to ${MAX_STICKERS_PER_PACK}).</p>`;
                     body.appendChild(empty);
                 } else {
                     const grid = document.createElement('div');
@@ -19885,7 +20609,7 @@ document.addEventListener('click', (e) => {
                 if (myPacks.length === 0) {
                     const empty = document.createElement('div');
                     empty.style.cssText = 'text-align:center; padding:32px 16px; opacity:0.72;';
-                    empty.innerHTML = `<p style="margin:0 0 10px; font-size:14px;">You haven't created any sticker collections yet.</p><p style="margin:0; font-size:12.5px; opacity:0.75;">Create a pack and upload up to 30 custom stickers to share across chats.</p>`;
+                    empty.innerHTML = `<p style="margin:0 0 10px; font-size:14px;">You haven't created any sticker collections yet.</p><p style="margin:0; font-size:12.5px; opacity:0.75;">Create a pack and upload up to ${MAX_STICKERS_PER_PACK} custom stickers to share across chats.</p>`;
                     body.appendChild(empty);
                 } else {
                     const list = document.createElement('div');
@@ -20011,9 +20735,6 @@ document.addEventListener('click', (e) => {
         const overlay = document.getElementById('theme-overlay');
         if (overlay) overlay.innerHTML = '';
 
-        if (typeof window.syncChristmasComposerEffects === 'function') {
-            window.syncChristmasComposerEffects(themeId === 'christmas');
-        }
         if (typeof window.syncChristmasSnowfall === 'function') {
             window.syncChristmasSnowfall(themeId === 'christmas');
         }
@@ -21709,7 +22430,14 @@ function exitChat() {
         clearTimeout(window._skeletonTimer);
         window._skeletonTimer = null;
     }
-    if (currentChatId) saveChatScrollToCache(currentChatId);
+    if (currentChatId) {
+        const contOnExit = document.getElementById('messages-container');
+        const cacheOnExit = window.chatMessageCache?.get(currentChatId);
+        const latestExitTs = getLatestLoadedMessageTimestamp(cacheOnExit, contOnExit);
+        if (latestExitTs > 0) saveChatLastReadTimestamp(currentChatId, latestExitTs);
+        clearUnreadMessagesDivider(false);
+        saveChatScrollToCache(currentChatId);
+    }
     if (typeof updateTypingStatus === 'function') updateTypingStatus(false);
     window.clearChatCleanups();
     window._chatSwitchToken = ++currentChatOpenToken;
@@ -22900,17 +23628,6 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             }
         };
     }
-    const railGames = document.getElementById('o2-rail-games');
-    if (railGames) {
-        railGames.onclick = () => {
-            if (!currentChatId || currentChatId === 'channel_orion_updates') {
-                showNotification("Select a chat first to launch a game.", "info");
-                return;
-            }
-            const gamesModal = document.getElementById('games-library-modal');
-            if (gamesModal) gamesModal.style.display = 'flex';
-        };
-    }
     const railSearch = document.getElementById('o2-rail-search');
     if (railSearch) {
         railSearch.onclick = (e) => {
@@ -23443,8 +24160,26 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
     let nyMidnightInterval = null;
     let nySimInterval = null;
     let nyResizeHandler = null;
+    let nyKeydownHandler = null;
+    let nyPointerHandler = null;
+    let nyVisibilityHandler = null;
+    let nyExtraTimers = [];
+    let nyActiveMode = 'idle'; // 'idle' | 'countdown' | 'celebration'
+
+    function trackTimer(id) {
+        if (id) nyExtraTimers.push(id);
+        return id;
+    }
+
+    function clearExtraTimers() {
+        for (let i = 0; i < nyExtraTimers.length; i++) {
+            clearTimeout(nyExtraTimers[i]);
+        }
+        nyExtraTimers = [];
+    }
 
     function stopActiveCelebration() {
+        nyActiveMode = 'idle';
         if (nyRafId !== null) {
             cancelAnimationFrame(nyRafId);
             nyRafId = null;
@@ -23457,12 +24192,31 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             clearTimeout(nyCleanupTimer);
             nyCleanupTimer = null;
         }
+        if (nySimInterval) {
+            clearInterval(nySimInterval);
+            nySimInterval = null;
+        }
+        clearExtraTimers();
         if (nyResizeHandler) {
             window.removeEventListener('resize', nyResizeHandler);
             nyResizeHandler = null;
         }
+        if (nyKeydownHandler) {
+            document.removeEventListener('keydown', nyKeydownHandler);
+            nyKeydownHandler = null;
+        }
+        if (nyVisibilityHandler) {
+            document.removeEventListener('visibilitychange', nyVisibilityHandler);
+            nyVisibilityHandler = null;
+        }
         const existing = document.getElementById('orion-ny2027-overlay');
-        if (existing) existing.remove();
+        if (existing) {
+            if (nyPointerHandler) {
+                existing.removeEventListener('pointerdown', nyPointerHandler);
+            }
+            existing.remove();
+        }
+        nyPointerHandler = null;
     }
 
     function stopSimulatedRollover() {
@@ -23470,13 +24224,14 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             clearInterval(nySimInterval);
             nySimInterval = null;
         }
-        const simPill = document.getElementById('orion-ny2027-sim-pill');
-        if (simPill) simPill.remove();
+        if (nyActiveMode === 'countdown') {
+            stopActiveCelebration();
+        }
     }
 
-    window.triggerNewYear2027Celebration = function({ isBetaTest = false } = {}) {
+    function createNyOverlayShell() {
         stopActiveCelebration();
-        if (!document.body) return;
+        if (!document.body) return null;
 
         const overlay = document.createElement('div');
         overlay.id = 'orion-ny2027-overlay';
@@ -23485,19 +24240,15 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         overlay.setAttribute('aria-modal', 'false');
         overlay.setAttribute('aria-label', 'Happy New Year 2027');
 
-        const betaPillHtml = isBetaTest
-            ? `<div class="orion-ny2027-beta-pill">ADMIN BETA PREVIEW</div>`
-            : '';
-
         overlay.innerHTML = `
+            <div class="orion-ny2027-aurora orion-ny2027-aurora--gold" aria-hidden="true"></div>
+            <div class="orion-ny2027-aurora orion-ny2027-aurora--cyan" aria-hidden="true"></div>
+            <div class="orion-ny2027-flash" id="orion-ny2027-flash" aria-hidden="true"></div>
+            <div class="orion-ny2027-shockwaves" id="orion-ny2027-shockwaves" aria-hidden="true"></div>
             <canvas id="orion-ny2027-canvas" class="orion-ny2027-canvas" aria-hidden="true"></canvas>
-            ${betaPillHtml}
-            <div class="orion-ny2027-card">
-                <div class="orion-ny2027-year-badge">2027 Celebration</div>
-                <h2 class="orion-ny2027-title">Happy New Year 2027!</h2>
-                <p class="orion-ny2027-subtitle">Wishing you an amazing year ahead on Orion.</p>
-                <button type="button" id="orion-ny2027-dismiss-btn" class="orion-ny2027-dismiss-btn">Celebrate / Dismiss</button>
-            </div>
+            <div class="orion-ny2027-stage" id="orion-ny2027-stage"></div>
+            <button type="button" id="orion-ny2027-close-btn" class="orion-ny2027-close-btn" aria-label="Close celebration">&times;</button>
+            <div class="orion-ny2027-hint" id="orion-ny2027-hint">Tap anywhere for fireworks · Press Esc to close</div>
         `;
         document.body.appendChild(overlay);
         requestAnimationFrame(() => overlay.classList.add('is-visible'));
@@ -23510,161 +24261,586 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
                 clearTimeout(nyAutoFadeTimer);
                 nyAutoFadeTimer = null;
             }
+            if (nySimInterval) {
+                clearInterval(nySimInterval);
+                nySimInterval = null;
+            }
+            clearExtraTimers();
             if (nyCleanupTimer) clearTimeout(nyCleanupTimer);
             nyCleanupTimer = setTimeout(() => {
                 stopActiveCelebration();
             }, 600);
         };
 
-        const dismissBtn = overlay.querySelector('#orion-ny2027-dismiss-btn');
-        if (dismissBtn) {
-            dismissBtn.onclick = dismissCelebration;
+        const closeBtn = overlay.querySelector('#orion-ny2027-close-btn');
+        if (closeBtn) {
+            closeBtn.onclick = (e) => {
+                e.stopPropagation();
+                dismissCelebration();
+            };
         }
+
+        nyKeydownHandler = (e) => {
+            if (e.key === 'Escape') {
+                dismissCelebration();
+            }
+        };
+        document.addEventListener('keydown', nyKeydownHandler);
 
         const canvas = overlay.querySelector('#orion-ny2027-canvas');
         const ctx = canvas ? canvas.getContext('2d') : null;
-        if (canvas && ctx) {
-            let width = window.innerWidth || 1024;
-            let height = window.innerHeight || 768;
-            let dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const stage = overlay.querySelector('#orion-ny2027-stage');
+        const shockwavesEl = overlay.querySelector('#orion-ny2027-shockwaves');
+        const flashEl = overlay.querySelector('#orion-ny2027-flash');
+        const hintEl = overlay.querySelector('#orion-ny2027-hint');
 
-            const resize = () => {
-                dpr = Math.min(window.devicePixelRatio || 1, 2);
-                width = Math.max(window.innerWidth || 0, document.documentElement?.clientWidth || 0, 320);
-                height = Math.max(window.innerHeight || 0, document.documentElement?.clientHeight || 0, 320);
+        const reducedMotion = Boolean(window.isChristmasReducedMotion && window.isChristmasReducedMotion());
+
+        let width = window.innerWidth || 1024;
+        let height = window.innerHeight || 768;
+        let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        const resize = () => {
+            dpr = Math.min(window.devicePixelRatio || 1, 2);
+            width = Math.max(window.innerWidth || 0, document.documentElement?.clientWidth || 0, 320);
+            height = Math.max(window.innerHeight || 0, document.documentElement?.clientHeight || 0, 320);
+            if (canvas && ctx) {
                 canvas.width = Math.round(width * dpr);
                 canvas.height = Math.round(height * dpr);
                 ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            };
-            resize();
-            nyResizeHandler = resize;
-            window.addEventListener('resize', nyResizeHandler);
+            }
+        };
+        resize();
+        nyResizeHandler = resize;
+        window.addEventListener('resize', nyResizeHandler);
 
-            const colors = ['#fde68a', '#f6d365', '#67e8f9', '#fff7d6', '#fda4af', '#c4b5fd'];
-            const rockets = [];
-            const sparks = [];
-            const confetti = [];
-            const reducedMotion = Boolean(window.isChristmasReducedMotion && window.isChristmasReducedMotion());
+        const vividPalette = ['#fde68a', '#fbbf24', '#67e8f9', '#38bdf8', '#fb7185', '#c4b5fd', '#fff7d6'];
+        const willowPalette = ['#fff7d6', '#fde68a', '#fbbf24', '#f59e0b'];
+        const confettiPalette = ['#fde68a', '#fbbf24', '#e2e8f0', '#67e8f9', '#fff7d6', '#f472b6'];
 
-            for (let i = 0; i < (reducedMotion ? 45 : 90); i++) {
+        const rockets = [];
+        const sparks = [];
+        const strobePops = [];
+        const skyFlashes = [];
+        const bokehOrbs = [];
+        const confetti = [];
+
+        const orbCount = reducedMotion ? 14 : 34;
+        for (let i = 0; i < orbCount; i++) {
+            bokehOrbs.push({
+                x: Math.random() * width,
+                y: Math.random() * height,
+                vy: -(12 + Math.random() * 24),
+                drift: (Math.random() - 0.5) * 14,
+                phase: Math.random() * Math.PI * 2,
+                r: 6 + Math.random() * 20,
+                alpha: 0.08 + Math.random() * 0.18,
+                color: Math.random() > 0.28 ? '253, 230, 138' : '103, 232, 249'
+            });
+        }
+
+        const spawnConfettiSet = () => {
+            confetti.length = 0;
+            const count = reducedMotion ? 36 : 86;
+            for (let i = 0; i < count; i++) {
                 confetti.push({
                     x: Math.random() * width,
-                    y: reducedMotion ? Math.random() * height : (-20 - Math.random() * height * 0.7),
-                    vx: (Math.random() - 0.5) * 38,
-                    vy: 55 + Math.random() * 75,
-                    w: 5 + Math.random() * 6,
+                    y: reducedMotion ? Math.random() * height : (-20 - Math.random() * height * 0.75),
+                    vx: (Math.random() - 0.5) * 44,
+                    vy: 58 + Math.random() * 82,
+                    w: 6 + Math.random() * 6,
                     h: 3 + Math.random() * 4,
-                    color: colors[Math.floor(Math.random() * colors.length)],
+                    color: confettiPalette[Math.floor(Math.random() * confettiPalette.length)],
                     phase: Math.random() * Math.PI * 2,
-                    spin: 2.5 + Math.random() * 4.5,
-                    alpha: 0.75 + Math.random() * 0.25
+                    spin: 3.2 + Math.random() * 5.2,
+                    tiltPhase: Math.random() * Math.PI * 2,
+                    alpha: 0.78 + Math.random() * 0.22
                 });
             }
+        };
 
-            const explode = (x, y, baseColor) => {
-                const count = 48 + Math.floor(Math.random() * 20);
-                const useRing = Math.random() > 0.55;
+        let shakeAmp = 0;
+        let shakeUntil = 0;
+        const triggerMicroShake = (amp = 4, durationMs = 380) => {
+            if (reducedMotion) return;
+            shakeAmp = Math.max(shakeAmp, amp);
+            shakeUntil = Math.max(shakeUntil, performance.now() + durationMs);
+        };
+
+        const spawnShockwaveRing = (variant = 'gold') => {
+            if (!shockwavesEl || reducedMotion) return;
+            const ring = document.createElement('div');
+            ring.className = `orion-ny2027-shockwave-ring orion-ny2027-shockwave-ring--${variant}`;
+            shockwavesEl.appendChild(ring);
+            trackTimer(setTimeout(() => {
+                if (ring.parentNode) ring.remove();
+            }, 1700));
+        };
+
+        const addSkyFlash = (x, y, color, intensity = 0.34, radiusScale = 0.28) => {
+            skyFlashes.push({
+                x,
+                y,
+                radius: Math.max(width, height) * radiusScale,
+                color,
+                maxAlpha: intensity,
+                life: 0,
+                maxLife: 0.55
+            });
+        };
+
+        const burstTypes = ['willow', 'chrysanthemum', 'double_ring', 'strobe'];
+
+        const explode = (x, y, baseColor, style = null, isFinale = false) => {
+            const chosenStyle = style || burstTypes[Math.floor(Math.random() * burstTypes.length)];
+            const flashColor = chosenStyle === 'willow' ? '#fde68a' : baseColor;
+            addSkyFlash(x, y, flashColor, isFinale ? 0.42 : 0.32, isFinale ? 0.34 : 0.26);
+
+            if (isFinale) {
+                triggerMicroShake(2.6, 260);
+            }
+
+            if (chosenStyle === 'willow') {
+                const count = reducedMotion ? 26 : 82;
                 for (let i = 0; i < count; i++) {
-                    const angle = useRing ? ((Math.PI * 2 * i) / count) : (Math.random() * Math.PI * 2);
-                    const speed = useRing ? (115 + Math.random() * 45) : (40 + Math.random() * 195);
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = 70 + Math.random() * 145;
+                    const col = willowPalette[Math.floor(Math.random() * willowPalette.length)];
                     sparks.push({
-                        x,
-                        y,
-                        px: x,
-                        py: y,
+                        x, y, px: x, py: y,
                         vx: Math.cos(angle) * speed,
                         vy: Math.sin(angle) * speed,
-                        color: Math.random() > 0.3 ? baseColor : colors[Math.floor(Math.random() * colors.length)],
+                        color: col,
                         life: 0,
-                        maxLife: 0.95 + Math.random() * 0.75,
-                        size: 1.5 + Math.random() * 1.8
+                        maxLife: 1.9 + Math.random() * 0.7,
+                        size: 1.8 + Math.random() * 1.4,
+                        drag: 0.14,
+                        gravity: 165,
+                        strobe: false,
+                        pts: [{ x, y }]
                     });
                 }
-            };
+            } else if (chosenStyle === 'double_ring') {
+                const outerCount = reducedMotion ? 22 : 44;
+                const innerCount = reducedMotion ? 16 : 30;
+                const innerColor = (baseColor === '#67e8f9' || baseColor === '#38bdf8') ? '#fb7185' : '#67e8f9';
+                for (let i = 0; i < outerCount; i++) {
+                    const angle = (Math.PI * 2 * i) / outerCount + (Math.random() - 0.5) * 0.04;
+                    const speed = 180 + Math.random() * 28;
+                    sparks.push({
+                        x, y, px: x, py: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        color: '#fde68a',
+                        life: 0,
+                        maxLife: 1.15 + Math.random() * 0.32,
+                        size: 2.1 + Math.random() * 1.1,
+                        drag: 0.26,
+                        gravity: 78,
+                        strobe: false,
+                        pts: [{ x, y }]
+                    });
+                }
+                for (let i = 0; i < innerCount; i++) {
+                    const angle = (Math.PI * 2 * i) / innerCount + (Math.random() - 0.5) * 0.05;
+                    const speed = 104 + Math.random() * 20;
+                    sparks.push({
+                        x, y, px: x, py: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        color: innerColor,
+                        life: 0,
+                        maxLife: 1.05 + Math.random() * 0.3,
+                        size: 1.8 + Math.random() * 1.0,
+                        drag: 0.28,
+                        gravity: 72,
+                        strobe: false,
+                        pts: [{ x, y }]
+                    });
+                }
+            } else if (chosenStyle === 'strobe') {
+                const count = reducedMotion ? 22 : 66;
+                for (let i = 0; i < count; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = 60 + Math.random() * 175;
+                    const col = Math.random() > 0.35 ? baseColor : vividPalette[Math.floor(Math.random() * vividPalette.length)];
+                    sparks.push({
+                        x, y, px: x, py: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        color: col,
+                        life: 0,
+                        maxLife: 1.25 + Math.random() * 0.55,
+                        size: 1.7 + Math.random() * 1.3,
+                        drag: 0.22,
+                        gravity: 105,
+                        strobe: true,
+                        nextPopAt: 0.44 + Math.random() * 0.22,
+                        pts: [{ x, y }]
+                    });
+                }
+            } else {
+                // Chrysanthemum
+                const count = reducedMotion ? 26 : 88;
+                for (let i = 0; i < count; i++) {
+                    const isCore = i < count * 0.28;
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = isCore ? (42 + Math.random() * 68) : (125 + Math.random() * 95);
+                    const col = isCore
+                        ? '#fff7d6'
+                        : (Math.random() > 0.25 ? baseColor : vividPalette[Math.floor(Math.random() * vividPalette.length)]);
+                    sparks.push({
+                        x, y, px: x, py: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        color: col,
+                        life: 0,
+                        maxLife: 1.15 + Math.random() * 0.5,
+                        size: 1.8 + Math.random() * 1.4,
+                        drag: 0.24,
+                        gravity: 115,
+                        strobe: false,
+                        pts: [{ x, y }]
+                    });
+                }
+            }
+        };
 
-            const launchRocket = () => {
-                rockets.push({
-                    x: width * (0.14 + Math.random() * 0.72),
-                    y: height + 10,
-                    vx: (Math.random() - 0.5) * 55,
-                    vy: -(height * (0.62 + Math.random() * 0.25)),
-                    targetY: height * (0.14 + Math.random() * 0.34),
-                    color: colors[Math.floor(Math.random() * colors.length)],
-                    trail: []
+        const launchRocket = (opts = {}) => {
+            const targetXNorm = typeof opts.xNorm === 'number' ? opts.xNorm : (0.12 + Math.random() * 0.76);
+            const targetYNorm = typeof opts.yNorm === 'number' ? opts.yNorm : (0.14 + Math.random() * 0.34);
+            const startX = width * Math.min(0.92, Math.max(0.08, targetXNorm + (Math.random() - 0.5) * 0.08));
+            const targetX = width * targetXNorm;
+            const targetY = height * targetYNorm;
+            const travelTime = 0.65 + Math.random() * 0.24;
+            const gravity = 150;
+            const vx = (targetX - startX) / travelTime;
+            const vy = ((targetY - (height + 12)) - 0.5 * gravity * travelTime * travelTime) / travelTime;
+
+            rockets.push({
+                x: startX,
+                y: height + 12,
+                vx,
+                vy,
+                gravity,
+                targetY,
+                color: opts.color || vividPalette[Math.floor(Math.random() * vividPalette.length)],
+                style: opts.style || null,
+                isFinale: Boolean(opts.isFinale),
+                trail: []
+            });
+        };
+
+        const spawnInteractiveBurst = (clientX, clientY) => {
+            if (reducedMotion) return;
+            const x = Math.max(24, Math.min(width - 24, clientX));
+            const y = Math.max(24, Math.min(height - 24, clientY));
+            const col = vividPalette[Math.floor(Math.random() * vividPalette.length)];
+            // Brief upward comet tracer leading right into the tap point
+            for (let i = 0; i < 8; i++) {
+                const t = i / 7;
+                sparks.push({
+                    x: x + (Math.random() - 0.5) * 4,
+                    y: y + 48 * (1 - t),
+                    px: x,
+                    py: y + 54 * (1 - t),
+                    vx: (Math.random() - 0.5) * 18,
+                    vy: -70 - Math.random() * 40,
+                    color: '#fff7d6',
+                    life: 0,
+                    maxLife: 0.24 + Math.random() * 0.14,
+                    size: 1.6,
+                    drag: 0.2,
+                    gravity: 90,
+                    strobe: false,
+                    pts: [{ x, y: y + 48 * (1 - t) }]
                 });
+            }
+            explode(x, y, col, null, false);
+            triggerMicroShake(1.8, 160);
+        };
+
+        let showConfetti = false;
+        let celebrationStartMs = 0;
+        let nextLaunchAt = 0;
+        let finaleFired = false;
+
+        const beginCelebrationPhase = () => {
+            nyActiveMode = 'celebration';
+            celebrationStartMs = performance.now();
+            nextLaunchAt = 1250;
+            finaleFired = false;
+            showConfetti = false;
+
+            if (hintEl) {
+                hintEl.textContent = 'Tap anywhere for fireworks · Press Esc to close';
+            }
+            if (stage) {
+                stage.innerHTML = `
+                    <div class="orion-ny2027-hero" id="orion-ny2027-hero">
+                        <div class="orion-ny2027-kicker">HAPPY NEW YEAR</div>
+                        <div class="orion-ny2027-year-row" aria-label="2027">
+                            <span class="orion-ny2027-year-char">202</span><span class="orion-ny2027-digit-slot" id="orion-ny2027-digit-slot"><span class="orion-ny2027-digit-6">6</span><span class="orion-ny2027-year-char orion-ny2027-digit-7">7</span></span>
+                        </div>
+                    </div>
+                `;
+            }
+
+            const heroEl = stage ? stage.querySelector('#orion-ny2027-hero') : null;
+            const digitSlot = stage ? stage.querySelector('#orion-ny2027-digit-slot') : null;
+
+            const getDigitCenter = () => {
+                if (digitSlot) {
+                    const rect = digitSlot.getBoundingClientRect();
+                    if (rect.width > 0 && rect.height > 0) {
+                        return { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+                    }
+                }
+                return { x: width * 0.58, y: height * 0.5 };
             };
 
             if (reducedMotion) {
-                explode(width * 0.28, height * 0.28, '#fde68a');
-                explode(width * 0.72, height * 0.25, '#67e8f9');
-                ctx.clearRect(0, 0, width, height);
-                confetti.forEach(c => {
-                    ctx.fillStyle = c.color;
-                    ctx.globalAlpha = c.alpha * 0.75;
-                    ctx.fillRect(c.x, c.y, c.w, c.h);
-                });
-                sparks.forEach(s => {
-                    ctx.fillStyle = s.color;
-                    ctx.globalAlpha = 0.85;
-                    ctx.beginPath();
-                    ctx.arc(s.x + s.vx * 0.3, s.y + s.vy * 0.3, s.size, 0, Math.PI * 2);
-                    ctx.fill();
-                });
-                ctx.globalAlpha = 1;
+                if (heroEl) heroEl.classList.add('is-phase2');
+                spawnConfettiSet();
+                showConfetti = true;
+                explode(width * 0.28, height * 0.28, '#fde68a', 'chrysanthemum');
+                explode(width * 0.72, height * 0.25, '#67e8f9', 'double_ring');
             } else {
-                launchRocket();
-                launchRocket();
-                let nextLaunchAt = 450;
-                const startMs = performance.now();
-                let lastMs = startMs;
-
-                const frame = (now) => {
-                    if (!document.getElementById('orion-ny2027-overlay')) {
-                        nyRafId = null;
-                        return;
+                // 0.55s: roll/shatter "6" -> "7" with golden spark burst at the digit
+                trackTimer(setTimeout(() => {
+                    if (!overlay.parentNode) return;
+                    if (heroEl) heroEl.classList.add('is-rolling');
+                    const pt = getDigitCenter();
+                    for (let i = 0; i < 36; i++) {
+                        const angle = Math.random() * Math.PI * 2;
+                        const speed = 65 + Math.random() * 190;
+                        sparks.push({
+                            x: pt.x, y: pt.y, px: pt.x, py: pt.y,
+                            vx: Math.cos(angle) * speed,
+                            vy: Math.sin(angle) * speed - 40,
+                            color: willowPalette[Math.floor(Math.random() * willowPalette.length)],
+                            life: 0,
+                            maxLife: 0.65 + Math.random() * 0.45,
+                            size: 1.8 + Math.random() * 1.5,
+                            drag: 0.22,
+                            gravity: 140,
+                            strobe: false,
+                            pts: [{ x: pt.x, y: pt.y }]
+                        });
                     }
-                    const elapsed = now - startMs;
-                    const dt = Math.min(0.05, Math.max(0.001, (now - lastMs) / 1000));
-                    lastMs = now;
+                    addSkyFlash(pt.x, pt.y, '#fde68a', 0.28, 0.22);
+                }, 550));
 
-                    if (elapsed < 7600 && elapsed >= nextLaunchAt) {
-                        launchRocket();
-                        if (Math.random() > 0.45) launchRocket();
-                        nextLaunchAt = elapsed + 520 + Math.random() * 520;
+                // 0.88s: "7" impact -> double shockwave ring, flash, 4px shake, spark fountain & confetti
+                trackTimer(setTimeout(() => {
+                    if (!overlay.parentNode) return;
+                    spawnShockwaveRing('gold');
+                    spawnShockwaveRing('cyan');
+                    if (flashEl) {
+                        flashEl.classList.remove('is-active');
+                        void flashEl.offsetWidth;
+                        flashEl.classList.add('is-active');
                     }
+                    triggerMicroShake(4, 380);
+                    spawnConfettiSet();
+                    showConfetti = true;
 
-                    ctx.clearRect(0, 0, width, height);
+                    const pt = getDigitCenter();
+                    explode(pt.x, pt.y, '#fde68a', 'chrysanthemum', true);
+                    launchRocket({ xNorm: 0.22, yNorm: 0.24, color: '#67e8f9', style: 'double_ring' });
+                    launchRocket({ xNorm: 0.78, yNorm: 0.22, color: '#fde68a', style: 'willow' });
+                    launchRocket({ xNorm: 0.5, yNorm: 0.18, color: '#fb7185', style: 'strobe' });
+                }, 880));
 
-                    // Rockets & trails
+                // 1.8s: Transition to Phase 2 hero lockup + specular sweep
+                trackTimer(setTimeout(() => {
+                    if (!overlay.parentNode) return;
+                    if (heroEl) heroEl.classList.add('is-phase2');
+                }, 1800));
+            }
+
+            if (nyAutoFadeTimer) clearTimeout(nyAutoFadeTimer);
+            nyAutoFadeTimer = setTimeout(dismissCelebration, 13000);
+        };
+
+        nyPointerHandler = (e) => {
+            if (e.target && e.target.closest && e.target.closest('#orion-ny2027-close-btn')) return;
+            if (nyActiveMode === 'celebration') {
+                spawnInteractiveBurst(e.clientX, e.clientY);
+            }
+        };
+        overlay.addEventListener('pointerdown', nyPointerHandler);
+
+        let lastMs = performance.now();
+        const frame = (now) => {
+            if (!document.getElementById('orion-ny2027-overlay') || document.hidden) {
+                nyRafId = null;
+                return;
+            }
+            const dt = Math.min(0.05, Math.max(0.001, (now - lastMs) / 1000));
+            lastMs = now;
+
+            // Decaying 4px micro screen-shake on overlay
+            if (!reducedMotion && shakeUntil > now) {
+                const remainRatio = Math.max(0, (shakeUntil - now) / 380);
+                const curAmp = shakeAmp * remainRatio;
+                const sx = (Math.random() * 2 - 1) * curAmp;
+                const sy = (Math.random() * 2 - 1) * curAmp;
+                overlay.style.transform = `translate3d(${sx.toFixed(2)}px, ${sy.toFixed(2)}px, 0)`;
+            } else if (overlay.style.transform) {
+                overlay.style.transform = '';
+                shakeAmp = 0;
+            }
+
+            if (nyActiveMode === 'celebration' && !reducedMotion) {
+                const elapsed = now - celebrationStartMs;
+
+                // Regular multi-type comet launches
+                if (elapsed >= nextLaunchAt && elapsed < 7750) {
+                    launchRocket();
+                    if (Math.random() > 0.48) launchRocket();
+                    nextLaunchAt = elapsed + 540 + Math.random() * 480;
+                }
+
+                // Grand Finale (~8s - 10s): synchronized 5-rocket barrage
+                if (!finaleFired && elapsed >= 8000) {
+                    finaleFired = true;
+                    const spots = [0.16, 0.33, 0.5, 0.67, 0.84];
+                    const finaleStyles = ['willow', 'double_ring', 'chrysanthemum', 'strobe', 'willow'];
+                    spots.forEach((xNorm, idx) => {
+                        trackTimer(setTimeout(() => {
+                            if (!overlay.parentNode || nyActiveMode !== 'celebration') return;
+                            launchRocket({
+                                xNorm,
+                                yNorm: 0.16 + (idx % 2) * 0.09,
+                                style: finaleStyles[idx],
+                                isFinale: true
+                            });
+                        }, idx * 75));
+                    });
+                    // One trailing final willow pair around 9.4s
+                    trackTimer(setTimeout(() => {
+                        if (!overlay.parentNode || nyActiveMode !== 'celebration') return;
+                        launchRocket({ xNorm: 0.36, yNorm: 0.2, style: 'willow', isFinale: true });
+                        launchRocket({ xNorm: 0.64, yNorm: 0.2, style: 'double_ring', isFinale: true });
+                    }, 1150));
+                }
+            }
+
+            if (ctx) {
+                const elapsed = nyActiveMode === 'celebration' ? (now - celebrationStartMs) : 0;
+                const fadeOutFactor = (nyActiveMode === 'celebration' && elapsed > 11200)
+                    ? Math.max(0, 1 - (elapsed - 11200) / 1700)
+                    : 1;
+
+                ctx.globalCompositeOperation = 'source-over';
+                ctx.clearRect(0, 0, width, height);
+
+                // Additive pass for sky illumination, bokeh stardust, rockets, and fireworks
+                ctx.globalCompositeOperation = 'lighter';
+
+                // 1. Dynamic sky illumination flashes
+                let totalSkyEnergy = 0;
+                for (let i = skyFlashes.length - 1; i >= 0; i--) {
+                    const f = skyFlashes[i];
+                    f.life += dt;
+                    if (f.life >= f.maxLife) {
+                        skyFlashes.splice(i, 1);
+                        continue;
+                    }
+                    const prog = f.life / f.maxLife;
+                    const a = f.maxAlpha * Math.pow(1 - prog, 1.8) * fadeOutFactor;
+                    totalSkyEnergy += a;
+                    const grad = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.radius);
+                    grad.addColorStop(0, f.color);
+                    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                    ctx.globalAlpha = a;
+                    ctx.fillStyle = grad;
+                    ctx.beginPath();
+                    ctx.arc(f.x, f.y, f.radius, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                overlay.style.setProperty('--ny-sky-boost', Math.min(1, totalSkyEnergy * 2.1).toFixed(3));
+
+                // 2. Rising champagne & cyan bokeh stardust
+                for (let i = 0; i < bokehOrbs.length; i++) {
+                    const b = bokehOrbs[i];
+                    if (!reducedMotion) {
+                        b.phase += dt * 1.4;
+                        b.x += (b.drift + Math.sin(b.phase) * 9) * dt;
+                        b.y += b.vy * dt;
+                        if (b.y < -b.r * 2) {
+                            b.y = height + b.r * 2;
+                            b.x = Math.random() * width;
+                        }
+                        if (b.x < -b.r * 2) b.x = width + b.r * 2;
+                        else if (b.x > width + b.r * 2) b.x = -b.r * 2;
+                    }
+                    const pulseAlpha = b.alpha * (0.75 + 0.25 * Math.sin(b.phase * 1.5)) * fadeOutFactor;
+                    const grad = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+                    grad.addColorStop(0, `rgba(${b.color}, ${pulseAlpha.toFixed(3)})`);
+                    grad.addColorStop(0.55, `rgba(${b.color}, ${(pulseAlpha * 0.35).toFixed(3)})`);
+                    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                    ctx.globalAlpha = 1;
+                    ctx.fillStyle = grad;
+                    ctx.beginPath();
+                    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                if (!reducedMotion) {
+                    // 3. Comet launch rockets with flickering ember tails
                     for (let i = rockets.length - 1; i >= 0; i--) {
                         const r = rockets[i];
                         r.trail.push({ x: r.x, y: r.y });
-                        if (r.trail.length > 7) r.trail.shift();
+                        if (r.trail.length > 10) r.trail.shift();
                         r.x += r.vx * dt;
                         r.y += r.vy * dt;
-                        r.vy += 180 * dt;
+                        r.vy += r.gravity * dt;
+
+                        // Flickering ember shed
+                        if (Math.random() > 0.35) {
+                            sparks.push({
+                                x: r.x + (Math.random() - 0.5) * 3,
+                                y: r.y + (Math.random() - 0.5) * 3,
+                                px: r.x,
+                                py: r.y,
+                                vx: (Math.random() - 0.5) * 26,
+                                vy: 28 + Math.random() * 45,
+                                color: '#fde68a',
+                                life: 0,
+                                maxLife: 0.28 + Math.random() * 0.22,
+                                size: 1.2,
+                                drag: 0.3,
+                                gravity: 90,
+                                strobe: false,
+                                pts: [{ x: r.x, y: r.y }]
+                            });
+                        }
 
                         for (let t = 0; t < r.trail.length; t++) {
                             const pt = r.trail[t];
+                            const ratio = (t + 1) / r.trail.length;
                             ctx.fillStyle = r.color;
-                            ctx.globalAlpha = ((t + 1) / r.trail.length) * 0.55;
+                            ctx.globalAlpha = ratio * 0.65;
                             ctx.beginPath();
-                            ctx.arc(pt.x, pt.y, 1.8, 0, Math.PI * 2);
+                            ctx.arc(pt.x, pt.y, 1.2 + ratio * 1.4, 0, Math.PI * 2);
                             ctx.fill();
                         }
+
                         ctx.fillStyle = '#ffffff';
-                        ctx.globalAlpha = 0.95;
+                        ctx.globalAlpha = 0.96;
                         ctx.beginPath();
-                        ctx.arc(r.x, r.y, 2.2, 0, Math.PI * 2);
+                        ctx.arc(r.x, r.y, 2.5, 0, Math.PI * 2);
                         ctx.fill();
 
-                        if (r.y <= r.targetY || r.vy >= -40) {
-                            explode(r.x, r.y, r.color);
+                        if (r.y <= r.targetY || r.vy >= -35) {
+                            explode(r.x, r.y, r.color, r.style, r.isFinale);
                             rockets.splice(i, 1);
                         }
                     }
 
-                    // Sparkle bursts
+                    // 4. Firework burst sparks
                     for (let i = sparks.length - 1; i >= 0; i--) {
                         const s = sparks[i];
                         s.life += dt;
@@ -23674,55 +24850,231 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
                         }
                         s.px = s.x;
                         s.py = s.y;
-                        s.vx *= Math.pow(0.24, dt);
-                        s.vy = s.vy * Math.pow(0.24, dt) + 125 * dt;
+                        const damp = Math.pow(s.drag, dt);
+                        s.vx *= damp;
+                        s.vy = s.vy * damp + s.gravity * dt;
                         s.x += s.vx * dt;
                         s.y += s.vy * dt;
 
-                        const alpha = Math.max(0, 1 - s.life / s.maxLife);
+                        s.pts.push({ x: s.x, y: s.y });
+                        const maxPts = s.drag <= 0.16 ? 7 : 4;
+                        if (s.pts.length > maxPts) s.pts.shift();
+
+                        const prog = s.life / s.maxLife;
+                        const alpha = Math.max(0, (1 - prog) * (s.drag <= 0.16 ? (0.78 + 0.22 * Math.sin(s.life * 28)) : 1));
+
+                        if (s.strobe && prog > s.nextPopAt) {
+                            s.nextPopAt = prog + 0.08 + Math.random() * 0.1;
+                            strobePops.push({
+                                x: s.x + (Math.random() - 0.5) * 6,
+                                y: s.y + (Math.random() - 0.5) * 6,
+                                color: Math.random() > 0.4 ? '#ffffff' : s.color,
+                                life: 0,
+                                maxLife: 0.14 + Math.random() * 0.1,
+                                r: 2.2 + Math.random() * 2.4
+                            });
+                        }
+
                         ctx.strokeStyle = s.color;
-                        ctx.lineWidth = s.size;
+                        ctx.lineWidth = s.size * (0.55 + 0.45 * (1 - prog));
                         ctx.lineCap = 'round';
+                        ctx.lineJoin = 'round';
                         ctx.globalAlpha = alpha;
                         ctx.beginPath();
-                        ctx.moveTo(s.px, s.py);
-                        ctx.lineTo(s.x, s.y);
+                        ctx.moveTo(s.pts[0].x, s.pts[0].y);
+                        for (let p = 1; p < s.pts.length; p++) {
+                            ctx.lineTo(s.pts[p].x, s.pts[p].y);
+                        }
                         ctx.stroke();
+
+                        // Bright ember tip
+                        ctx.fillStyle = '#ffffff';
+                        ctx.globalAlpha = alpha * 0.65;
+                        ctx.beginPath();
+                        ctx.arc(s.x, s.y, s.size * 0.55, 0, Math.PI * 2);
+                        ctx.fill();
                     }
 
-                    // Champagne & gold confetti
+                    // 5. Crackling strobe micro-sparkle pops
+                    for (let i = strobePops.length - 1; i >= 0; i--) {
+                        const p = strobePops[i];
+                        p.life += dt;
+                        if (p.life >= p.maxLife) {
+                            strobePops.splice(i, 1);
+                            continue;
+                        }
+                        const a = 1 - p.life / p.maxLife;
+                        ctx.fillStyle = p.color;
+                        ctx.globalAlpha = a * 0.95;
+                        ctx.beginPath();
+                        ctx.arc(p.x, p.y, p.r * a, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                } else if (nyActiveMode === 'celebration') {
+                    // Static sparks snapshot for reduced motion
+                    for (let i = 0; i < sparks.length; i++) {
+                        const s = sparks[i];
+                        ctx.fillStyle = s.color;
+                        ctx.globalAlpha = 0.78;
+                        ctx.beginPath();
+                        ctx.arc(s.x + s.vx * 0.28, s.y + s.vy * 0.28, s.size, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+
+                // 6. 3D Metallic Foil Confetti (source-over so foil tones stay crisp & rich)
+                if (showConfetti) {
+                    ctx.globalCompositeOperation = 'source-over';
+                    const confettiFade = (nyActiveMode === 'celebration' && elapsed > 10800)
+                        ? Math.max(0, 1 - (elapsed - 10800) / 1800)
+                        : 1;
                     for (let i = 0; i < confetti.length; i++) {
                         const c = confetti[i];
-                        c.phase += c.spin * dt;
-                        c.x += (c.vx + Math.sin(c.phase) * 26) * dt;
-                        c.y += c.vy * dt;
-                        if (c.y > height + 16 && elapsed < 7800) {
-                            c.y = -12;
-                            c.x = Math.random() * width;
+                        if (!reducedMotion) {
+                            c.phase += c.spin * dt;
+                            c.tiltPhase += c.spin * 0.45 * dt;
+                            c.x += (c.vx + Math.sin(c.phase) * 30) * dt;
+                            c.y += c.vy * dt;
+                            if (c.y > height + 18 && elapsed < 10200) {
+                                c.y = -14;
+                                c.x = Math.random() * width;
+                            }
+                            if (c.x < -18) c.x = width + 14;
+                            else if (c.x > width + 18) c.x = -14;
                         }
-                        if (c.x < -16) c.x = width + 14;
-                        else if (c.x > width + 16) c.x = -14;
-
+                        const tumbleScale = reducedMotion ? 1 : Math.cos(c.phase);
+                        const glint = Math.abs(tumbleScale) > 0.88;
                         ctx.save();
                         ctx.translate(c.x, c.y);
-                        ctx.rotate(Math.sin(c.phase * 0.6) * 0.7);
-                        ctx.scale(Math.max(0.22, Math.abs(Math.cos(c.phase))), 1);
-                        ctx.fillStyle = c.color;
-                        ctx.globalAlpha = c.alpha * (elapsed > 8200 ? Math.max(0, 1 - (elapsed - 8200) / 1300) : 1);
+                        ctx.rotate(reducedMotion ? 0.3 : Math.sin(c.tiltPhase) * 0.85);
+                        ctx.scale(Math.max(0.16, Math.abs(tumbleScale)), 1);
+                        ctx.fillStyle = glint ? '#ffffff' : c.color;
+                        ctx.globalAlpha = c.alpha * confettiFade * (glint ? 0.92 : 0.86);
                         ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
                         ctx.restore();
                     }
+                }
+                ctx.globalAlpha = 1;
+            }
 
-                    ctx.globalAlpha = 1;
-                    nyRafId = requestAnimationFrame(frame);
-                };
+            nyVisibilityHandler = () => {
+            if (document.hidden) {
+                if (nyRafId !== null) {
+                    cancelAnimationFrame(nyRafId);
+                    nyRafId = null;
+                }
+            } else if (document.getElementById('orion-ny2027-overlay') && nyRafId === null) {
+                lastMs = performance.now();
                 nyRafId = requestAnimationFrame(frame);
             }
+        };
+        document.addEventListener('visibilitychange', nyVisibilityHandler);
+        if (!document.hidden) {
+            nyRafId = requestAnimationFrame(frame);
+        }
+        };
+        nyVisibilityHandler = () => {
+            if (document.hidden) {
+                if (nyRafId !== null) {
+                    cancelAnimationFrame(nyRafId);
+                    nyRafId = null;
+                }
+            } else if (document.getElementById('orion-ny2027-overlay') && nyRafId === null) {
+                lastMs = performance.now();
+                nyRafId = requestAnimationFrame(frame);
+            }
+        };
+        document.addEventListener('visibilitychange', nyVisibilityHandler);
+        if (!document.hidden) {
+            nyRafId = requestAnimationFrame(frame);
         }
 
-        // Smoothly fade out and clean up after ~9.5s
-        nyAutoFadeTimer = setTimeout(dismissCelebration, 9500);
+        return {
+            overlay,
+            stage,
+            hintEl,
+            reducedMotion,
+            addSkyFlash,
+            spawnShockwaveRing,
+            beginCelebrationPhase,
+            dismissCelebration
+        };
+    }
+
+    window.triggerNewYear2027Celebration = function({ isBetaTest = false } = {}) {
+        const shell = createNyOverlayShell();
+        if (!shell) return;
+        shell.beginCelebrationPhase({ isBetaTest });
     };
+
+    function startFullScreenMidnightSimulation() {
+        const shell = createNyOverlayShell();
+        if (!shell) return;
+        nyActiveMode = 'countdown';
+
+        let secLeft = 5;
+        if (shell.hintEl) {
+            shell.hintEl.textContent = 'Simulated midnight rollover · Press Esc or × to cancel';
+        }
+        if (shell.stage) {
+            shell.stage.innerHTML = `
+                <div class="orion-ny2027-countdown-wrap">
+                    <div class="orion-ny2027-countdown-label" id="orion-ny2027-countdown-clock">DEC 31 · 23:59:55</div>
+                    <div class="orion-ny2027-countdown-num is-pulsing" id="orion-ny2027-countdown-num">5</div>
+                </div>
+            `;
+        }
+
+        const pulseSecond = (numVal) => {
+            const numEl = document.getElementById('orion-ny2027-countdown-num');
+            const clockEl = document.getElementById('orion-ny2027-countdown-clock');
+            const secStr = String(60 - numVal).padStart(2, '0');
+            if (clockEl) {
+                clockEl.textContent = `DEC 31 · 23:59:${secStr}`;
+            }
+            if (numEl) {
+                numEl.textContent = String(numVal);
+                numEl.classList.remove('is-pulsing');
+                void numEl.offsetWidth;
+                numEl.classList.add('is-pulsing');
+            }
+            shell.spawnShockwaveRing('pulse');
+            shell.addSkyFlash(
+                (window.innerWidth || 1024) * 0.5,
+                (window.innerHeight || 768) * 0.5,
+                '#fde68a',
+                0.22,
+                0.24
+            );
+        };
+
+        // Initial shockwave pulse on "5"
+        shell.spawnShockwaveRing('pulse');
+        shell.addSkyFlash(
+            (window.innerWidth || 1024) * 0.5,
+            (window.innerHeight || 768) * 0.5,
+            '#fde68a',
+            0.22,
+            0.24
+        );
+
+        nySimInterval = setInterval(() => {
+            if (!document.getElementById('orion-ny2027-overlay')) {
+                clearInterval(nySimInterval);
+                nySimInterval = null;
+                return;
+            }
+            secLeft -= 1;
+            if (secLeft >= 1) {
+                pulseSecond(secLeft);
+            } else {
+                clearInterval(nySimInterval);
+                nySimInterval = null;
+                // Seamless explosion into 2026 -> 2027 shockwave & fireworks show (isBetaTest: true)
+                shell.beginCelebrationPhase({ isBetaTest: true });
+            }
+        }, 1000);
+    }
 
     window.stopNewYear2027Watcher = function() {
         if (nyBootTimer) {
@@ -23813,33 +25165,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         simBtn.onclick = () => {
             if (!window.isGlobalAdmin()) return;
             closeAnimatedModal(document.getElementById('admin-panel-modal'));
-            stopSimulatedRollover();
-
-            let sec = 55;
-            const pill = document.createElement('div');
-            pill.id = 'orion-ny2027-sim-pill';
-            pill.className = 'orion-ny2027-sim-pill';
-            pill.innerHTML = `
-                <span style="font-weight:700; color:#e2e8f0;">Dec 31 · Test Rollover</span>
-                <span class="orion-ny2027-sim-clock" id="orion-ny2027-sim-clock">23:59:55</span>
-                <button type="button" class="orion-ny2027-sim-cancel" id="orion-ny2027-sim-cancel">Cancel</button>
-            `;
-            document.body.appendChild(pill);
-
-            const clockEl = pill.querySelector('#orion-ny2027-sim-clock');
-            const cancelEl = pill.querySelector('#orion-ny2027-sim-cancel');
-            if (cancelEl) cancelEl.onclick = stopSimulatedRollover;
-
-            nySimInterval = setInterval(() => {
-                sec += 1;
-                if (sec < 60) {
-                    if (clockEl) clockEl.textContent = `23:59:${String(sec).padStart(2, '0')}`;
-                } else {
-                    if (clockEl) clockEl.textContent = '00:00:00';
-                    stopSimulatedRollover();
-                    window.triggerNewYear2027Celebration({ isBetaTest: true });
-                }
-            }, 1000);
+            startFullScreenMidnightSimulation();
         };
     }
 })();

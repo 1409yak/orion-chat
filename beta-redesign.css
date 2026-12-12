@@ -101,6 +101,15 @@ body.orion-beta.theme-christmas .o2-rail-btn.active::before {
     background: #e03e4f;
     box-shadow: 0 0 8px rgba(240, 201, 107, 0.32);
 }
+.glass-input-area.orion-xmas-footer,
+.chat-input-bar.orion-xmas-footer,
+body.orion-beta .glass-input-area.orion-xmas-footer,
+body.orion-beta .chat-input-bar.orion-xmas-footer {
+    overflow: visible !important;
+    padding-top: 14px !important;
+    position: relative;
+    z-index: 20;
+}
 body.orion-beta.theme-christmas .input-wrapper {
     position: relative;
     overflow: visible !important;
@@ -117,7 +126,7 @@ body.orion-beta.theme-christmas select:focus {
 }
 body.orion-beta.theme-christmas .input-wrapper:focus-within {
     border-color: rgba(215, 242, 255, 0.44) !important;
-    box-shadow: inset 0 1px 0 rgba(242, 250, 255, 0.34), 0 0 26px rgba(170, 225, 255, 0.16) !important;
+    box-shadow: inset 0 1px 0 rgba(242, 250, 255, 0.34), 0 0 28px rgba(170, 225, 255, 0.22) !important;
 }
 body.orion-beta.theme-christmas #reply-preview-bar,
 body.orion-beta.theme-christmas #edit-preview-bar {
@@ -1768,9 +1777,30 @@ body.orion-beta #jump-to-bottom-btn {
     background: var(--o2-bg-elevated);
     border: 1px solid var(--o2-border-strong);
     color: var(--o2-text);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+}
+
+body.orion-beta #jump-to-bottom-btn:hover {
+    background: var(--o2-bg-hover);
+    border-color: color-mix(in srgb, var(--o2-accent) 52%, var(--o2-border-strong));
+}
+
+body.orion-beta .jump-to-bottom-badge {
+    background: var(--o2-accent);
+    color: #ffffff;
+}
+
+body.orion-beta .chat-unread-divider::before,
+body.orion-beta .chat-unread-divider::after {
+    background: color-mix(in srgb, var(--o2-accent) 48%, transparent);
+}
+
+body.orion-beta .chat-unread-divider span {
+    background: color-mix(in srgb, var(--o2-accent) 22%, var(--o2-bg-elevated));
+    border-color: color-mix(in srgb, var(--o2-accent) 45%, var(--o2-border-strong));
+    color: var(--o2-text);
 }
 
 /* ---------- Collapsible Hairline Members Drawer (236px) ---------- */
@@ -2288,6 +2318,14 @@ body.orion-beta .o2-command-footer {
     body.orion-beta.mobile-keyboard-open .chat-input-bar {
         margin: 0 10px 6px !important;
         padding: 0 !important;
+    }
+
+    body.orion-beta .glass-input-area.orion-xmas-footer,
+    body.orion-beta .chat-input-bar.orion-xmas-footer,
+    body.orion-beta.mobile-keyboard-open .glass-input-area.orion-xmas-footer,
+    body.orion-beta.mobile-keyboard-open .chat-input-bar.orion-xmas-footer {
+        overflow: visible !important;
+        padding-top: 14px !important;
     }
 
     body.orion-beta .input-wrapper {
@@ -2994,11 +3032,15 @@ body.orion-beta .msg-bubble.orion-quote-bubble {
     body.orion-beta .msg-bubble.orion-quote-bubble {
         max-width: 100%;
     }
-    body.orion-beta .orion-ny2027-sim-pill {
-        top: 12px;
-        right: 12px;
-        left: 12px;
-        justify-content: space-between;
+    body.orion-beta .orion-ny2027-close-btn {
+        top: max(14px, env(safe-area-inset-top, 14px));
+        right: max(14px, env(safe-area-inset-right, 14px));
+        width: 38px;
+        height: 38px;
+    }
+    body.orion-beta .orion-ny2027-hint {
+        bottom: max(14px, env(safe-area-inset-bottom, 14px));
+        font-size: 11px;
     }
 }
 
