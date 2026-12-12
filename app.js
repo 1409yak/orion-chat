@@ -1217,7 +1217,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.39';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.40';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -7138,11 +7138,10 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
 
     if (formatted.youtubeId) {
         const ytWrap = document.createElement('div');
-        ytWrap.className = 'yt-embed-wrapper';
+        ytWrap.className = formatted.youtubeIsShort ? 'yt-embed-wrapper is-youtube-short' : 'yt-embed-wrapper';
         ytWrap.innerHTML = `
             <iframe
                 src="https://www.youtube.com/embed/${formatted.youtubeId}"
-                style="border:0;"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 referrerpolicy="strict-origin-when-cross-origin"
                 allowfullscreen>

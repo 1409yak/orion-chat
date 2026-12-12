@@ -2821,6 +2821,9 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
 
     function isSkippablePreviewUrl(rawUrl) {
         if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return true;
+        if (/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|shorts\/|watch\?v=|watch\?.+&v=))([\w-]{11})/i.test(rawUrl)) {
+            return true;
+        }
         return /drive\.google\.com|docs\.google\.com|googleusercontent\.com|orion-fcm-worker\.gaim\.workers\.dev/i.test(rawUrl);
     }
 

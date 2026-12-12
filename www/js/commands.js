@@ -4225,11 +4225,11 @@ function initGlobalCountdownTicker() {
 }
 
 export function linkifyAndEmbed(rawText) {
-    if (!rawText) return { html: "", youtubeId: null, tiktokId: null, tiktokShort: false, instagramId: null, imageUrls: [], joinChatIds: [], previewUrls: [] };
+    if (!rawText) return { html: "", youtubeId: null, youtubeIsShort: false, tiktokId: null, tiktokShort: false, instagramId: null, imageUrls: [], joinChatIds: [], previewUrls: [] };
     const safeRaw = typeof rawText === 'string' ? rawText : String(rawText);
     let text = sanitizeMojibakeEmoji(safeRaw);
     if (text && text.startsWith('data:image/')) {
-        return { html: "", youtubeId: null, tiktokId: null, tiktokShort: false, instagramId: null, imageUrls: [text], joinChatIds: [], previewUrls: [] };
+        return { html: "", youtubeId: null, youtubeIsShort: false, tiktokId: null, tiktokShort: false, instagramId: null, imageUrls: [text], joinChatIds: [], previewUrls: [] };
     }
 
     const parsedQuote = parseQuoteCommand(text);
@@ -4237,6 +4237,7 @@ export function linkifyAndEmbed(rawText) {
         return {
             html: buildQuoteCardHtml(parsedQuote),
             youtubeId: null,
+            youtubeIsShort: false,
             tiktokId: null,
             tiktokShort: false,
             instagramId: null,
@@ -4277,6 +4278,7 @@ export function linkifyAndEmbed(rawText) {
     const imgRegex = /\.(jpeg|jpg|gif|png|webp|svg|bmp)(?:\/[^?#.]*)?(?:\?.*)?$/i;
 
     let youtubeId = null;
+    let youtubeIsShort = false;
     let tiktokId = null;
     let tiktokShort = false; // New flag for mobile links
     let instagramId = null;
@@ -4308,7 +4310,10 @@ export function linkifyAndEmbed(rawText) {
 
         const ytMatch = url.match(ytRegex); 
         if (ytMatch) {
-            if (!youtubeId) youtubeId = ytMatch[1];
+            if (!youtubeId) {
+                youtubeId = ytMatch[1];
+                youtubeIsShort = /youtube\.com\/shorts\//i.test(url);
+            }
             return protectHtml(`<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link-inline" onclick="event.stopPropagation()">${url}</a>`);
         }
 
@@ -4399,7 +4404,7 @@ export function linkifyAndEmbed(rawText) {
         html = html.replace(restoreRegex, (_, idxStr) => countdownCards[Number(idxStr)] || '');
     }
 
-    return { html: html.trim(), youtubeId, tiktokId, tiktokShort, instagramId, imageUrls, joinChatIds, previewUrls };
+    return { html: html.trim(), youtubeId, youtubeIsShort, tiktokId, tiktokShort, instagramId, imageUrls, joinChatIds, previewUrls };
 }
 
 function getPollTotalVotes(pollData) {

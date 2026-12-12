@@ -1,7 +1,7 @@
 {
-  "version": "2.0.39",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.39/bundle.zip",
-  "checksum": "5fdcb8723152b07c6145367b20cae7754f0e6670f6ca7849c7cb455f99c7cd37",
-  "postToUpdates": true,
-  "notes": "Added a quick text-formatting menu when selecting words (Bold, Italic, Underline, Spoiler), Rich Link Previews for shared URLs, and Mentions Only / timed Mute notification controls!"
+  "version": "2.0.40",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.40/bundle.zip",
+  "checksum": "7e8fe27747ef170b2be14a82ff24cdc1f74e8a07b58cd557aabe86b78399dc51",
+  "postToUpdates": false,
+  "notes": "Fixed oversized YouTube embed aspect ratio (16:9 widescreen / 9:16 Shorts) and prevented duplicate link preview cards."
 }
