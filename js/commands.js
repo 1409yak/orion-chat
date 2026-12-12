@@ -4089,6 +4089,7 @@ export function formatChatPreviewText(rawText) {
     // Strip markdown formatting delimiters in plain-text previews
     out = out.replace(/\*\*([^\s*](?:[\s\S]*?[^\s*])?)\*\*/g, '$1');
     out = out.replace(/~~([^\s~](?:[\s\S]*?[^\s~])?)~~/g, '$1');
+    out = out.replace(/(^|[^\w_])__([^\s_](?:[\s\S]*?[^\s_])?)__(?=$|[^\w_])/g, '$1$2');
     out = out.replace(/(^|[^\w*])\*([^\s*](?:[^\n*]*?[^\s*])?)\*(?=$|[^\w*])/g, '$1$2');
 
     if (codeSnippets.length > 0) {
@@ -4224,11 +4225,11 @@ function initGlobalCountdownTicker() {
 }
 
 export function linkifyAndEmbed(rawText) {
-    if (!rawText) return { html: "", youtubeId: null, tiktokId: null, tiktokShort: false, instagramId: null, imageUrls: [], joinChatIds: [] };
+    if (!rawText) return { html: "", youtubeId: null, tiktokId: null, tiktokShort: false, instagramId: null, imageUrls: [], joinChatIds: [], previewUrls: [] };
     const safeRaw = typeof rawText === 'string' ? rawText : String(rawText);
     let text = sanitizeMojibakeEmoji(safeRaw);
     if (text && text.startsWith('data:image/')) {
-        return { html: "", youtubeId: null, tiktokId: null, tiktokShort: false, instagramId: null, imageUrls: [text], joinChatIds: [] };
+        return { html: "", youtubeId: null, tiktokId: null, tiktokShort: false, instagramId: null, imageUrls: [text], joinChatIds: [], previewUrls: [] };
     }
 
     const parsedQuote = parseQuoteCommand(text);
@@ -4240,7 +4241,8 @@ export function linkifyAndEmbed(rawText) {
             tiktokShort: false,
             instagramId: null,
             imageUrls: [],
-            joinChatIds: []
+            joinChatIds: [],
+            previewUrls: []
         };
     }
 
@@ -4265,8 +4267,8 @@ export function linkifyAndEmbed(rawText) {
         return `ORIONCODETOK${tokenNonce}N${idx}END`;
     });
 
-    // More robust URL regex that avoids capturing trailing punctuation
-    const urlRegex = /https?:\/\/(?:www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&//=]*)/g;
+    // More robust URL regex that avoids capturing trailing punctuation while preserving &amp; in query strings
+    const urlRegex = /https?:\/\/(?:www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b(?:&amp;|[-a-zA-Z0-9()@:%_\+.~#?&//=])*/g;
     // Improved YouTube regex to catch shorts, embed, and various watch formats
     const ytRegex = /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|shorts\/|watch\?v=|watch\?.+&v=))([\w-]{11})/i;
     const tiktokFullRegex = /tiktok\.com\/@[\w.-]+\/video\/(\d+)/i;
@@ -4280,6 +4282,14 @@ export function linkifyAndEmbed(rawText) {
     let instagramId = null;
     let imageUrls = [];
     let joinChatIds = [];
+    const candidatePreviewTokens = [];
+
+    const unescapeMatchedUrl = (escapedUrl) => String(escapedUrl || '')
+        .replace(/&amp;/g, '&')
+        .replace(/&#39;/g, "'")
+        .replace(/&quot;/g, '"');
+
+    const isOrionInternalAttachmentUrl = (rawUrl) => /drive\.google\.com|docs\.google\.com|googleusercontent\.com|orion-fcm-worker\.gaim\.workers\.dev/i.test(rawUrl);
 
     const protectedHtmlTokens = [];
     const protectHtml = (snippet) => {
@@ -4326,7 +4336,12 @@ export function linkifyAndEmbed(rawText) {
             return ""; // Hide the link text as requested
         }
 
-        return protectHtml(`<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link-inline" onclick="event.stopPropagation()">${url}</a>`);
+        const tok = protectHtml(`<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link-inline" onclick="event.stopPropagation()">${url}</a>`);
+        const rawCandidate = unescapeMatchedUrl(url);
+        if (!isOrionInternalAttachmentUrl(rawCandidate)) {
+            candidatePreviewTokens.push({ tok, url: rawCandidate });
+        }
+        return tok;
     });
 
     // Client-Side Parser for [UPDATE_VERSION:x.x.x]
@@ -4334,11 +4349,12 @@ export function linkifyAndEmbed(rawText) {
         return protectHtml(`<div class="channel-update-card"><span class="update-badge">v${version} Available</span><button type="button" class="channel-install-btn" onclick="window.triggerOtaUpdate('${version}')">⚡ Install Update & Reload</button></div>`);
     });
 
-    // 3. Inline Markdown (**bold**, ~~strike~~, *italic*) and ||spoiler|| tags
+    // 3. Inline Markdown (**bold**, ~~strike~~, __underline__, *italic*) and ||spoiler|| tags
     const applyInlineMarkdown = (segment) => {
         let out = segment;
         out = out.replace(/\*\*([^\s*](?:[\s\S]*?[^\s*])?)\*\*/g, '<strong>$1</strong>');
         out = out.replace(/~~([^\s~](?:[\s\S]*?[^\s~])?)~~/g, '<del>$1</del>');
+        out = out.replace(/(^|[^\w_])__([^\s_](?:[\s\S]*?[^\s_])?)__(?=$|[^\w_])/g, '$1<u>$2</u>');
         out = out.replace(/(^|[^\w*])\*([^\s*](?:[^\n*]*?[^\s*])?)\*(?=$|[^\w*])/g, '$1<em>$2</em>');
         return out;
     };
@@ -4349,6 +4365,14 @@ export function linkifyAndEmbed(rawText) {
         const formattedInner = applyInlineMarkdown(inner);
         return protectHtml(`<span class="orion-spoiler" role="button" tabindex="0" aria-label="Reveal spoiler">${formattedInner}</span>`);
     });
+
+    // Only collect preview URLs that appear outside spoilers so hidden links never leak in preview cards
+    const previewUrls = [];
+    for (const item of candidatePreviewTokens) {
+        if (html.includes(item.tok) && !previewUrls.includes(item.url)) {
+            previewUrls.push(item.url);
+        }
+    }
 
     html = applyInlineMarkdown(html);
 
@@ -4375,7 +4399,7 @@ export function linkifyAndEmbed(rawText) {
         html = html.replace(restoreRegex, (_, idxStr) => countdownCards[Number(idxStr)] || '');
     }
 
-    return { html: html.trim(), youtubeId, tiktokId, tiktokShort, instagramId, imageUrls, joinChatIds };
+    return { html: html.trim(), youtubeId, tiktokId, tiktokShort, instagramId, imageUrls, joinChatIds, previewUrls };
 }
 
 function getPollTotalVotes(pollData) {

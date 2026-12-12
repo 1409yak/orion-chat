@@ -1147,10 +1147,16 @@ async function setupCapacitorPushNotifications(uid) {
         // Foreground push notification received
         await PushNotifications.addListener('pushNotificationReceived', (notification) => {
             console.log('Capacitor push notification received in foreground:', notification);
+            const notifData = notification?.data || {};
+            const myUid = auth.currentUser?.uid;
+            const isReplyToMe = Boolean(myUid && notifData.replyToSenderId && notifData.replyToSenderId === myUid);
+            const isMention = Boolean(isReplyToMe || /@(?:everyone|here)\b/i.test(notification?.body || ''));
             notifyIncomingMessage({
-                chatId: notification?.data?.chatId,
+                chatId: notifData.chatId,
                 title: notification.title || 'New Message',
-                body: notification.body || ''
+                body: notification.body || '',
+                isMention,
+                isReplyToMe
             });
         });
 
@@ -1211,7 +1217,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.38';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.39';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -1771,8 +1777,11 @@ async function sendPushNotification(recipientFcmToken, senderName, messageText, 
             },
             body: JSON.stringify({
                 recipientFcmToken: recipientFcmToken,
+                recipientUid: extraData.recipientUid || '',
                 senderName: senderName || 'New Message',
                 messageText: messageText || '',
+                rawText: extraData.rawText || messageText || '',
+                replyToSenderId: extraData.replyToSenderId || '',
                 chatId: extraData.chatId || orionState.currentChatId || '',
                 senderId: auth.currentUser?.uid || ''
             })
@@ -1977,11 +1986,16 @@ onMessage(messaging, (payload) => {
     const title = payload.data?.title || "New Message";
     const body = payload.data?.body || "";
     const incomingChatId = payload.data?.chatId;
+    const myUid = auth.currentUser?.uid;
+    const isReplyToMe = Boolean(myUid && payload.data?.replyToSenderId && payload.data.replyToSenderId === myUid);
+    const isMention = Boolean(isReplyToMe || /@(?:everyone|here)\b/i.test(body));
 
     notifyIncomingMessage({
         chatId: incomingChatId,
         title,
-        body
+        body,
+        isMention,
+        isReplyToMe
     });
 });
 
@@ -3469,6 +3483,9 @@ function initApp(myUid) {
 
     applySavedSidebarStates();
     loadNotificationSettings();
+    if (typeof window.startChatNotificationsListener === 'function') {
+        window.startChatNotificationsListener(myUid);
+    }
 
     onValue(ref(db, `friend_requests/${myUid}`), (snapshot) => {
         const list = document.getElementById('modal-requests-list');
@@ -4048,11 +4065,21 @@ async function renderChatLink(chatId, data, myUid) {
             snippetHtml = `<small style="opacity:0.5">${escapeHTML(formatChatPreviewText(previewSource))}</small>`;
         }
 
+        const notifPref = (!isSavedMessages && typeof window.getEffectiveChatNotificationPref === 'function')
+            ? window.getEffectiveChatNotificationPref(chatId)
+            : { mode: 'all', mutedUntil: 0 };
+        let notifBadgeHtml = '';
+        if (notifPref.mode === 'muted') {
+            notifBadgeHtml = `<span class="orion-chat-notif-badge is-muted" title="Notifications muted" aria-label="Muted">${window.getOrionSvg('bellOff', 11)}</span>`;
+        } else if (notifPref.mode === 'mentions') {
+            notifBadgeHtml = `<span class="orion-chat-notif-badge is-mentions" title="Mentions only" aria-label="Mentions only">@</span>`;
+        }
+
         div.innerHTML = `
             ${iconHtml}
             <div class="chat-info">
                 <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 4px;">
-                    <strong>${escapeHTML(displayTitle)}</strong>
+                    <span class="chat-title-row"><strong>${escapeHTML(displayTitle)}</strong>${notifBadgeHtml}</span>
                     ${timePreview ? `<span class="chat-item-time">${timePreview}</span>` : ''}
                 </div>
                 ${snippetHtml}
@@ -4194,6 +4221,7 @@ async function renderChatLink(chatId, data, myUid) {
         activeUnreadListeners.set(chatId, unreadOff); // Store the off function
 
         const mentionOff = onValue(mentionsRef, (mSnap) => {
+            const prevMentionCount = localMentionCount;
             localMentionCount = mSnap.val() || 0;
             if (localMentionCount > 0 && window.isActivelyReadingChat(chatId)) {
                 localMentionCount = 0;
@@ -4206,6 +4234,19 @@ async function renderChatLink(chatId, data, myUid) {
                     window.unreadChatIds.delete(chatId);
                 }
                 updateChatLinkUI(Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId)), localMentionCount);
+                if (localMentionCount > prevMentionCount && localMentionCount > 0) {
+                    const chatPref = typeof window.getEffectiveChatNotificationPref === 'function'
+                        ? window.getEffectiveChatNotificationPref(chatId)
+                        : { mode: 'all' };
+                    if (chatPref.mode === 'mentions') {
+                        notifyIncomingMessage({
+                            chatId,
+                            title: displayTitle,
+                            isMention: true,
+                            fallbackText: `You were mentioned in ${escapeHTML(displayTitle)}`
+                        });
+                    }
+                }
             }
 
             const existing = allChatsStore.get(chatId) || { id: chatId, ...data };
@@ -4410,6 +4451,12 @@ async function openChat(chatId, title) {
     }
     exitEditMode();
     exitReplyMode();
+    if (typeof window.hideComposerFormattingToolbar === 'function') {
+        window.hideComposerFormattingToolbar();
+    }
+    if (typeof window.closeChatNotifMenu === 'function') {
+        window.closeChatNotifMenu();
+    }
     if (typeof updateTypingStatus === 'function') updateTypingStatus(false);
     window.clearChatCleanups();
     const openToken = ++orionState.currentChatOpenToken;
@@ -4428,6 +4475,12 @@ async function openChat(chatId, title) {
     const cacheEntry = getOrCreateChatCacheEntry(chatId);
 
     orionState.currentChatId = chatId;
+    if (typeof window.hideComposerFormattingToolbar === 'function') {
+        window.hideComposerFormattingToolbar();
+    }
+    if (typeof window.closeChatNotifMenu === 'function') {
+        window.closeChatNotifMenu();
+    }
     if (prevChatId && prevChatId !== chatId) {
         refreshSidebarChatPreview(prevChatId);
     }
@@ -5506,7 +5559,9 @@ async function openChat(chatId, title) {
             lastSenderId = senderUid;
 
             if (initialLoadDone && senderUid !== auth.currentUser?.uid) {
-                window.playOrionSound('incoming');
+                if (typeof window.shouldPlaySoundForIncomingMessage !== 'function' || window.shouldPlaySoundForIncomingMessage(chatId, msgData)) {
+                    window.playOrionSound('incoming');
+                }
             }
 
             if (shouldAutoScroll) {
@@ -7125,6 +7180,10 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         renderJoinCard(id, msgContent);
     });
 
+    if (formatted.previewUrls?.length > 0 && typeof window.attachLinkPreviewCards === 'function') {
+        window.attachLinkPreviewCards(msgContent, formatted.previewUrls);
+    }
+
     if (!isSystem) {
         attachTouchQuickActionsToggle(bubble, wrap);
     }
@@ -7241,6 +7300,13 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
             if (window.twemoji) twemoji.parse(textNode);
         } else if (textNode) {
             textNode.remove();
+        }
+        if (typeof window.attachLinkPreviewCards === 'function') {
+            if (formatted.previewUrls?.length > 0) {
+                window.attachLinkPreviewCards(msgContent, formatted.previewUrls);
+            } else {
+                msgContent.querySelectorAll('.orion-link-preview').forEach((n) => n.remove());
+            }
         }
         wrap.dataset.textValue = newText;
     }
@@ -10063,6 +10129,19 @@ async function openGroupInfoModal(chatId, chatData) {
     }
 
     const groupId = chatData.groupId || chatId;
+    const notifGroupBtn = document.getElementById('group-info-notif-btn');
+    if (notifGroupBtn) {
+        notifGroupBtn.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'inline-flex';
+        if (typeof window.syncChatHeaderNotifButton === 'function') {
+            window.syncChatHeaderNotifButton(chatId);
+        }
+        notifGroupBtn.onclick = (e) => {
+            e.stopPropagation();
+            if (typeof window.openChatNotifMenu === 'function') {
+                window.openChatNotifMenu(chatId, notifGroupBtn);
+            }
+        };
+    }
     if (inviteBtn) {
         inviteBtn.style.display = (chatData.isChannel && !isAdmin) ? 'none' : 'inline-flex';
         inviteBtn.onclick = () => {
@@ -10735,6 +10814,12 @@ function exitChat() {
     }
     exitEditMode();
     exitReplyMode();
+    if (typeof window.hideComposerFormattingToolbar === 'function') {
+        window.hideComposerFormattingToolbar();
+    }
+    if (typeof window.closeChatNotifMenu === 'function') {
+        window.closeChatNotifMenu();
+    }
     if (typeof updateTypingStatus === 'function') updateTypingStatus(false);
     window.clearChatCleanups();
     window._chatSwitchToken = ++orionState.currentChatOpenToken;

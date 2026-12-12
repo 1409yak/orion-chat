@@ -1,6 +1,6 @@
 /* OrionWeb/js/chat-tools.js — Connection Monitor, Pagination/Unread/Jump, Pins, Context Pill, Search, Media Drawer & Offline Queue */
 
-import { orionState, Orion, db, auth, currentChatMemberNames, escapeHTML, showNotification, getChatMessagesBasePath, getDisplayName, BUG_REPORTS_CHANNEL_ID, isSavedMessagesChatId, chatLinkUiUpdaters, allChatsStore, recentUserMessages, SPAM_MESSAGE_HISTORY_LENGTH, formatStorageBytes, onValue, ref, update, get, remove, query, orderByChild, startAt, limitToFirst, serverTimestamp, set, runTransaction, increment } from './config.js';
+import { orionState, Orion, db, auth, currentChatMemberNames, escapeHTML, showNotification, getChatMessagesBasePath, getDisplayName, BUG_REPORTS_CHANNEL_ID, isSavedMessagesChatId, isSystemChannelId, fetchWorkerWithAuth, CLOUDFLARE_FCM_WORKER_URL, chatLinkUiUpdaters, allChatsStore, recentUserMessages, SPAM_MESSAGE_HISTORY_LENGTH, formatStorageBytes, onValue, ref, update, get, remove, query, orderByChild, startAt, limitToFirst, serverTimestamp, set, runTransaction, increment } from './config.js';
 
 import { markBugReportSentNow, dispatchBugReportToAppsScript } from './moderation.js';
 
@@ -1493,14 +1493,17 @@ window.addEventListener('click', (e) => {
                     members = membersSnap.val();
                 }
 
+                const replyToSenderId = entry.payload?.reply_to?.senderId || entry.payload?.replyTo?.senderId || '';
                 if (members) {
-                    const isEveryoneMentioned = /@everyone\b/i.test(txt);
+                    const isEveryoneOrHereMentioned = /(?:^|[\s(\[{"'\u2018\u201C])@(?:everyone|here)(?=$|[\s.,!?;:)\]}"'\u2019\u201D<])/i.test(txt);
                     Object.keys(members).forEach(uid => {
                         if (uid !== myUid) {
                             metaUpdates[`/unread/${uid}/${destChatId}`] = true;
                             const targetName = orionState.currentChatId === destChatId ? currentChatMemberNames.get(uid) : null;
-                            const mentionRegex = targetName ? new RegExp(`@${targetName}\\b`, 'i') : null;
-                            if (isEveryoneMentioned || (mentionRegex && mentionRegex.test(txt))) {
+                            const escapedTarget = targetName ? String(targetName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
+                            const mentionRegex = escapedTarget ? new RegExp(`@${escapedTarget}\\b`, 'i') : null;
+                            const isDirectReplyToUser = Boolean(replyToSenderId && replyToSenderId === uid);
+                            if (isEveryoneOrHereMentioned || isDirectReplyToUser || (mentionRegex && mentionRegex.test(txt))) {
                                 metaUpdates[`/mentions/${uid}/${destChatId}`] = increment(1);
                             }
                         }
@@ -1516,7 +1519,12 @@ window.addEventListener('click', (e) => {
                             const userSnap = await get(ref(db, `users/${rUid}/fcmToken`));
                             const recipientFcmToken = userSnap.val();
                             if (recipientFcmToken) {
-                                sendPushNotification(recipientFcmToken, identityName, lastMsg, { chatId: destChatId });
+                                sendPushNotification(recipientFcmToken, identityName, lastMsg, {
+                                    chatId: destChatId,
+                                    recipientUid: rUid,
+                                    rawText: txt,
+                                    replyToSenderId
+                                });
                             }
                         } catch (notifyErr) {
                             console.error("[FCM Worker] Error notifying recipient:", rUid, notifyErr);
@@ -1659,6 +1667,9 @@ window.addEventListener('click', (e) => {
         const show = Boolean(chatId);
         if (searchBtn) searchBtn.style.display = show ? 'inline-flex' : 'none';
         if (mediaBtn) mediaBtn.style.display = show ? 'inline-flex' : 'none';
+        if (typeof window.syncChatHeaderNotifButton === 'function') {
+            window.syncChatHeaderNotifButton(chatId);
+        }
     };
 
     /* ---------------- 3. PAGINATION-AWARE IN-CHAT SEARCH ---------------- */
@@ -2417,6 +2428,825 @@ window.refreshSidebarChatPreview = refreshSidebarChatPreview;
 
 window.addEventListener('pagehide', flushAllPendingChatDrafts);
 window.addEventListener('beforeunload', flushAllPendingChatDrafts);
+
+/* ---------------- 6. TEXT-SELECTION FORMATTING TOOLBAR ---------------- */
+(function initSelectionFormattingToolbar() {
+    const FORMAT_SPECS = {
+        bold: { delim: '**', label: 'Bold (Ctrl+B)' },
+        italic: { delim: '*', label: 'Italic (Ctrl+I)' },
+        underline: { delim: '__', label: 'Underline (Ctrl+U)' },
+        spoiler: { delim: '||', label: 'Spoiler' },
+        code: { delim: '`', label: 'Inline Code' }
+    };
+
+    let toolbarEl = null;
+    let isContextAnchored = false;
+    let contextAnchorPos = null;
+    let selectionSyncTimer = null;
+
+    function getComposerInput() {
+        return document.getElementById('message-input');
+    }
+
+    function ensureToolbar() {
+        if (toolbarEl && toolbarEl.isConnected) return toolbarEl;
+        toolbarEl = document.createElement('div');
+        toolbarEl.id = 'orion-format-toolbar';
+        toolbarEl.className = 'orion-format-toolbar';
+        toolbarEl.setAttribute('role', 'toolbar');
+        toolbarEl.setAttribute('aria-label', 'Text formatting');
+        toolbarEl.style.display = 'none';
+
+        const eyeOffSvg = typeof window.getOrionSvg === 'function'
+            ? window.getOrionSvg('eyeOff', 14)
+            : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
+        toolbarEl.innerHTML = `
+            <button type="button" class="orion-fmt-btn" data-format="bold" title="Bold (Ctrl+B)" aria-label="Bold"><strong>B</strong></button>
+            <button type="button" class="orion-fmt-btn" data-format="italic" title="Italic (Ctrl+I)" aria-label="Italic"><em>I</em></button>
+            <button type="button" class="orion-fmt-btn" data-format="underline" title="Underline (Ctrl+U)" aria-label="Underline"><u>U</u></button>
+            <button type="button" class="orion-fmt-btn" data-format="spoiler" title="Spoiler" aria-label="Spoiler"><span class="orion-ui-icon">${eyeOffSvg}</span></button>
+            <button type="button" class="orion-fmt-btn" data-format="code" title="Inline Code" aria-label="Inline Code"><code>&lt;/&gt;</code></button>
+        `;
+
+        toolbarEl.addEventListener('mousedown', (e) => {
+            // Prevent stealing focus or collapsing selection in #message-input
+            e.preventDefault();
+            e.stopPropagation();
+        });
+
+        toolbarEl.addEventListener('click', (e) => {
+            const btn = e.target.closest('.orion-fmt-btn[data-format]');
+            if (!btn) return;
+            e.preventDefault();
+            e.stopPropagation();
+            applyComposerFormat(btn.dataset.format);
+        });
+
+        document.body.appendChild(toolbarEl);
+        return toolbarEl;
+    }
+
+    function isWrappedByDelimiter(val, start, end, delim) {
+        const len = delim.length;
+        const selected = val.slice(start, end);
+
+        const checkEnds = (str) => {
+            if (str.length < len * 2) return false;
+            if (!str.startsWith(delim) || !str.endsWith(delim)) return false;
+            if (delim === '*') {
+                const startsDouble = str.startsWith('**') && !str.startsWith('***');
+                const endsDouble = str.endsWith('**') && !str.endsWith('***');
+                if (startsDouble && endsDouble) return false;
+            }
+            return true;
+        };
+
+        if (checkEnds(selected)) {
+            return 'inside';
+        }
+
+        if (start >= len && val.length - end >= len) {
+            const before = val.slice(start - len, start);
+            const after = val.slice(end, end + len);
+            if (before === delim && after === delim) {
+                if (delim === '*') {
+                    const prevTwo = start >= 2 ? val.slice(start - 2, start) : '';
+                    const nextTwo = val.length - end >= 2 ? val.slice(end, end + 2) : '';
+                    const prevThree = start >= 3 ? val.slice(start - 3, start) : '';
+                    const nextThree = val.length - end >= 3 ? val.slice(end, end + 3) : '';
+                    if ((prevTwo === '**' && prevThree !== '***') || (nextTwo === '**' && nextThree !== '***')) {
+                        return null;
+                    }
+                }
+                return 'outside';
+            }
+        }
+        return null;
+    }
+
+    function applyComposerFormat(formatKey) {
+        const spec = FORMAT_SPECS[formatKey];
+        const input = getComposerInput();
+        if (!spec || !input || input.disabled) return;
+
+        const delim = spec.delim;
+        const len = delim.length;
+        const val = input.value || '';
+        const start = typeof input.selectionStart === 'number' ? input.selectionStart : val.length;
+        const end = typeof input.selectionEnd === 'number' ? input.selectionEnd : val.length;
+
+        let nextVal = val;
+        let nextStart = start;
+        let nextEnd = end;
+
+        if (start === end) {
+            // Collapsed caret (e.g., Ctrl+B/I/U): insert delimiter pair and place caret between them
+            nextVal = val.slice(0, start) + delim + delim + val.slice(end);
+            nextStart = start + len;
+            nextEnd = start + len;
+        } else {
+            const mode = isWrappedByDelimiter(val, start, end, delim);
+            if (mode === 'inside') {
+                const inner = val.slice(start + len, end - len);
+                nextVal = val.slice(0, start) + inner + val.slice(end);
+                nextStart = start;
+                nextEnd = start + inner.length;
+            } else if (mode === 'outside') {
+                nextVal = val.slice(0, start - len) + val.slice(start, end) + val.slice(end + len);
+                nextStart = start - len;
+                nextEnd = end - len;
+            } else {
+                const selected = val.slice(start, end);
+                const leadMatch = selected.match(/^\s*/);
+                const trailMatch = selected.match(/\s*$/);
+                const lead = leadMatch ? leadMatch[0] : '';
+                const trail = trailMatch ? trailMatch[0] : '';
+                const core = selected.slice(lead.length, selected.length - trail.length);
+                if (!core) {
+                    nextVal = val.slice(0, start) + delim + selected + delim + val.slice(end);
+                    nextStart = start + len;
+                    nextEnd = end + len;
+                } else {
+                    nextVal = val.slice(0, start) + lead + delim + core + delim + trail + val.slice(end);
+                    nextStart = start + lead.length + len;
+                    nextEnd = nextStart + core.length;
+                }
+            }
+        }
+
+        input.value = nextVal;
+        try {
+            input.focus({ preventScroll: true });
+        } catch (_) {
+            input.focus();
+        }
+        try {
+            input.setSelectionRange(nextStart, nextEnd);
+        } catch (_) {}
+
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        if (nextStart === nextEnd) {
+            hideFormattingToolbar();
+        } else {
+            updateFormattingToolbar();
+        }
+    }
+
+    function updateToolbarActiveStates(val, start, end) {
+        if (!toolbarEl) return;
+        toolbarEl.querySelectorAll('.orion-fmt-btn[data-format]').forEach((btn) => {
+            const spec = FORMAT_SPECS[btn.dataset.format];
+            const active = Boolean(spec && start !== end && isWrappedByDelimiter(val, start, end, spec.delim));
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+    }
+
+    function positionToolbar() {
+        const tb = ensureToolbar();
+        const input = getComposerInput();
+        if (!input || !tb) return;
+
+        const rect = tb.getBoundingClientRect();
+        const tbWidth = rect.width || 210;
+        const tbHeight = rect.height || 38;
+        const margin = 8;
+
+        if (isContextAnchored && contextAnchorPos) {
+            const left = Math.max(margin, Math.min(contextAnchorPos.x - tbWidth / 2, window.innerWidth - tbWidth - margin));
+            let top = contextAnchorPos.y - tbHeight - 10;
+            if (top < margin) {
+                top = Math.min(window.innerHeight - tbHeight - margin, contextAnchorPos.y + 14);
+            }
+            tb.style.left = `${Math.round(left)}px`;
+            tb.style.top = `${Math.round(top)}px`;
+            return;
+        }
+
+        const anchorEl = document.getElementById('message-input-wrapper') || input;
+        const anchorRect = anchorEl.getBoundingClientRect();
+        const xmasGap = document.body.classList.contains('theme-christmas') ? 16 : 8;
+        const top = Math.max(margin, anchorRect.top - tbHeight - xmasGap);
+        const centerLeft = anchorRect.left + Math.min(anchorRect.width / 2, 160) - tbWidth / 2;
+        const left = Math.max(margin, Math.min(centerLeft, window.innerWidth - tbWidth - margin));
+
+        tb.style.left = `${Math.round(left)}px`;
+        tb.style.top = `${Math.round(top)}px`;
+    }
+
+    function hideFormattingToolbar() {
+        isContextAnchored = false;
+        contextAnchorPos = null;
+        if (!toolbarEl) return;
+        toolbarEl.classList.remove('is-open');
+        toolbarEl.style.display = 'none';
+    }
+
+    function updateFormattingToolbar() {
+        const input = getComposerInput();
+        if (!input || input.disabled || !orionState.currentChatId) {
+            hideFormattingToolbar();
+            return;
+        }
+        const activeEl = document.activeElement;
+        if (activeEl !== input && (!toolbarEl || !toolbarEl.contains(activeEl))) {
+            hideFormattingToolbar();
+            return;
+        }
+        const start = typeof input.selectionStart === 'number' ? input.selectionStart : 0;
+        const end = typeof input.selectionEnd === 'number' ? input.selectionEnd : 0;
+        if (start === end || !input.value.slice(start, end).length) {
+            hideFormattingToolbar();
+            return;
+        }
+
+        const tb = ensureToolbar();
+        updateToolbarActiveStates(input.value, start, end);
+        tb.style.display = 'inline-flex';
+        positionToolbar();
+        requestAnimationFrame(() => {
+            if (tb.style.display !== 'none') {
+                positionToolbar();
+                tb.classList.add('is-open');
+            }
+        });
+    }
+
+    function scheduleSelectionToolbarSync() {
+        if (selectionSyncTimer) clearTimeout(selectionSyncTimer);
+        selectionSyncTimer = setTimeout(() => {
+            selectionSyncTimer = null;
+            updateFormattingToolbar();
+        }, 16);
+    }
+
+    const input = getComposerInput();
+    if (input) {
+        input.addEventListener('mouseup', () => {
+            isContextAnchored = false;
+            scheduleSelectionToolbarSync();
+        });
+        input.addEventListener('keyup', (e) => {
+            if (e.key === 'Escape') {
+                hideFormattingToolbar();
+                return;
+            }
+            isContextAnchored = false;
+            scheduleSelectionToolbarSync();
+        });
+        input.addEventListener('touchend', () => {
+            isContextAnchored = false;
+            setTimeout(scheduleSelectionToolbarSync, 40);
+        }, { passive: true });
+        input.addEventListener('input', () => {
+            scheduleSelectionToolbarSync();
+        });
+        input.addEventListener('blur', () => {
+            setTimeout(() => {
+                const active = document.activeElement;
+                if (active !== input && (!toolbarEl || !toolbarEl.contains(active))) {
+                    hideFormattingToolbar();
+                }
+            }, 80);
+        });
+        input.addEventListener('contextmenu', (e) => {
+            if (e.shiftKey || input.disabled) return;
+            const start = typeof input.selectionStart === 'number' ? input.selectionStart : 0;
+            const end = typeof input.selectionEnd === 'number' ? input.selectionEnd : 0;
+            if (start === end) return; // Allow native context menu when nothing is highlighted
+            e.preventDefault();
+            e.stopPropagation();
+            isContextAnchored = true;
+            contextAnchorPos = { x: e.clientX, y: e.clientY };
+            updateFormattingToolbar();
+        });
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && toolbarEl && toolbarEl.style.display !== 'none') {
+                hideFormattingToolbar();
+                return;
+            }
+            if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+                const k = String(e.key || '').toLowerCase();
+                if (k === 'b') {
+                    e.preventDefault();
+                    applyComposerFormat('bold');
+                } else if (k === 'i') {
+                    e.preventDefault();
+                    applyComposerFormat('italic');
+                } else if (k === 'u') {
+                    e.preventDefault();
+                    applyComposerFormat('underline');
+                }
+            }
+        });
+    }
+
+    document.addEventListener('selectionchange', () => {
+        const comp = getComposerInput();
+        if (!comp || document.activeElement !== comp) return;
+        scheduleSelectionToolbarSync();
+    });
+
+    document.addEventListener('mousedown', (e) => {
+        if (!toolbarEl || toolbarEl.style.display === 'none') return;
+        if (e.target.closest('#orion-format-toolbar') || e.target.closest('#message-input')) return;
+        hideFormattingToolbar();
+    });
+
+    window.addEventListener('resize', () => {
+        if (toolbarEl && toolbarEl.style.display !== 'none') {
+            positionToolbar();
+        }
+    });
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', () => {
+            if (toolbarEl && toolbarEl.style.display !== 'none') {
+                positionToolbar();
+            }
+        });
+    }
+
+    window.hideComposerFormattingToolbar = hideFormattingToolbar;
+})();
+
+/* ---------------- 7. RICH LINK PREVIEWS (CLOUDFLARE WORKER) ---------------- */
+(function initOrionLinkPreviews() {
+    const CACHE_KEY = 'orion_link_preview_cache';
+    const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+    const MAX_STORED_ENTRIES = 60;
+    const memoryCache = new Map();
+    const inflightRequests = new Map();
+
+    function readSessionCache() {
+        try {
+            const raw = sessionStorage.getItem(CACHE_KEY);
+            if (!raw) return {};
+            const parsed = JSON.parse(raw);
+            return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+        } catch (_) {
+            return {};
+        }
+    }
+
+    function writeSessionCacheEntry(url, data) {
+        try {
+            const map = readSessionCache();
+            map[url] = { cachedAt: Date.now(), data };
+            const entries = Object.entries(map);
+            if (entries.length > MAX_STORED_ENTRIES) {
+                entries.sort((a, b) => Number(a[1]?.cachedAt || 0) - Number(b[1]?.cachedAt || 0));
+                const trimmed = entries.slice(entries.length - MAX_STORED_ENTRIES);
+                sessionStorage.setItem(CACHE_KEY, JSON.stringify(Object.fromEntries(trimmed)));
+            } else {
+                sessionStorage.setItem(CACHE_KEY, JSON.stringify(map));
+            }
+        } catch (_) {}
+    }
+
+    function getCachedPreview(url) {
+        const now = Date.now();
+        const mem = memoryCache.get(url);
+        if (mem && (now - mem.cachedAt) < CACHE_TTL_MS) {
+            return mem.data;
+        }
+        const sess = readSessionCache();
+        const hit = sess[url];
+        if (hit && hit.data && (now - Number(hit.cachedAt || 0)) < CACHE_TTL_MS) {
+            memoryCache.set(url, hit);
+            return hit.data;
+        }
+        return undefined;
+    }
+
+    function isSkippablePreviewUrl(rawUrl) {
+        if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return true;
+        return /drive\.google\.com|docs\.google\.com|googleusercontent\.com|orion-fcm-worker\.gaim\.workers\.dev/i.test(rawUrl);
+    }
+
+    async function fetchOrionLinkPreview(rawUrl) {
+        if (isSkippablePreviewUrl(rawUrl) || !auth?.currentUser) return null;
+        const cached = getCachedPreview(rawUrl);
+        if (cached !== undefined) return cached;
+
+        if (inflightRequests.has(rawUrl)) {
+            return inflightRequests.get(rawUrl);
+        }
+
+        const promise = (async () => {
+            try {
+                const endpoint = `${CLOUDFLARE_FCM_WORKER_URL}/api/link-preview?url=${encodeURIComponent(rawUrl)}`;
+                const res = await fetchWorkerWithAuth(endpoint, { method: 'GET' });
+                if (!res.ok) {
+                    memoryCache.set(rawUrl, { cachedAt: Date.now(), data: null });
+                    return null;
+                }
+                const data = await res.json();
+                const hasMeta = Boolean(data && (data.title || data.description || data.image));
+                const normalized = hasMeta
+                    ? {
+                        url: /^https?:\/\//i.test(String(data.url || '')) ? String(data.url) : rawUrl,
+                        title: String(data.title || '').trim(),
+                        description: String(data.description || '').trim(),
+                        image: /^https?:\/\//i.test(String(data.image || '')) ? String(data.image) : '',
+                        siteName: String(data.siteName || '').trim()
+                    }
+                    : null;
+                memoryCache.set(rawUrl, { cachedAt: Date.now(), data: normalized });
+                if (normalized) writeSessionCacheEntry(rawUrl, normalized);
+                return normalized;
+            } catch (_) {
+                return null;
+            } finally {
+                inflightRequests.delete(rawUrl);
+            }
+        })();
+
+        inflightRequests.set(rawUrl, promise);
+        return promise;
+    }
+
+    function buildLinkPreviewCardElement(meta, fallbackUrl) {
+        const targetHref = /^https?:\/\//i.test(String(meta?.url || '')) ? meta.url : fallbackUrl;
+        const card = document.createElement('a');
+        card.className = 'orion-link-preview';
+        card.href = targetHref;
+        card.target = '_blank';
+        card.rel = 'noopener noreferrer';
+        card.dataset.previewUrl = fallbackUrl;
+        card.onclick = (e) => e.stopPropagation();
+
+        let fallbackHost = '';
+        try {
+            fallbackHost = new URL(targetHref).hostname.replace(/^www\./i, '');
+        } catch (_) {}
+
+        const siteLabel = escapeHTML(meta.siteName || fallbackHost);
+        const titleHtml = meta.title ? `<div class="orion-link-preview-title">${escapeHTML(meta.title)}</div>` : '';
+        const descHtml = meta.description ? `<div class="orion-link-preview-desc">${escapeHTML(meta.description)}</div>` : '';
+
+        const bodyDiv = document.createElement('div');
+        bodyDiv.className = 'orion-link-preview-body';
+        bodyDiv.innerHTML = `
+            ${siteLabel ? `<div class="orion-link-preview-site">${siteLabel}</div>` : ''}
+            ${titleHtml}
+            ${descHtml}
+        `;
+        card.appendChild(bodyDiv);
+
+        if (meta.image) {
+            const thumbWrap = document.createElement('div');
+            thumbWrap.className = 'orion-link-preview-thumb-wrap';
+            const img = document.createElement('img');
+            img.className = 'orion-link-preview-thumb';
+            img.src = meta.image;
+            img.alt = meta.title ? `${meta.title} preview` : 'Link preview image';
+            img.loading = 'lazy';
+            img.decoding = 'async';
+            img.referrerPolicy = 'no-referrer';
+            img.setAttribute('referrerpolicy', 'no-referrer');
+            img.onerror = () => {
+                thumbWrap.remove();
+            };
+            thumbWrap.appendChild(img);
+            card.appendChild(thumbWrap);
+        }
+
+        return card;
+    }
+
+    window.attachLinkPreviewCards = function(msgContent, previewUrls) {
+        if (!msgContent || !Array.isArray(previewUrls) || previewUrls.length === 0) return;
+        msgContent.querySelectorAll('.orion-link-preview').forEach((n) => n.remove());
+
+        const targets = previewUrls.filter((u) => !isSkippablePreviewUrl(u)).slice(0, 2);
+        if (targets.length === 0) return;
+
+        targets.forEach((rawUrl) => {
+            fetchOrionLinkPreview(rawUrl).then((meta) => {
+                if (!meta || !msgContent.isConnected) return;
+                if (!meta.title && !meta.description && !meta.image) return;
+                const already = Array.from(msgContent.querySelectorAll('.orion-link-preview'))
+                    .some((el) => el.dataset.previewUrl === rawUrl);
+                if (already) return;
+
+                const card = buildLinkPreviewCardElement(meta, rawUrl);
+                const reactionsOrBefore = msgContent.querySelector('.yt-embed-wrapper, .tt-embed-wrapper, .ig-embed-wrapper, .join-card-embed');
+                msgContent.insertBefore(card, reactionsOrBefore || null);
+
+                const feed = document.getElementById('messages-container');
+                if (feed && orionState.userPinnedToBottom) {
+                    feed.scrollTop = feed.scrollHeight;
+                }
+            }).catch(() => {});
+        });
+    };
+})();
+
+/* ---------------- 8. GRANULAR PER-CHAT NOTIFICATIONS ---------------- */
+(function initChatNotificationPreferences() {
+    let notifUnsub = null;
+    let expirySweepTimer = null;
+    let activeMenuChatId = null;
+
+    const MENU_OPTIONS = [
+        { key: 'all', label: 'All Messages', mode: 'all', durationMs: 0 },
+        { key: 'mentions', label: 'Mentions Only (@)', mode: 'mentions', durationMs: 0 },
+        { key: 'mute_1h', label: 'Mute for 1 Hour', mode: 'muted', durationMs: 60 * 60 * 1000 },
+        { key: 'mute_8h', label: 'Mute for 8 Hours', mode: 'muted', durationMs: 8 * 60 * 60 * 1000 },
+        { key: 'mute_forever', label: 'Mute Indefinitely', mode: 'muted', durationMs: 0 }
+    ];
+
+    function formatMuteRemaining(mutedUntil) {
+        const diff = Number(mutedUntil || 0) - Date.now();
+        if (diff <= 0) return '';
+        const mins = Math.ceil(diff / 60000);
+        if (mins < 60) return `${mins}m left`;
+        const hrs = Math.floor(mins / 60);
+        const remMins = mins % 60;
+        return remMins > 0 ? `${hrs}h ${remMins}m left` : `${hrs}h left`;
+    }
+
+    function getEffectiveChatNotificationPref(chatId) {
+        if (!chatId || !(orionState.chatNotificationPrefs instanceof Map)) {
+            return { mode: 'all', mutedUntil: 0 };
+        }
+        const entry = orionState.chatNotificationPrefs.get(chatId);
+        if (!entry || typeof entry !== 'object') {
+            return { mode: 'all', mutedUntil: 0 };
+        }
+        const mode = String(entry.mode || 'all');
+        const mutedUntil = Number(entry.mutedUntil || 0);
+        if (mode === 'muted' && mutedUntil > 0 && Date.now() >= mutedUntil) {
+            orionState.chatNotificationPrefs.delete(chatId);
+            const uid = auth?.currentUser?.uid;
+            if (uid) {
+                remove(ref(db, `userSettings/${uid}/chatNotifications/${chatId}`)).catch(() => {});
+            }
+            setTimeout(() => {
+                refreshSidebarChatPreview(chatId);
+                if (orionState.currentChatId === chatId) syncChatHeaderNotifButton(chatId);
+            }, 0);
+            return { mode: 'all', mutedUntil: 0 };
+        }
+        return { mode, mutedUntil };
+    }
+
+    function isChatNotifEligible(chatId) {
+        return Boolean(chatId && !isSavedMessagesChatId(chatId));
+    }
+
+    function syncChatHeaderNotifButton(chatId = orionState.currentChatId) {
+        const btn = document.getElementById('chat-notif-btn');
+        const groupBtn = document.getElementById('group-info-notif-btn');
+        const eligible = isChatNotifEligible(chatId);
+        const pref = eligible ? getEffectiveChatNotificationPref(chatId) : { mode: 'all', mutedUntil: 0 };
+
+        if (btn) {
+            btn.style.display = eligible ? 'inline-flex' : 'none';
+            btn.classList.toggle('is-muted', pref.mode === 'muted');
+            btn.classList.toggle('is-mentions', pref.mode === 'mentions');
+            if (pref.mode === 'muted') {
+                const rem = pref.mutedUntil > 0 ? ` (${formatMuteRemaining(pref.mutedUntil)})` : ' (Indefinite)';
+                btn.title = `Notifications muted${rem}`;
+                btn.innerHTML = window.getOrionSvg ? window.getOrionSvg('bellOff', 17) : '🔕';
+            } else if (pref.mode === 'mentions') {
+                btn.title = 'Notifications: Mentions Only (@)';
+                btn.innerHTML = `<span class="chat-notif-bell-wrap">${window.getOrionSvg ? window.getOrionSvg('bell', 17) : '🔔'}<span class="chat-notif-at-tag">@</span></span>`;
+            } else {
+                btn.title = 'Notifications: All Messages';
+                btn.innerHTML = window.getOrionSvg ? window.getOrionSvg('bell', 17) : '🔔';
+            }
+        }
+
+        if (groupBtn) {
+            const labelEl = groupBtn.querySelector('span:last-child');
+            if (labelEl) {
+                labelEl.textContent = pref.mode === 'muted'
+                    ? 'Muted'
+                    : (pref.mode === 'mentions' ? 'Mentions (@)' : 'Notifications');
+            }
+            groupBtn.classList.toggle('is-muted', pref.mode === 'muted');
+            groupBtn.classList.toggle('is-mentions', pref.mode === 'mentions');
+        }
+    }
+
+    async function setChatNotificationPref(chatId, mode, durationMs = 0) {
+        const uid = auth?.currentUser?.uid;
+        if (!uid || !chatId || !isChatNotifEligible(chatId)) return;
+        const targetRef = ref(db, `userSettings/${uid}/chatNotifications/${chatId}`);
+
+        try {
+            if (mode === 'all') {
+                orionState.chatNotificationPrefs.delete(chatId);
+                await remove(targetRef);
+                showNotification('Notifications: All Messages', 'info');
+            } else {
+                const mutedUntil = (mode === 'muted' && durationMs > 0) ? (Date.now() + durationMs) : 0;
+                const payload = { mode, mutedUntil };
+                orionState.chatNotificationPrefs.set(chatId, payload);
+                await set(targetRef, payload);
+                if (mode === 'mentions') {
+                    showNotification('Notifications: Mentions Only (@)', 'info');
+                } else if (mutedUntil > 0) {
+                    const hrs = Math.round(durationMs / 3600000);
+                    showNotification(`Chat muted for ${hrs} hour${hrs === 1 ? '' : 's'}`, 'info');
+                } else {
+                    showNotification('Chat muted indefinitely', 'info');
+                }
+            }
+            refreshSidebarChatPreview(chatId);
+            syncChatHeaderNotifButton(chatId);
+        } catch (err) {
+            console.error('[NotifPrefs] Failed saving preference:', err);
+            showNotification('Failed to update notification setting', 'error');
+        }
+    }
+
+    let menuEl = null;
+
+    function closeChatNotifMenu() {
+        activeMenuChatId = null;
+        if (menuEl) menuEl.style.display = 'none';
+        const btn = document.getElementById('chat-notif-btn');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+
+    function openChatNotifMenu(chatId, anchorEl) {
+        if (!chatId || !isChatNotifEligible(chatId)) return;
+        if (menuEl && menuEl.style.display !== 'none' && activeMenuChatId === chatId) {
+            closeChatNotifMenu();
+            return;
+        }
+        if (!menuEl) {
+            menuEl = document.createElement('div');
+            menuEl.id = 'chat-notif-menu';
+            menuEl.className = 'chat-notif-menu';
+            menuEl.setAttribute('role', 'menu');
+            menuEl.style.display = 'none';
+            document.body.appendChild(menuEl);
+        }
+
+        activeMenuChatId = chatId;
+        const pref = getEffectiveChatNotificationPref(chatId);
+
+        menuEl.innerHTML = '';
+        const header = document.createElement('div');
+        header.className = 'chat-notif-menu-header';
+        header.textContent = pref.mode === 'muted' && pref.mutedUntil > 0
+            ? `Muted (${formatMuteRemaining(pref.mutedUntil)})`
+            : 'Chat Notifications';
+        menuEl.appendChild(header);
+
+        MENU_OPTIONS.forEach((opt) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'chat-notif-menu-item';
+            btn.setAttribute('role', 'menuitem');
+            const isSelected =
+                (opt.key === 'all' && pref.mode === 'all') ||
+                (opt.key === 'mentions' && pref.mode === 'mentions') ||
+                (opt.key === 'mute_forever' && pref.mode === 'muted' && pref.mutedUntil === 0) ||
+                (opt.key === 'mute_1h' && pref.mode === 'muted' && pref.mutedUntil > 0 && (pref.mutedUntil - Date.now()) <= 2 * 3600000) ||
+                (opt.key === 'mute_8h' && pref.mode === 'muted' && pref.mutedUntil > 0 && (pref.mutedUntil - Date.now()) > 2 * 3600000);
+            btn.classList.toggle('is-active', isSelected);
+            btn.innerHTML = `
+                <span>${escapeHTML(opt.label)}</span>
+                ${isSelected ? '<span class="chat-notif-check" aria-hidden="true">✓</span>' : ''}
+            `;
+            btn.onclick = (e) => {
+                e.stopPropagation();
+                closeChatNotifMenu();
+                setChatNotificationPref(chatId, opt.mode, opt.durationMs);
+            };
+            menuEl.appendChild(btn);
+        });
+
+        menuEl.style.display = 'flex';
+        const anchorRect = (anchorEl || document.getElementById('chat-notif-btn'))?.getBoundingClientRect();
+        const menuRect = menuEl.getBoundingClientRect();
+        if (anchorRect) {
+            const left = Math.max(8, Math.min(anchorRect.right - menuRect.width, window.innerWidth - menuRect.width - 8));
+            const top = Math.min(window.innerHeight - menuRect.height - 8, anchorRect.bottom + 6);
+            menuEl.style.left = `${Math.round(left)}px`;
+            menuEl.style.top = `${Math.round(top)}px`;
+        }
+        const headerBtn = document.getElementById('chat-notif-btn');
+        if (headerBtn) headerBtn.setAttribute('aria-expanded', 'true');
+    }
+
+    function doesMessageTargetCurrentUser(msgData) {
+        const myUid = auth?.currentUser?.uid;
+        if (!myUid || !msgData) return false;
+        const replySender = msgData.reply_to?.senderId || msgData.replyTo?.senderId || '';
+        if (replySender && replySender === myUid) return true;
+        const text = String(msgData.text || '');
+        if (!text) return false;
+        if (/(?:^|[\s(\[{"'\u2018\u201C])@(?:everyone|here)(?=$|[\s.,!?;:)\]}"'\u2019\u201D<])/i.test(text)) {
+            return true;
+        }
+        const names = new Set();
+        const addName = (v) => {
+            const c = String(v || '').trim().replace(/^@+/, '');
+            if (c) names.add(c);
+        };
+        addName(document.getElementById('current-user-name')?.innerText);
+        addName(window.currentUsername);
+        addName(window.currentUserData?.displayName);
+        addName(window.currentUserData?.username);
+        addName(auth.currentUser?.displayName);
+        if (auth.currentUser?.email) addName(String(auth.currentUser.email).split('@')[0]);
+
+        for (const n of names) {
+            const escaped = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+            const rx = new RegExp(`(?:^|[\\s(\\[{"'\\u2018\\u201C])@${escaped}(?=$|[\\s.,!?;:)\\]}"'\\u2019\\u201D<])`, 'i');
+            if (rx.test(text)) return true;
+        }
+        return false;
+    }
+
+    window.shouldPlaySoundForIncomingMessage = function(chatId, msgData) {
+        if (!chatId) return true;
+        const pref = getEffectiveChatNotificationPref(chatId);
+        if (pref.mode === 'muted') return false;
+        if (pref.mode === 'mentions') {
+            return doesMessageTargetCurrentUser(msgData);
+        }
+        return true;
+    };
+
+    window.startChatNotificationsListener = function(uid) {
+        if (notifUnsub) {
+            try { notifUnsub(); } catch (_) {}
+            notifUnsub = null;
+        }
+        if (expirySweepTimer) {
+            clearInterval(expirySweepTimer);
+            expirySweepTimer = null;
+        }
+        if (!(orionState.chatNotificationPrefs instanceof Map)) {
+            orionState.chatNotificationPrefs = new Map();
+        } else {
+            orionState.chatNotificationPrefs.clear();
+        }
+        if (!uid) return;
+
+        const prefsRef = ref(db, `userSettings/${uid}/chatNotifications`);
+        notifUnsub = onValue(prefsRef, (snap) => {
+            const prevKeys = new Set(orionState.chatNotificationPrefs.keys());
+            orionState.chatNotificationPrefs.clear();
+            const val = snap.val() || {};
+            Object.entries(val).forEach(([cid, entry]) => {
+                if (entry && typeof entry === 'object') {
+                    const mode = String(entry.mode || 'all');
+                    const mutedUntil = Number(entry.mutedUntil || 0);
+                    if (mode === 'muted' && mutedUntil > 0 && Date.now() >= mutedUntil) {
+                        remove(ref(db, `userSettings/${uid}/chatNotifications/${cid}`)).catch(() => {});
+                    } else if (mode !== 'all') {
+                        orionState.chatNotificationPrefs.set(cid, { mode, mutedUntil });
+                    }
+                }
+                prevKeys.add(cid);
+            });
+            prevKeys.forEach((cid) => refreshSidebarChatPreview(cid));
+            if (orionState.currentChatId) syncChatHeaderNotifButton(orionState.currentChatId);
+        });
+
+        expirySweepTimer = setInterval(() => {
+            if (!(orionState.chatNotificationPrefs instanceof Map)) return;
+            Array.from(orionState.chatNotificationPrefs.keys()).forEach((cid) => {
+                getEffectiveChatNotificationPref(cid);
+            });
+        }, 30000);
+    };
+
+    const notifBtn = document.getElementById('chat-notif-btn');
+    if (notifBtn) {
+        notifBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (orionState.currentChatId) {
+                openChatNotifMenu(orionState.currentChatId, notifBtn);
+            }
+        });
+    }
+
+    document.addEventListener('click', (e) => {
+        if (!menuEl || menuEl.style.display === 'none') return;
+        if (e.target.closest('#chat-notif-menu') || e.target.closest('#chat-notif-btn') || e.target.closest('#group-info-notif-btn')) return;
+        closeChatNotifMenu();
+    });
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && menuEl && menuEl.style.display !== 'none') {
+            closeChatNotifMenu();
+        }
+    });
+
+    window.getEffectiveChatNotificationPref = getEffectiveChatNotificationPref;
+    window.setChatNotificationPref = setChatNotificationPref;
+    window.syncChatHeaderNotifButton = syncChatHeaderNotifButton;
+    window.openChatNotifMenu = openChatNotifMenu;
+    window.closeChatNotifMenu = closeChatNotifMenu;
+})();
 
 // Register callbacks for upstream modules
 Orion.fn.clearChatEmptyState = clearChatEmptyState;

@@ -1,7 +1,7 @@
 {
-  "version": "2.0.38",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.38/bundle.zip",
-  "checksum": "ec86e07e81646bc6692468a0e9f08a44a637d78d4839de90d0e78c1c03590786",
+  "version": "2.0.39",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.39/bundle.zip",
+  "checksum": "5fdcb8723152b07c6145367b20cae7754f0e6670f6ca7849c7cb455f99c7cd37",
   "postToUpdates": true,
-  "notes": "Added Saved Messages (your own private notes & file transfer chat), auto-saved chat drafts, and ||spoiler|| + Markdown text formatting!"
+  "notes": "Added a quick text-formatting menu when selecting words (Bold, Italic, Underline, Spoiler), Rich Link Previews for shared URLs, and Mentions Only / timed Mute notification controls!"
 }

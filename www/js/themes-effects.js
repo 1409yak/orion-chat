@@ -1180,12 +1180,22 @@ window.playOrionSound = function(type = 'incoming') {
 
 const recentIncomingNotifyMap = new Map();
 
-export function notifyIncomingMessage({ chatId, title, body, fallbackText }) {
+export function notifyIncomingMessage({ chatId, title, body, fallbackText, isMention = false, isReplyToMe = false }) {
     const incomingChatId = chatId || null;
 
     if (incomingChatId && window.isActivelyReadingChat(incomingChatId)) {
         // User is actively looking at this chat: do not show a toast or play sound
         return;
+    }
+
+    if (incomingChatId && typeof window.getEffectiveChatNotificationPref === 'function') {
+        const chatPref = window.getEffectiveChatNotificationPref(incomingChatId);
+        if (chatPref.mode === 'muted') {
+            return;
+        }
+        if (chatPref.mode === 'mentions' && !isMention && !isReplyToMe) {
+            return;
+        }
     }
 
     const targetChatData = incomingChatId ? (allChatsStore.get(incomingChatId) || (incomingChatId === orionState.currentChatId ? orionState.currentChatData : null)) : null;

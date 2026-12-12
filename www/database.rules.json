@@ -199,6 +199,12 @@
     "releases": {
       ".read": "auth != null",
       ".write": "auth != null"
+    },
+    "userSettings": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid"
+      }
     }
   }
 }

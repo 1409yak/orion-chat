@@ -654,7 +654,11 @@ async function sendImageMessage(imageData, targetChatId = null) {
                         const userSnap = await get(ref(db, `users/${rUid}/fcmToken`));
                         recipientFcmToken = userSnap.val();
                         if (recipientFcmToken) {
-                            sendPushNotification(recipientFcmToken, identityName, lastMsgText, { chatId: destChatId });
+                            sendPushNotification(recipientFcmToken, identityName, lastMsgText, {
+                                chatId: destChatId,
+                                recipientUid: rUid,
+                                rawText: lastMsgText
+                            });
                         }
                     } catch (notifyErr) {
                         console.error("[FCM Worker] Error notifying recipient for image:", rUid, notifyErr);
@@ -1252,17 +1256,24 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = cur
             try {
                 const membersSnap = await get(ref(db, `members/${destChatId}`));
                 const members = membersSnap.val();
+                const replyTargetUid = replyToPayload?.senderId || '';
                 if (members) {
-                    const isEveryoneMentioned = cleanCaption ? /@everyone\b/i.test(cleanCaption) : false;
+                    const isEveryoneOrHereMentioned = cleanCaption
+                        ? /(?:^|[\s(\[{"'\u2018\u201C])@(?:everyone|here)(?=$|[\s.,!?;:)\]}"'\u2019\u201D<])/i.test(cleanCaption)
+                        : false;
                     Object.keys(members).forEach(uid => {
                         if (uid !== auth.currentUser.uid) {
                             chatUpdates[`/unread/${uid}/${destChatId}`] = true;
+                            const isDirectReply = Boolean(replyTargetUid && replyTargetUid === uid);
+                            let isNameMentioned = false;
                             if (cleanCaption) {
                                 const targetName = currentChatMemberNames.get(uid);
-                                const mentionRegex = targetName ? new RegExp(`@${targetName}\\b`, 'i') : null;
-                                if (isEveryoneMentioned || (mentionRegex && mentionRegex.test(cleanCaption))) {
-                                    chatUpdates[`/mentions/${uid}/${destChatId}`] = increment(1);
-                                }
+                                const escapedTarget = targetName ? String(targetName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
+                                const mentionRegex = escapedTarget ? new RegExp(`@${escapedTarget}\\b`, 'i') : null;
+                                isNameMentioned = Boolean(mentionRegex && mentionRegex.test(cleanCaption));
+                            }
+                            if (isEveryoneOrHereMentioned || isDirectReply || isNameMentioned) {
+                                chatUpdates[`/mentions/${uid}/${destChatId}`] = increment(1);
                             }
                         }
                     });
@@ -1277,7 +1288,12 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = cur
                                 const userSnap = await get(ref(db, `users/${rUid}/fcmToken`));
                                 const recipientFcmToken = userSnap.val();
                                 if (recipientFcmToken) {
-                                    sendPushNotification(recipientFcmToken, identityName, lastMsgText, { chatId: destChatId });
+                                    sendPushNotification(recipientFcmToken, identityName, lastMsgText, {
+                                        chatId: destChatId,
+                                        recipientUid: rUid,
+                                        rawText: cleanCaption || lastMsgText,
+                                        replyToSenderId: replyTargetUid
+                                    });
                                 }
                             } catch (notifyErr) {
                                 console.error("[FCM Worker] Error notifying recipient for media:", rUid, notifyErr);

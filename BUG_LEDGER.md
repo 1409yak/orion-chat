@@ -23,6 +23,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Everyday Messaging Upgrades Part 2 — Selection Formatting Toolbar, Rich Link Previews & Granular Notifications:* Added `__underline__` markdown and a text-selection/right-click formatting pill (Bold, Italic, Underline, Spoiler, Code) on `#message-input`, SSRF-safe Worker-cached Open Graph link preview cards, and per-chat All / Mentions Only / timed Mute (1h, 8h, indefinite) notification controls enforced in both client and FCM Worker.
+
 - *Everyday Messaging Upgrades Part 1 — Per-Chat Drafts, Spoilers/Markdown & Saved Messages:* Added `localStorage` per-chat drafts with sidebar `Draft:` indicators, safe HTML-escaped Markdown (`**bold**`, `*italic*`, `~~strike~~`, `` `code` ``) and tap-to-reveal `||spoiler||` tags, and a private RTDB-locked Saved Messages chat.
 
 - *Mobile OTA `bundle.zip` Packaging Fix & Download Diagnostics (v2.0.37):* Eliminated the `./` root ZIP entry (`tar -a` artifact) that triggered Capgo's `Path escapes base directory: ./` unzip failure on Android, rebuilt `bundle.zip` with clean root-level forward-slash entries (`index.html`, `app.js`, `style.css`, `js/*`), and added HTTP status / URL / native event diagnostics in `downloadAndApplyUpdate()`.

@@ -10,6 +10,8 @@
 // Cache Google OAuth2 access token to avoid signing and fetching on every request
 let cachedToken = null;
 let tokenExpiresAt = 0;
+let cachedRtdbToken = null;
+let rtdbTokenExpiresAt = 0;
 
 // In-memory JWK cache + per-isolate bug report cooldown fallback
 let cachedJwks = null;
@@ -811,13 +813,324 @@ async function handleProtectedBugReportRequest(request, env) {
   return jsonResponse({ ok: true }, 200);
 }
 
-async function getGoogleAccessToken(clientEmail, privateKeyPem) {
-  const now = Math.floor(Date.now() / 1000);
-  // Return cached token if valid for at least another 60 seconds
-  if (cachedToken && tokenExpiresAt > now + 60) {
-    return cachedToken;
+const LINK_PREVIEW_MAX_BYTES = 102400; // ~100 KB
+const LINK_PREVIEW_TIMEOUT_MS = 4000;
+const LINK_PREVIEW_CACHE_TTL_SEC = 12 * 60 * 60; // 12 hours
+
+function isBlockedIpOrHost(hostnameRaw) {
+  const host = String(hostnameRaw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.+$/, "");
+  if (!host) return true;
+
+  if (
+    host === "localhost" ||
+    host === "ip6-localhost" ||
+    host === "ip6-loopback" ||
+    host.endsWith(".localhost") ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    host.endsWith(".localdomain")
+  ) {
+    return true;
   }
 
+  // Reject single-label hosts and integer/hex IP encodings (e.g. 2130706433, 0x7f000001)
+  if (!host.includes(".") && !host.includes(":")) {
+    return true;
+  }
+  if (/^(0x[0-9a-f]+|\d+)$/i.test(host)) {
+    return true;
+  }
+
+  // IPv4 literal check (including octal/leading-zero rejection)
+  const ipv4Match = host.match(/^(\d{1,4})\.(\d{1,4})\.(\d{1,4})\.(\d{1,4})$/);
+  if (ipv4Match) {
+    const parts = ipv4Match.slice(1);
+    for (const p of parts) {
+      if (p.length > 1 && p.startsWith("0")) return true; // Reject octal IP notation
+      const n = Number(p);
+      if (!Number.isInteger(n) || n < 0 || n > 255) return true;
+    }
+    const [a, b] = parts.map(Number);
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+    if (a >= 224) return true; // Multicast / reserved
+    return false;
+  }
+
+  // IPv6 literal check
+  if (host.includes(":")) {
+    if (host === "::" || host === "::1" || /^0*:0*:0*:0*:0*:0*:0*:[01]$/.test(host)) {
+      return true;
+    }
+    const mappedV4 = host.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i);
+    if (mappedV4) {
+      return isBlockedIpOrHost(mappedV4[1]);
+    }
+    if (/^(fc|fd|fe8|fe9|fea|feb|ff)/i.test(host) || host.startsWith("::ffff:")) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function validateExternalPreviewUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || "").trim());
+  } catch (_) {
+    return null;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return null;
+  }
+  if (parsed.username || parsed.password) {
+    return null;
+  }
+  if (isBlockedIpOrHost(parsed.hostname)) {
+    return null;
+  }
+  return parsed.toString();
+}
+
+function decodeHtmlEntitiesSafe(str) {
+  if (!str) return "";
+  const named = {
+    amp: "&",
+    lt: "<",
+    gt: ">",
+    quot: '"',
+    apos: "'",
+    nbsp: " ",
+    ndash: "\u2013",
+    mdash: "\u2014",
+    hellip: "\u2026",
+    lsquo: "\u2018",
+    rsquo: "\u2019",
+    ldquo: "\u201C",
+    rdquo: "\u201D",
+  };
+  return String(str).replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (full, code) => {
+    const lower = code.toLowerCase();
+    if (lower.startsWith("#x")) {
+      const cp = parseInt(lower.slice(2), 16);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
+    }
+    if (lower.startsWith("#")) {
+      const cp = parseInt(lower.slice(1), 10);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
+    }
+    return named[lower] !== undefined ? named[lower] : full;
+  });
+}
+
+function extractMetaTagValue(headHtml, keys) {
+  const metaRegex = /<meta\b([^>]*?)>/gi;
+  let match;
+  while ((match = metaRegex.exec(headHtml)) !== null) {
+    const attrs = match[1] || "";
+    const propMatch =
+      attrs.match(/(?:property|name)\s*=\s*"([^"]*)"/i) ||
+      attrs.match(/(?:property|name)\s*=\s*'([^']*)'/i) ||
+      attrs.match(/(?:property|name)\s*=\s*([^\s"'=<>`]+)/i);
+    if (!propMatch) continue;
+    const key = propMatch[1].trim().toLowerCase();
+    if (!keys.includes(key)) continue;
+    const contentMatch =
+      attrs.match(/content\s*=\s*"([^"]*)"/i) ||
+      attrs.match(/content\s*=\s*'([^']*)'/i);
+    if (contentMatch && contentMatch[1].trim()) {
+      return decodeHtmlEntitiesSafe(contentMatch[1].trim());
+    }
+  }
+  return "";
+}
+
+function extractOpenGraphPreview(html, finalUrl) {
+  const clipped = String(html || "").slice(0, LINK_PREVIEW_MAX_BYTES);
+  const headEndIdx = clipped.search(/<\/head>/i);
+  const headSection = headEndIdx !== -1 ? clipped.slice(0, headEndIdx + 7) : clipped;
+
+  let title =
+    extractMetaTagValue(headSection, ["og:title", "twitter:title"]) ||
+    "";
+  if (!title) {
+    const titleMatch = headSection.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    if (titleMatch && titleMatch[1]) {
+      title = decodeHtmlEntitiesSafe(titleMatch[1].replace(/\s+/g, " ").trim());
+    }
+  }
+
+  const description = extractMetaTagValue(headSection, [
+    "og:description",
+    "twitter:description",
+    "description",
+  ]);
+
+  const rawImage = extractMetaTagValue(headSection, [
+    "og:image",
+    "og:image:url",
+    "twitter:image",
+    "twitter:image:src",
+  ]);
+  let image = "";
+  if (rawImage) {
+    try {
+      const resolvedImg = new URL(rawImage, finalUrl).toString();
+      if (/^https?:\/\//i.test(resolvedImg) && validateExternalPreviewUrl(resolvedImg)) {
+        image = resolvedImg;
+      }
+    } catch (_) {}
+  }
+
+  let siteName = extractMetaTagValue(headSection, ["og:site_name"]);
+  if (!siteName) {
+    try {
+      siteName = new URL(finalUrl).hostname.replace(/^www\./i, "");
+    } catch (_) {
+      siteName = "";
+    }
+  }
+
+  return {
+    url: finalUrl,
+    title: title.slice(0, 220),
+    description: description.slice(0, 360),
+    image,
+    siteName: siteName.slice(0, 100),
+  };
+}
+
+async function handleLinkPreviewRequest(request, url, env) {
+  if (request.method !== "GET") {
+    return jsonResponse({ error: "Method not allowed" }, 405);
+  }
+
+  const authResult = await verifyFirebaseIdToken(request, env);
+  if (!authResult.ok) return authResult.response;
+
+  const targetUrl = validateExternalPreviewUrl(url.searchParams.get("url") || "");
+  if (!targetUrl) {
+    return jsonResponse({ error: "Invalid or blocked URL" }, 400);
+  }
+
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  const cacheReq = new Request(`https://link-preview.orion.internal/v1?url=${encodeURIComponent(targetUrl)}`, {
+    method: "GET",
+  });
+
+  if (cache) {
+    try {
+      const cachedRes = await cache.match(cacheReq);
+      if (cachedRes && cachedRes.ok) {
+        const cachedData = await cachedRes.json();
+        return jsonResponse(cachedData, 200, {
+          "Cache-Control": `public, max-age=${LINK_PREVIEW_CACHE_TTL_SEC}`,
+          "X-Orion-Preview-Cache": "HIT",
+        });
+      }
+    } catch (_) {}
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), LINK_PREVIEW_TIMEOUT_MS);
+
+  try {
+    const upstream = await fetch(targetUrl, {
+      method: "GET",
+      redirect: "follow",
+      signal: controller.signal,
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 OrionLinkPreview/1.0",
+        Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+      },
+    });
+
+    const finalUrl = validateExternalPreviewUrl(upstream.url || targetUrl);
+    if (!finalUrl) {
+      return jsonResponse({ error: "Redirect target blocked" }, 400);
+    }
+
+    if (!upstream.ok) {
+      return jsonResponse({ error: `Upstream returned ${upstream.status}` }, 502);
+    }
+
+    const contentType = String(upstream.headers.get("content-type") || "").toLowerCase();
+    if (!contentType.includes("text/html") && !contentType.includes("application/xhtml+xml")) {
+      return jsonResponse({
+        url: finalUrl,
+        title: "",
+        description: "",
+        image: "",
+        siteName: new URL(finalUrl).hostname.replace(/^www\./i, ""),
+      });
+    }
+
+    let html = "";
+    if (upstream.body && typeof upstream.body.getReader === "function") {
+      const reader = upstream.body.getReader();
+      const decoder = new TextDecoder("utf-8", { fatal: false });
+      let totalBytes = 0;
+      while (totalBytes < LINK_PREVIEW_MAX_BYTES) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          totalBytes += value.byteLength;
+          html += decoder.decode(value, { stream: true });
+          if (totalBytes >= LINK_PREVIEW_MAX_BYTES || /<\/head>/i.test(html)) {
+            try {
+              await reader.cancel();
+            } catch (_) {}
+            break;
+          }
+        }
+      }
+      html += decoder.decode();
+    } else {
+      html = (await upstream.text()).slice(0, LINK_PREVIEW_MAX_BYTES);
+    }
+
+    const preview = extractOpenGraphPreview(html, finalUrl);
+
+    if (cache && (preview.title || preview.description || preview.image)) {
+      try {
+        const toCache = new Response(JSON.stringify(preview), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "Cache-Control": `public, max-age=${LINK_PREVIEW_CACHE_TTL_SEC}`,
+          },
+        });
+        await cache.put(cacheReq, toCache);
+      } catch (_) {}
+    }
+
+    return jsonResponse(preview, 200, {
+      "Cache-Control": `public, max-age=${LINK_PREVIEW_CACHE_TTL_SEC}`,
+      "X-Orion-Preview-Cache": "MISS",
+    });
+  } catch (err) {
+    const isAbort = err?.name === "AbortError";
+    return jsonResponse(
+      { error: isAbort ? "Link preview request timed out" : `Link preview failed: ${err?.message || "error"}` },
+      isAbort ? 504 : 502
+    );
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function getGoogleAccessTokenWithScope(clientEmail, privateKeyPem, scope) {
+  const now = Math.floor(Date.now() / 1000);
   const header = { alg: "RS256", typ: "JWT" };
   const payload = {
     iss: clientEmail,
@@ -825,7 +1138,7 @@ async function getGoogleAccessToken(clientEmail, privateKeyPem) {
     aud: "https://oauth2.googleapis.com/token",
     iat: now,
     exp: now + 3600,
-    scope: "https://www.googleapis.com/auth/firebase.messaging",
+    scope,
   };
 
   const encHeader = base64UrlEncode(JSON.stringify(header));
@@ -863,10 +1176,78 @@ async function getGoogleAccessToken(clientEmail, privateKeyPem) {
     throw new Error(`Google OAuth2 token exchange failed (${tokenResponse.status}): ${errText}`);
   }
 
-  const tokenData = await tokenResponse.json();
+  return tokenResponse.json();
+}
+
+async function getGoogleAccessToken(clientEmail, privateKeyPem) {
+  const now = Math.floor(Date.now() / 1000);
+  if (cachedToken && tokenExpiresAt > now + 60) {
+    return cachedToken;
+  }
+  const tokenData = await getGoogleAccessTokenWithScope(
+    clientEmail,
+    privateKeyPem,
+    "https://www.googleapis.com/auth/firebase.messaging"
+  );
   cachedToken = tokenData.access_token;
   tokenExpiresAt = now + (tokenData.expires_in || 3600);
   return cachedToken;
+}
+
+async function getGoogleRtdbAccessToken(clientEmail, privateKeyPem) {
+  const now = Math.floor(Date.now() / 1000);
+  if (cachedRtdbToken && rtdbTokenExpiresAt > now + 60) {
+    return cachedRtdbToken;
+  }
+  const tokenData = await getGoogleAccessTokenWithScope(
+    clientEmail,
+    privateKeyPem,
+    "https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/firebase.database"
+  );
+  cachedRtdbToken = tokenData.access_token;
+  rtdbTokenExpiresAt = now + (tokenData.expires_in || 3600);
+  return cachedRtdbToken;
+}
+
+function escapeRegexChars(str) {
+  return String(str || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function doesMessageMentionUser(rawText, recipientUid, userProfile, replyToSenderId) {
+  if (replyToSenderId && recipientUid && String(replyToSenderId) === String(recipientUid)) {
+    return true;
+  }
+  const text = String(rawText || "");
+  if (!text) return false;
+  if (/(?:^|[\s(\[{"'\u2018\u201C])@(?:everyone|here)(?=$|[\s.,!?;:)\]}"'\u2019\u201D<])/i.test(text)) {
+    return true;
+  }
+  const candidates = new Set();
+  const addCand = (val) => {
+    const clean = String(val || "").trim().replace(/^@+/, "");
+    if (clean) candidates.add(clean);
+  };
+  if (userProfile && typeof userProfile === "object") {
+    addCand(userProfile.username);
+    addCand(userProfile.displayName);
+    addCand(userProfile.name);
+    if (userProfile.email) addCand(String(userProfile.email).split("@")[0]);
+  }
+  for (const cand of candidates) {
+    const rx = new RegExp(
+      `(?:^|[\\s(\\[{"'\\u2018\\u201C])@${escapeRegexChars(cand)}(?=$|[\\s.,!?;:)\\]}"'\\u2019\\u201D<])`,
+      "i"
+    );
+    if (rx.test(text)) return true;
+  }
+  return false;
+}
+
+function maskSpoilersForPush(text) {
+  if (!text) return "";
+  return String(text).replace(/\|\|((?:(?!\|\|)[\s\S])+?)\|\|/g, (m, inner) =>
+    inner && inner.trim() ? "[Spoiler]" : m
+  );
 }
 
 async function sendFcmMessage(projectId, accessToken, recipientToken, title, body, dataPayload = {}) {
@@ -940,6 +1321,10 @@ export default {
 
     if (url.pathname === "/api/bug-report") {
       return handleProtectedBugReportRequest(request, env);
+    }
+
+    if (url.pathname === "/api/link-preview") {
+      return handleLinkPreviewRequest(request, url, env);
     }
 
     const otaMatch =
@@ -1142,8 +1527,11 @@ export default {
       const body = await request.json();
       const rawTokens = body.recipientFcmToken || body.token || body.tokens;
       const title = body.senderName || body.title || "New Message";
-      const messageText = body.messageText || body.body || body.text || "";
+      const messageText = maskSpoilersForPush(body.messageText || body.body || body.text || "");
+      const rawMessageText = body.rawText || body.messageText || body.body || body.text || "";
       const chatId = body.chatId ? String(body.chatId) : "";
+      const recipientUid = body.recipientUid ? String(body.recipientUid).trim() : "";
+      const replyToSenderId = body.replyToSenderId ? String(body.replyToSenderId).trim() : "";
 
       if (!rawTokens) {
         return jsonResponse({ error: "Missing recipientFcmToken or tokens" }, 400);
@@ -1154,6 +1542,56 @@ export default {
 
       if (validTokens.length === 0) {
         return jsonResponse({ error: "No valid tokens provided" }, 400);
+      }
+
+      // Check recipient per-chat notification preference when recipientUid + chatId are provided
+      if (recipientUid && chatId) {
+        try {
+          const rtdbBase = String(env.FIREBASE_RTDB_URL || DEFAULT_FIREBASE_RTDB_URL)
+            .trim()
+            .replace(/\/+$/, "");
+          const rtdbToken = await getGoogleRtdbAccessToken(clientEmail, privateKey);
+          const prefUrl = `${rtdbBase}/userSettings/${encodeURIComponent(recipientUid)}/chatNotifications/${encodeURIComponent(chatId)}.json?access_token=${encodeURIComponent(rtdbToken)}`;
+          const prefRes = await fetch(prefUrl, { method: "GET", headers: { Accept: "application/json" } });
+          if (prefRes.ok) {
+            const pref = await prefRes.json();
+            if (pref && typeof pref === "object") {
+              const mode = String(pref.mode || "all").toLowerCase();
+              const mutedUntil = Number(pref.mutedUntil || 0);
+              if (mode === "muted" && (mutedUntil === 0 || mutedUntil > Date.now())) {
+                return jsonResponse({
+                  success: true,
+                  skipped: true,
+                  reason: "chat_muted",
+                  total: validTokens.length,
+                  delivered: 0,
+                });
+              }
+              if (mode === "mentions") {
+                let userProfile = null;
+                try {
+                  const userRes = await fetch(
+                    `${rtdbBase}/users/${encodeURIComponent(recipientUid)}.json?access_token=${encodeURIComponent(rtdbToken)}`,
+                    { method: "GET", headers: { Accept: "application/json" } }
+                  );
+                  if (userRes.ok) userProfile = await userRes.json();
+                } catch (_) {}
+                const allowed = doesMessageMentionUser(rawMessageText, recipientUid, userProfile, replyToSenderId);
+                if (!allowed) {
+                  return jsonResponse({
+                    success: true,
+                    skipped: true,
+                    reason: "mentions_only",
+                    total: validTokens.length,
+                    delivered: 0,
+                  });
+                }
+              }
+            }
+          }
+        } catch (prefErr) {
+          console.warn("[FCM Worker] Failed checking recipient chatNotifications pref:", prefErr?.message || prefErr);
+        }
       }
 
       // Get Google OAuth2 access token
