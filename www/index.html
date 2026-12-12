@@ -211,6 +211,7 @@
         </div>
         <div class="viewer-body">
             <img id="viewer-main-img" referrerpolicy="no-referrer" src="" alt="Photo">
+            <video id="viewer-main-video" controls playsinline style="display: none; max-width: 92vw; max-height: 82vh; border-radius: 12px; background: #000;"></video>
         </div>
         <div id="lightbox-zoom-controls" class="lightbox-zoom-controls" onclick="event.stopPropagation()">
             <button type="button" id="lb-zoom-out-btn" class="lb-zoom-btn" title="Zoom out (-)" aria-label="Zoom out">
@@ -523,6 +524,12 @@
                         <p id="chat-description-text"></p>
                     </div>
                 </div>
+                <button type="button" id="chat-search-btn" class="o2-header-icon-btn chat-header-tool-btn" title="Search in chat (Ctrl+F)" aria-label="Search messages in this chat" style="display: none;">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                </button>
+                <button type="button" id="chat-media-gallery-btn" class="o2-header-icon-btn chat-header-tool-btn" title="Shared Media & Files" aria-label="Shared Media and Files" style="display: none;">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
+                </button>
                 <button type="button" id="o2-pins-toggle-btn" class="o2-header-icon-btn" title="Pinned messages" aria-label="Toggle pinned messages" style="display: none;">
                     <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="17" x2="12" y2="22"></line><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"></path></svg>
                 </button>
@@ -533,7 +540,30 @@
                 <button id="chat-header-menu-btn" class="chat-header-menu-btn" aria-label="Chat options" title="Chat details" style="display: none;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="1"></circle><circle cx="12" cy="12" r="1"></circle><circle cx="12" cy="19" r="1"></circle></svg></button>
                 <button id="open-members-panel" class="members-btn" aria-label="Show members" style="display: none;">Members</button>
             </div>
-            
+
+            <div id="chat-search-bar" class="chat-search-bar" style="display: none;" role="search" aria-label="Search in chat">
+                <div class="chat-search-row">
+                    <div class="chat-search-input-wrap">
+                        <svg class="chat-search-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                        <input type="search" id="chat-search-input" placeholder="Search in this chat... (try from:name)" autocomplete="off" aria-label="Search messages in this chat">
+                        <span id="chat-search-count" class="chat-search-count"></span>
+                    </div>
+                    <select id="chat-search-sender-filter" class="chat-search-sender-select" aria-label="Filter by sender" style="display: none;">
+                        <option value="">All members</option>
+                    </select>
+                    <div class="chat-search-nav">
+                        <button type="button" id="chat-search-prev-btn" class="chat-search-nav-btn" title="Previous match (older)" aria-label="Previous match" disabled>
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"></polyline></svg>
+                        </button>
+                        <button type="button" id="chat-search-next-btn" class="chat-search-nav-btn" title="Next match (newer)" aria-label="Next match" disabled>
+                            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
+                        <button type="button" id="chat-search-close-btn" class="chat-search-nav-btn chat-search-close-btn" title="Close search (Esc)" aria-label="Close search">&times;</button>
+                    </div>
+                </div>
+                <div id="chat-search-results-dropdown" class="chat-search-results-dropdown" style="display: none;"></div>
+            </div>
+
             <div id="pinned-message-banner" class="pinned-message-banner" style="display: none;" role="button" tabindex="0" aria-label="Pinned messages banner, click to cycle through pinned messages">
                 <div id="pinned-messages-container"></div>
             </div>
@@ -933,6 +963,7 @@
             </div>
 
             <div class="group-info-actions">
+                <button id="group-info-media-btn" class="glass-btn-secondary group-action-btn" type="button"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg></span><span>Media &amp; Files</span></button>
                 <button id="group-info-invite-btn" class="glass-btn-primary group-action-btn"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="8.5" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="23" y1="11" x2="17" y2="11"></line></svg></span><span>Invite to Group</span></button>
                 <button id="group-info-edit-btn" class="glass-btn-secondary group-action-btn" style="display: none;"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg></span><span>Edit</span></button>
             </div>
@@ -1120,7 +1151,7 @@
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.33</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.34</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
@@ -1446,6 +1477,26 @@
             </div>
         </div>
     </div>
+
+    <!-- Shared Media, Files & Links Slide-Over Gallery -->
+    <div id="chat-media-drawer-backdrop" class="chat-media-drawer-backdrop" style="display: none;"></div>
+    <aside id="chat-media-drawer" class="chat-media-drawer" aria-label="Shared Media, Files and Links" style="display: none;">
+        <div class="chat-media-drawer-header">
+            <div class="chat-media-drawer-title-wrap">
+                <h3>Media, Files &amp; Links</h3>
+                <small id="chat-media-drawer-subtitle"></small>
+            </div>
+            <button type="button" id="chat-media-close-btn" class="sticker-modal-close-btn" aria-label="Close Media and Files">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
+        <div class="chat-media-tabs" role="tablist">
+            <button type="button" class="chat-media-tab active" data-media-tab="media" role="tab" aria-selected="true">Media</button>
+            <button type="button" class="chat-media-tab" data-media-tab="files" role="tab" aria-selected="false">Files</button>
+            <button type="button" class="chat-media-tab" data-media-tab="links" role="tab" aria-selected="false">Links</button>
+        </div>
+        <div id="chat-media-drawer-body" class="chat-media-drawer-body"></div>
+    </aside>
 
     <!-- Games Library Modal -->
     <div id="games-library-modal" class="modal">

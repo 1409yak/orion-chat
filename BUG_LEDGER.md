@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *In-Chat Search, Shared Media & Files Gallery & Offline Send-Retry Queue (v2.0.34):* Added pagination-aware in-chat message search (`Ctrl+F` / header button) with sender filtering and jump-to-highlight. Added a per-chat Shared Media, Files & Links drawer with lazy-loaded media grid and direct file access. Added a `localStorage`-backed offline send-retry queue tied to Firebase `.info/connected` with automatic flush and manual retry/cancel controls.
+
 - *Chat Pagination, Battery-Safe Canvas Pausing, Unread Divider & Jump-to-Bottom (v2.0.33):* Added 50-message initial pagination with scroll-preserved older history loading, `visibilitychange` pausing for seasonal canvas animations to save mobile battery, an inline 'Unread Messages' divider on chat open, and a floating jump-to-bottom button with a live new-message counter.
 
 - *Removed Games from Primary Nav, 50-Sticker Pack Limit & Tiered Upload Limits (v2.0.32):* Removed the standalone Games button from the primary nav panel (keeping Games accessible via composer Special Commands). Increased `MAX_STICKERS_PER_PACK` to 50 across validation and UI counters. Audited and unified file upload size limits by role: Admin (200 MB), Premium (100 MB), and Basic (25 MB) with dynamic tier-aware error messages and chunked upload support.

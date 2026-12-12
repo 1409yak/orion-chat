@@ -653,6 +653,7 @@ body.orion-beta.o2-view-stickers #o2-stickers-view {
 }
 
 body.orion-beta.o2-view-friends #chat-header,
+body.orion-beta.o2-view-friends #chat-search-bar,
 body.orion-beta.o2-view-friends #pinned-message-banner,
 body.orion-beta.o2-view-friends #active-lobby-banner,
 body.orion-beta.o2-view-friends .chat-body-wrapper,
@@ -662,6 +663,7 @@ body.orion-beta.o2-view-friends #jump-to-bottom-btn,
 body.orion-beta.o2-view-friends #typing-indicator,
 body.orion-beta.o2-view-friends .glass-input-area,
 body.orion-beta.o2-view-customization #chat-header,
+body.orion-beta.o2-view-customization #chat-search-bar,
 body.orion-beta.o2-view-customization #pinned-message-banner,
 body.orion-beta.o2-view-customization #active-lobby-banner,
 body.orion-beta.o2-view-customization .chat-body-wrapper,
@@ -671,6 +673,7 @@ body.orion-beta.o2-view-customization #jump-to-bottom-btn,
 body.orion-beta.o2-view-customization #typing-indicator,
 body.orion-beta.o2-view-customization .glass-input-area,
 body.orion-beta.o2-view-stickers #chat-header,
+body.orion-beta.o2-view-stickers #chat-search-bar,
 body.orion-beta.o2-view-stickers #pinned-message-banner,
 body.orion-beta.o2-view-stickers #active-lobby-banner,
 body.orion-beta.o2-view-stickers .chat-body-wrapper,
@@ -967,6 +970,66 @@ body.orion-beta #chat-description-text {
     color: var(--o2-text-muted);
     opacity: 1;
     font-size: 12px;
+}
+
+body.orion-beta .o2-header-icon-btn,
+body.orion-beta .chat-header-tool-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--o2-text-secondary);
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+body.orion-beta .chat-header-tool-btn:hover,
+body.orion-beta .chat-header-tool-btn.is-active {
+    background: var(--o2-bg-hover);
+    border-color: var(--o2-border);
+    color: var(--o2-text);
+}
+
+body.orion-beta .chat-search-bar {
+    background: var(--o2-bg-elevated);
+    border-bottom: 1px solid var(--o2-border);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+body.orion-beta .chat-search-input-wrap,
+body.orion-beta .chat-search-sender-select,
+body.orion-beta .chat-search-nav-btn {
+    background: var(--o2-bg-stage);
+    border-color: var(--o2-border-strong);
+    color: var(--o2-text);
+}
+
+body.orion-beta .chat-search-results-dropdown {
+    background: var(--o2-bg-elevated);
+    border-color: var(--o2-border-strong);
+}
+
+body.orion-beta .chat-media-drawer {
+    background: var(--o2-bg-sidebar);
+    border-left-color: var(--o2-border-strong);
+    color: var(--o2-text);
+}
+
+body.orion-beta .chat-media-tab.active::after {
+    background: var(--o2-accent);
+}
+
+body.orion-beta .chat-media-file-row,
+body.orion-beta .chat-media-link-row {
+    background: var(--o2-bg-elevated);
+    border-color: var(--o2-border);
 }
 
 body.orion-beta .o2-header-icon-btn[data-has-pins="1"],
