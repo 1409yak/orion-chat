@@ -1204,8 +1204,12 @@ export function notifyIncomingMessage({ chatId, title, body, fallbackText }) {
         recentIncomingNotifyMap.set(incomingChatId, now);
     }
 
-    const messageHtml = body
-        ? `<strong>${escapeHTML(title || 'New Message')}</strong><br>${escapeHTML(body)}`
+    const previewBody = body
+        ? (typeof window.formatChatPreviewText === 'function' ? window.formatChatPreviewText(body) : body)
+        : '';
+
+    const messageHtml = previewBody
+        ? `<strong>${escapeHTML(title || 'New Message')}</strong><br>${escapeHTML(previewBody)}`
         : (fallbackText || `New message in ${escapeHTML(title || 'Chat')}`);
 
     const onToastClick = incomingChatId ? () => {

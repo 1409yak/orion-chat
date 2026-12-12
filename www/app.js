@@ -1,6 +1,6 @@
 /* OrionWeb/app.js — Orion Chat Main Bootstrapper & Coordinator */
 
-import { orionState, Orion, currentChatMemberBadges, showConfirm, getChatMessagesBasePath, db, showNotification, auth, getDisplayName, MAX_STICKERS_PER_PACK, stickerMetadataCache, formatMoney, escapeHTML, isSystemChannelId, closeAnimatedModal, openAnimatedModal, getStickerDisplayName, VERSION_JSON_BASE_URL, CURRENT_APP_VERSION, formatStorageBytes, CLOUDFLARE_FCM_WORKER_URL, messaging, generateFriendId, userNameplateCache, allChatsStore, dataUrlToFile, activeChatDataListeners, activeUnreadListeners, activeMentionListeners, activeBugReportPreviewListeners, activeFriendsListListeners, activeGroupChannelWatchers, localPendingUnreadChatIds, pendingViewedMessagesByChat, chatLinkUiUpdaters, updateCategoryBadges, BUG_REPORTS_CHANNEL_ID, formatSmartTimestamp, groupProfilePics, currentChatMemberNames, currentChatMemberPics, CHAT_PAGE_SIZE, viewedMessagesInSession, activeLobbyCardUnsubs, sanitizeMojibakeEmoji, pendingNameplateFetches, activeMemberStatusOffs, recentUserMessages, SPAM_IDENTICAL_MESSAGE_TIME_WINDOW_MS, SPAM_THRESHOLD, SPAM_MUTE_DURATION_MINUTES, SPAM_MESSAGE_HISTORY_LENGTH, CURRENT_VERSION, copyTextToClipboard, stripUndefinedProps, MAX_CACHED_CHATS, remove, ref, get, set, serverTimestamp, query, limitToLast, push, update, runTransaction, onValue, onDisconnect, getToken, onMessage, onAuthStateChanged, sendPasswordResetEmail, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, orderByChild, equalTo, orderByKey, endBefore, startAt, onChildAdded, onChildChanged, onChildRemoved, reauthenticateWithCredential, EmailAuthProvider, updateEmail, verifyBeforeUpdateEmail } from './js/config.js';
+import { orionState, Orion, currentChatMemberBadges, showConfirm, getChatMessagesBasePath, db, showNotification, auth, getDisplayName, MAX_STICKERS_PER_PACK, stickerMetadataCache, formatMoney, escapeHTML, isSystemChannelId, isSavedMessagesChatId, SAVED_MESSAGES_CHAT_ID, closeAnimatedModal, openAnimatedModal, getStickerDisplayName, VERSION_JSON_BASE_URL, CURRENT_APP_VERSION, formatStorageBytes, CLOUDFLARE_FCM_WORKER_URL, messaging, generateFriendId, userNameplateCache, allChatsStore, dataUrlToFile, activeChatDataListeners, activeUnreadListeners, activeMentionListeners, activeBugReportPreviewListeners, activeSavedMessagesPreviewListeners, activeFriendsListListeners, activeGroupChannelWatchers, localPendingUnreadChatIds, pendingViewedMessagesByChat, chatLinkUiUpdaters, updateCategoryBadges, BUG_REPORTS_CHANNEL_ID, formatSmartTimestamp, groupProfilePics, currentChatMemberNames, currentChatMemberPics, CHAT_PAGE_SIZE, viewedMessagesInSession, activeLobbyCardUnsubs, sanitizeMojibakeEmoji, pendingNameplateFetches, activeMemberStatusOffs, recentUserMessages, SPAM_IDENTICAL_MESSAGE_TIME_WINDOW_MS, SPAM_THRESHOLD, SPAM_MUTE_DURATION_MINUTES, SPAM_MESSAGE_HISTORY_LENGTH, CURRENT_VERSION, copyTextToClipboard, stripUndefinedProps, MAX_CACHED_CHATS, remove, ref, get, set, serverTimestamp, query, limitToLast, push, update, runTransaction, onValue, onDisconnect, getToken, onMessage, onAuthStateChanged, sendPasswordResetEmail, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, orderByChild, equalTo, orderByKey, endBefore, startAt, onChildAdded, onChildChanged, onChildRemoved, reauthenticateWithCredential, EmailAuthProvider, updateEmail, verifyBeforeUpdateEmail } from './js/config.js';
 
 import { notifyIncomingMessage, applyUiPrefs, applyTheme, resolveNameplateId, applyNameplateToElement, loadNotificationSettings, notificationPrefs, renderNotificationSettingsTab, syncUiPrefToggles } from './js/themes-effects.js';
 
@@ -10,7 +10,7 @@ import { uploadMediaToDrive, downscaleImageDimensions, openImageLightbox, clearS
 
 import { formatChatPreviewText, cleanupLobbyCardListeners, cleanupPodiumLiveListener, isGameInProgressStatus, getGameDisplayTitle, setupGameLobby, normalizeGameTypeKey, openMatchPodiumView, findCachedUserByAuthorQuery, buildQuoteCardHtml, parseQuoteCommand, linkifyAndEmbed, populatePollMessageElement, populateStickerMessageElement, patchPollCardInPlace, createPollCardElement, resolveQuotePayload } from './js/commands.js';
 
-import { getLatestLoadedMessageTimestamp, saveChatLastReadTimestamp, clearUnreadMessagesDivider, getChatLastReadTimestamp, updateJumpToBottomButton, showChatEmptyState, findFirstUnreadMessageId, renderUnreadMessagesDividerBefore, renderChatSkeleton, updatePinnedMessageBanner, canCurrentUserPin, resetPinnedCycleToLatest, clearChatSkeleton, clearChatEmptyState, unpinMessage, pinMessage, attachTouchQuickActionsToggle } from './js/chat-tools.js';
+import { getLatestLoadedMessageTimestamp, saveChatLastReadTimestamp, clearUnreadMessagesDivider, getChatLastReadTimestamp, updateJumpToBottomButton, showChatEmptyState, findFirstUnreadMessageId, renderUnreadMessagesDividerBefore, renderChatSkeleton, updatePinnedMessageBanner, canCurrentUserPin, resetPinnedCycleToLatest, clearChatSkeleton, clearChatEmptyState, unpinMessage, pinMessage, attachTouchQuickActionsToggle, getChatDraft, setChatDraftImmediate, clearChatDraft, scheduleChatDraftSave, refreshSidebarChatPreview } from './js/chat-tools.js';
 
 function createAuthorElement(msg, onClick) {
     const author = document.createElement('span');
@@ -205,6 +205,30 @@ async function ensureOrionUpdatesChannel(myUid) {
 }
 
 window.ensureOrionUpdatesChannel = ensureOrionUpdatesChannel;
+
+function ensureSavedMessagesChat(myUid) {
+    if (!myUid) return;
+    const savedId = SAVED_MESSAGES_CHAT_ID;
+    const subtitle = "Private notes, links & files — only you can see this";
+    const existing = allChatsStore.get(savedId) || {};
+    const savedChatData = {
+        ...existing,
+        id: savedId,
+        name: "Saved Messages",
+        title: "Saved Messages",
+        description: subtitle,
+        isSavedMessages: true,
+        isGroup: false,
+        isChannel: false,
+        isSystem: false,
+        last_message: existing.last_message || subtitle,
+        timestamp: existing.timestamp || 0
+    };
+    allChatsStore.set(savedId, savedChatData);
+    renderChatLink(savedId, savedChatData, myUid).catch(console.error);
+}
+
+window.ensureSavedMessagesChat = ensureSavedMessagesChat;
 
 window.stickerPackPreviewCache = window.stickerPackPreviewCache || new Map();
 
@@ -1187,7 +1211,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.37';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.38';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -3427,6 +3451,8 @@ function initApp(myUid) {
     activeMentionListeners.clear();
     activeBugReportPreviewListeners.forEach(offFunc => offFunc());
     activeBugReportPreviewListeners.clear();
+    activeSavedMessagesPreviewListeners.forEach(offFunc => offFunc());
+    activeSavedMessagesPreviewListeners.clear();
     activeFriendsListListeners.forEach(offFunc => offFunc());
     activeFriendsListListeners.clear();
     activeGroupChannelWatchers.forEach(offFunc => offFunc());
@@ -3438,6 +3464,8 @@ function initApp(myUid) {
     pendingViewedMessagesByChat.clear();
     chatLinkUiUpdaters.clear();
     window.updateBrowserTabTitle();
+
+    ensureSavedMessagesChat(myUid);
 
     applySavedSidebarStates();
     loadNotificationSettings();
@@ -3940,11 +3968,14 @@ async function renderChatLink(chatId, data, myUid) {
     div.dataset.timestamp = data.timestamp || 0;
 
     // Determine displayTitle
-    let displayTitle = data.title || data.name || (chatId === 'channel_orion_updates' ? 'Orion Updates' : (chatId === 'channel_bug_reports' ? 'Bug Reports' : 'Chat'));
-    let chatPic = window.toDisplayableDriveImageUrl(data.profilePic);
-    const isSubChannel = !!data.groupId;
+    const isSavedMessages = isSavedMessagesChatId(chatId);
+    let displayTitle = isSavedMessages
+        ? 'Saved Messages'
+        : (data.title || data.name || (chatId === 'channel_orion_updates' ? 'Orion Updates' : (chatId === 'channel_bug_reports' ? 'Bug Reports' : 'Chat')));
+    let chatPic = isSavedMessages ? '' : window.toDisplayableDriveImageUrl(data.profilePic);
+    const isSubChannel = !isSavedMessages && !!data.groupId;
 
-    const isDmChat = !(data.isGroup || data.isChannel || data.type === 'channel' || data.groupId || isSystemChannelId(chatId));
+    const isDmChat = !isSavedMessages && !(data.isGroup || data.isChannel || data.type === 'channel' || data.groupId || isSystemChannelId(chatId));
     if (isDmChat) {
         const parts = chatId.split('_');
         const partnerId = parts.length === 2 ? parts.find(id => id !== myUid) : null;
@@ -3959,16 +3990,18 @@ async function renderChatLink(chatId, data, myUid) {
     const isPrivateBugReports = chatId === BUG_REPORTS_CHANNEL_ID;
     let privateBugLastMessage = "🔒 Private bug reports — only you and The Admin can see your messages here.";
     let privateBugTimestamp = 0;
+    let savedMessagesLastMessage = "Private notes, links & files — only you can see this";
+    let savedMessagesTimestamp = 0;
 
     // Function to update the UI of a single chat link
     const updateChatLinkUI = (isUnread, mentionCount) => {
-        const isChannel = data.isChannel === true || data.type === 'channel' || data.isSystem === true || isSystemChannelId(chatId);
-        const isDm = !isChannel && !data.isGroup && !data.groupId;
+        const isChannel = !isSavedMessages && (data.isChannel === true || data.type === 'channel' || data.isSystem === true || isSystemChannelId(chatId));
+        const isDm = !isSavedMessages && !isChannel && !data.isGroup && !data.groupId;
 
-        div.className = 'chat-link' + (chatId === orionState.currentChatId ? ' active' : '') + (isSubChannel ? ' sub-channel' : '') + (isDm ? ' dm-link' : (isChannel ? ' channel-link' : ' group-link'));
+        div.className = 'chat-link' + (chatId === orionState.currentChatId ? ' active' : '') + (isSubChannel ? ' sub-channel' : '') + (isSavedMessages ? ' saved-messages-link dm-link' : (isDm ? ' dm-link' : (isChannel ? ' channel-link' : ' group-link')));
 
         let indicator = '';
-        const showUnreadIndicator = (chatId !== orionState.currentChatId || isUnread || mentionCount > 0) && !window.isActivelyReadingChat(chatId);
+        const showUnreadIndicator = !isSavedMessages && (chatId !== orionState.currentChatId || isUnread || mentionCount > 0) && !window.isActivelyReadingChat(chatId);
         if (showUnreadIndicator && notificationPrefs.unreadBadges) {
             if (mentionCount > 0) {
                 indicator = `<div class="mention-badge">${mentionCount}</div>`;
@@ -3977,24 +4010,43 @@ async function renderChatLink(chatId, data, myUid) {
             }
         }
 
-        const iconMarkup = chatId === 'channel_bug_reports'
-            ? window.getOrionSvg('bug', 15)
-            : (isChannel
-                ? window.getOrionSvg('megaphone', 15)
-                : (data.groupId ? window.getOrionSvg('hash', 15) : (!data.isGroup && !data.groupId ? window.getOrionSvg('user', 15) : '')));
-        let iconHtml = iconMarkup ? `<span class="chat-type-icon orion-ui-icon">${iconMarkup}</span>` : '';
+        const iconMarkup = isSavedMessages
+            ? window.getOrionSvg('bookmark', 16)
+            : (chatId === 'channel_bug_reports'
+                ? window.getOrionSvg('bug', 15)
+                : (isChannel
+                    ? window.getOrionSvg('megaphone', 15)
+                    : (data.groupId ? window.getOrionSvg('hash', 15) : (!data.isGroup && !data.groupId ? window.getOrionSvg('user', 15) : ''))));
+        let iconHtml = isSavedMessages
+            ? `<div class="avatar-sm chat-type-icon orion-saved-avatar" aria-hidden="true">${iconMarkup}</div>`
+            : (iconMarkup ? `<span class="chat-type-icon orion-ui-icon">${iconMarkup}</span>` : '');
 
         // Only show chatPic on the link if it's a DM or a standalone group/channel
-        if (chatPic && !isSubChannel) {
+        if (chatPic && !isSubChannel && !isSavedMessages) {
             iconHtml = `<div class="avatar-sm chat-type-icon" style="opacity: 1; width: 32px; height: 32px; margin-right: 12px;"><img src="${escapeHTML(chatPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; object-fit: cover;"></div>`;
         }
 
-        const previewSource = isPrivateBugReports ? privateBugLastMessage : (data.last_message || '');
-        const effectiveTs = isPrivateBugReports ? (privateBugTimestamp || 0) : data.timestamp;
-        if (isPrivateBugReports) {
+        const savedDraftText = chatId !== orionState.currentChatId ? getChatDraft(chatId) : '';
+        const hasDraftPreview = Boolean(savedDraftText && savedDraftText.trim());
+        const effectiveTs = isSavedMessages
+            ? (savedMessagesTimestamp || 0)
+            : (isPrivateBugReports ? (privateBugTimestamp || 0) : data.timestamp);
+        if (isPrivateBugReports || isSavedMessages) {
             div.dataset.timestamp = effectiveTs || 0;
         }
         const timePreview = effectiveTs ? formatSmartTimestamp(effectiveTs) : '';
+
+        let snippetHtml = '';
+        if (hasDraftPreview) {
+            const singleLineDraft = formatChatPreviewText(savedDraftText).replace(/\s+/g, ' ').trim();
+            const truncatedDraft = singleLineDraft.length > 72 ? singleLineDraft.slice(0, 69) + '...' : singleLineDraft;
+            snippetHtml = `<small class="chat-draft-preview"><span class="orion-draft-label">Draft:</span> <span class="orion-draft-text">${escapeHTML(truncatedDraft)}</span></small>`;
+        } else {
+            const previewSource = isSavedMessages
+                ? savedMessagesLastMessage
+                : (isPrivateBugReports ? privateBugLastMessage : (data.last_message || ''));
+            snippetHtml = `<small style="opacity:0.5">${escapeHTML(formatChatPreviewText(previewSource))}</small>`;
+        }
 
         div.innerHTML = `
             ${iconHtml}
@@ -4003,7 +4055,7 @@ async function renderChatLink(chatId, data, myUid) {
                     <strong>${escapeHTML(displayTitle)}</strong>
                     ${timePreview ? `<span class="chat-item-time">${timePreview}</span>` : ''}
                 </div>
-                <small style="opacity:0.5">${escapeHTML(formatChatPreviewText(previewSource))}</small>
+                ${snippetHtml}
             </div>
             ${indicator}
         `;
@@ -4012,7 +4064,7 @@ async function renderChatLink(chatId, data, myUid) {
 
     // Initial render
     chatLinkUiUpdaters.set(chatId, updateChatLinkUI);
-    updateChatLinkUI(isPrivateBugReports ? false : Boolean(orionState.globalUnreadMap?.[chatId] || localPendingUnreadChatIds.has(chatId)), 0);
+    updateChatLinkUI((isPrivateBugReports || isSavedMessages) ? false : Boolean(orionState.globalUnreadMap?.[chatId] || localPendingUnreadChatIds.has(chatId)), 0);
 
     // Set up real-time listeners for the unread status and mentions of this specific chat
     let localIsUnread = false;
@@ -4025,7 +4077,40 @@ async function renderChatLink(chatId, data, myUid) {
     const existingMentionOff = activeMentionListeners.get(chatId);
     if (existingMentionOff) existingMentionOff();
 
-    if (isPrivateBugReports) {
+    if (isSavedMessages) {
+        const existingSavedOff = activeSavedMessagesPreviewListeners.get(chatId);
+        if (existingSavedOff) existingSavedOff();
+
+        const savedPreviewQuery = query(ref(db, `savedMessages/${myUid}`), orderByChild('timestamp'), limitToLast(1));
+        const savedPreviewOff = onValue(savedPreviewQuery, (sSnap) => {
+            let latestMsg = null;
+            sSnap.forEach((child) => {
+                latestMsg = child.val();
+            });
+            if (latestMsg) {
+                const rawPreview = latestMsg.text
+                    ? formatChatPreviewText(latestMsg.text)
+                    : (latestMsg.imageUrl
+                        ? '[Photo]'
+                        : (latestMsg.videoUrl
+                            ? '[Video]'
+                            : (latestMsg.fileName ? `[File: ${latestMsg.fileName}]` : (latestMsg.stickerId ? '[Sticker]' : (latestMsg.poll ? '[Poll]' : '[Note]')))));
+                savedMessagesLastMessage = rawPreview.length > 100 ? rawPreview.slice(0, 97) + '...' : rawPreview;
+                savedMessagesTimestamp = Number(latestMsg.timestamp || latestMsg.createdAt || 0);
+            } else {
+                savedMessagesLastMessage = "Private notes, links & files — only you can see this";
+                savedMessagesTimestamp = 0;
+            }
+            const existing = allChatsStore.get(chatId) || { id: chatId, ...data };
+            existing.last_message = savedMessagesLastMessage;
+            existing.timestamp = savedMessagesTimestamp;
+            existing.isUnread = false;
+            existing.mentionCount = 0;
+            allChatsStore.set(chatId, existing);
+            updateChatLinkUI(false, 0);
+        });
+        activeSavedMessagesPreviewListeners.set(chatId, savedPreviewOff);
+    } else if (isPrivateBugReports) {
         const existingBugOff = activeBugReportPreviewListeners.get(chatId);
         if (existingBugOff) existingBugOff();
 
@@ -4183,8 +4268,11 @@ async function renderChatLink(chatId, data, myUid) {
     const firstPositions = new Map();
     chatLinks.forEach(link => firstPositions.set(link.id, link.getBoundingClientRect().top));
 
-    // Sort standalone chats and groups by their latest activity
+    // Sort Saved Messages pinned at top, then standalone chats and groups by latest activity
     chatLinks.sort((a, b) => {
+        const aSaved = a.id === `link-${SAVED_MESSAGES_CHAT_ID}`;
+        const bSaved = b.id === `link-${SAVED_MESSAGES_CHAT_ID}`;
+        if (aSaved !== bSaved) return aSaved ? -1 : 1;
         const getTs = (el) => {
             if (el.classList.contains('sidebar-group-wrap')) {
                 const sub = Array.from(el.querySelector('.group-chats-list').children);
@@ -4307,14 +4395,21 @@ async function openChat(chatId, title) {
         clearTimeout(window._skeletonTimer);
         window._skeletonTimer = null;
     }
-    if (orionState.currentChatId && orionState.currentChatId !== chatId) {
+    const prevChatId = orionState.currentChatId;
+    if (prevChatId && prevChatId !== chatId) {
+        const prevInput = document.getElementById('message-input');
+        if (prevInput && !prevInput.disabled && !orionState.currentEditingMessage) {
+            setChatDraftImmediate(prevChatId, prevInput.value);
+        }
         const prevCont = document.getElementById('messages-container');
-        const prevCache = window.chatMessageCache?.get(orionState.currentChatId);
+        const prevCache = window.chatMessageCache?.get(prevChatId);
         const latestPrevTs = getLatestLoadedMessageTimestamp(prevCache, prevCont);
-        if (latestPrevTs > 0) saveChatLastReadTimestamp(orionState.currentChatId, latestPrevTs);
+        if (latestPrevTs > 0) saveChatLastReadTimestamp(prevChatId, latestPrevTs);
         clearUnreadMessagesDivider(false);
-        saveChatScrollToCache(orionState.currentChatId);
+        saveChatScrollToCache(prevChatId);
     }
+    exitEditMode();
+    exitReplyMode();
     if (typeof updateTypingStatus === 'function') updateTypingStatus(false);
     window.clearChatCleanups();
     const openToken = ++orionState.currentChatOpenToken;
@@ -4333,6 +4428,10 @@ async function openChat(chatId, title) {
     const cacheEntry = getOrCreateChatCacheEntry(chatId);
 
     orionState.currentChatId = chatId;
+    if (prevChatId && prevChatId !== chatId) {
+        refreshSidebarChatPreview(prevChatId);
+    }
+    refreshSidebarChatPreview(chatId);
     if (typeof window.clearStagedAttachments === 'function') {
         window.clearStagedAttachments();
     }
@@ -4398,13 +4497,21 @@ async function openChat(chatId, title) {
         initHeaderAvatar.dataset.renderedAvatarKey = '';
     }
 
+    const isSavedMessages = isSavedMessagesChatId(chatId);
+    const retentionBadgeEl = document.getElementById('chat-retention-badge');
+    if (retentionBadgeEl) {
+        retentionBadgeEl.style.display = isSavedMessages ? 'none' : '';
+    }
+
     if (chatId === 'channel_orion_updates') {
         const input = document.getElementById('message-input');
         const sendBtn = document.getElementById('send-btn');
         if (input && sendBtn) {
             input.disabled = true;
             sendBtn.disabled = true;
+            input.value = '';
             input.placeholder = "Only system and administrators can post here";
+            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
         }
     } else if (chatId === 'channel_bug_reports') {
         const input = document.getElementById('message-input');
@@ -4412,7 +4519,29 @@ async function openChat(chatId, title) {
         if (input && sendBtn) {
             input.disabled = false;
             sendBtn.disabled = false;
+            input.value = getChatDraft(chatId);
             input.placeholder = "Report a bug or glitch (include device & steps)...";
+            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+        }
+    } else if (isSavedMessages) {
+        const input = document.getElementById('message-input');
+        const sendBtn = document.getElementById('send-btn');
+        if (input && sendBtn) {
+            input.disabled = false;
+            sendBtn.disabled = false;
+            input.value = getChatDraft(chatId);
+            input.placeholder = "Write a note, paste a link, or drop a file...";
+            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+        }
+    } else {
+        const input = document.getElementById('message-input');
+        const sendBtn = document.getElementById('send-btn');
+        if (input && sendBtn) {
+            input.disabled = false;
+            sendBtn.disabled = false;
+            input.value = getChatDraft(chatId);
+            input.placeholder = "Type a message";
+            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
         }
     }
 
@@ -4444,7 +4573,9 @@ async function openChat(chatId, title) {
     const initMsgInput = document.getElementById('message-input');
     if (initMsgInput) {
         initMsgInput.style.display = '';
-        initMsgInput.disabled = false;
+        if (chatId !== 'channel_orion_updates') {
+            initMsgInput.disabled = false;
+        }
     }
 
     // Clear caches for new chat context
@@ -4553,7 +4684,73 @@ async function openChat(chatId, title) {
     typingIndicator.innerText = '';
 
     const chatRef = ref(db, `chats/${chatId}`);
-    orionState.activeChatMetaOff = onValue(chatRef, (chatSnap) => {
+    if (isSavedMessages) {
+        const savedChatData = {
+            id: SAVED_MESSAGES_CHAT_ID,
+            title: 'Saved Messages',
+            name: 'Saved Messages',
+            description: 'Private notes, links & files — only you can see this',
+            isSavedMessages: true,
+            isGroup: false,
+            isChannel: false,
+            isSystem: false
+        };
+        orionState.currentChatData = savedChatData;
+        cacheEntry.chatData = savedChatData;
+        orionState.currentChatCreatorId = auth.currentUser?.uid || null;
+        updatePinnedMessageBanner(null, chatId);
+        viewedMessagesInSession.clear();
+        if (orionState.activeGroupMuteOff) {
+            orionState.activeGroupMuteOff();
+            orionState.activeGroupMuteOff = null;
+        }
+        window.currentActiveGroupData = null;
+        updateGroupMuteUI(null, savedChatData);
+
+        const chatTitleElem = document.getElementById('chat-title-text');
+        const chatDescriptionElem = document.getElementById('chat-description-text');
+        const headerAvatar = document.getElementById('chat-header-avatar');
+        const openMembersBtn = document.getElementById('open-members-panel');
+        const headerMenuBtn = document.getElementById('chat-header-menu-btn');
+        const chatMembersSidebar = document.getElementById('chat-members-sidebar');
+        const pinsToggleBtn = document.getElementById('o2-pins-toggle-btn');
+
+        if (chatTitleElem) {
+            chatTitleElem.innerText = 'Saved Messages';
+            chatTitleElem.classList.remove('is-group-clickable');
+            chatTitleElem.title = '';
+            chatTitleElem.onclick = null;
+        }
+        if (chatDescriptionElem) {
+            chatDescriptionElem.innerText = 'Private notes, links & files — only you can see this';
+            chatDescriptionElem.style.color = '';
+            chatDescriptionElem.style.display = 'block';
+        }
+        if (openMembersBtn) openMembersBtn.style.display = 'none';
+        if (headerMenuBtn) headerMenuBtn.style.display = 'none';
+        if (chatMembersSidebar) chatMembersSidebar.style.display = 'none';
+        if (pinsToggleBtn) pinsToggleBtn.style.display = 'none';
+        const betaMembersBtn = document.getElementById('beta-members-toggle-btn');
+        if (betaMembersBtn) {
+            betaMembersBtn.dataset.eligible = '0';
+            const countEl = document.getElementById('beta-members-count');
+            if (countEl) countEl.textContent = '0';
+        }
+        document.body.classList.remove('members-open');
+        if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
+
+        if (headerAvatar) {
+            const savedKey = 'saved-messages-bookmark';
+            if (headerAvatar.dataset.renderedAvatarKey !== savedKey) {
+                headerAvatar.dataset.renderedAvatarKey = savedKey;
+                headerAvatar.innerHTML = `<div class="orion-saved-header-avatar" aria-hidden="true">${window.getOrionSvg('bookmark', 18)}</div>`;
+                headerAvatar.style.display = 'flex';
+            }
+        }
+    } else {
+        const pinsToggleBtn = document.getElementById('o2-pins-toggle-btn');
+        if (pinsToggleBtn) pinsToggleBtn.style.display = '';
+        orionState.activeChatMetaOff = onValue(chatRef, (chatSnap) => {
         if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
         const chatData = chatSnap.val();
         if (!chatData) return;
@@ -4767,6 +4964,7 @@ async function openChat(chatId, title) {
         }
     });
     window.registerChatCleanup(orionState.activeChatMetaOff);
+    }
 
     updateInputButtons();
 
@@ -4830,38 +5028,49 @@ async function openChat(chatId, title) {
         }
     };
 
-    orionState.activeTypingOff = onValue(ref(db, `typing/${chatId}`), (snap) => {
-        if (orionState.currentChatId !== chatId || openToken !== orionState.currentChatOpenToken) return;
-        renderTypingBar(snap.val() || {});
-    });
-    window.registerChatCleanup(orionState.activeTypingOff);
-    window.registerChatCleanup(() => {
-        if (typingStaleTimer) {
-            clearTimeout(typingStaleTimer);
-            typingStaleTimer = null;
-        }
-        if (typingIndicator) {
-            typingIndicator.style.display = 'none';
-            typingIndicator.innerHTML = '';
-        }
-        const myUid = auth.currentUser?.uid;
-        if (myUid) {
-            remove(ref(db, `typing/${chatId}/${myUid}`)).catch(() => {});
-        }
-    });
+    if (!isSavedMessages) {
+        orionState.activeTypingOff = onValue(ref(db, `typing/${chatId}`), (snap) => {
+            if (orionState.currentChatId !== chatId || openToken !== orionState.currentChatOpenToken) return;
+            renderTypingBar(snap.val() || {});
+        });
+        window.registerChatCleanup(orionState.activeTypingOff);
+        window.registerChatCleanup(() => {
+            if (typingStaleTimer) {
+                clearTimeout(typingStaleTimer);
+                typingStaleTimer = null;
+            }
+            if (typingIndicator) {
+                typingIndicator.style.display = 'none';
+                typingIndicator.innerHTML = '';
+            }
+            const myUid = auth.currentUser?.uid;
+            if (myUid) {
+                remove(ref(db, `typing/${chatId}/${myUid}`)).catch(() => {});
+            }
+        });
+    }
 
     const msgBasePath = getChatMessagesBasePath(chatId);
     if (!msgBasePath) return;
     const mRef = ref(db, msgBasePath);
     const membersRef = ref(db, `members/${chatId}`);
 
-    // Get initial data to ensure we have the creatorId for the members list
-    const chatSnap = await get(chatRef);
-    if (orionState.currentChatId !== chatId || openToken !== orionState.currentChatOpenToken) return;
-    orionState.currentChatCreatorId = chatSnap.val()?.creatorId;
+    if (!isSavedMessages) {
+        // Get initial data to ensure we have the creatorId for the members list
+        const chatSnap = await get(chatRef);
+        if (orionState.currentChatId !== chatId || openToken !== orionState.currentChatOpenToken) return;
+        orionState.currentChatCreatorId = chatSnap.val()?.creatorId;
+    }
 
-    if (isSystemChannelId(chatId)) {
+    if (isSystemChannelId(chatId) || isSavedMessages) {
         orionState.currentChatMemberData = {};
+        if (isSavedMessages && auth.currentUser?.uid) {
+            const myUid = auth.currentUser.uid;
+            const myName = getDisplayName(window.currentUserData || { displayName: auth.currentUser.displayName, email: auth.currentUser.email });
+            const myPic = window.currentUserData?.profilePic || '';
+            currentChatMemberNames.set(myUid, myName);
+            if (myPic) currentChatMemberPics.set(myUid, myPic);
+        }
     } else {
         orionState.activeMembersOff = onValue(membersRef, (msnap) => {
             if (orionState.currentChatId !== chatId || openToken !== orionState.currentChatOpenToken) return;
@@ -5192,7 +5401,7 @@ async function openChat(chatId, title) {
     const msgQuery = query(ref(db, msgBasePath), orderByKey(), limitToLast(CHAT_PAGE_SIZE));
 
     const markMessageViewedIfNeeded = (msgId, senderUid) => {
-        if (!isSystemChannelId(chatId) && senderUid !== auth.currentUser?.uid && !viewedMessagesInSession.has(msgId)) {
+        if (!isSystemChannelId(chatId) && !isSavedMessages && senderUid !== auth.currentUser?.uid && !viewedMessagesInSession.has(msgId)) {
             viewedMessagesInSession.add(msgId);
             update(ref(db, `messages/${chatId}/${msgId}`), {
                 [`viewedBy/${auth.currentUser.uid}`]: true
@@ -7084,7 +7293,7 @@ if (orionState.lastTypingWriteAt === undefined) orionState.lastTypingWriteAt = 0
 
 function updateTypingStatus(isTyping) {
     if (!orionState.currentChatId || !auth.currentUser) return;
-    if (isSystemChannelId(orionState.currentChatId)) return;
+    if (isSystemChannelId(orionState.currentChatId) || isSavedMessagesChatId(orionState.currentChatId)) return;
 
     const myUid = auth.currentUser.uid;
     const typingRef = ref(db, `typing/${orionState.currentChatId}/${myUid}`);
@@ -7509,7 +7718,7 @@ async function sendMessage(eventOrUnused = null, options = null) {
     let userRecentMessages = recentUserMessages.get(myUid) || [];
     const currentTime = Date.now();
 
-    if (txt.length > 0) {
+    if (txt.length > 0 && !isSavedMessagesChatId(orionState.currentChatId)) {
         userRecentMessages = userRecentMessages.filter(msg => currentTime - msg.timestamp < SPAM_IDENTICAL_MESSAGE_TIME_WINDOW_MS);
 
         let spamMatchCount = 0;
@@ -7584,6 +7793,7 @@ async function sendMessage(eventOrUnused = null, options = null) {
             input.value = '';
             if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
         }
+        clearChatDraft(destChatId);
         clearStagedAttachments();
         exitReplyMode();
         updateInputButtons();
@@ -7754,6 +7964,7 @@ async function sendMessage(eventOrUnused = null, options = null) {
         if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
     }
     if (!hasOverrideText) {
+        clearChatDraft(destChatId);
         updateInputButtons();
         if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('send');
     }
@@ -8058,6 +8269,11 @@ function renderMentionDropdownList(filter = "") {
             const after = text.substring(messageInput.selectionStart);
             messageInput.value = `${before}@${name} ${after}`;
             closeMentionDropdown();
+            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+            if (typeof updateInputButtons === 'function') updateInputButtons();
+            if (!orionState.currentEditingMessage && orionState.currentChatId) {
+                scheduleChatDraftSave(orionState.currentChatId, messageInput.value);
+            }
             messageInput.focus();
         };
         dropdown.appendChild(div);
@@ -8100,6 +8316,9 @@ messageInput.oninput = (e) => {
     }
     updateInputButtons();
     autoResizeMessageInput();
+    if (!orionState.currentEditingMessage && orionState.currentChatId) {
+        scheduleChatDraftSave(orionState.currentChatId, val);
+    }
 };
 
 function updateInputButtons() {
@@ -10023,7 +10242,7 @@ async function openGroupInfoModal(chatId, chatData) {
 }
 
 async function handleChatHeaderClick() {
-    if (!orionState.currentChatId) return;
+    if (!orionState.currentChatId || isSavedMessagesChatId(orionState.currentChatId)) return;
     try {
         const chatSnap = await get(ref(db, `chats/${orionState.currentChatId}`));
         const chatData = chatSnap.val();
@@ -10497,18 +10716,25 @@ function getOrCreateChatCacheEntry(chatId) {
 }
 
 function exitChat() {
+    const exitingChatId = orionState.currentChatId;
     if (window._skeletonTimer) {
         clearTimeout(window._skeletonTimer);
         window._skeletonTimer = null;
     }
-    if (orionState.currentChatId) {
+    if (exitingChatId) {
+        const exitInput = document.getElementById('message-input');
+        if (exitInput && !exitInput.disabled && !orionState.currentEditingMessage) {
+            setChatDraftImmediate(exitingChatId, exitInput.value);
+        }
         const contOnExit = document.getElementById('messages-container');
-        const cacheOnExit = window.chatMessageCache?.get(orionState.currentChatId);
+        const cacheOnExit = window.chatMessageCache?.get(exitingChatId);
         const latestExitTs = getLatestLoadedMessageTimestamp(cacheOnExit, contOnExit);
-        if (latestExitTs > 0) saveChatLastReadTimestamp(orionState.currentChatId, latestExitTs);
+        if (latestExitTs > 0) saveChatLastReadTimestamp(exitingChatId, latestExitTs);
         clearUnreadMessagesDivider(false);
-        saveChatScrollToCache(orionState.currentChatId);
+        saveChatScrollToCache(exitingChatId);
     }
+    exitEditMode();
+    exitReplyMode();
     if (typeof updateTypingStatus === 'function') updateTypingStatus(false);
     window.clearChatCleanups();
     window._chatSwitchToken = ++orionState.currentChatOpenToken;
@@ -10557,6 +10783,14 @@ function exitChat() {
 
     orionState.currentChatId = null;
     orionState.currentChatData = null;
+    if (exitingChatId) {
+        refreshSidebarChatPreview(exitingChatId);
+    }
+    const exitInputClear = document.getElementById('message-input');
+    if (exitInputClear) {
+        exitInputClear.value = '';
+        if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+    }
     orionState.activePinnedList = [];
     orionState.currentPinnedCycleIndex = -1;
     orionState.activePinnedSignature = '';
@@ -11885,12 +12119,15 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
 
         const chatEntries = Array.from(allChatsStore.entries()).map(([chatId, chat]) => {
             const title = getChatDisplayTitleForPalette(chatId, chat);
-            const isChannel = chat.isChannel === true || chat.type === 'channel' || chat.isSystem === true || isSystemChannelId(chatId);
-            const isGroup = !isChannel && (chat.isGroup === true || !!chat.groupId);
-            const kind = isChannel ? 'Channel' : (isGroup ? 'Group' : 'DM');
-            const icon = isChannel
-                ? window.getOrionSvg('megaphone', 15)
-                : (isGroup ? window.getOrionSvg('hash', 15) : window.getOrionSvg('message', 15));
+            const isSaved = isSavedMessagesChatId(chatId);
+            const isChannel = !isSaved && (chat.isChannel === true || chat.type === 'channel' || chat.isSystem === true || isSystemChannelId(chatId));
+            const isGroup = !isSaved && !isChannel && (chat.isGroup === true || !!chat.groupId);
+            const kind = isSaved ? 'Notes' : (isChannel ? 'Channel' : (isGroup ? 'Group' : 'DM'));
+            const icon = isSaved
+                ? window.getOrionSvg('bookmark', 15)
+                : (isChannel
+                    ? window.getOrionSvg('megaphone', 15)
+                    : (isGroup ? window.getOrionSvg('hash', 15) : window.getOrionSvg('message', 15)));
             return {
                 section: 'Conversations',
                 id: chatId,
@@ -11900,14 +12137,19 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
                 searchText: `${title} ${kind} ${chat.groupTitle || ''}`.toLowerCase(),
                 run: () => openChat(chatId, title)
             };
-        }).sort((a, b) => a.title.localeCompare(b.title));
+        }).sort((a, b) => {
+            if (isSavedMessagesChatId(a.id) !== isSavedMessagesChatId(b.id)) {
+                return isSavedMessagesChatId(a.id) ? -1 : 1;
+            }
+            return a.title.localeCompare(b.title);
+        });
 
         chatEntries.forEach(item => {
             if (!q || item.searchText.includes(q)) items.push(item);
         });
 
         const actions = [];
-        if (orionState.currentChatId && !isSystemChannelId(orionState.currentChatId)) {
+        if (orionState.currentChatId && !isSystemChannelId(orionState.currentChatId) && !isSavedMessagesChatId(orionState.currentChatId)) {
             actions.push(
                 { section: 'Actions', title: 'Launch Spy', meta: 'Game', icon: window.getOrionSvg('search', 15), run: () => setupGameLobby('spy') },
                 { section: 'Actions', title: 'Launch Doodle Dash', meta: 'Game', icon: window.getOrionSvg('palette', 15), run: () => setupGameLobby('doodle') },

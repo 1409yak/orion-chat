@@ -16486,3 +16486,182 @@ body.orion-beta.theme-christmas .orion-quote-author {
         object-fit: contain;
     }
 }
+
+/* ============================================================
+   Everyday Messaging Upgrades Part 1:
+   Per-Chat Drafts, Spoilers & Markdown, Saved Messages
+   ============================================================ */
+
+.chat-info small.chat-draft-preview {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    opacity: 1;
+    font-size: 12px;
+}
+
+.orion-draft-label {
+    color: #fb923c;
+    font-weight: 600;
+    margin-right: 3px;
+}
+
+.orion-draft-text {
+    color: rgba(255, 255, 255, 0.68);
+}
+
+body.theme-christmas .orion-draft-label {
+    color: #f6ad55;
+}
+
+body.theme-retro .orion-draft-label {
+    color: #d97706;
+}
+
+body.theme-retro .orion-draft-text {
+    color: rgba(15, 23, 42, 0.7);
+}
+
+.msg-text-body .orion-inline-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    font-size: 0.88em;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: rgba(15, 23, 42, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #e2e8f0;
+    word-break: break-word;
+}
+
+body.theme-christmas .msg-text-body .orion-inline-code {
+    background: rgba(7, 26, 20, 0.65);
+    border-color: rgba(240, 201, 107, 0.25);
+    color: #f8fafc;
+}
+
+body.theme-retro .msg-text-body .orion-inline-code {
+    background: rgba(15, 23, 42, 0.08);
+    border-color: rgba(15, 23, 42, 0.16);
+    color: #0f172a;
+}
+
+.orion-spoiler {
+    display: inline;
+    position: relative;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: rgba(148, 163, 184, 0.26);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: transparent;
+    text-shadow: none;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+    transition: background-color 0.22s ease, border-color 0.22s ease, color 0.22s ease;
+}
+
+.orion-spoiler:not(.is-revealed):hover {
+    background: rgba(148, 163, 184, 0.36);
+}
+
+.orion-spoiler:focus-visible {
+    outline: 2px solid var(--accent-color, var(--accent, #60a5fa));
+    outline-offset: 2px;
+}
+
+.orion-spoiler:not(.is-revealed) * {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transition: opacity 0.22s ease;
+}
+
+.orion-spoiler.is-revealed {
+    background: rgba(148, 163, 184, 0.12);
+    border-color: rgba(255, 255, 255, 0.08);
+    color: inherit;
+    user-select: text;
+    -webkit-user-select: text;
+}
+
+.orion-spoiler.is-revealed * {
+    opacity: 1;
+    transition: opacity 0.22s ease;
+}
+
+body.theme-christmas .orion-spoiler {
+    background: rgba(18, 52, 42, 0.72);
+    border-color: rgba(240, 201, 107, 0.24);
+}
+
+body.theme-christmas .orion-spoiler:not(.is-revealed):hover {
+    background: rgba(24, 68, 54, 0.82);
+}
+
+body.theme-christmas .orion-spoiler.is-revealed {
+    background: rgba(240, 201, 107, 0.1);
+    border-color: rgba(240, 201, 107, 0.18);
+}
+
+body.theme-retro .orion-spoiler {
+    background: rgba(100, 116, 139, 0.34);
+    border-color: rgba(15, 23, 42, 0.14);
+}
+
+body.theme-retro .orion-spoiler.is-revealed {
+    background: rgba(100, 116, 139, 0.12);
+    border-color: rgba(15, 23, 42, 0.08);
+}
+
+.msg-text-body strong {
+    font-weight: 700;
+}
+
+.msg-text-body del {
+    opacity: 0.78;
+    text-decoration: line-through;
+}
+
+.chat-link .avatar-sm.chat-type-icon.orion-saved-avatar,
+body.orion-beta .chat-link .avatar-sm.chat-type-icon.orion-saved-avatar {
+    width: 32px;
+    height: 32px;
+    margin-right: 12px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    opacity: 1;
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.26), rgba(99, 102, 241, 0.3));
+    border: 1px solid rgba(125, 211, 252, 0.38);
+    color: #bae6fd;
+}
+
+.orion-saved-header-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(135deg, rgba(56, 189, 248, 0.28), rgba(99, 102, 241, 0.32));
+    border: 1px solid rgba(125, 211, 252, 0.42);
+    color: #bae6fd;
+}
+
+body.theme-christmas .chat-link .avatar-sm.chat-type-icon.orion-saved-avatar,
+body.theme-christmas .orion-saved-header-avatar {
+    background: linear-gradient(135deg, rgba(240, 201, 107, 0.24), rgba(16, 185, 129, 0.26));
+    border-color: rgba(240, 201, 107, 0.44);
+    color: #f7df9c;
+}
+
+body.theme-retro .chat-link .avatar-sm.chat-type-icon.orion-saved-avatar,
+body.theme-retro .orion-saved-header-avatar {
+    background: linear-gradient(135deg, rgba(37, 99, 235, 0.14), rgba(14, 165, 233, 0.18));
+    border-color: rgba(37, 99, 235, 0.3);
+    color: #1d4ed8;
+}

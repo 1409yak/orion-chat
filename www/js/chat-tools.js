@@ -1,6 +1,6 @@
 /* OrionWeb/js/chat-tools.js — Connection Monitor, Pagination/Unread/Jump, Pins, Context Pill, Search, Media Drawer & Offline Queue */
 
-import { orionState, Orion, db, auth, currentChatMemberNames, escapeHTML, showNotification, getChatMessagesBasePath, getDisplayName, BUG_REPORTS_CHANNEL_ID, recentUserMessages, SPAM_MESSAGE_HISTORY_LENGTH, formatStorageBytes, onValue, ref, update, get, remove, query, orderByChild, startAt, limitToFirst, serverTimestamp, set, runTransaction, increment } from './config.js';
+import { orionState, Orion, db, auth, currentChatMemberNames, escapeHTML, showNotification, getChatMessagesBasePath, getDisplayName, BUG_REPORTS_CHANNEL_ID, isSavedMessagesChatId, chatLinkUiUpdaters, allChatsStore, recentUserMessages, SPAM_MESSAGE_HISTORY_LENGTH, formatStorageBytes, onValue, ref, update, get, remove, query, orderByChild, startAt, limitToFirst, serverTimestamp, set, runTransaction, increment } from './config.js';
 
 import { markBugReportSentNow, dispatchBugReportToAppsScript } from './moderation.js';
 
@@ -398,7 +398,7 @@ window.addEventListener('resize', window.positionReplyPreview);
 
 export function canCurrentUserPin(chatData = orionState.currentChatData) {
     const myUid = auth.currentUser?.uid;
-    if (!myUid || !orionState.currentChatId) return false;
+    if (!myUid || !orionState.currentChatId || isSavedMessagesChatId(orionState.currentChatId)) return false;
     const isGroup = !!(chatData?.isGroup || chatData?.isChannel || chatData?.type === 'channel' || chatData?.isSystem);
     if (!isGroup) return true;
     if (window.isGlobalModOrAdmin()) return true;
@@ -1012,6 +1012,24 @@ window.closeDesktopContextQuickActions = function() {
     });
 
     feedEl.addEventListener('click', (e) => {
+        const spoilerEl = e.target.closest('.orion-spoiler');
+        if (spoilerEl) {
+            const isRevealed = spoilerEl.classList.contains('is-revealed');
+            if (!isRevealed) {
+                e.preventDefault();
+                e.stopPropagation();
+                spoilerEl.classList.add('is-revealed');
+                spoilerEl.setAttribute('aria-label', 'Hide spoiler');
+                return;
+            }
+            if (!e.target.closest('a, .orion-mention')) {
+                e.stopPropagation();
+                spoilerEl.classList.remove('is-revealed');
+                spoilerEl.setAttribute('aria-label', 'Reveal spoiler');
+                return;
+            }
+        }
+
         const mentionEl = e.target.closest('.orion-mention');
         if (!mentionEl) return;
         const mentionUid = mentionEl.dataset.uid || '';
@@ -1023,6 +1041,17 @@ window.closeDesktopContextQuickActions = function() {
             e.stopPropagation();
             showUserProfile(resolved.uid, orionState.currentChatId, orionState.currentChatCreatorId);
         }
+    });
+
+    feedEl.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const spoilerEl = e.target.closest?.('.orion-spoiler');
+        if (!spoilerEl) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const nextRevealed = !spoilerEl.classList.contains('is-revealed');
+        spoilerEl.classList.toggle('is-revealed', nextRevealed);
+        spoilerEl.setAttribute('aria-label', nextRevealed ? 'Hide spoiler' : 'Reveal spoiler');
     });
 
     feedEl.addEventListener('scroll', () => {
@@ -1072,7 +1101,7 @@ export function attachTouchQuickActionsToggle(bubble, wrap) {
     bubble.addEventListener('click', (e) => {
         if (!window.matchMedia || !window.matchMedia('(hover: none), (pointer: coarse)').matches) return;
         if (suppressSwipeClick) return;
-        if (e.target.closest('a, button, input, select, textarea, .chat-embedded-image, .image-embed-wrapper, .reply-quote, .reaction-tag, .reaction-pill, .msg-quick-actions, .poll-option')) return;
+        if (e.target.closest('a, button, input, select, textarea, .chat-embedded-image, .image-embed-wrapper, .reply-quote, .reaction-tag, .reaction-pill, .msg-quick-actions, .poll-option, .orion-spoiler')) return;
         const wasOpen = wrap.classList.contains('msg-actions-open');
         window.closeTouchMessageActions(wasOpen ? null : wrap);
         wrap.classList.toggle('msg-actions-open', !wasOpen);
@@ -1105,7 +1134,7 @@ document.addEventListener('touchstart', (e) => {
 
     // Do not swipe system messages or when touching interactive controls
     if (msgBubble.closest('.system-msg')) return;
-    if (e.target.closest('button, a, input, select, textarea, .msg-quick-actions, .image-embed-wrapper, .chat-embedded-image')) return;
+    if (e.target.closest('button, a, input, select, textarea, .msg-quick-actions, .image-embed-wrapper, .chat-embedded-image, .orion-spoiler')) return;
 
     activeSwipeMessage = msgBubble;
     swipeStartX = e.touches[0].clientX;
@@ -1451,7 +1480,7 @@ window.addEventListener('click', (e) => {
                 lastMsg = previewTxt.length > 100 ? previewTxt.substring(0, 97) + "..." : previewTxt;
             }
 
-            if (destChatId !== BUG_REPORTS_CHANNEL_ID) {
+            if (destChatId !== BUG_REPORTS_CHANNEL_ID && !isSavedMessagesChatId(destChatId)) {
                 const metaUpdates = {};
                 metaUpdates[`/chats/${destChatId}/last_message`] = lastMsg;
                 metaUpdates[`/chats/${destChatId}/timestamp`] = serverTimestamp();
@@ -2277,6 +2306,117 @@ window.addEventListener('click', (e) => {
         });
     });
 })();
+
+/* ---------------- 5. PER-CHAT DRAFTS MANAGER ---------------- */
+const CHAT_DRAFTS_STORAGE_KEY = 'orion_chat_drafts';
+const draftSaveTimers = new Map();
+
+function readChatDraftsMap() {
+    try {
+        const raw = localStorage.getItem(CHAT_DRAFTS_STORAGE_KEY);
+        if (!raw) return {};
+        const parsed = JSON.parse(raw);
+        return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+    } catch (_) {
+        return {};
+    }
+}
+
+function writeChatDraftsMap(map) {
+    try {
+        const keys = map ? Object.keys(map) : [];
+        if (keys.length === 0) {
+            localStorage.removeItem(CHAT_DRAFTS_STORAGE_KEY);
+        } else {
+            localStorage.setItem(CHAT_DRAFTS_STORAGE_KEY, JSON.stringify(map));
+        }
+    } catch (err) {
+        console.warn('[Drafts] Failed to persist drafts:', err);
+    }
+}
+
+export function refreshSidebarChatPreview(chatId) {
+    if (!chatId) return;
+    const updater = chatLinkUiUpdaters.get(chatId);
+    if (typeof updater === 'function') {
+        const stored = allChatsStore.get(chatId);
+        updater(Boolean(stored?.isUnread), Number(stored?.mentionCount || 0));
+    }
+}
+
+export function getChatDraft(chatId) {
+    if (!chatId) return '';
+    const map = readChatDraftsMap();
+    const val = map[chatId];
+    return typeof val === 'string' ? val : '';
+}
+
+export function setChatDraftImmediate(chatId, text) {
+    if (!chatId) return;
+    const existingTimer = draftSaveTimers.get(chatId);
+    if (existingTimer) {
+        clearTimeout(existingTimer);
+        draftSaveTimers.delete(chatId);
+    }
+    const str = typeof text === 'string' ? text : String(text || '');
+    const map = readChatDraftsMap();
+    const prev = typeof map[chatId] === 'string' ? map[chatId] : '';
+    if (!str.trim()) {
+        if (Object.prototype.hasOwnProperty.call(map, chatId)) {
+            delete map[chatId];
+            writeChatDraftsMap(map);
+            refreshSidebarChatPreview(chatId);
+        }
+        return;
+    }
+    if (prev !== str) {
+        map[chatId] = str;
+        writeChatDraftsMap(map);
+        refreshSidebarChatPreview(chatId);
+    }
+}
+
+export function clearChatDraft(chatId) {
+    setChatDraftImmediate(chatId, '');
+}
+
+export function scheduleChatDraftSave(chatId, text) {
+    if (!chatId) return;
+    const existingTimer = draftSaveTimers.get(chatId);
+    if (existingTimer) {
+        clearTimeout(existingTimer);
+        draftSaveTimers.delete(chatId);
+    }
+    const str = typeof text === 'string' ? text : String(text || '');
+    if (!str.trim()) {
+        setChatDraftImmediate(chatId, '');
+        return;
+    }
+    const timer = setTimeout(() => {
+        draftSaveTimers.delete(chatId);
+        setChatDraftImmediate(chatId, str);
+    }, 150);
+    draftSaveTimers.set(chatId, timer);
+}
+
+export function flushAllPendingChatDrafts() {
+    const activeId = orionState.currentChatId;
+    if (!activeId) return;
+    const input = document.getElementById('message-input');
+    if (input && !input.disabled && !orionState.currentEditingMessage) {
+        setChatDraftImmediate(activeId, input.value);
+    }
+}
+
+window.getChatDraft = getChatDraft;
+window.setChatDraftImmediate = setChatDraftImmediate;
+window.clearChatDraft = clearChatDraft;
+window.scheduleChatDraftSave = scheduleChatDraftSave;
+window.flushAllPendingChatDrafts = flushAllPendingChatDrafts;
+window.refreshSidebarChatPreview = refreshSidebarChatPreview;
+
+window.addEventListener('pagehide', flushAllPendingChatDrafts);
+window.addEventListener('beforeunload', flushAllPendingChatDrafts);
 
 // Register callbacks for upstream modules
 Orion.fn.clearChatEmptyState = clearChatEmptyState;

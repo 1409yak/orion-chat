@@ -1,6 +1,7 @@
 {
-  "version": "2.0.19",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.19/bundle.zip",
-  "checksum": "6f4a1022ded1cf96ee761e6431caa8eea3c324bdb7e72d73943989a880196525",
-  "notes": "Upgraded the Christmas theme with a snowy message box cap, frosty ice-crystal corners, drifting snowfall, and festive animations!"
+  "version": "2.0.38",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.38/bundle.zip",
+  "checksum": "ec86e07e81646bc6692468a0e9f08a44a637d78d4839de90d0e78c1c03590786",
+  "postToUpdates": true,
+  "notes": "Added Saved Messages (your own private notes & file transfer chat), auto-saved chat drafts, and ||spoiler|| + Markdown text formatting!"
 }

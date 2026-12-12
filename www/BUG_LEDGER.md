@@ -3,6 +3,9 @@
 > **PURPOSE:**  
 > This ledger documents critical historical bugs, their root causes, and verified architectural solutions. Before refactoring or implementing fixes, review this ledger to prevent regressions.
 
+> **UPDATES CHANNEL POLICY:**  
+> NEVER post backend changes, file sorting/modularization, CSS merges, Worker/Firebase security hardening, or internal refactors to the user-facing Updates channel (`channel_orion_updates`). Only post updates that directly change what users see or can do in Orion, gated via `"postToUpdates": true` in `version.json`.
+
 ---
 
 | Bug ID | Bug Symptom | Root Cause | Solution & Architectural Rule |
@@ -14,10 +17,49 @@
 | **BUG-005** | **Firebase Permission Denied**<br>Console filled with Realtime Database permission denied errors on app startup. | `ensureOrionUpdatesChannel()` attempted to write a membership record (`members/channel_orion_updates/${uid}`) to the system broadcast channel, which has strict server-side read-only security rules. | Added a guard clause in `ensureOrionUpdatesChannel`: `if (channelId !== 'channel_orion_updates') { ... }` to skip member writes for the announcement channel while allowing read subscription. |
 | **BUG-006** | **Stale Base APK Compilation**<br>Newly compiled Android debug APK still loaded older web assets (e.g. v1.0.1) instead of the latest code. | Gradle's incremental build cache and `npx cap sync android` failed to overwrite assets when source timestamps or directories had minor drift. | Bypass `cap sync` when necessary by directly clearing and injecting `OrionWeb` assets into `android/app/src/main/assets/public`. Verify version strings in memory before compiling, and build using `.\gradlew.bat clean assembleDebug --no-build-cache`. |
 | **BUG-007** | **Main-Thread Lock During Server Upload Execution**<br>UI thread deadlocked immediately following `[UPLOAD] Initiating server upload for: ...` log. | 1. `fileUploadInput.onchange` invoked a blocking DOM modal `showConfirm` after file selection.<br>2. `sendImageMessage` ran a redundant second canvas re-compression pass via synchronous `canvas.toDataURL('image/jpeg')` on large images.<br>3. Foreground notification dispatches blocked the write. | 1. Removed `showConfirm` modal from file picker.<br>2. Created `blobToDataUrlAsync` with non-blocking `FileReader`.<br>3. Eliminated the redundant second canvas pass (relies on `compressImageAsync`'s native `canvas.toBlob`).<br>4. Injected event loop yields (`await new Promise(r => setTimeout(r, 0))`).<br>5. Offloaded push notification dispatches to background tasks. |
+| **BUG-008** | **Mobile OTA "Failed to download" on Zip Extraction**<br>`CapacitorUpdater.download()` failed immediately even when HTTP 200 and SHA-256 matched. | Packaging `bundle.zip` via `tar -a -c -f ... -C OrionWeb .` wrote a `./` root entry inside the ZIP. `@capgo/capacitor-updater` v8.53.1 `resolvePathInsideDirectory()` rejects `./` because canonical target equals base dir without trailing slash (`Path escapes base directory: ./`). | Never package `bundle.zip` with `.` (`./` entries) or `\` backslashes. Package clean relative forward-slash root entries (`index.html`, `app.js`, `js/config.js`, etc.) via `.NET ZipFile` / `ZipArchive` and verify every entry before hashing/releasing. |
 
 ---
 
 ## Recent Fixes & Feature Enhancements
+
+- *Everyday Messaging Upgrades Part 1 — Per-Chat Drafts, Spoilers/Markdown & Saved Messages:* Added `localStorage` per-chat drafts with sidebar `Draft:` indicators, safe HTML-escaped Markdown (`**bold**`, `*italic*`, `~~strike~~`, `` `code` ``) and tap-to-reveal `||spoiler||` tags, and a private RTDB-locked Saved Messages chat.
+
+- *Mobile OTA `bundle.zip` Packaging Fix & Download Diagnostics (v2.0.37):* Eliminated the `./` root ZIP entry (`tar -a` artifact) that triggered Capgo's `Path escapes base directory: ./` unzip failure on Android, rebuilt `bundle.zip` with clean root-level forward-slash entries (`index.html`, `app.js`, `style.css`, `js/*`), and added HTTP status / URL / native event diagnostics in `downloadAndApplyUpdate()`.
+
+- *Codebase Modularization & CSS Consolidation (v2.0.36):* Split monolithic `OrionWeb/app.js` into focused domain modules under `OrionWeb/js/` (`config`, `themes-effects`, `uploads`, `commands`, `chat-tools`, `moderation`) and merged `style.css` + `beta-redesign.css` into a single deduplicated `OrionWeb/style.css` with zero visual or behavioral regressions.
+
+- *Backend Security Hardening — Worker Firebase Auth, Server-Side Upload Caps & Bug-Report Rate Limiting (v2.0.35):* Added Web Crypto Firebase ID token verification and RTDB tier lookup to the Cloudflare Worker, enforced Admin (200 MB) / Premium (100 MB) / Basic (25 MB) upload limits server-side, and moved `#bug-reports` forwarding through `/api/bug-report` with server-side 60-second per-UID rate limiting.
+
+- *In-Chat Search, Shared Media & Files Gallery & Offline Send-Retry Queue (v2.0.34):* Added pagination-aware in-chat message search (`Ctrl+F` / header button) with sender filtering and jump-to-highlight. Added a per-chat Shared Media, Files & Links drawer with lazy-loaded media grid and direct file access. Added a `localStorage`-backed offline send-retry queue tied to Firebase `.info/connected` with automatic flush and manual retry/cancel controls.
+
+- *Chat Pagination, Battery-Safe Canvas Pausing, Unread Divider & Jump-to-Bottom (v2.0.33):* Added 50-message initial pagination with scroll-preserved older history loading, `visibilitychange` pausing for seasonal canvas animations to save mobile battery, an inline 'Unread Messages' divider on chat open, and a floating jump-to-bottom button with a live new-message counter.
+
+- *Removed Games from Primary Nav, 50-Sticker Pack Limit & Tiered Upload Limits (v2.0.32):* Removed the standalone Games button from the primary nav panel (keeping Games accessible via composer Special Commands). Increased `MAX_STICKERS_PER_PACK` to 50 across validation and UI counters. Audited and unified file upload size limits by role: Admin (200 MB), Premium (100 MB), and Basic (25 MB) with dynamic tier-aware error messages and chunked upload support.
+
+- *Full-Screen Cinematic New Year 2027 Super-Effects Overhaul (v2.0.31):* Replaced the boxed New Year modal with a borderless full-viewport celebration featuring a `2026 -> 2027` shockwave transition, metallic light-sweep typography, multi-type additive-blend canvas fireworks (willow, chrysanthemum, double-ring, crackling strobe), sky illumination flashes, micro screen-shake, 3D foil confetti, interactive tap-to-launch bursts, and a full-screen 5-second Admin countdown simulator.
+
+- *Refined Christmas Composer Snowdrift Curve & Crystalline Corner Frost (v2.0.30):* Replaced the smooth snow wave with a high-DPI bumpy snowdrift that tapers and curves down into the rounded composer corners, and upgraded the inner corner frost to a textured crystalline ice-needle and snow-speckle effect.
+
+- *Fixed Missing Christmas Message-Box Snow Cap & Frosted Corners (v2.0.29):* Wired `#orion-composer-snow-cap` (inline SVG snowdrift ridge) and `#orion-composer-frost` (inner icy corners) directly into the working Christmas snowfall lifecycle and anchored them onto `#message-input`'s actual rounded pill container with `overflow: visible` clearance.
+
+- *Removed Desktop Hover Action Menu & Fixed Christmas Message-Box Snow (v2.0.28):* Disabled the desktop hover trigger for the message action pill so it opens strictly on right-click (desktop) and long-press (mobile). Fixed the invisible Christmas composer snow by wiring inline SVG snowdrift cap and frosted corner overlays to the exact verified Christmas seasonal theme toggle and removing `overflow: hidden` clipping on the composer wrapper.
+
+- *Desktop Right-Click Message Menu & Subtle Mention Styling (v2.0.27):* Added viewport-clamped mouse right-click (`contextmenu`) triggering for the floating message action pill on desktop web (`Shift + Right-Click` preserves native menu). Added safe `@mention` parsing and understated theme-tinted pill styling (with a gentle warm highlight for self-mentions and `@everyone`).
+
+- *Fixed Christmas Snowfall Visibility, Special Commands Composer Menu & Mobile Photo/Video Camera Fix (v2.0.26):* Fixed the Christmas theme canvas snowfall by mounting on `document.body` at proper `z-index` with DPI sizing and strict theme-toggle lifecycle. Grouped Poll, Quote, Countdown, and Games into a 'Special Commands' menu inside the composer's `+` menu alongside File and Camera. Fixed the Android/mobile camera video-only bug by separating Take Photo (`accept='image/*' capture`) and Record Video (`accept='video/*' capture`) flows into the staged attachment tray.
+
+- *Christmas Snowfall Restoration, Widescreen `/quote` Cards, Mod Mute Rights & New Year 2027 Celebration (v2.0.25):* Restored detailed multi-depth falling snow tightly coupled to the Christmas theme alongside the composer snowdrift/frost. Redesigned `/quote` into a full widescreen 'Make it a Quote'-style card with grayscale faded avatar and reply-to-quote support. Verified Moderator mute/unmute rights for regular chat/group mutes while keeping system mutes and admin mute protection strictly locked. Added the New Year 2027 fireworks celebration (triggers once on first 2027 open or live at Jan 1, 2027 00:00 local time) with Orion Admin beta preview and 5-second midnight rollover simulator.
+
+- *Private Per-User Bug Reports Channel (v2.0.24):* Scoped `channel_bug_reports` messages to per-user UID paths with strict Firebase RTDB rules so each user only sees their own bug reports while reports continue logging to `Orion Raw Bugs`.
+
+- *Bug Reports Channel (`#bug-reports`) & Apps Script Doc Logger (v2.0.23):* Added global `channel_bug_reports` (`Bug Reports`) alongside `channel_orion_updates` with `auth != null` read/write rules in `database.rules.json`, 60-second per-user cooldown and 1,500-character limit, non-blocking `text/plain` `logBugReport` POSTs to `APPS_SCRIPT_URL`, and updated `apps_script_update.gs` (`BUG_DOC_ID`) to append formatted entries to Google Docs.
+
+- *Group Admin Mute Protection & Draggable Right-Aligned Emoji/Stickers Picker (v2.0.22):* Blocked muting group admins across UI controls, client handlers, and Firebase RTDB rules. Moved the desktop Emoji & Stickers picker to the right side by default and added a viewport-clamped drag handle that persists and restores its last position via `localStorage` (double-click handle to reset).
+
+- *Removed Legacy Mobile Reaction Bar (v2.0.21):* Audited and deleted the remaining old reaction bar markup, mobile long-press/action-menu injection code, and CSS so phones exclusively use the new Orion 2.0 reaction UI with no duplicate bars.
+
+- *Styled `/quote` Command, Christmas-Locked Composer Snow Upgrade & World Flags Fix (v2.0.20):* Added `/quote <text> | <author>` command with styled editorial quote cards and clean sidebar/pinned previews. Strictly locked all composer snow/frost effects to the Christmas theme (cleaning up on theme switch) and upgraded the snowdrift micro-fall, frost shimmer, and send-puff animations. Fixed World Flags game skipping bugs by adding strict round locking, centralized timer cleanup, non-stacking listeners, Fisher-Yates shuffling, and safe image error handling.
 
 - *Christmas Theme Snowdrift Composer, Frosted Corners & Festive Animations (v2.0.19):* Added an Antigravity-inspired sculpted snowdrift cap on top of the chat composer with shimmer and send-puff animations, icy crystalline frost creeping into the left/right corners of the message box (brightening subtly on focus), and upgraded multi-depth drifting snowfall—strictly scoped to the Christmas theme and positioned outside flex flow for PC and mobile safety.
 

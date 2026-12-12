@@ -1,6 +1,6 @@
 /* OrionWeb/js/commands.js — Special Commands, /quote, [countdown], Polls & Games Engine */
 
-import { orionState, Orion, getChatMessagesBasePath, db, activeLobbyCardUnsubs, showNotification, auth, openAnimatedModal, closeAnimatedModal, formatMoney, escapeHTML, currentChatMemberNames, currentChatMemberPics, formatOrionUserHandle, getDisplayName, sanitizeMojibakeEmoji, getStickerDisplayName, stickerMetadataCache, BUG_REPORTS_CHANNEL_ID, isSystemChannelId, ref, onValue, runTransaction, update, get, onDisconnect, push, remove, set, serverTimestamp, onChildAdded, increment } from './config.js';
+import { orionState, Orion, getChatMessagesBasePath, db, activeLobbyCardUnsubs, showNotification, auth, openAnimatedModal, closeAnimatedModal, formatMoney, escapeHTML, currentChatMemberNames, currentChatMemberPics, formatOrionUserHandle, getDisplayName, sanitizeMojibakeEmoji, getStickerDisplayName, stickerMetadataCache, BUG_REPORTS_CHANNEL_ID, isSystemChannelId, isSavedMessagesChatId, ref, onValue, runTransaction, update, get, onDisconnect, push, remove, set, serverTimestamp, onChildAdded, increment } from './config.js';
 
 import { triggerCameraCapture } from './uploads.js';
 
@@ -4066,11 +4066,36 @@ export function formatChatPreviewText(rawText) {
     if (parsedQuote && !parsedQuote.invalidEmpty) {
         return `\u201C${parsedQuote.text.replace(/\s+/g, ' ').trim()}\u201D`;
     }
-    return textStr.replace(COUNTDOWN_TOKEN_REGEX, (match, dateStr, timeStr, rawTitle) => {
+    let out = textStr.replace(COUNTDOWN_TOKEN_REGEX, (match, dateStr, timeStr, rawTitle) => {
         const parsed = parseCountdownToken(dateStr, timeStr, rawTitle);
         if (!parsed) return match;
         return parsed.title ? `Countdown: ${parsed.title}` : 'Countdown';
     });
+
+    // Protect inline code spans before masking spoilers/markdown in previews
+    const codeSnippets = [];
+    const previewNonce = Math.random().toString(36).slice(2, 8);
+    out = out.replace(/`([^`\n]+?)`/g, (match, inner) => {
+        const idx = codeSnippets.length;
+        codeSnippets.push(inner);
+        return `ORIONPREVCODETOK${previewNonce}N${idx}END`;
+    });
+
+    // Mask spoilers so raw hidden text never leaks in sidebar previews or notifications
+    out = out.replace(/\|\|((?:(?!\|\|)[\s\S])+?)\|\|/g, (match, inner) => {
+        return inner && inner.trim() ? '[Spoiler]' : match;
+    });
+
+    // Strip markdown formatting delimiters in plain-text previews
+    out = out.replace(/\*\*([^\s*](?:[\s\S]*?[^\s*])?)\*\*/g, '$1');
+    out = out.replace(/~~([^\s~](?:[\s\S]*?[^\s~])?)~~/g, '$1');
+    out = out.replace(/(^|[^\w*])\*([^\s*](?:[^\n*]*?[^\s*])?)\*(?=$|[^\w*])/g, '$1$2');
+
+    if (codeSnippets.length > 0) {
+        const restoreCodeRx = new RegExp(`ORIONPREVCODETOK${previewNonce}N(\\d+)END`, 'g');
+        out = out.replace(restoreCodeRx, (_, idxStr) => codeSnippets[Number(idxStr)] || '');
+    }
+    return out;
 }
 
 window.formatChatPreviewText = formatChatPreviewText;
@@ -4230,6 +4255,16 @@ export function linkifyAndEmbed(rawText) {
     });
 
     let escaped = escapeHTML(text);
+    const tokenNonce = Math.random().toString(36).slice(2, 8);
+
+    // 1. Extract/protect inline code spans FIRST so URLs/spoilers/markdown inside code aren't parsed
+    const inlineCodeTokens = [];
+    escaped = escaped.replace(/`([^`\n]+?)`/g, (match, codeBody) => {
+        const idx = inlineCodeTokens.length;
+        inlineCodeTokens.push(`<code class="orion-inline-code">${codeBody}</code>`);
+        return `ORIONCODETOK${tokenNonce}N${idx}END`;
+    });
+
     // More robust URL regex that avoids capturing trailing punctuation
     const urlRegex = /https?:\/\/(?:www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b(?:[-a-zA-Z0-9()@:%_\+.~#?&//=]*)/g;
     // Improved YouTube regex to catch shorts, embed, and various watch formats
@@ -4246,6 +4281,14 @@ export function linkifyAndEmbed(rawText) {
     let imageUrls = [];
     let joinChatIds = [];
 
+    const protectedHtmlTokens = [];
+    const protectHtml = (snippet) => {
+        const idx = protectedHtmlTokens.length;
+        protectedHtmlTokens.push(snippet);
+        return `ORIONHTMLTOK${tokenNonce}N${idx}END`;
+    };
+
+    // 2. Linkify URLs & protect generated <a> tags before markdown/spoiler passes
     let html = escaped.replace(urlRegex, (url) => {
         const inviteCode = window.extractOrionInviteCode(url);
         if (inviteCode) {
@@ -4256,25 +4299,25 @@ export function linkifyAndEmbed(rawText) {
         const ytMatch = url.match(ytRegex); 
         if (ytMatch) {
             if (!youtubeId) youtubeId = ytMatch[1];
-            return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link-inline" onclick="event.stopPropagation()">${url}</a>`;
+            return protectHtml(`<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link-inline" onclick="event.stopPropagation()">${url}</a>`);
         }
 
         const ttFullMatch = url.match(tiktokFullRegex);
         if (ttFullMatch) {
             if (!tiktokId) tiktokId = ttFullMatch[1];
-            return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link-inline" onclick="event.stopPropagation()">${url}</a>`;
+            return protectHtml(`<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link-inline" onclick="event.stopPropagation()">${url}</a>`);
         }
 
         const ttShortMatch = url.match(tiktokShortRegex);
         if (ttShortMatch) {
             tiktokShort = true;
-            return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link-inline" onclick="event.stopPropagation()">${url}</a>`;
+            return protectHtml(`<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link-inline" onclick="event.stopPropagation()">${url}</a>`);
         }
 
         const igMatch = url.match(igRegex);
         if (igMatch) {
             if (!instagramId) instagramId = igMatch[1];
-            return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link-inline" onclick="event.stopPropagation()">${url}</a>`;
+            return protectHtml(`<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link-inline" onclick="event.stopPropagation()">${url}</a>`);
         }
 
         const isDriveImage = /drive\.google\.com\/(?:file\/d\/|uc\?|open\?|thumbnail\?)|googleusercontent\.com/i.test(url);
@@ -4283,13 +4326,49 @@ export function linkifyAndEmbed(rawText) {
             return ""; // Hide the link text as requested
         }
 
-        return `<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link-inline" onclick="event.stopPropagation()">${url}</a>`;
+        return protectHtml(`<a href="${url}" target="_blank" rel="noopener noreferrer" class="chat-link-inline" onclick="event.stopPropagation()">${url}</a>`);
     });
 
     // Client-Side Parser for [UPDATE_VERSION:x.x.x]
     html = html.replace(/\[UPDATE_VERSION:([0-9\.]+)\]/g, (match, version) => {
-        return `<div class="channel-update-card"><span class="update-badge">v${version} Available</span><button type="button" class="channel-install-btn" onclick="window.triggerOtaUpdate('${version}')">⚡ Install Update & Reload</button></div>`;
+        return protectHtml(`<div class="channel-update-card"><span class="update-badge">v${version} Available</span><button type="button" class="channel-install-btn" onclick="window.triggerOtaUpdate('${version}')">⚡ Install Update & Reload</button></div>`);
     });
+
+    // 3. Inline Markdown (**bold**, ~~strike~~, *italic*) and ||spoiler|| tags
+    const applyInlineMarkdown = (segment) => {
+        let out = segment;
+        out = out.replace(/\*\*([^\s*](?:[\s\S]*?[^\s*])?)\*\*/g, '<strong>$1</strong>');
+        out = out.replace(/~~([^\s~](?:[\s\S]*?[^\s~])?)~~/g, '<del>$1</del>');
+        out = out.replace(/(^|[^\w*])\*([^\s*](?:[^\n*]*?[^\s*])?)\*(?=$|[^\w*])/g, '$1<em>$2</em>');
+        return out;
+    };
+
+    // Parse spoilers first and protect each spoiler wrapper so outer bold/italic never overlaps tags
+    html = html.replace(/\|\|((?:(?!\|\|)[\s\S])+?)\|\|/g, (match, inner) => {
+        if (!inner || !inner.trim()) return match;
+        const formattedInner = applyInlineMarkdown(inner);
+        return protectHtml(`<span class="orion-spoiler" role="button" tabindex="0" aria-label="Reveal spoiler">${formattedInner}</span>`);
+    });
+
+    html = applyInlineMarkdown(html);
+
+    // 4. Restore protected HTML (<a>, update cards, spoilers) including nested tokens
+    if (protectedHtmlTokens.length > 0) {
+        const restoreHtmlRx = new RegExp(`ORIONHTMLTOK${tokenNonce}N(\\d+)END`, 'g');
+        let passes = 0;
+        while (restoreHtmlRx.test(html) && passes < 4) {
+            restoreHtmlRx.lastIndex = 0;
+            html = html.replace(restoreHtmlRx, (_, idxStr) => protectedHtmlTokens[Number(idxStr)] || '');
+            restoreHtmlRx.lastIndex = 0;
+            passes++;
+        }
+    }
+
+    // 5. Restore inline code spans last (after markdown/spoilers, before mention pass runs later)
+    if (inlineCodeTokens.length > 0) {
+        const restoreCodeRx = new RegExp(`ORIONCODETOK${tokenNonce}N(\\d+)END`, 'g');
+        html = html.replace(restoreCodeRx, (_, idxStr) => inlineCodeTokens[Number(idxStr)] || '');
+    }
 
     if (countdownCards.length > 0) {
         const restoreRegex = new RegExp(`ORIONCDTOKEN${countdownNonce}N(\\d+)END`, 'g');
@@ -5024,6 +5103,9 @@ document.addEventListener('click', (e) => {
             if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
             if (typeof updateInputButtons === 'function') updateInputButtons();
             if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('input');
+            if (typeof window.scheduleChatDraftSave === 'function' && orionState.currentChatId) {
+                window.scheduleChatDraftSave(orionState.currentChatId, msgInput.value);
+            }
             try {
                 msgInput.focus({ preventScroll: true });
             } catch (_) {
@@ -5038,8 +5120,8 @@ document.addEventListener('click', (e) => {
             plusMenu.style.display = 'none';
             plusMenu.classList.add('hidden');
         }
-        if (!orionState.currentChatId || isSystemChannelId(orionState.currentChatId)) {
-            showNotification("Select a chat first to launch a game.", "info");
+        if (!orionState.currentChatId || isSystemChannelId(orionState.currentChatId) || isSavedMessagesChatId(orionState.currentChatId)) {
+            showNotification("Games are available in DMs and group chats.", "info");
             return;
         }
         const gamesModal = document.getElementById('games-library-modal');

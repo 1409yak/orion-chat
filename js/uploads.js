@@ -1,6 +1,6 @@
 /* OrionWeb/js/uploads.js — Tiered Upload Pipeline, Resumable/XHR Uploads, Tray, Camera & Lightbox */
 
-import { orionState, Orion, fetchWorkerWithAuth, CLOUDFLARE_FCM_WORKER_URL, getOrionAuthIdToken, RESUMABLE_UPLOAD_CHUNK_BYTES, RESUMABLE_UPLOAD_THRESHOLD_BYTES, RESUMABLE_FALLBACK_MAX_BYTES, auth, db, showNotification, BUG_REPORTS_CHANNEL_ID, getChatMessagesBasePath, escapeHTML, formatStorageBytes, currentChatMemberNames, closeAnimatedModal, get, ref, push, serverTimestamp, update, increment } from './config.js';
+import { orionState, Orion, fetchWorkerWithAuth, CLOUDFLARE_FCM_WORKER_URL, getOrionAuthIdToken, RESUMABLE_UPLOAD_CHUNK_BYTES, RESUMABLE_UPLOAD_THRESHOLD_BYTES, RESUMABLE_FALLBACK_MAX_BYTES, auth, db, showNotification, BUG_REPORTS_CHANNEL_ID, isSavedMessagesChatId, getChatMessagesBasePath, escapeHTML, formatStorageBytes, currentChatMemberNames, closeAnimatedModal, get, ref, push, serverTimestamp, update, increment } from './config.js';
 
 import { markBugReportSentNow, dispatchBugReportToAppsScript } from './moderation.js';
 
@@ -585,6 +585,7 @@ async function sendImageMessage(imageData, targetChatId = null) {
 
     console.log('[UPLOAD] Generating database message key and metadata...');
     const isBugReportsDest = destChatId === BUG_REPORTS_CHANNEL_ID;
+    const isSavedDest = isSavedMessagesChatId(destChatId);
     const msgBasePath = getChatMessagesBasePath(destChatId);
     if (!msgBasePath) throw new Error('Cannot determine message path for attachment.');
     const mKey = push(ref(db, msgBasePath)).key;
@@ -592,7 +593,7 @@ async function sendImageMessage(imageData, targetChatId = null) {
     
     // Resolve identity if in a channel
     let identityName = senderName;
-    if (!isBugReportsDest) {
+    if (!isBugReportsDest && !isSavedDest) {
         try {
             const chatSnap = await get(ref(db, `chats/${destChatId}`));
             const chatData = chatSnap.val();
@@ -621,7 +622,7 @@ async function sendImageMessage(imageData, targetChatId = null) {
     };
 
     const lastMsgText = isImage ? "Sent an image" : (isVideo ? "Sent a video" : "Sent a file");
-    if (!isBugReportsDest) {
+    if (!isBugReportsDest && !isSavedDest) {
         updates[`/chats/${destChatId}/last_message`] = lastMsgText;
         updates[`/chats/${destChatId}/timestamp`] = serverTimestamp();
     }
@@ -629,7 +630,7 @@ async function sendImageMessage(imageData, targetChatId = null) {
     console.log('[UPLOAD] Fetching chat members for unread flags...');
     try {
         let members = null;
-        if (!isBugReportsDest) {
+        if (!isBugReportsDest && !isSavedDest) {
             const membersSnap = await get(ref(db, `members/${destChatId}`));
             members = membersSnap.val();
             if (members) {
@@ -727,6 +728,9 @@ window.pasteLastCopiedItem = async function() {
                 if (inputEl && text) {
                     inputEl.value = (inputEl.value ? inputEl.value + ' ' : '') + text;
                     if (typeof updateInputButtons === 'function') updateInputButtons();
+                    if (typeof window.scheduleChatDraftSave === 'function' && orionState.currentChatId) {
+                        window.scheduleChatDraftSave(orionState.currentChatId, inputEl.value);
+                    }
                     inputEl.focus();
                     return;
                 }
@@ -740,6 +744,9 @@ window.pasteLastCopiedItem = async function() {
             if (inputEl && text) {
                 inputEl.value = (inputEl.value ? inputEl.value + ' ' : '') + text;
                 if (typeof updateInputButtons === 'function') updateInputButtons();
+                if (typeof window.scheduleChatDraftSave === 'function' && orionState.currentChatId) {
+                    window.scheduleChatDraftSave(orionState.currentChatId, inputEl.value);
+                }
                 inputEl.focus();
                 return;
             }
@@ -1162,13 +1169,14 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = cur
         });
 
         const isBugReportsDest = destChatId === BUG_REPORTS_CHANNEL_ID;
+        const isSavedDest = isSavedMessagesChatId(destChatId);
         const msgBasePath = getChatMessagesBasePath(destChatId);
         if (!msgBasePath) throw new Error('Cannot determine message path for media upload.');
         const msgRef = push(ref(db, msgBasePath));
         const msgId = msgRef.key;
         const senderName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || "User";
         let identityName = senderName;
-        if (!isBugReportsDest) {
+        if (!isBugReportsDest && !isSavedDest) {
             try {
                 const chatSnap = await get(ref(db, `chats/${destChatId}`));
                 const chatData = chatSnap.val();
@@ -1222,8 +1230,11 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = cur
         uploadBubbleEl = null;
 
         const mediaSummary = isImage ? "Sent an image" : (isVideo ? "Sent a video" : "Sent a file");
-        const lastMsgText = cleanCaption
-            ? `${isImage ? '[Photo]' : (isVideo ? '[Video]' : '[File]')} ${cleanCaption.length > 80 ? cleanCaption.slice(0, 77) + '...' : cleanCaption}`
+        const cleanCaptionPreview = cleanCaption
+            ? (typeof window.formatChatPreviewText === 'function' ? window.formatChatPreviewText(cleanCaption) : cleanCaption)
+            : '';
+        const lastMsgText = cleanCaptionPreview
+            ? `${isImage ? '[Photo]' : (isVideo ? '[Video]' : '[File]')} ${cleanCaptionPreview.length > 80 ? cleanCaptionPreview.slice(0, 77) + '...' : cleanCaptionPreview}`
             : mediaSummary;
 
         if (isBugReportsDest) {
@@ -1233,7 +1244,7 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = cur
                 message: cleanCaption || `[Attachment: ${selectedFile.name || 'file'}]`
             });
             showNotification("Bug report logged for review!", "success");
-        } else {
+        } else if (!isSavedDest) {
             const chatUpdates = {};
             chatUpdates[`/chats/${destChatId}/last_message`] = lastMsgText;
             chatUpdates[`/chats/${destChatId}/timestamp`] = serverTimestamp();

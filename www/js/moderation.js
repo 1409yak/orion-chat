@@ -1,6 +1,6 @@
 /* OrionWeb/js/moderation.js — Admin/Mod Permissions, Role Modals, Mute Guards & Bug Reports */
 
-import { orionState, Orion, auth, allChatsStore, escapeHTML, BUG_REPORT_COOLDOWN_MS, fetchWorkerWithAuth, CLOUDFLARE_FCM_WORKER_URL, CURRENT_APP_VERSION, showNotification, BUG_REPORTS_CHANNEL_ID, db, getChatMessagesBasePath, getDisplayName, closeAnimatedModal, ref, get, set, serverTimestamp, update, query, limitToLast, push, orderByChild, equalTo } from './config.js';
+import { orionState, Orion, auth, allChatsStore, escapeHTML, BUG_REPORT_COOLDOWN_MS, fetchWorkerWithAuth, CLOUDFLARE_FCM_WORKER_URL, CURRENT_APP_VERSION, showNotification, BUG_REPORTS_CHANNEL_ID, isSavedMessagesChatId, db, getChatMessagesBasePath, getDisplayName, closeAnimatedModal, ref, get, set, serverTimestamp, update, query, limitToLast, push, orderByChild, equalTo } from './config.js';
 
 // Late-bound cross-module callbacks registered on Orion.fn
 const syncGroupMemberCount = (...args) => Orion.fn.syncGroupMemberCount?.(...args);
@@ -545,6 +545,16 @@ export function checkMuteStatus() {
         }
         if (sendBtn) sendBtn.style.display = 'none';
         if (typingInd) typingInd.style.display = 'none';
+        return;
+    }
+
+    if (isSavedMessagesChatId(orionState.currentChatId)) {
+        if (input) {
+            input.disabled = false;
+            input.style.display = '';
+            input.placeholder = "Write a note, paste a link, or drop a file...";
+        }
+        if (sendBtn) sendBtn.disabled = false;
         return;
     }
 

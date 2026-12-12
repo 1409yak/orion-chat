@@ -532,7 +532,7 @@ export function updateCategoryBadges(allChats) {
     for (const chat of chatsArray) {
         if (!chat) continue;
         const chatId = chat.id || chat.chatId || chat.key;
-        if (!chatId) continue;
+        if (!chatId || isSavedMessagesChatId(chatId)) continue;
         if (window.isActivelyReadingChat(chatId)) continue;
 
         let isUnread = false;
@@ -1043,6 +1043,8 @@ window.formatSmartTimestamp = formatSmartTimestamp;
 
 export const BUG_REPORTS_CHANNEL_ID = 'channel_bug_reports';
 
+export const SAVED_MESSAGES_CHAT_ID = 'saved_messages';
+
 export const BUG_REPORT_COOLDOWN_MS = 60000;
 
 export function isSystemChannelId(chatId) {
@@ -1051,12 +1053,23 @@ export function isSystemChannelId(chatId) {
 
 window.isSystemChannelId = isSystemChannelId;
 
+export function isSavedMessagesChatId(chatId) {
+    return chatId === SAVED_MESSAGES_CHAT_ID;
+}
+
+window.SAVED_MESSAGES_CHAT_ID = SAVED_MESSAGES_CHAT_ID;
+window.isSavedMessagesChatId = isSavedMessagesChatId;
+
 export const activeBugReportPreviewListeners = new Map();
+export const activeSavedMessagesPreviewListeners = new Map();
 
 export function getChatMessagesBasePath(chatId, uid = auth.currentUser?.uid) {
     if (!chatId) return null;
     if (chatId === BUG_REPORTS_CHANNEL_ID) {
         return uid ? `bugReports/${uid}` : null;
+    }
+    if (chatId === SAVED_MESSAGES_CHAT_ID) {
+        return uid ? `savedMessages/${uid}` : null;
     }
     return `messages/${chatId}`;
 }
@@ -1094,7 +1107,7 @@ export async function fetchWorkerWithAuth(url, options = {}) {
     return response;
 }
 
-export const CURRENT_APP_VERSION = '2.0.37';
+export const CURRENT_APP_VERSION = '2.0.38';
 
 export const CURRENT_VERSION = CURRENT_APP_VERSION;
 

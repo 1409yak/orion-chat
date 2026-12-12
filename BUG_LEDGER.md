@@ -23,6 +23,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Everyday Messaging Upgrades Part 1 — Per-Chat Drafts, Spoilers/Markdown & Saved Messages:* Added `localStorage` per-chat drafts with sidebar `Draft:` indicators, safe HTML-escaped Markdown (`**bold**`, `*italic*`, `~~strike~~`, `` `code` ``) and tap-to-reveal `||spoiler||` tags, and a private RTDB-locked Saved Messages chat.
+
 - *Mobile OTA `bundle.zip` Packaging Fix & Download Diagnostics (v2.0.37):* Eliminated the `./` root ZIP entry (`tar -a` artifact) that triggered Capgo's `Path escapes base directory: ./` unzip failure on Android, rebuilt `bundle.zip` with clean root-level forward-slash entries (`index.html`, `app.js`, `style.css`, `js/*`), and added HTTP status / URL / native event diagnostics in `downloadAndApplyUpdate()`.
 
 - *Codebase Modularization & CSS Consolidation (v2.0.36):* Split monolithic `OrionWeb/app.js` into focused domain modules under `OrionWeb/js/` (`config`, `themes-effects`, `uploads`, `commands`, `chat-tools`, `moderation`) and merged `style.css` + `beta-redesign.css` into a single deduplicated `OrionWeb/style.css` with zero visual or behavioral regressions.
