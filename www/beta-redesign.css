@@ -3011,11 +3011,15 @@ body.orion-beta .msg-bubble.orion-quote-bubble {
     body.orion-beta .msg-bubble.orion-quote-bubble {
         max-width: 100%;
     }
-    body.orion-beta .orion-ny2027-sim-pill {
-        top: 12px;
-        right: 12px;
-        left: 12px;
-        justify-content: space-between;
+    body.orion-beta .orion-ny2027-close-btn {
+        top: max(14px, env(safe-area-inset-top, 14px));
+        right: max(14px, env(safe-area-inset-right, 14px));
+        width: 38px;
+        height: 38px;
+    }
+    body.orion-beta .orion-ny2027-hint {
+        bottom: max(14px, env(safe-area-inset-bottom, 14px));
+        font-size: 11px;
     }
 }
 

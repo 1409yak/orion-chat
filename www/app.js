@@ -8969,7 +8969,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.30';
+const CURRENT_APP_VERSION = '2.0.31';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -9013,7 +9013,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.30';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.31';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -23786,8 +23786,25 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
     let nyMidnightInterval = null;
     let nySimInterval = null;
     let nyResizeHandler = null;
+    let nyKeydownHandler = null;
+    let nyPointerHandler = null;
+    let nyExtraTimers = [];
+    let nyActiveMode = 'idle'; // 'idle' | 'countdown' | 'celebration'
+
+    function trackTimer(id) {
+        if (id) nyExtraTimers.push(id);
+        return id;
+    }
+
+    function clearExtraTimers() {
+        for (let i = 0; i < nyExtraTimers.length; i++) {
+            clearTimeout(nyExtraTimers[i]);
+        }
+        nyExtraTimers = [];
+    }
 
     function stopActiveCelebration() {
+        nyActiveMode = 'idle';
         if (nyRafId !== null) {
             cancelAnimationFrame(nyRafId);
             nyRafId = null;
@@ -23800,12 +23817,27 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             clearTimeout(nyCleanupTimer);
             nyCleanupTimer = null;
         }
+        if (nySimInterval) {
+            clearInterval(nySimInterval);
+            nySimInterval = null;
+        }
+        clearExtraTimers();
         if (nyResizeHandler) {
             window.removeEventListener('resize', nyResizeHandler);
             nyResizeHandler = null;
         }
+        if (nyKeydownHandler) {
+            document.removeEventListener('keydown', nyKeydownHandler);
+            nyKeydownHandler = null;
+        }
         const existing = document.getElementById('orion-ny2027-overlay');
-        if (existing) existing.remove();
+        if (existing) {
+            if (nyPointerHandler) {
+                existing.removeEventListener('pointerdown', nyPointerHandler);
+            }
+            existing.remove();
+        }
+        nyPointerHandler = null;
     }
 
     function stopSimulatedRollover() {
@@ -23813,13 +23845,14 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             clearInterval(nySimInterval);
             nySimInterval = null;
         }
-        const simPill = document.getElementById('orion-ny2027-sim-pill');
-        if (simPill) simPill.remove();
+        if (nyActiveMode === 'countdown') {
+            stopActiveCelebration();
+        }
     }
 
-    window.triggerNewYear2027Celebration = function({ isBetaTest = false } = {}) {
+    function createNyOverlayShell() {
         stopActiveCelebration();
-        if (!document.body) return;
+        if (!document.body) return null;
 
         const overlay = document.createElement('div');
         overlay.id = 'orion-ny2027-overlay';
@@ -23828,19 +23861,15 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         overlay.setAttribute('aria-modal', 'false');
         overlay.setAttribute('aria-label', 'Happy New Year 2027');
 
-        const betaPillHtml = isBetaTest
-            ? `<div class="orion-ny2027-beta-pill">ADMIN BETA PREVIEW</div>`
-            : '';
-
         overlay.innerHTML = `
+            <div class="orion-ny2027-aurora orion-ny2027-aurora--gold" aria-hidden="true"></div>
+            <div class="orion-ny2027-aurora orion-ny2027-aurora--cyan" aria-hidden="true"></div>
+            <div class="orion-ny2027-flash" id="orion-ny2027-flash" aria-hidden="true"></div>
+            <div class="orion-ny2027-shockwaves" id="orion-ny2027-shockwaves" aria-hidden="true"></div>
             <canvas id="orion-ny2027-canvas" class="orion-ny2027-canvas" aria-hidden="true"></canvas>
-            ${betaPillHtml}
-            <div class="orion-ny2027-card">
-                <div class="orion-ny2027-year-badge">2027 Celebration</div>
-                <h2 class="orion-ny2027-title">Happy New Year 2027!</h2>
-                <p class="orion-ny2027-subtitle">Wishing you an amazing year ahead on Orion.</p>
-                <button type="button" id="orion-ny2027-dismiss-btn" class="orion-ny2027-dismiss-btn">Celebrate / Dismiss</button>
-            </div>
+            <div class="orion-ny2027-stage" id="orion-ny2027-stage"></div>
+            <button type="button" id="orion-ny2027-close-btn" class="orion-ny2027-close-btn" aria-label="Close celebration">&times;</button>
+            <div class="orion-ny2027-hint" id="orion-ny2027-hint">Tap anywhere for fireworks · Press Esc to close</div>
         `;
         document.body.appendChild(overlay);
         requestAnimationFrame(() => overlay.classList.add('is-visible'));
@@ -23853,161 +23882,586 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
                 clearTimeout(nyAutoFadeTimer);
                 nyAutoFadeTimer = null;
             }
+            if (nySimInterval) {
+                clearInterval(nySimInterval);
+                nySimInterval = null;
+            }
+            clearExtraTimers();
             if (nyCleanupTimer) clearTimeout(nyCleanupTimer);
             nyCleanupTimer = setTimeout(() => {
                 stopActiveCelebration();
             }, 600);
         };
 
-        const dismissBtn = overlay.querySelector('#orion-ny2027-dismiss-btn');
-        if (dismissBtn) {
-            dismissBtn.onclick = dismissCelebration;
+        const closeBtn = overlay.querySelector('#orion-ny2027-close-btn');
+        if (closeBtn) {
+            closeBtn.onclick = (e) => {
+                e.stopPropagation();
+                dismissCelebration();
+            };
         }
+
+        nyKeydownHandler = (e) => {
+            if (e.key === 'Escape') {
+                dismissCelebration();
+            }
+        };
+        document.addEventListener('keydown', nyKeydownHandler);
 
         const canvas = overlay.querySelector('#orion-ny2027-canvas');
         const ctx = canvas ? canvas.getContext('2d') : null;
-        if (canvas && ctx) {
-            let width = window.innerWidth || 1024;
-            let height = window.innerHeight || 768;
-            let dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const stage = overlay.querySelector('#orion-ny2027-stage');
+        const shockwavesEl = overlay.querySelector('#orion-ny2027-shockwaves');
+        const flashEl = overlay.querySelector('#orion-ny2027-flash');
+        const hintEl = overlay.querySelector('#orion-ny2027-hint');
 
-            const resize = () => {
-                dpr = Math.min(window.devicePixelRatio || 1, 2);
-                width = Math.max(window.innerWidth || 0, document.documentElement?.clientWidth || 0, 320);
-                height = Math.max(window.innerHeight || 0, document.documentElement?.clientHeight || 0, 320);
+        const reducedMotion = Boolean(window.isChristmasReducedMotion && window.isChristmasReducedMotion());
+
+        let width = window.innerWidth || 1024;
+        let height = window.innerHeight || 768;
+        let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        const resize = () => {
+            dpr = Math.min(window.devicePixelRatio || 1, 2);
+            width = Math.max(window.innerWidth || 0, document.documentElement?.clientWidth || 0, 320);
+            height = Math.max(window.innerHeight || 0, document.documentElement?.clientHeight || 0, 320);
+            if (canvas && ctx) {
                 canvas.width = Math.round(width * dpr);
                 canvas.height = Math.round(height * dpr);
                 ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            };
-            resize();
-            nyResizeHandler = resize;
-            window.addEventListener('resize', nyResizeHandler);
+            }
+        };
+        resize();
+        nyResizeHandler = resize;
+        window.addEventListener('resize', nyResizeHandler);
 
-            const colors = ['#fde68a', '#f6d365', '#67e8f9', '#fff7d6', '#fda4af', '#c4b5fd'];
-            const rockets = [];
-            const sparks = [];
-            const confetti = [];
-            const reducedMotion = Boolean(window.isChristmasReducedMotion && window.isChristmasReducedMotion());
+        const vividPalette = ['#fde68a', '#fbbf24', '#67e8f9', '#38bdf8', '#fb7185', '#c4b5fd', '#fff7d6'];
+        const willowPalette = ['#fff7d6', '#fde68a', '#fbbf24', '#f59e0b'];
+        const confettiPalette = ['#fde68a', '#fbbf24', '#e2e8f0', '#67e8f9', '#fff7d6', '#f472b6'];
 
-            for (let i = 0; i < (reducedMotion ? 45 : 90); i++) {
+        const rockets = [];
+        const sparks = [];
+        const strobePops = [];
+        const skyFlashes = [];
+        const bokehOrbs = [];
+        const confetti = [];
+
+        const orbCount = reducedMotion ? 14 : 34;
+        for (let i = 0; i < orbCount; i++) {
+            bokehOrbs.push({
+                x: Math.random() * width,
+                y: Math.random() * height,
+                vy: -(12 + Math.random() * 24),
+                drift: (Math.random() - 0.5) * 14,
+                phase: Math.random() * Math.PI * 2,
+                r: 6 + Math.random() * 20,
+                alpha: 0.08 + Math.random() * 0.18,
+                color: Math.random() > 0.28 ? '253, 230, 138' : '103, 232, 249'
+            });
+        }
+
+        const spawnConfettiSet = () => {
+            confetti.length = 0;
+            const count = reducedMotion ? 36 : 86;
+            for (let i = 0; i < count; i++) {
                 confetti.push({
                     x: Math.random() * width,
-                    y: reducedMotion ? Math.random() * height : (-20 - Math.random() * height * 0.7),
-                    vx: (Math.random() - 0.5) * 38,
-                    vy: 55 + Math.random() * 75,
-                    w: 5 + Math.random() * 6,
+                    y: reducedMotion ? Math.random() * height : (-20 - Math.random() * height * 0.75),
+                    vx: (Math.random() - 0.5) * 44,
+                    vy: 58 + Math.random() * 82,
+                    w: 6 + Math.random() * 6,
                     h: 3 + Math.random() * 4,
-                    color: colors[Math.floor(Math.random() * colors.length)],
+                    color: confettiPalette[Math.floor(Math.random() * confettiPalette.length)],
                     phase: Math.random() * Math.PI * 2,
-                    spin: 2.5 + Math.random() * 4.5,
-                    alpha: 0.75 + Math.random() * 0.25
+                    spin: 3.2 + Math.random() * 5.2,
+                    tiltPhase: Math.random() * Math.PI * 2,
+                    alpha: 0.78 + Math.random() * 0.22
                 });
             }
+        };
 
-            const explode = (x, y, baseColor) => {
-                const count = 48 + Math.floor(Math.random() * 20);
-                const useRing = Math.random() > 0.55;
+        let shakeAmp = 0;
+        let shakeUntil = 0;
+        const triggerMicroShake = (amp = 4, durationMs = 380) => {
+            if (reducedMotion) return;
+            shakeAmp = Math.max(shakeAmp, amp);
+            shakeUntil = Math.max(shakeUntil, performance.now() + durationMs);
+        };
+
+        const spawnShockwaveRing = (variant = 'gold') => {
+            if (!shockwavesEl || reducedMotion) return;
+            const ring = document.createElement('div');
+            ring.className = `orion-ny2027-shockwave-ring orion-ny2027-shockwave-ring--${variant}`;
+            shockwavesEl.appendChild(ring);
+            trackTimer(setTimeout(() => {
+                if (ring.parentNode) ring.remove();
+            }, 1700));
+        };
+
+        const addSkyFlash = (x, y, color, intensity = 0.34, radiusScale = 0.28) => {
+            skyFlashes.push({
+                x,
+                y,
+                radius: Math.max(width, height) * radiusScale,
+                color,
+                maxAlpha: intensity,
+                life: 0,
+                maxLife: 0.55
+            });
+        };
+
+        const burstTypes = ['willow', 'chrysanthemum', 'double_ring', 'strobe'];
+
+        const explode = (x, y, baseColor, style = null, isFinale = false) => {
+            const chosenStyle = style || burstTypes[Math.floor(Math.random() * burstTypes.length)];
+            const flashColor = chosenStyle === 'willow' ? '#fde68a' : baseColor;
+            addSkyFlash(x, y, flashColor, isFinale ? 0.42 : 0.32, isFinale ? 0.34 : 0.26);
+
+            if (isFinale) {
+                triggerMicroShake(2.6, 260);
+            }
+
+            if (chosenStyle === 'willow') {
+                const count = reducedMotion ? 26 : 82;
                 for (let i = 0; i < count; i++) {
-                    const angle = useRing ? ((Math.PI * 2 * i) / count) : (Math.random() * Math.PI * 2);
-                    const speed = useRing ? (115 + Math.random() * 45) : (40 + Math.random() * 195);
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = 70 + Math.random() * 145;
+                    const col = willowPalette[Math.floor(Math.random() * willowPalette.length)];
                     sparks.push({
-                        x,
-                        y,
-                        px: x,
-                        py: y,
+                        x, y, px: x, py: y,
                         vx: Math.cos(angle) * speed,
                         vy: Math.sin(angle) * speed,
-                        color: Math.random() > 0.3 ? baseColor : colors[Math.floor(Math.random() * colors.length)],
+                        color: col,
                         life: 0,
-                        maxLife: 0.95 + Math.random() * 0.75,
-                        size: 1.5 + Math.random() * 1.8
+                        maxLife: 1.9 + Math.random() * 0.7,
+                        size: 1.8 + Math.random() * 1.4,
+                        drag: 0.14,
+                        gravity: 165,
+                        strobe: false,
+                        pts: [{ x, y }]
                     });
                 }
-            };
+            } else if (chosenStyle === 'double_ring') {
+                const outerCount = reducedMotion ? 22 : 44;
+                const innerCount = reducedMotion ? 16 : 30;
+                const innerColor = (baseColor === '#67e8f9' || baseColor === '#38bdf8') ? '#fb7185' : '#67e8f9';
+                for (let i = 0; i < outerCount; i++) {
+                    const angle = (Math.PI * 2 * i) / outerCount + (Math.random() - 0.5) * 0.04;
+                    const speed = 180 + Math.random() * 28;
+                    sparks.push({
+                        x, y, px: x, py: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        color: '#fde68a',
+                        life: 0,
+                        maxLife: 1.15 + Math.random() * 0.32,
+                        size: 2.1 + Math.random() * 1.1,
+                        drag: 0.26,
+                        gravity: 78,
+                        strobe: false,
+                        pts: [{ x, y }]
+                    });
+                }
+                for (let i = 0; i < innerCount; i++) {
+                    const angle = (Math.PI * 2 * i) / innerCount + (Math.random() - 0.5) * 0.05;
+                    const speed = 104 + Math.random() * 20;
+                    sparks.push({
+                        x, y, px: x, py: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        color: innerColor,
+                        life: 0,
+                        maxLife: 1.05 + Math.random() * 0.3,
+                        size: 1.8 + Math.random() * 1.0,
+                        drag: 0.28,
+                        gravity: 72,
+                        strobe: false,
+                        pts: [{ x, y }]
+                    });
+                }
+            } else if (chosenStyle === 'strobe') {
+                const count = reducedMotion ? 22 : 66;
+                for (let i = 0; i < count; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = 60 + Math.random() * 175;
+                    const col = Math.random() > 0.35 ? baseColor : vividPalette[Math.floor(Math.random() * vividPalette.length)];
+                    sparks.push({
+                        x, y, px: x, py: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        color: col,
+                        life: 0,
+                        maxLife: 1.25 + Math.random() * 0.55,
+                        size: 1.7 + Math.random() * 1.3,
+                        drag: 0.22,
+                        gravity: 105,
+                        strobe: true,
+                        nextPopAt: 0.44 + Math.random() * 0.22,
+                        pts: [{ x, y }]
+                    });
+                }
+            } else {
+                // Chrysanthemum
+                const count = reducedMotion ? 26 : 88;
+                for (let i = 0; i < count; i++) {
+                    const isCore = i < count * 0.28;
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = isCore ? (42 + Math.random() * 68) : (125 + Math.random() * 95);
+                    const col = isCore
+                        ? '#fff7d6'
+                        : (Math.random() > 0.25 ? baseColor : vividPalette[Math.floor(Math.random() * vividPalette.length)]);
+                    sparks.push({
+                        x, y, px: x, py: y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        color: col,
+                        life: 0,
+                        maxLife: 1.15 + Math.random() * 0.5,
+                        size: 1.8 + Math.random() * 1.4,
+                        drag: 0.24,
+                        gravity: 115,
+                        strobe: false,
+                        pts: [{ x, y }]
+                    });
+                }
+            }
+        };
 
-            const launchRocket = () => {
-                rockets.push({
-                    x: width * (0.14 + Math.random() * 0.72),
-                    y: height + 10,
-                    vx: (Math.random() - 0.5) * 55,
-                    vy: -(height * (0.62 + Math.random() * 0.25)),
-                    targetY: height * (0.14 + Math.random() * 0.34),
-                    color: colors[Math.floor(Math.random() * colors.length)],
-                    trail: []
+        const launchRocket = (opts = {}) => {
+            const targetXNorm = typeof opts.xNorm === 'number' ? opts.xNorm : (0.12 + Math.random() * 0.76);
+            const targetYNorm = typeof opts.yNorm === 'number' ? opts.yNorm : (0.14 + Math.random() * 0.34);
+            const startX = width * Math.min(0.92, Math.max(0.08, targetXNorm + (Math.random() - 0.5) * 0.08));
+            const targetX = width * targetXNorm;
+            const targetY = height * targetYNorm;
+            const travelTime = 0.65 + Math.random() * 0.24;
+            const gravity = 150;
+            const vx = (targetX - startX) / travelTime;
+            const vy = ((targetY - (height + 12)) - 0.5 * gravity * travelTime * travelTime) / travelTime;
+
+            rockets.push({
+                x: startX,
+                y: height + 12,
+                vx,
+                vy,
+                gravity,
+                targetY,
+                color: opts.color || vividPalette[Math.floor(Math.random() * vividPalette.length)],
+                style: opts.style || null,
+                isFinale: Boolean(opts.isFinale),
+                trail: []
+            });
+        };
+
+        const spawnInteractiveBurst = (clientX, clientY) => {
+            if (reducedMotion) return;
+            const x = Math.max(24, Math.min(width - 24, clientX));
+            const y = Math.max(24, Math.min(height - 24, clientY));
+            const col = vividPalette[Math.floor(Math.random() * vividPalette.length)];
+            // Brief upward comet tracer leading right into the tap point
+            for (let i = 0; i < 8; i++) {
+                const t = i / 7;
+                sparks.push({
+                    x: x + (Math.random() - 0.5) * 4,
+                    y: y + 48 * (1 - t),
+                    px: x,
+                    py: y + 54 * (1 - t),
+                    vx: (Math.random() - 0.5) * 18,
+                    vy: -70 - Math.random() * 40,
+                    color: '#fff7d6',
+                    life: 0,
+                    maxLife: 0.24 + Math.random() * 0.14,
+                    size: 1.6,
+                    drag: 0.2,
+                    gravity: 90,
+                    strobe: false,
+                    pts: [{ x, y: y + 48 * (1 - t) }]
                 });
+            }
+            explode(x, y, col, null, false);
+            triggerMicroShake(1.8, 160);
+        };
+
+        let showConfetti = false;
+        let celebrationStartMs = 0;
+        let nextLaunchAt = 0;
+        let finaleFired = false;
+
+        const beginCelebrationPhase = () => {
+            nyActiveMode = 'celebration';
+            celebrationStartMs = performance.now();
+            nextLaunchAt = 1250;
+            finaleFired = false;
+            showConfetti = false;
+
+            if (hintEl) {
+                hintEl.textContent = 'Tap anywhere for fireworks · Press Esc to close';
+            }
+            if (stage) {
+                stage.innerHTML = `
+                    <div class="orion-ny2027-hero" id="orion-ny2027-hero">
+                        <div class="orion-ny2027-kicker">HAPPY NEW YEAR</div>
+                        <div class="orion-ny2027-year-row" aria-label="2027">
+                            <span class="orion-ny2027-year-char">202</span><span class="orion-ny2027-digit-slot" id="orion-ny2027-digit-slot"><span class="orion-ny2027-digit-6">6</span><span class="orion-ny2027-year-char orion-ny2027-digit-7">7</span></span>
+                        </div>
+                    </div>
+                `;
+            }
+
+            const heroEl = stage ? stage.querySelector('#orion-ny2027-hero') : null;
+            const digitSlot = stage ? stage.querySelector('#orion-ny2027-digit-slot') : null;
+
+            const getDigitCenter = () => {
+                if (digitSlot) {
+                    const rect = digitSlot.getBoundingClientRect();
+                    if (rect.width > 0 && rect.height > 0) {
+                        return { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.5 };
+                    }
+                }
+                return { x: width * 0.58, y: height * 0.5 };
             };
 
             if (reducedMotion) {
-                explode(width * 0.28, height * 0.28, '#fde68a');
-                explode(width * 0.72, height * 0.25, '#67e8f9');
-                ctx.clearRect(0, 0, width, height);
-                confetti.forEach(c => {
-                    ctx.fillStyle = c.color;
-                    ctx.globalAlpha = c.alpha * 0.75;
-                    ctx.fillRect(c.x, c.y, c.w, c.h);
-                });
-                sparks.forEach(s => {
-                    ctx.fillStyle = s.color;
-                    ctx.globalAlpha = 0.85;
-                    ctx.beginPath();
-                    ctx.arc(s.x + s.vx * 0.3, s.y + s.vy * 0.3, s.size, 0, Math.PI * 2);
-                    ctx.fill();
-                });
-                ctx.globalAlpha = 1;
+                if (heroEl) heroEl.classList.add('is-phase2');
+                spawnConfettiSet();
+                showConfetti = true;
+                explode(width * 0.28, height * 0.28, '#fde68a', 'chrysanthemum');
+                explode(width * 0.72, height * 0.25, '#67e8f9', 'double_ring');
             } else {
-                launchRocket();
-                launchRocket();
-                let nextLaunchAt = 450;
-                const startMs = performance.now();
-                let lastMs = startMs;
-
-                const frame = (now) => {
-                    if (!document.getElementById('orion-ny2027-overlay')) {
-                        nyRafId = null;
-                        return;
+                // 0.55s: roll/shatter "6" -> "7" with golden spark burst at the digit
+                trackTimer(setTimeout(() => {
+                    if (!overlay.parentNode) return;
+                    if (heroEl) heroEl.classList.add('is-rolling');
+                    const pt = getDigitCenter();
+                    for (let i = 0; i < 36; i++) {
+                        const angle = Math.random() * Math.PI * 2;
+                        const speed = 65 + Math.random() * 190;
+                        sparks.push({
+                            x: pt.x, y: pt.y, px: pt.x, py: pt.y,
+                            vx: Math.cos(angle) * speed,
+                            vy: Math.sin(angle) * speed - 40,
+                            color: willowPalette[Math.floor(Math.random() * willowPalette.length)],
+                            life: 0,
+                            maxLife: 0.65 + Math.random() * 0.45,
+                            size: 1.8 + Math.random() * 1.5,
+                            drag: 0.22,
+                            gravity: 140,
+                            strobe: false,
+                            pts: [{ x: pt.x, y: pt.y }]
+                        });
                     }
-                    const elapsed = now - startMs;
-                    const dt = Math.min(0.05, Math.max(0.001, (now - lastMs) / 1000));
-                    lastMs = now;
+                    addSkyFlash(pt.x, pt.y, '#fde68a', 0.28, 0.22);
+                }, 550));
 
-                    if (elapsed < 7600 && elapsed >= nextLaunchAt) {
-                        launchRocket();
-                        if (Math.random() > 0.45) launchRocket();
-                        nextLaunchAt = elapsed + 520 + Math.random() * 520;
+                // 0.88s: "7" impact -> double shockwave ring, flash, 4px shake, spark fountain & confetti
+                trackTimer(setTimeout(() => {
+                    if (!overlay.parentNode) return;
+                    spawnShockwaveRing('gold');
+                    spawnShockwaveRing('cyan');
+                    if (flashEl) {
+                        flashEl.classList.remove('is-active');
+                        void flashEl.offsetWidth;
+                        flashEl.classList.add('is-active');
                     }
+                    triggerMicroShake(4, 380);
+                    spawnConfettiSet();
+                    showConfetti = true;
 
-                    ctx.clearRect(0, 0, width, height);
+                    const pt = getDigitCenter();
+                    explode(pt.x, pt.y, '#fde68a', 'chrysanthemum', true);
+                    launchRocket({ xNorm: 0.22, yNorm: 0.24, color: '#67e8f9', style: 'double_ring' });
+                    launchRocket({ xNorm: 0.78, yNorm: 0.22, color: '#fde68a', style: 'willow' });
+                    launchRocket({ xNorm: 0.5, yNorm: 0.18, color: '#fb7185', style: 'strobe' });
+                }, 880));
 
-                    // Rockets & trails
+                // 1.8s: Transition to Phase 2 hero lockup + specular sweep
+                trackTimer(setTimeout(() => {
+                    if (!overlay.parentNode) return;
+                    if (heroEl) heroEl.classList.add('is-phase2');
+                }, 1800));
+            }
+
+            if (nyAutoFadeTimer) clearTimeout(nyAutoFadeTimer);
+            nyAutoFadeTimer = setTimeout(dismissCelebration, 13000);
+        };
+
+        nyPointerHandler = (e) => {
+            if (e.target && e.target.closest && e.target.closest('#orion-ny2027-close-btn')) return;
+            if (nyActiveMode === 'celebration') {
+                spawnInteractiveBurst(e.clientX, e.clientY);
+            }
+        };
+        overlay.addEventListener('pointerdown', nyPointerHandler);
+
+        let lastMs = performance.now();
+        const frame = (now) => {
+            if (!document.getElementById('orion-ny2027-overlay')) {
+                nyRafId = null;
+                return;
+            }
+            const dt = Math.min(0.05, Math.max(0.001, (now - lastMs) / 1000));
+            lastMs = now;
+
+            // Decaying 4px micro screen-shake on overlay
+            if (!reducedMotion && shakeUntil > now) {
+                const remainRatio = Math.max(0, (shakeUntil - now) / 380);
+                const curAmp = shakeAmp * remainRatio;
+                const sx = (Math.random() * 2 - 1) * curAmp;
+                const sy = (Math.random() * 2 - 1) * curAmp;
+                overlay.style.transform = `translate3d(${sx.toFixed(2)}px, ${sy.toFixed(2)}px, 0)`;
+            } else if (overlay.style.transform) {
+                overlay.style.transform = '';
+                shakeAmp = 0;
+            }
+
+            if (nyActiveMode === 'celebration' && !reducedMotion) {
+                const elapsed = now - celebrationStartMs;
+
+                // Regular multi-type comet launches
+                if (elapsed >= nextLaunchAt && elapsed < 7750) {
+                    launchRocket();
+                    if (Math.random() > 0.48) launchRocket();
+                    nextLaunchAt = elapsed + 540 + Math.random() * 480;
+                }
+
+                // Grand Finale (~8s - 10s): synchronized 5-rocket barrage
+                if (!finaleFired && elapsed >= 8000) {
+                    finaleFired = true;
+                    const spots = [0.16, 0.33, 0.5, 0.67, 0.84];
+                    const finaleStyles = ['willow', 'double_ring', 'chrysanthemum', 'strobe', 'willow'];
+                    spots.forEach((xNorm, idx) => {
+                        trackTimer(setTimeout(() => {
+                            if (!overlay.parentNode || nyActiveMode !== 'celebration') return;
+                            launchRocket({
+                                xNorm,
+                                yNorm: 0.16 + (idx % 2) * 0.09,
+                                style: finaleStyles[idx],
+                                isFinale: true
+                            });
+                        }, idx * 75));
+                    });
+                    // One trailing final willow pair around 9.4s
+                    trackTimer(setTimeout(() => {
+                        if (!overlay.parentNode || nyActiveMode !== 'celebration') return;
+                        launchRocket({ xNorm: 0.36, yNorm: 0.2, style: 'willow', isFinale: true });
+                        launchRocket({ xNorm: 0.64, yNorm: 0.2, style: 'double_ring', isFinale: true });
+                    }, 1150));
+                }
+            }
+
+            if (ctx) {
+                const elapsed = nyActiveMode === 'celebration' ? (now - celebrationStartMs) : 0;
+                const fadeOutFactor = (nyActiveMode === 'celebration' && elapsed > 11200)
+                    ? Math.max(0, 1 - (elapsed - 11200) / 1700)
+                    : 1;
+
+                ctx.globalCompositeOperation = 'source-over';
+                ctx.clearRect(0, 0, width, height);
+
+                // Additive pass for sky illumination, bokeh stardust, rockets, and fireworks
+                ctx.globalCompositeOperation = 'lighter';
+
+                // 1. Dynamic sky illumination flashes
+                let totalSkyEnergy = 0;
+                for (let i = skyFlashes.length - 1; i >= 0; i--) {
+                    const f = skyFlashes[i];
+                    f.life += dt;
+                    if (f.life >= f.maxLife) {
+                        skyFlashes.splice(i, 1);
+                        continue;
+                    }
+                    const prog = f.life / f.maxLife;
+                    const a = f.maxAlpha * Math.pow(1 - prog, 1.8) * fadeOutFactor;
+                    totalSkyEnergy += a;
+                    const grad = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.radius);
+                    grad.addColorStop(0, f.color);
+                    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                    ctx.globalAlpha = a;
+                    ctx.fillStyle = grad;
+                    ctx.beginPath();
+                    ctx.arc(f.x, f.y, f.radius, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                overlay.style.setProperty('--ny-sky-boost', Math.min(1, totalSkyEnergy * 2.1).toFixed(3));
+
+                // 2. Rising champagne & cyan bokeh stardust
+                for (let i = 0; i < bokehOrbs.length; i++) {
+                    const b = bokehOrbs[i];
+                    if (!reducedMotion) {
+                        b.phase += dt * 1.4;
+                        b.x += (b.drift + Math.sin(b.phase) * 9) * dt;
+                        b.y += b.vy * dt;
+                        if (b.y < -b.r * 2) {
+                            b.y = height + b.r * 2;
+                            b.x = Math.random() * width;
+                        }
+                        if (b.x < -b.r * 2) b.x = width + b.r * 2;
+                        else if (b.x > width + b.r * 2) b.x = -b.r * 2;
+                    }
+                    const pulseAlpha = b.alpha * (0.75 + 0.25 * Math.sin(b.phase * 1.5)) * fadeOutFactor;
+                    const grad = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+                    grad.addColorStop(0, `rgba(${b.color}, ${pulseAlpha.toFixed(3)})`);
+                    grad.addColorStop(0.55, `rgba(${b.color}, ${(pulseAlpha * 0.35).toFixed(3)})`);
+                    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                    ctx.globalAlpha = 1;
+                    ctx.fillStyle = grad;
+                    ctx.beginPath();
+                    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                if (!reducedMotion) {
+                    // 3. Comet launch rockets with flickering ember tails
                     for (let i = rockets.length - 1; i >= 0; i--) {
                         const r = rockets[i];
                         r.trail.push({ x: r.x, y: r.y });
-                        if (r.trail.length > 7) r.trail.shift();
+                        if (r.trail.length > 10) r.trail.shift();
                         r.x += r.vx * dt;
                         r.y += r.vy * dt;
-                        r.vy += 180 * dt;
+                        r.vy += r.gravity * dt;
+
+                        // Flickering ember shed
+                        if (Math.random() > 0.35) {
+                            sparks.push({
+                                x: r.x + (Math.random() - 0.5) * 3,
+                                y: r.y + (Math.random() - 0.5) * 3,
+                                px: r.x,
+                                py: r.y,
+                                vx: (Math.random() - 0.5) * 26,
+                                vy: 28 + Math.random() * 45,
+                                color: '#fde68a',
+                                life: 0,
+                                maxLife: 0.28 + Math.random() * 0.22,
+                                size: 1.2,
+                                drag: 0.3,
+                                gravity: 90,
+                                strobe: false,
+                                pts: [{ x: r.x, y: r.y }]
+                            });
+                        }
 
                         for (let t = 0; t < r.trail.length; t++) {
                             const pt = r.trail[t];
+                            const ratio = (t + 1) / r.trail.length;
                             ctx.fillStyle = r.color;
-                            ctx.globalAlpha = ((t + 1) / r.trail.length) * 0.55;
+                            ctx.globalAlpha = ratio * 0.65;
                             ctx.beginPath();
-                            ctx.arc(pt.x, pt.y, 1.8, 0, Math.PI * 2);
+                            ctx.arc(pt.x, pt.y, 1.2 + ratio * 1.4, 0, Math.PI * 2);
                             ctx.fill();
                         }
+
                         ctx.fillStyle = '#ffffff';
-                        ctx.globalAlpha = 0.95;
+                        ctx.globalAlpha = 0.96;
                         ctx.beginPath();
-                        ctx.arc(r.x, r.y, 2.2, 0, Math.PI * 2);
+                        ctx.arc(r.x, r.y, 2.5, 0, Math.PI * 2);
                         ctx.fill();
 
-                        if (r.y <= r.targetY || r.vy >= -40) {
-                            explode(r.x, r.y, r.color);
+                        if (r.y <= r.targetY || r.vy >= -35) {
+                            explode(r.x, r.y, r.color, r.style, r.isFinale);
                             rockets.splice(i, 1);
                         }
                     }
 
-                    // Sparkle bursts
+                    // 4. Firework burst sparks
                     for (let i = sparks.length - 1; i >= 0; i--) {
                         const s = sparks[i];
                         s.life += dt;
@@ -24017,55 +24471,203 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
                         }
                         s.px = s.x;
                         s.py = s.y;
-                        s.vx *= Math.pow(0.24, dt);
-                        s.vy = s.vy * Math.pow(0.24, dt) + 125 * dt;
+                        const damp = Math.pow(s.drag, dt);
+                        s.vx *= damp;
+                        s.vy = s.vy * damp + s.gravity * dt;
                         s.x += s.vx * dt;
                         s.y += s.vy * dt;
 
-                        const alpha = Math.max(0, 1 - s.life / s.maxLife);
+                        s.pts.push({ x: s.x, y: s.y });
+                        const maxPts = s.drag <= 0.16 ? 7 : 4;
+                        if (s.pts.length > maxPts) s.pts.shift();
+
+                        const prog = s.life / s.maxLife;
+                        const alpha = Math.max(0, (1 - prog) * (s.drag <= 0.16 ? (0.78 + 0.22 * Math.sin(s.life * 28)) : 1));
+
+                        if (s.strobe && prog > s.nextPopAt) {
+                            s.nextPopAt = prog + 0.08 + Math.random() * 0.1;
+                            strobePops.push({
+                                x: s.x + (Math.random() - 0.5) * 6,
+                                y: s.y + (Math.random() - 0.5) * 6,
+                                color: Math.random() > 0.4 ? '#ffffff' : s.color,
+                                life: 0,
+                                maxLife: 0.14 + Math.random() * 0.1,
+                                r: 2.2 + Math.random() * 2.4
+                            });
+                        }
+
                         ctx.strokeStyle = s.color;
-                        ctx.lineWidth = s.size;
+                        ctx.lineWidth = s.size * (0.55 + 0.45 * (1 - prog));
                         ctx.lineCap = 'round';
+                        ctx.lineJoin = 'round';
                         ctx.globalAlpha = alpha;
                         ctx.beginPath();
-                        ctx.moveTo(s.px, s.py);
-                        ctx.lineTo(s.x, s.y);
+                        ctx.moveTo(s.pts[0].x, s.pts[0].y);
+                        for (let p = 1; p < s.pts.length; p++) {
+                            ctx.lineTo(s.pts[p].x, s.pts[p].y);
+                        }
                         ctx.stroke();
+
+                        // Bright ember tip
+                        ctx.fillStyle = '#ffffff';
+                        ctx.globalAlpha = alpha * 0.65;
+                        ctx.beginPath();
+                        ctx.arc(s.x, s.y, s.size * 0.55, 0, Math.PI * 2);
+                        ctx.fill();
                     }
 
-                    // Champagne & gold confetti
+                    // 5. Crackling strobe micro-sparkle pops
+                    for (let i = strobePops.length - 1; i >= 0; i--) {
+                        const p = strobePops[i];
+                        p.life += dt;
+                        if (p.life >= p.maxLife) {
+                            strobePops.splice(i, 1);
+                            continue;
+                        }
+                        const a = 1 - p.life / p.maxLife;
+                        ctx.fillStyle = p.color;
+                        ctx.globalAlpha = a * 0.95;
+                        ctx.beginPath();
+                        ctx.arc(p.x, p.y, p.r * a, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                } else if (nyActiveMode === 'celebration') {
+                    // Static sparks snapshot for reduced motion
+                    for (let i = 0; i < sparks.length; i++) {
+                        const s = sparks[i];
+                        ctx.fillStyle = s.color;
+                        ctx.globalAlpha = 0.78;
+                        ctx.beginPath();
+                        ctx.arc(s.x + s.vx * 0.28, s.y + s.vy * 0.28, s.size, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+
+                // 6. 3D Metallic Foil Confetti (source-over so foil tones stay crisp & rich)
+                if (showConfetti) {
+                    ctx.globalCompositeOperation = 'source-over';
+                    const confettiFade = (nyActiveMode === 'celebration' && elapsed > 10800)
+                        ? Math.max(0, 1 - (elapsed - 10800) / 1800)
+                        : 1;
                     for (let i = 0; i < confetti.length; i++) {
                         const c = confetti[i];
-                        c.phase += c.spin * dt;
-                        c.x += (c.vx + Math.sin(c.phase) * 26) * dt;
-                        c.y += c.vy * dt;
-                        if (c.y > height + 16 && elapsed < 7800) {
-                            c.y = -12;
-                            c.x = Math.random() * width;
+                        if (!reducedMotion) {
+                            c.phase += c.spin * dt;
+                            c.tiltPhase += c.spin * 0.45 * dt;
+                            c.x += (c.vx + Math.sin(c.phase) * 30) * dt;
+                            c.y += c.vy * dt;
+                            if (c.y > height + 18 && elapsed < 10200) {
+                                c.y = -14;
+                                c.x = Math.random() * width;
+                            }
+                            if (c.x < -18) c.x = width + 14;
+                            else if (c.x > width + 18) c.x = -14;
                         }
-                        if (c.x < -16) c.x = width + 14;
-                        else if (c.x > width + 16) c.x = -14;
-
+                        const tumbleScale = reducedMotion ? 1 : Math.cos(c.phase);
+                        const glint = Math.abs(tumbleScale) > 0.88;
                         ctx.save();
                         ctx.translate(c.x, c.y);
-                        ctx.rotate(Math.sin(c.phase * 0.6) * 0.7);
-                        ctx.scale(Math.max(0.22, Math.abs(Math.cos(c.phase))), 1);
-                        ctx.fillStyle = c.color;
-                        ctx.globalAlpha = c.alpha * (elapsed > 8200 ? Math.max(0, 1 - (elapsed - 8200) / 1300) : 1);
+                        ctx.rotate(reducedMotion ? 0.3 : Math.sin(c.tiltPhase) * 0.85);
+                        ctx.scale(Math.max(0.16, Math.abs(tumbleScale)), 1);
+                        ctx.fillStyle = glint ? '#ffffff' : c.color;
+                        ctx.globalAlpha = c.alpha * confettiFade * (glint ? 0.92 : 0.86);
                         ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
                         ctx.restore();
                     }
-
-                    ctx.globalAlpha = 1;
-                    nyRafId = requestAnimationFrame(frame);
-                };
-                nyRafId = requestAnimationFrame(frame);
+                }
+                ctx.globalAlpha = 1;
             }
+
+            nyRafId = requestAnimationFrame(frame);
+        };
+        nyRafId = requestAnimationFrame(frame);
+
+        return {
+            overlay,
+            stage,
+            hintEl,
+            reducedMotion,
+            addSkyFlash,
+            spawnShockwaveRing,
+            beginCelebrationPhase,
+            dismissCelebration
+        };
+    }
+
+    window.triggerNewYear2027Celebration = function({ isBetaTest = false } = {}) {
+        const shell = createNyOverlayShell();
+        if (!shell) return;
+        shell.beginCelebrationPhase({ isBetaTest });
+    };
+
+    function startFullScreenMidnightSimulation() {
+        const shell = createNyOverlayShell();
+        if (!shell) return;
+        nyActiveMode = 'countdown';
+
+        let secLeft = 5;
+        if (shell.hintEl) {
+            shell.hintEl.textContent = 'Simulated midnight rollover · Press Esc or × to cancel';
+        }
+        if (shell.stage) {
+            shell.stage.innerHTML = `
+                <div class="orion-ny2027-countdown-wrap">
+                    <div class="orion-ny2027-countdown-label" id="orion-ny2027-countdown-clock">DEC 31 · 23:59:55</div>
+                    <div class="orion-ny2027-countdown-num is-pulsing" id="orion-ny2027-countdown-num">5</div>
+                </div>
+            `;
         }
 
-        // Smoothly fade out and clean up after ~9.5s
-        nyAutoFadeTimer = setTimeout(dismissCelebration, 9500);
-    };
+        const pulseSecond = (numVal) => {
+            const numEl = document.getElementById('orion-ny2027-countdown-num');
+            const clockEl = document.getElementById('orion-ny2027-countdown-clock');
+            const secStr = String(60 - numVal).padStart(2, '0');
+            if (clockEl) {
+                clockEl.textContent = `DEC 31 · 23:59:${secStr}`;
+            }
+            if (numEl) {
+                numEl.textContent = String(numVal);
+                numEl.classList.remove('is-pulsing');
+                void numEl.offsetWidth;
+                numEl.classList.add('is-pulsing');
+            }
+            shell.spawnShockwaveRing('pulse');
+            shell.addSkyFlash(
+                (window.innerWidth || 1024) * 0.5,
+                (window.innerHeight || 768) * 0.5,
+                '#fde68a',
+                0.22,
+                0.24
+            );
+        };
+
+        // Initial shockwave pulse on "5"
+        shell.spawnShockwaveRing('pulse');
+        shell.addSkyFlash(
+            (window.innerWidth || 1024) * 0.5,
+            (window.innerHeight || 768) * 0.5,
+            '#fde68a',
+            0.22,
+            0.24
+        );
+
+        nySimInterval = setInterval(() => {
+            if (!document.getElementById('orion-ny2027-overlay')) {
+                clearInterval(nySimInterval);
+                nySimInterval = null;
+                return;
+            }
+            secLeft -= 1;
+            if (secLeft >= 1) {
+                pulseSecond(secLeft);
+            } else {
+                clearInterval(nySimInterval);
+                nySimInterval = null;
+                // Seamless explosion into 2026 -> 2027 shockwave & fireworks show (isBetaTest: true)
+                shell.beginCelebrationPhase({ isBetaTest: true });
+            }
+        }, 1000);
+    }
 
     window.stopNewYear2027Watcher = function() {
         if (nyBootTimer) {
@@ -24156,33 +24758,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         simBtn.onclick = () => {
             if (!window.isGlobalAdmin()) return;
             closeAnimatedModal(document.getElementById('admin-panel-modal'));
-            stopSimulatedRollover();
-
-            let sec = 55;
-            const pill = document.createElement('div');
-            pill.id = 'orion-ny2027-sim-pill';
-            pill.className = 'orion-ny2027-sim-pill';
-            pill.innerHTML = `
-                <span style="font-weight:700; color:#e2e8f0;">Dec 31 · Test Rollover</span>
-                <span class="orion-ny2027-sim-clock" id="orion-ny2027-sim-clock">23:59:55</span>
-                <button type="button" class="orion-ny2027-sim-cancel" id="orion-ny2027-sim-cancel">Cancel</button>
-            `;
-            document.body.appendChild(pill);
-
-            const clockEl = pill.querySelector('#orion-ny2027-sim-clock');
-            const cancelEl = pill.querySelector('#orion-ny2027-sim-cancel');
-            if (cancelEl) cancelEl.onclick = stopSimulatedRollover;
-
-            nySimInterval = setInterval(() => {
-                sec += 1;
-                if (sec < 60) {
-                    if (clockEl) clockEl.textContent = `23:59:${String(sec).padStart(2, '0')}`;
-                } else {
-                    if (clockEl) clockEl.textContent = '00:00:00';
-                    stopSimulatedRollover();
-                    window.triggerNewYear2027Celebration({ isBetaTest: true });
-                }
-            }, 1000);
+            startFullScreenMidnightSimulation();
         };
     }
 })();

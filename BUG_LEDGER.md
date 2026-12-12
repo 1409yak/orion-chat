@@ -19,6 +19,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Full-Screen Cinematic New Year 2027 Super-Effects Overhaul (v2.0.31):* Replaced the boxed New Year modal with a borderless full-viewport celebration featuring a `2026 -> 2027` shockwave transition, metallic light-sweep typography, multi-type additive-blend canvas fireworks (willow, chrysanthemum, double-ring, crackling strobe), sky illumination flashes, micro screen-shake, 3D foil confetti, interactive tap-to-launch bursts, and a full-screen 5-second Admin countdown simulator.
+
 - *Refined Christmas Composer Snowdrift Curve & Crystalline Corner Frost (v2.0.30):* Replaced the smooth snow wave with a high-DPI bumpy snowdrift that tapers and curves down into the rounded composer corners, and upgraded the inner corner frost to a textured crystalline ice-needle and snow-speckle effect.
 
 - *Fixed Missing Christmas Message-Box Snow Cap & Frosted Corners (v2.0.29):* Wired `#orion-composer-snow-cap` (inline SVG snowdrift ridge) and `#orion-composer-frost` (inner icy corners) directly into the working Christmas snowfall lifecycle and anchored them onto `#message-input`'s actual rounded pill container with `overflow: visible` clearance.
