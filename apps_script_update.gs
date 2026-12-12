@@ -173,7 +173,13 @@ function doPost(e) {
     }
     const action = String(data.action || (e && e.parameter && e.parameter.action) || '').trim();
 
+    const BUG_REPORT_SECRET = PropertiesService.getScriptProperties().getProperty('BUG_REPORT_SECRET') || '';
+    const UPLOAD_SECRET = PropertiesService.getScriptProperties().getProperty('ORION_UPLOAD_SECRET') || BUG_REPORT_SECRET || '';
+
     if (action === 'logBugReport') {
+      if (BUG_REPORT_SECRET && data.secret !== BUG_REPORT_SECRET) {
+        return jsonResponse({ ok: false, success: false, status: 401, error: 'Unauthorized' });
+      }
       const doc = DocumentApp.openById(BUG_DOC_ID);
       const body = doc.getBody();
       const tz = Session.getScriptTimeZone() || 'UTC';
@@ -198,17 +204,29 @@ function doPost(e) {
     }
 
     if (action === 'initResumableUpload') {
+      if (UPLOAD_SECRET && data.secret !== UPLOAD_SECRET) {
+        return jsonResponse({ success: false, status: 401, error: 'Unauthorized' });
+      }
+      const maxBytes = Number(data.maxBytes || 0);
+      const declaredSize = Number(data.fileSize || 0);
+      if (maxBytes > 0 && declaredSize > maxBytes) {
+        return jsonResponse({ success: false, code: 413, error: 'File exceeds tier upload limit' });
+      }
       const resolved = resolveTargetMediaFolder(payload.folderType || payload.mediaCategory || 'chat');
       const folderId = resolved.folder.getId();
+      const driveInitHeaders = {
+        Authorization: 'Bearer ' + ScriptApp.getOAuthToken(),
+        Origin: payload.origin || '*'
+      };
+      if (declaredSize > 0) {
+        driveInitHeaders['X-Upload-Content-Length'] = String(declaredSize);
+      }
       const response = UrlFetchApp.fetch(
         'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable',
         {
           method: 'post',
           contentType: 'application/json; charset=UTF-8',
-          headers: {
-            Authorization: 'Bearer ' + ScriptApp.getOAuthToken(),
-            Origin: payload.origin || '*'
-          },
+          headers: driveInitHeaders,
           payload: JSON.stringify({
             name: payload.filename || `orion_${Date.now()}`,
             mimeType: payload.mimeType || 'application/octet-stream',
@@ -237,6 +255,9 @@ function doPost(e) {
     }
 
     if (action === 'finalizeResumableUpload') {
+      if (UPLOAD_SECRET && data.secret !== UPLOAD_SECRET) {
+        return jsonResponse({ success: false, status: 401, error: 'Unauthorized' });
+      }
       const fileId = payload.fileId ? String(payload.fileId).trim() : '';
       if (!fileId) {
         return jsonResponse({
@@ -245,7 +266,18 @@ function doPost(e) {
         });
       }
 
-      DriveApp.getFileById(fileId).setSharing(
+      const uploadedFile = DriveApp.getFileById(fileId);
+      const maxBytes = Number(data.maxBytes || 0);
+      if (maxBytes > 0 && uploadedFile.getSize() > maxBytes) {
+        uploadedFile.setTrashed(true);
+        return jsonResponse({
+          success: false,
+          code: 413,
+          error: 'File exceeds tier upload limit'
+        });
+      }
+
+      uploadedFile.setSharing(
         DriveApp.Access.ANYONE_WITH_LINK,
         DriveApp.Permission.VIEW
       );
@@ -255,6 +287,10 @@ function doPost(e) {
         id: fileId,
         url: 'https://drive.google.com/uc?export=download&id=' + fileId
       });
+    }
+
+    if (UPLOAD_SECRET && data.secret !== UPLOAD_SECRET) {
+      return jsonResponse({ success: false, status: 401, error: 'Unauthorized' });
     }
 
     let rawBase64 = payload.base64 || payload.fileData || payload.data ||

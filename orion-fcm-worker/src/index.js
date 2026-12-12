@@ -1,22 +1,63 @@
 /**
- * Cloudflare Worker for Orion FCM HTTP v1 Push Notifications
- * Uses Web Crypto API to sign Google OAuth2 JWTs and send push notifications via FCM HTTP v1 API
+ * Cloudflare Worker for Orion Chat
+ * - FCM HTTP v1 Push Notifications
+ * - OTA Bundle Proxy & Drive Media Download/Streaming Proxy
+ * - Zero-Dependency Web Crypto Firebase ID Token Verification & RTDB Tier Lookup
+ * - Server-Side Tiered File Upload Enforcement (Admin: 200 MB, Premium: 100 MB, Basic: 25 MB)
+ * - Rate-Limited #bug-reports Proxy (60s per UID)
  */
 
 // Cache Google OAuth2 access token to avoid signing and fetching on every request
 let cachedToken = null;
 let tokenExpiresAt = 0;
 
+// In-memory JWK cache + per-isolate bug report cooldown fallback
+let cachedJwks = null;
+let jwksExpiresAt = 0;
+const bugReportCooldownMap = new Map();
+
+const DEFAULT_FIREBASE_PROJECT_ID = "orion-291b5";
+const DEFAULT_FIREBASE_RTDB_URL = "https://orion-291b5-default-rtdb.europe-west1.firebasedatabase.app";
+const DEFAULT_APPS_SCRIPT_URL =
+  "https://script.google.com/macros/s/AKfycbxDcRkn7dmnMZZu8jBN6FPVlumcmItLmH8Is3sbLT0BmczefkJp_LQBTCycI2a77tvwUg/exec";
+const FIREBASE_JWKS_URL =
+  "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+
+const BASIC_UPLOAD_LIMIT_MB = 25;
+const PREMIUM_UPLOAD_LIMIT_MB = 100;
+const ADMIN_UPLOAD_LIMIT_MB = 200;
+const MAX_RESUMABLE_CHUNK_BYTES = 16 * 1024 * 1024;
+const MAX_BUG_REPORT_CHARS = 1500;
+const BUG_REPORT_COOLDOWN_SECONDS = 60;
+const RESUMABLE_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Allow-Methods": "GET, POST, PUT, HEAD, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Upload-Content-Length, Content-Range",
+  "Access-Control-Expose-Headers": "Content-Disposition, Content-Length, Content-Type, Range, Retry-After",
 };
+
+function jsonResponse(bodyObj, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(bodyObj), {
+    status,
+    headers: {
+      ...corsHeaders,
+      "Content-Type": "application/json",
+      ...extraHeaders,
+    },
+  });
+}
 
 function base64UrlEncode(data) {
   let base64 = "";
   if (typeof data === "string") {
-    base64 = btoa(data);
+    const bytes = new TextEncoder().encode(data);
+    let binary = "";
+    for (let i = 0; i < bytes.byteLength; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    base64 = btoa(binary);
   } else {
     const bytes = new Uint8Array(data);
     let binary = "";
@@ -26,6 +67,35 @@ function base64UrlEncode(data) {
     base64 = btoa(binary);
   }
   return base64.replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+function base64UrlDecodeToUint8Array(b64url) {
+  let b64 = String(b64url || "").replace(/-/g, "+").replace(/_/g, "/");
+  while (b64.length % 4 !== 0) {
+    b64 += "=";
+  }
+  const binary = atob(b64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    out[i] = binary.charCodeAt(i);
+  }
+  return out;
+}
+
+function decodeJwtPart(b64url) {
+  const bytes = base64UrlDecodeToUint8Array(b64url);
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
+function estimateBase64DecodedBytes(b64Raw) {
+  const cleaned = String(b64Raw || "")
+    .replace(/^data:[^;]*;base64,/i, "")
+    .replace(/\s+/g, "");
+  if (!cleaned) return 0;
+  let padding = 0;
+  if (cleaned.endsWith("==")) padding = 2;
+  else if (cleaned.endsWith("=")) padding = 1;
+  return Math.max(0, Math.floor((cleaned.length * 3) / 4) - padding);
 }
 
 function pemToArrayBuffer(pem) {
@@ -39,6 +109,706 @@ function pemToArrayBuffer(pem) {
     buffer[i] = binary.charCodeAt(i);
   }
   return buffer.buffer;
+}
+
+function parseCacheMaxAge(cacheControlHeader) {
+  const m = String(cacheControlHeader || "").match(/max-age=(\d+)/i);
+  return m ? Math.max(60, Number(m[1])) : 300;
+}
+
+async function fetchFirebaseJwks(forceRefresh = false) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!forceRefresh && cachedJwks && jwksExpiresAt > nowSec + 10) {
+    return cachedJwks;
+  }
+
+  const cache = typeof caches !== "undefined" ? caches.default : null;
+  const cacheReq = new Request(FIREBASE_JWKS_URL, { method: "GET" });
+
+  if (!forceRefresh && cache) {
+    try {
+      const cachedRes = await cache.match(cacheReq);
+      if (cachedRes && cachedRes.ok) {
+        const data = await cachedRes.json();
+        if (Array.isArray(data?.keys) && data.keys.length > 0) {
+          const maxAge = parseCacheMaxAge(cachedRes.headers.get("Cache-Control"));
+          cachedJwks = data.keys;
+          jwksExpiresAt = nowSec + Math.min(maxAge, 3600);
+          return cachedJwks;
+        }
+      }
+    } catch (_) {}
+  }
+
+  const upstream = await fetch(FIREBASE_JWKS_URL, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+  if (!upstream.ok) {
+    throw new Error(`Failed to fetch Firebase JWKs (${upstream.status})`);
+  }
+
+  const maxAge = parseCacheMaxAge(upstream.headers.get("Cache-Control"));
+  const bodyText = await upstream.text();
+  const parsed = JSON.parse(bodyText);
+  if (!Array.isArray(parsed?.keys) || parsed.keys.length === 0) {
+    throw new Error("Invalid Firebase JWKs payload");
+  }
+
+  cachedJwks = parsed.keys;
+  jwksExpiresAt = nowSec + maxAge;
+
+  if (cache) {
+    try {
+      const toCache = new Response(bodyText, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": `public, max-age=${maxAge}`,
+        },
+      });
+      await cache.put(cacheReq, toCache);
+    } catch (_) {}
+  }
+
+  return cachedJwks;
+}
+
+/**
+ * Zero-dependency Web Crypto Firebase ID Token verification.
+ * Returns { ok: true, uid, email, idToken, claims } or { ok: false, response }.
+ */
+async function verifyFirebaseIdToken(request, env) {
+  const authHeader = request.headers.get("Authorization") || "";
+  const match = authHeader.match(/^Bearer\s+([^\s]+)$/i);
+  if (!match) {
+    return {
+      ok: false,
+      response: jsonResponse({ error: "Missing or malformed Authorization Bearer token" }, 401),
+    };
+  }
+
+  const idToken = match[1].trim();
+  const parts = idToken.split(".");
+  if (parts.length !== 3) {
+    return {
+      ok: false,
+      response: jsonResponse({ error: "Invalid Firebase ID token format" }, 401),
+    };
+  }
+
+  const [headerB64, payloadB64, signatureB64] = parts;
+  let header;
+  let payload;
+  try {
+    header = decodeJwtPart(headerB64);
+    payload = decodeJwtPart(payloadB64);
+  } catch (_) {
+    return {
+      ok: false,
+      response: jsonResponse({ error: "Malformed Firebase ID token encoding" }, 401),
+    };
+  }
+
+  if (!header || header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid) {
+    return {
+      ok: false,
+      response: jsonResponse({ error: "Unsupported Firebase ID token header" }, 401),
+    };
+  }
+
+  const projectId = String(env.FIREBASE_PROJECT_ID || DEFAULT_FIREBASE_PROJECT_ID).trim();
+  const expectedIss = `https://securetoken.google.com/${projectId}`;
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  if (
+    !payload ||
+    payload.iss !== expectedIss ||
+    payload.aud !== projectId ||
+    typeof payload.exp !== "number" ||
+    payload.exp <= nowSec ||
+    typeof payload.iat !== "number" ||
+    payload.iat > nowSec + 60 ||
+    typeof payload.sub !== "string" ||
+    payload.sub.trim().length === 0 ||
+    payload.sub.length > 128
+  ) {
+    return {
+      ok: false,
+      response: jsonResponse({ error: "Invalid or expired Firebase ID token claims" }, 401),
+    };
+  }
+
+  if (typeof payload.auth_time === "number" && payload.auth_time > nowSec + 60) {
+    return {
+      ok: false,
+      response: jsonResponse({ error: "Invalid Firebase ID token auth_time" }, 401),
+    };
+  }
+
+  try {
+    let keys = await fetchFirebaseJwks(false);
+    let jwk = keys.find((k) => k && k.kid === header.kid);
+    if (!jwk) {
+      keys = await fetchFirebaseJwks(true);
+      jwk = keys.find((k) => k && k.kid === header.kid);
+    }
+    if (!jwk) {
+      return {
+        ok: false,
+        response: jsonResponse({ error: "Unknown Firebase signing key" }, 401),
+      };
+    }
+
+    const cryptoKey = await crypto.subtle.importKey(
+      "jwk",
+      jwk,
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false,
+      ["verify"]
+    );
+
+    const signedBytes = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
+    const signatureBytes = base64UrlDecodeToUint8Array(signatureB64);
+    const verified = await crypto.subtle.verify(
+      "RSASSA-PKCS1-v1_5",
+      cryptoKey,
+      signatureBytes,
+      signedBytes
+    );
+
+    if (!verified) {
+      return {
+        ok: false,
+        response: jsonResponse({ error: "Firebase ID token signature verification failed" }, 401),
+      };
+    }
+
+    return {
+      ok: true,
+      uid: payload.sub.trim(),
+      email: typeof payload.email === "string" ? payload.email : "",
+      idToken,
+      claims: payload,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      response: jsonResponse({ error: `Token verification failed: ${err.message || "unauthorized"}` }, 401),
+    };
+  }
+}
+
+/**
+ * Reads authoritative user tier from Firebase RTDB using the caller's verified ID token.
+ * NEVER trusts client-supplied role/tier headers or body fields.
+ */
+async function getVerifiedUserTier(uid, idToken, env) {
+  const rtdbBase = String(env.FIREBASE_RTDB_URL || DEFAULT_FIREBASE_RTDB_URL)
+    .trim()
+    .replace(/\/+$/, "");
+  const profileUrl = `${rtdbBase}/users/${encodeURIComponent(uid)}.json?auth=${encodeURIComponent(idToken)}`;
+
+  const res = await fetch(profileUrl, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+
+  if (!res.ok) {
+    throw new Error(`RTDB profile lookup failed (${res.status})`);
+  }
+
+  const profile = (await res.json()) || {};
+  const isAdmin =
+    profile.role === "admin" ||
+    profile.isAdmin === true ||
+    String(profile.isAdmin).toLowerCase() === "true";
+
+  const isPremium =
+    !isAdmin &&
+    (profile.type === "Premium" ||
+      profile.isPremium === true ||
+      String(profile.isPremium).toLowerCase() === "true");
+
+  let tier = "Basic";
+  let maxMB = BASIC_UPLOAD_LIMIT_MB;
+  if (isAdmin) {
+    tier = "Admin";
+    maxMB = ADMIN_UPLOAD_LIMIT_MB;
+  } else if (isPremium) {
+    tier = "Premium";
+    maxMB = PREMIUM_UPLOAD_LIMIT_MB;
+  }
+
+  return {
+    tier,
+    maxMB,
+    maxBytes: maxMB * 1024 * 1024,
+    isAdmin,
+    isPremium,
+    profile,
+  };
+}
+
+function getResumableHmacSecret(env) {
+  return String(
+    env.RESUMABLE_SESSION_SECRET ||
+      env.BUG_REPORT_SECRET ||
+      env.FIREBASE_PRIVATE_KEY ||
+      env.ORION_DRIVE_API_KEY ||
+      "orion-worker-fallback-hmac"
+  );
+}
+
+async function signResumableSession(payloadObj, env) {
+  const payloadB64 = base64UrlEncode(JSON.stringify(payloadObj));
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(getResumableHmacSecret(env)),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payloadB64));
+  return `${payloadB64}.${base64UrlEncode(sig)}`;
+}
+
+async function verifyResumableSession(token, env) {
+  const parts = String(token || "").split(".");
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigB64] = parts;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(getResumableHmacSecret(env)),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["verify"]
+  );
+  const sigBytes = base64UrlDecodeToUint8Array(sigB64);
+  const ok = await crypto.subtle.verify("HMAC", key, sigBytes, new TextEncoder().encode(payloadB64));
+  if (!ok) return null;
+  const parsed = decodeJwtPart(payloadB64);
+  if (!parsed || typeof parsed.u !== "string" || typeof parsed.uid !== "string") return null;
+  if (!/^https:\/\/www\.googleapis\.com\/upload\/drive\//i.test(parsed.u)) return null;
+  if (typeof parsed.exp !== "number" || parsed.exp < Date.now()) return null;
+  return parsed;
+}
+
+function parsePositiveIntHeader(val) {
+  if (val === null || val === undefined || val === "") return null;
+  const n = Number(val);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.floor(n);
+}
+
+function parseContentRangeHeader(rangeStr) {
+  const m = String(rangeStr || "").match(/^bytes\s+(\d+)-(\d+)\/(\d+)$/i);
+  if (!m) return null;
+  const start = Number(m[1]);
+  const end = Number(m[2]);
+  const total = Number(m[3]);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(total)) return null;
+  if (start > end || end >= total || total <= 0) return null;
+  return { start, end, total };
+}
+
+function buildPayloadTooLargeResponse(maxMB, tier) {
+  return jsonResponse(
+    {
+      error: "File exceeds your tier upload limit",
+      maxMB,
+      tier,
+    },
+    413
+  );
+}
+
+async function checkBugReportCooldown(uid, env) {
+  const nowMs = Date.now();
+  const cooldownMs = BUG_REPORT_COOLDOWN_SECONDS * 1000;
+  const kv = env.ORION_RATE_LIMIT_KV || env.RATE_LIMIT_KV || null;
+
+  if (kv && typeof kv.get === "function") {
+    try {
+      const stored = await kv.get(`bug_rl:${uid}`);
+      if (stored) {
+        const lastMs = Number(stored);
+        if (Number.isFinite(lastMs) && nowMs - lastMs < cooldownMs) {
+          return Math.max(1, Math.ceil((cooldownMs - (nowMs - lastMs)) / 1000));
+        }
+      }
+    } catch (_) {}
+  }
+
+  const memLast = bugReportCooldownMap.get(uid);
+  if (typeof memLast === "number" && nowMs - memLast < cooldownMs) {
+    return Math.max(1, Math.ceil((cooldownMs - (nowMs - memLast)) / 1000));
+  }
+
+  if (typeof caches !== "undefined" && caches.default) {
+    try {
+      const cacheReq = new Request(`https://rate-limit.orion.internal/bug-report/${encodeURIComponent(uid)}`);
+      const hit = await caches.default.match(cacheReq);
+      if (hit && hit.ok) {
+        const data = await hit.json();
+        const lastMs = Number(data?.lastSentAt || 0);
+        if (Number.isFinite(lastMs) && nowMs - lastMs < cooldownMs) {
+          return Math.max(1, Math.ceil((cooldownMs - (nowMs - lastMs)) / 1000));
+        }
+      }
+    } catch (_) {}
+  }
+
+  return 0;
+}
+
+async function recordBugReportCooldown(uid, env) {
+  const nowMs = Date.now();
+  bugReportCooldownMap.set(uid, nowMs);
+
+  const kv = env.ORION_RATE_LIMIT_KV || env.RATE_LIMIT_KV || null;
+  if (kv && typeof kv.put === "function") {
+    try {
+      await kv.put(`bug_rl:${uid}`, String(nowMs), { expirationTtl: BUG_REPORT_COOLDOWN_SECONDS });
+    } catch (_) {}
+  }
+
+  if (typeof caches !== "undefined" && caches.default) {
+    try {
+      const cacheReq = new Request(`https://rate-limit.orion.internal/bug-report/${encodeURIComponent(uid)}`);
+      const res = new Response(JSON.stringify({ lastSentAt: nowMs }), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": `public, max-age=${BUG_REPORT_COOLDOWN_SECONDS}`,
+        },
+      });
+      await caches.default.put(cacheReq, res);
+    } catch (_) {}
+  }
+}
+
+async function callAppsScriptJson(appsScriptUrl, payloadObj) {
+  const upstream = await fetch(appsScriptUrl, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    redirect: "follow",
+    body: JSON.stringify(payloadObj),
+  });
+  const text = await upstream.text();
+  let parsed = null;
+  try {
+    parsed = JSON.parse(text);
+  } catch (_) {}
+  return { ok: upstream.ok, status: upstream.status, text, json: parsed };
+}
+
+async function handleProtectedUploadRequest(request, url, env) {
+  const authResult = await verifyFirebaseIdToken(request, env);
+  if (!authResult.ok) return authResult.response;
+
+  let tierInfo;
+  try {
+    tierInfo = await getVerifiedUserTier(authResult.uid, authResult.idToken, env);
+  } catch (err) {
+    return jsonResponse({ error: `Failed to verify upload tier: ${err.message}` }, 502);
+  }
+
+  const appsScriptUrl = String(env.APPS_SCRIPT_URL || DEFAULT_APPS_SCRIPT_URL).trim();
+
+  // Streaming Resumable Chunk Proxy: PUT /api/upload/chunk?session=...
+  if (request.method === "PUT" && url.pathname === "/api/upload/chunk") {
+    const sessionToken = url.searchParams.get("session") || "";
+    const session = await verifyResumableSession(sessionToken, env);
+    if (!session || session.uid !== authResult.uid) {
+      return jsonResponse({ error: "Invalid or expired upload session" }, 401);
+    }
+
+    const contentRangeRaw = request.headers.get("Content-Range") || "";
+    const parsedRange = parseContentRangeHeader(contentRangeRaw);
+    const headerUploadLen = parsePositiveIntHeader(request.headers.get("X-Upload-Content-Length"));
+    const contentLength = parsePositiveIntHeader(request.headers.get("Content-Length"));
+
+    if (!parsedRange) {
+      return jsonResponse({ error: "Valid Content-Range header is required" }, 400);
+    }
+    if (
+      parsedRange.total > tierInfo.maxBytes ||
+      parsedRange.end + 1 > tierInfo.maxBytes ||
+      (headerUploadLen !== null && headerUploadLen > tierInfo.maxBytes) ||
+      (session.maxBytes && parsedRange.total > session.maxBytes)
+    ) {
+      return buildPayloadTooLargeResponse(tierInfo.maxMB, tierInfo.tier);
+    }
+
+    const expectedChunkSize = parsedRange.end - parsedRange.start + 1;
+    if (expectedChunkSize > MAX_RESUMABLE_CHUNK_BYTES || (contentLength !== null && contentLength > MAX_RESUMABLE_CHUNK_BYTES)) {
+      return jsonResponse({ error: "Chunk size exceeds maximum allowed 16 MB" }, 413);
+    }
+
+    const chunkBuffer = await request.arrayBuffer();
+    if (chunkBuffer.byteLength > MAX_RESUMABLE_CHUNK_BYTES) {
+      return jsonResponse({ error: "Chunk size exceeds maximum allowed 16 MB" }, 413);
+    }
+    if (parsedRange.start + chunkBuffer.byteLength > tierInfo.maxBytes) {
+      return buildPayloadTooLargeResponse(tierInfo.maxMB, tierInfo.tier);
+    }
+
+    const driveRes = await fetch(session.u, {
+      method: "PUT",
+      redirect: "manual",
+      headers: {
+        "Content-Range": contentRangeRaw,
+        "Content-Length": String(chunkBuffer.byteLength),
+      },
+      body: chunkBuffer,
+    });
+
+    const driveBody = await driveRes.text();
+    const outHeaders = {
+      ...corsHeaders,
+      "Content-Type": driveRes.headers.get("content-type") || "application/json",
+    };
+    const rangeHeader = driveRes.headers.get("Range") || driveRes.headers.get("range");
+    if (rangeHeader) {
+      outHeaders["Range"] = rangeHeader;
+    }
+
+    return new Response(driveBody, {
+      status: driveRes.status,
+      headers: outHeaders,
+    });
+  }
+
+  if (request.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed" }, 405);
+  }
+
+  const headerDeclaredBytes = parsePositiveIntHeader(request.headers.get("X-Upload-Content-Length"));
+  const contentLengthBytes = parsePositiveIntHeader(request.headers.get("Content-Length"));
+
+  // Fast pre-check against headers before reading body
+  if (headerDeclaredBytes !== null && headerDeclaredBytes > tierInfo.maxBytes) {
+    return buildPayloadTooLargeResponse(tierInfo.maxMB, tierInfo.tier);
+  }
+  // Base64 JSON is ~1.37x raw file size; still reject blatantly oversized bodies above maxBytes * 1.45
+  if (contentLengthBytes !== null && contentLengthBytes > Math.ceil(tierInfo.maxBytes * 1.45) + 65536) {
+    return buildPayloadTooLargeResponse(tierInfo.maxMB, tierInfo.tier);
+  }
+
+  const rawBodyText = await request.text();
+  if (rawBodyText.length > Math.ceil(tierInfo.maxBytes * 1.45) + 65536) {
+    return buildPayloadTooLargeResponse(tierInfo.maxMB, tierInfo.tier);
+  }
+
+  let body;
+  try {
+    body = JSON.parse(rawBodyText || "{}");
+  } catch (_) {
+    return jsonResponse({ error: "Invalid JSON body" }, 400);
+  }
+
+  const bodyDeclaredBytes = parsePositiveIntHeader(body.fileSize);
+  if (bodyDeclaredBytes !== null && bodyDeclaredBytes > tierInfo.maxBytes) {
+    return buildPayloadTooLargeResponse(tierInfo.maxMB, tierInfo.tier);
+  }
+
+  const action =
+    url.pathname === "/api/upload/init"
+      ? "initResumableUpload"
+      : url.pathname === "/api/upload/finalize"
+      ? "finalizeResumableUpload"
+      : String(body.action || "").trim();
+
+  if (action === "initResumableUpload") {
+    const declaredSize = bodyDeclaredBytes ?? headerDeclaredBytes ?? 0;
+    if (declaredSize <= 0) {
+      return jsonResponse({ error: "Valid fileSize is required for resumable upload initialization" }, 400);
+    }
+    if (declaredSize > tierInfo.maxBytes) {
+      return buildPayloadTooLargeResponse(tierInfo.maxMB, tierInfo.tier);
+    }
+
+    const upstream = await callAppsScriptJson(appsScriptUrl, {
+      action: "initResumableUpload",
+      secret: env.UPLOAD_SECRET || env.BUG_REPORT_SECRET || "",
+      filename: String(body.filename || `orion_${Date.now()}`).slice(0, 200),
+      mimeType: String(body.mimeType || "application/octet-stream").slice(0, 120),
+      folderType: String(body.folderType || body.mediaCategory || "chat").slice(0, 40),
+      origin: String(body.origin || url.origin || "*"),
+      fileSize: declaredSize,
+      maxBytes: tierInfo.maxBytes,
+    });
+
+    if (!upstream.ok || !upstream.json || upstream.json.success === false || !upstream.json.uploadUrl) {
+      const upstreamStatus = upstream.json?.code === 413 ? 413 : 502;
+      if (upstreamStatus === 413) {
+        return buildPayloadTooLargeResponse(tierInfo.maxMB, tierInfo.tier);
+      }
+      return jsonResponse(
+        { error: upstream.json?.error || `Upload initialization failed (${upstream.status})` },
+        upstreamStatus
+      );
+    }
+
+    const sessionToken = await signResumableSession(
+      {
+        u: upstream.json.uploadUrl,
+        uid: authResult.uid,
+        maxBytes: tierInfo.maxBytes,
+        declaredSize,
+        exp: Date.now() + RESUMABLE_SESSION_TTL_MS,
+      },
+      env
+    );
+
+    return jsonResponse(
+      {
+        success: true,
+        chunkProxyUrl: `${url.origin}/api/upload/chunk?session=${encodeURIComponent(sessionToken)}`,
+        folderType: upstream.json.folderType || "chat",
+        maxMB: tierInfo.maxMB,
+        tier: tierInfo.tier,
+      },
+      200
+    );
+  }
+
+  if (action === "finalizeResumableUpload") {
+    const fileId = String(body.fileId || "").trim();
+    if (!/^[a-zA-Z0-9_-]{10,120}$/.test(fileId)) {
+      return jsonResponse({ error: "Valid fileId is required" }, 400);
+    }
+
+    const upstream = await callAppsScriptJson(appsScriptUrl, {
+      action: "finalizeResumableUpload",
+      secret: env.UPLOAD_SECRET || env.BUG_REPORT_SECRET || "",
+      fileId,
+      maxBytes: tierInfo.maxBytes,
+    });
+
+    if (upstream.json?.code === 413) {
+      return buildPayloadTooLargeResponse(tierInfo.maxMB, tierInfo.tier);
+    }
+    if (!upstream.ok || !upstream.json || upstream.json.success === false) {
+      return jsonResponse(
+        { error: upstream.json?.error || `Upload finalization failed (${upstream.status})` },
+        502
+      );
+    }
+
+    return jsonResponse(upstream.json, 200);
+  }
+
+  // Standard base64 upload path
+  const rawBase64 = String(body.base64 || body.fileData || body.data || "").trim();
+  if (!rawBase64) {
+    return jsonResponse({ error: "Missing base64 file payload" }, 400);
+  }
+
+  const decodedBytes = estimateBase64DecodedBytes(rawBase64);
+  if (decodedBytes <= 0) {
+    return jsonResponse({ error: "Empty file payload" }, 400);
+  }
+  if (decodedBytes > tierInfo.maxBytes) {
+    return buildPayloadTooLargeResponse(tierInfo.maxMB, tierInfo.tier);
+  }
+
+  const upstream = await callAppsScriptJson(appsScriptUrl, {
+    secret: env.UPLOAD_SECRET || env.BUG_REPORT_SECRET || "",
+    filename: String(body.filename || `orion_${Date.now()}`).slice(0, 200),
+    mimeType: String(body.mimeType || "application/octet-stream").slice(0, 120),
+    base64: rawBase64,
+    folderType: String(body.folderType || body.mediaCategory || "chat").slice(0, 40),
+    mediaCategory: String(body.mediaCategory || body.folderType || "chat").slice(0, 40),
+    fileSize: decodedBytes,
+    maxBytes: tierInfo.maxBytes,
+  });
+
+  if (upstream.json?.code === 413) {
+    return buildPayloadTooLargeResponse(tierInfo.maxMB, tierInfo.tier);
+  }
+  if (!upstream.ok || !upstream.json) {
+    return jsonResponse({ error: upstream.json?.error || `Drive upload failed (${upstream.status})` }, 502);
+  }
+
+  return jsonResponse(upstream.json, 200);
+}
+
+async function handleProtectedBugReportRequest(request, env) {
+  if (request.method !== "POST") {
+    return jsonResponse({ error: "Method not allowed" }, 405);
+  }
+
+  const authResult = await verifyFirebaseIdToken(request, env);
+  if (!authResult.ok) return authResult.response;
+
+  const retryAfter = await checkBugReportCooldown(authResult.uid, env);
+  if (retryAfter > 0) {
+    return jsonResponse(
+      {
+        error: `Please wait ${retryAfter}s before submitting another bug report.`,
+        retryAfter,
+      },
+      429,
+      { "Retry-After": String(BUG_REPORT_COOLDOWN_SECONDS) }
+    );
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch (_) {
+    return jsonResponse({ error: "Invalid JSON body" }, 400);
+  }
+
+  const cleanMessage = String(body?.message || "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .trim()
+    .slice(0, MAX_BUG_REPORT_CHARS);
+  if (!cleanMessage) {
+    return jsonResponse({ error: "Bug report message cannot be empty" }, 400);
+  }
+
+  let verifiedUsername = authResult.claims?.name || (authResult.email ? authResult.email.split("@")[0] : "User");
+  try {
+    const tierInfo = await getVerifiedUserTier(authResult.uid, authResult.idToken, env);
+    const p = tierInfo.profile || {};
+    verifiedUsername = String(p.username || p.displayName || p.name || verifiedUsername || "User")
+      .replace(/[\r\n]+/g, " ")
+      .trim()
+      .slice(0, 64);
+  } catch (_) {}
+
+  const appVersion = String(body?.appVersion || "unknown")
+    .replace(/[\r\n]+/g, " ")
+    .trim()
+    .slice(0, 32);
+  const platform = String(body?.platform || "unknown")
+    .replace(/[\r\n]+/g, " ")
+    .trim()
+    .slice(0, 32);
+
+  await recordBugReportCooldown(authResult.uid, env);
+
+  const appsScriptUrl = String(env.APPS_SCRIPT_URL || DEFAULT_APPS_SCRIPT_URL).trim();
+  const upstream = await callAppsScriptJson(appsScriptUrl, {
+    action: "logBugReport",
+    secret: env.BUG_REPORT_SECRET || "",
+    username: verifiedUsername,
+    appVersion,
+    platform,
+    message: cleanMessage,
+  });
+
+  if (!upstream.ok || (upstream.json && upstream.json.ok === false)) {
+    return jsonResponse(
+      { error: upstream.json?.error || `Failed to log bug report (${upstream.status})` },
+      502
+    );
+  }
+
+  return jsonResponse({ ok: true }, 200);
 }
 
 async function getGoogleAccessToken(clientEmail, privateKeyPem) {
@@ -152,26 +922,36 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
 
-    if (request.method === 'OPTIONS') {
+    if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
-        headers: {
-          'Access-Control-Allow-Origin': '*',
-          'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-          'Access-Control-Allow-Headers': '*'
-        }
+        headers: corsHeaders,
       });
     }
 
-    const otaMatch = url.pathname.match(/\/download-ota\/(v[\d.]+)\/bundle\.zip/i) || 
-                     url.pathname.match(/\/download-ota\/([\d.]+)\/bundle\.zip/i);
+    if (
+      url.pathname === "/api/upload" ||
+      url.pathname === "/api/upload/init" ||
+      url.pathname === "/api/upload/chunk" ||
+      url.pathname === "/api/upload/finalize"
+    ) {
+      return handleProtectedUploadRequest(request, url, env);
+    }
 
-    if (otaMatch || url.pathname === '/download-ota') {
-      let rawVersion = otaMatch ? otaMatch[1] : (url.searchParams.get('version') || 'v1.0.2');
-      const targetTag = rawVersion.startsWith('v') ? rawVersion : `v${rawVersion}`;
+    if (url.pathname === "/api/bug-report") {
+      return handleProtectedBugReportRequest(request, env);
+    }
+
+    const otaMatch =
+      url.pathname.match(/\/download-ota\/(v[\d.]+)\/bundle\.zip/i) ||
+      url.pathname.match(/\/download-ota\/([\d.]+)\/bundle\.zip/i);
+
+    if (otaMatch || url.pathname === "/download-ota") {
+      let rawVersion = otaMatch ? otaMatch[1] : url.searchParams.get("version") || "v1.0.2";
+      const targetTag = rawVersion.startsWith("v") ? rawVersion : `v${rawVersion}`;
       const candidateUrls = [
         `https://github.com/1409yak/orion-chat/releases/download/${targetTag}/bundle.zip?t=${Date.now()}`,
-        `https://github.com/1409yak/orion-web/releases/download/${targetTag}/bundle.zip?t=${Date.now()}`
+        `https://github.com/1409yak/orion-web/releases/download/${targetTag}/bundle.zip?t=${Date.now()}`,
       ];
 
       try {
@@ -179,13 +959,13 @@ export default {
         for (const candidateUrl of candidateUrls) {
           try {
             const res = await fetch(candidateUrl, {
-              method: 'GET',
-              redirect: 'follow',
+              method: "GET",
+              redirect: "follow",
               headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) OrionUpdater/1.0',
-                'Accept': '*/*'
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) OrionUpdater/1.0",
+                Accept: "*/*",
               },
-              cf: { cacheTtl: 0 }
+              cf: { cacheTtl: 0 },
             });
             if (res.ok) {
               ghRes = res;
@@ -197,141 +977,129 @@ export default {
         if (!ghRes || !ghRes.ok) {
           return new Response(`GitHub error: ${ghRes ? ghRes.status : 404}`, {
             status: ghRes ? ghRes.status : 404,
-            headers: { 'Access-Control-Allow-Origin': '*' }
+            headers: { "Access-Control-Allow-Origin": "*" },
           });
         }
 
         const buffer = await ghRes.arrayBuffer();
 
         const responseHeaders = {
-          'Content-Type': 'application/zip',
-          'Content-Length': buffer.byteLength.toString(),
-          'Content-Disposition': `attachment; filename="bundle-${targetTag}.zip"`,
-          'Access-Control-Allow-Origin': '*',
-          'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
-          'Access-Control-Expose-Headers': 'Content-Length',
-          'Cache-Control': 'no-cache, no-store, must-revalidate',
-          'Accept-Ranges': 'bytes'
+          "Content-Type": "application/zip",
+          "Content-Length": buffer.byteLength.toString(),
+          "Content-Disposition": `attachment; filename="bundle-${targetTag}.zip"`,
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+          "Access-Control-Expose-Headers": "Content-Length",
+          "Cache-Control": "no-cache, no-store, must-revalidate",
+          "Accept-Ranges": "bytes",
         };
 
-        if (request.method === 'HEAD') {
+        if (request.method === "HEAD") {
           return new Response(null, {
             status: 200,
-            headers: responseHeaders
+            headers: responseHeaders,
           });
         }
 
         return new Response(buffer, {
           status: 200,
-          headers: responseHeaders
+          headers: responseHeaders,
         });
       } catch (err) {
         return new Response(`Proxy Error: ${err.message}`, {
           status: 500,
-          headers: { 'Access-Control-Allow-Origin': '*' }
+          headers: { "Access-Control-Allow-Origin": "*" },
         });
       }
     }
 
     const fileDownloadMatch = url.pathname.match(/^\/download-file\/([^/?#]+)\/?$/);
-    if (fileDownloadMatch && (request.method === 'GET' || request.method === 'HEAD')) {
-      let rawFileId = '';
+    if (fileDownloadMatch && (request.method === "GET" || request.method === "HEAD")) {
+      let rawFileId = "";
       try {
-        rawFileId = decodeURIComponent(fileDownloadMatch[1] || '').trim();
+        rawFileId = decodeURIComponent(fileDownloadMatch[1] || "").trim();
       } catch (_) {
-        rawFileId = (fileDownloadMatch[1] || '').trim();
+        rawFileId = (fileDownloadMatch[1] || "").trim();
       }
       if (!/^[a-zA-Z0-9_-]{10,120}$/.test(rawFileId)) {
-        return new Response(JSON.stringify({ error: 'Invalid fileId' }), {
-          status: 400,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+        return jsonResponse({ error: "Invalid fileId" }, 400);
       }
 
-      const driveApiKey = (env.ORION_DRIVE_API_KEY || '').trim();
+      const driveApiKey = (env.ORION_DRIVE_API_KEY || "").trim();
       if (!driveApiKey) {
-        return new Response(JSON.stringify({ error: 'Server configuration missing: ORION_DRIVE_API_KEY' }), {
-          status: 500,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+        return jsonResponse({ error: "Server configuration missing: ORION_DRIVE_API_KEY" }, 500);
       }
 
-      const rawName = url.searchParams.get('name') || 'orion-file';
+      const rawName = url.searchParams.get("name") || "orion-file";
       let cleanName = rawName
-        .replace(/[\x00-\x1f\x7f]/g, '')
-        .replace(/[/\\:*?"<>|]/g, '_')
+        .replace(/[\x00-\x1f\x7f]/g, "")
+        .replace(/[/\\:*?"<>|]/g, "_")
         .trim();
-      if (!cleanName || cleanName === '.' || cleanName === '..') {
-        cleanName = 'orion-file';
+      if (!cleanName || cleanName === "." || cleanName === "..") {
+        cleanName = "orion-file";
       }
-      const asciiSafeName = cleanName
-        .replace(/[^\x20-\x7e]/g, '_')
-        .replace(/["\\]/g, '_') || 'orion-file';
+      const asciiSafeName =
+        cleanName.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_") || "orion-file";
 
       const driveUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(rawFileId)}?alt=media&key=${encodeURIComponent(driveApiKey)}`;
 
       try {
         const upstream = await fetch(driveUrl, {
-          method: request.method === 'HEAD' ? 'HEAD' : 'GET',
-          redirect: 'follow',
+          method: request.method === "HEAD" ? "HEAD" : "GET",
+          redirect: "follow",
         });
 
         if (!upstream.ok) {
-          let errBody = '';
+          let errBody = "";
           try {
             errBody = await upstream.text();
           } catch (_) {}
-          return new Response(
-            JSON.stringify({
+          return jsonResponse(
+            {
               error: `Drive upstream error (${upstream.status})`,
               status: upstream.status,
               details: errBody.slice(0, 500),
-            }),
-            {
-              status: upstream.status,
-              headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-            }
+            },
+            upstream.status
           );
         }
 
         const headers = new Headers({
-          'Content-Type': upstream.headers.get('content-type') || 'application/octet-stream',
-          'Content-Disposition': `attachment; filename="${asciiSafeName}"; filename*=UTF-8''${encodeURIComponent(cleanName)}`,
-          'Cache-Control': 'private, max-age=3600',
-          'X-Content-Type-Options': 'nosniff',
-          'Access-Control-Allow-Origin': '*',
-          'Access-Control-Expose-Headers': 'Content-Disposition, Content-Length, Content-Type',
+          "Content-Type": upstream.headers.get("content-type") || "application/octet-stream",
+          "Content-Disposition": `attachment; filename="${asciiSafeName}"; filename*=UTF-8''${encodeURIComponent(cleanName)}`,
+          "Cache-Control": "private, max-age=3600",
+          "X-Content-Type-Options": "nosniff",
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Expose-Headers": "Content-Disposition, Content-Length, Content-Type",
         });
 
-        const contentLength = upstream.headers.get('content-length');
+        const contentLength = upstream.headers.get("content-length");
         if (contentLength) {
-          headers.set('Content-Length', contentLength);
+          headers.set("Content-Length", contentLength);
         }
 
-        return new Response(request.method === 'HEAD' ? null : upstream.body, {
+        return new Response(request.method === "HEAD" ? null : upstream.body, {
           status: 200,
           headers,
         });
       } catch (err) {
-        return new Response(
-          JSON.stringify({ error: `Download proxy error: ${err.message}` }),
-          {
-            status: 502,
-            headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-          }
-        );
+        return jsonResponse({ error: `Download proxy error: ${err.message}` }, 502);
       }
     }
 
     if (request.method === "GET" || request.method === "HEAD") {
       if (url.pathname === "/version.json" || url.pathname === "/version") {
         return new Response(
-          JSON.stringify({
-            version: "1.0.2",
-            url: "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.0.2/bundle.zip",
-            checksum: "4ae248bead0ec6a661464214cf7a44127fc9da70e3de229525938d787fdae9ff",
-            notes: "Dynamic version display, fixed settings exit, and restored updates channel."
-          }, null, 2),
+          JSON.stringify(
+            {
+              version: "1.0.2",
+              url: "https://orion-fcm-worker.gaim.workers.dev/download-ota/v1.0.2/bundle.zip",
+              checksum: "4ae248bead0ec6a661464214cf7a44127fc9da70e3de229525938d787fdae9ff",
+              notes: "Dynamic version display, fixed settings exit, and restored updates channel.",
+            },
+            null,
+            2
+          ),
           {
             headers: {
               ...corsHeaders,
@@ -346,25 +1114,15 @@ export default {
         return Response.redirect(`${url.origin}/download-ota/v1.0.2/bundle.zip`, 302);
       }
 
-      return new Response(
-        JSON.stringify({
-          status: "online",
-          service: "orion-fcm-worker",
-          versionCheckUrl: "https://orion-fcm-worker.charming-button.workers.dev/version.json",
-          bundleUrl: "https://orion-fcm-worker.charming-button.workers.dev/bundle-1.0.2.zip",
-          project: env.FIREBASE_PROJECT_ID || "unknown",
-        }),
-        {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        }
-      );
+      return jsonResponse({
+        status: "online",
+        service: "orion-fcm-worker",
+        project: env.FIREBASE_PROJECT_ID || DEFAULT_FIREBASE_PROJECT_ID,
+      });
     }
 
     if (request.method !== "POST") {
-      return new Response(JSON.stringify({ error: "Method not allowed" }), {
-        status: 405,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      return jsonResponse({ error: "Method not allowed" }, 405);
     }
 
     try {
@@ -373,11 +1131,11 @@ export default {
       const privateKey = env.FIREBASE_PRIVATE_KEY;
 
       if (!projectId || !clientEmail || !privateKey) {
-        return new Response(
-          JSON.stringify({
+        return jsonResponse(
+          {
             error: "Server configuration missing: FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, or FIREBASE_PRIVATE_KEY",
-          }),
-          { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+          },
+          500
         );
       }
 
@@ -388,20 +1146,14 @@ export default {
       const chatId = body.chatId ? String(body.chatId) : "";
 
       if (!rawTokens) {
-        return new Response(
-          JSON.stringify({ error: "Missing recipientFcmToken or tokens" }),
-          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
+        return jsonResponse({ error: "Missing recipientFcmToken or tokens" }, 400);
       }
 
       const tokens = Array.isArray(rawTokens) ? rawTokens : [rawTokens];
       const validTokens = tokens.filter((t) => typeof t === "string" && t.trim().length > 0);
 
       if (validTokens.length === 0) {
-        return new Response(
-          JSON.stringify({ error: "No valid tokens provided" }),
-          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
+        return jsonResponse({ error: "No valid tokens provided" }, 400);
       }
 
       // Get Google OAuth2 access token
@@ -418,22 +1170,19 @@ export default {
       );
 
       const successCount = results.filter((r) => r.ok).length;
-      return new Response(
-        JSON.stringify({
-          success: successCount > 0,
-          total: validTokens.length,
-          delivered: successCount,
-          results: results,
-        }),
-        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
+      return jsonResponse({
+        success: successCount > 0,
+        total: validTokens.length,
+        delivered: successCount,
+        results,
+      });
     } catch (err) {
-      return new Response(
-        JSON.stringify({
+      return jsonResponse(
+        {
           error: err.message || "Internal server error",
           stack: err.stack,
-        }),
-        { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        },
+        500
       );
     }
   },

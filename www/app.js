@@ -7390,20 +7390,73 @@ function markBugReportSentNow(uid) {
     } catch (_) {}
 }
 
-function dispatchBugReportToAppsScript({ username, message }) {
+async function getOrionAuthIdToken(forceRefresh = false) {
+    const user = auth?.currentUser;
+    if (!user || typeof user.getIdToken !== 'function') {
+        throw new Error('Authentication required — please sign in again.');
+    }
+    return user.getIdToken(Boolean(forceRefresh));
+}
+
+async function fetchWorkerWithAuth(url, options = {}) {
+    const baseHeaders = { ...(options.headers || {}) };
+    let token = await getOrionAuthIdToken(false);
+    let response = await fetch(url, {
+        ...options,
+        headers: {
+            ...baseHeaders,
+            Authorization: `Bearer ${token}`
+        }
+    });
+    if (response.status === 401) {
+        token = await getOrionAuthIdToken(true);
+        response = await fetch(url, {
+            ...options,
+            headers: {
+                ...baseHeaders,
+                Authorization: `Bearer ${token}`
+            }
+        });
+    }
+    return response;
+}
+
+async function dispatchBugReportToAppsScript({ username, message }) {
     const cleanMessage = String(message || '').trim().slice(0, BUG_REPORT_MAX_CHARS);
     if (!cleanMessage) return;
-    fetch(APPS_SCRIPT_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-            action: 'logBugReport',
-            username: username || 'User',
-            appVersion: CURRENT_APP_VERSION,
-            platform: getBugReportPlatformLabel(),
-            message: cleanMessage
-        })
-    }).catch(err => console.warn('[BugReports] Background Apps Script log failed:', err));
+    try {
+        const res = await fetchWorkerWithAuth(`${CLOUDFLARE_FCM_WORKER_URL}/api/bug-report`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                username: username || 'User',
+                appVersion: CURRENT_APP_VERSION,
+                platform: getBugReportPlatformLabel(),
+                message: cleanMessage
+            })
+        });
+        if (res.status === 429) {
+            let retryAfter = Number(res.headers.get('Retry-After') || 60);
+            let msgText = '';
+            try {
+                const errJson = await res.json();
+                if (errJson?.retryAfter) retryAfter = Number(errJson.retryAfter) || retryAfter;
+                if (errJson?.error) msgText = errJson.error;
+            } catch (_) {}
+            showNotification(msgText || `Please wait ${retryAfter}s before sending another bug report.`, 'error');
+            return;
+        }
+        if (!res.ok) {
+            let errText = '';
+            try {
+                const errJson = await res.json();
+                errText = errJson?.error || '';
+            } catch (_) {}
+            console.warn('[BugReports] Worker bug report log failed:', res.status, errText);
+        }
+    } catch (err) {
+        console.warn('[BugReports] Background Worker bug report log failed:', err);
+    }
 }
 
 async function ensureBugReportsChannel(myUid) {
@@ -9263,7 +9316,7 @@ async function setupCapacitorPushNotifications(uid) {
 
 /* ---------------- SELF-HOSTED OVER-THE-AIR (OTA) UPDATES ---------------- */
 
-const CURRENT_APP_VERSION = '2.0.34';
+const CURRENT_APP_VERSION = '2.0.35';
 const CURRENT_VERSION = CURRENT_APP_VERSION;
 const VERSION_JSON_BASE_URL = 'https://raw.githubusercontent.com/1409yak/orion-web/main/version.json';
 
@@ -9307,7 +9360,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.34';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.35';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -16398,10 +16451,14 @@ function dataUrlToFile(dataUrl, filename = 'upload.jpg') {
     return new File([u8arr], filename, { type: mime });
 }
 
-function uploadResumableChunkXhr(uploadUrl, chunk, start, end, totalSize, onChunkProgress = null) {
+function uploadResumableChunkXhr(uploadUrl, chunk, start, end, totalSize, onChunkProgress = null, idToken = '') {
     return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open('PUT', uploadUrl, true);
+        if (idToken) {
+            xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+        }
+        xhr.setRequestHeader('X-Upload-Content-Length', String(totalSize));
         xhr.setRequestHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
         if (xhr.upload && typeof onChunkProgress === 'function') {
             xhr.upload.onprogress = (ev) => {
@@ -16425,6 +16482,22 @@ function uploadResumableChunkXhr(uploadUrl, chunk, start, end, totalSize, onChun
     });
 }
 
+function formatServer413Error(errBody, statusCode = 413) {
+    let serverMaxMB = null;
+    let serverError = '';
+    if (errBody && typeof errBody === 'object') {
+        serverMaxMB = errBody.maxMB || null;
+        serverError = errBody.error || '';
+    }
+    const err = new Error(
+        serverMaxMB
+            ? `${serverError || 'File exceeds your tier upload limit'} (${serverMaxMB} MB max)`
+            : (serverError || window.getUploadLimitErrorMessage(undefined, 'File'))
+    );
+    err.status = statusCode;
+    return err;
+}
+
 async function uploadLargeFileResumable(file, folderType = 'chat', onProgress = null) {
     const resolvedFolderType = folderType || 'chat';
     const safeFilename = `${Date.now()}_${(file.name || 'upload').replace(/\s+/g, '_')}`;
@@ -16435,48 +16508,80 @@ async function uploadLargeFileResumable(file, folderType = 'chat', onProgress = 
 
     if (typeof onProgress === 'function') onProgress(0, null);
 
-    // Use simple text/plain;charset=utf-8 fetch (avoids CORS OPTIONS preflight rejected by Apps Script)
     let initData;
     try {
-        const initResp = await fetch(APPS_SCRIPT_URL, {
+        const initResp = await fetchWorkerWithAuth(`${CLOUDFLARE_FCM_WORKER_URL}/api/upload/init`, {
             method: 'POST',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            headers: {
+                'Content-Type': 'application/json',
+                'X-Upload-Content-Length': String(file.size)
+            },
             body: JSON.stringify({
                 action: 'initResumableUpload',
                 filename: safeFilename,
                 mimeType,
                 folderType: resolvedFolderType,
-                origin: originHeader
+                origin: originHeader,
+                fileSize: file.size
             })
         });
+        if (initResp.status === 413) {
+            let errJson = null;
+            try { errJson = await initResp.json(); } catch (_) {}
+            throw formatServer413Error(errJson, 413);
+        }
         if (!initResp.ok) {
-            throw new Error(`Resumable upload init HTTP ${initResp.status} — make sure Apps Script was redeployed on the active URL`);
+            let errJson = null;
+            try { errJson = await initResp.json(); } catch (_) {}
+            const reason = errJson?.error || `Resumable upload init HTTP ${initResp.status}`;
+            const e = new Error(reason);
+            e.isResumableInitError = initResp.status !== 401 && initResp.status !== 413;
+            throw e;
         }
         initData = await initResp.json();
-        if (!initData || initData.success === false || !initData.uploadUrl) {
-            const reason = initData?.error || 'Failed to initialize Google Drive resumable upload';
-            throw new Error(`Resumable upload init failed: ${reason} — make sure Apps Script was redeployed on the active URL`);
+        const resolvedUploadUrl = initData?.chunkProxyUrl || initData?.uploadUrl;
+        if (!initData || initData.success === false || !resolvedUploadUrl) {
+            const reason = initData?.error || 'Failed to initialize upload';
+            throw new Error(`Resumable upload init failed: ${reason}`);
         }
+        initData._resolvedUploadUrl = resolvedUploadUrl;
     } catch (initErr) {
-        if (initErr && typeof initErr === 'object') {
+        if (initErr && typeof initErr === 'object' && initErr.status !== 413) {
             initErr.isResumableInitError = true;
         }
         throw initErr;
     }
 
-    const uploadUrl = initData.uploadUrl;
+    const uploadUrl = initData._resolvedUploadUrl;
+    let idToken = await getOrionAuthIdToken(false);
     let start = 0;
     let uploadedFileId = '';
 
     while (start < file.size) {
         const end = Math.min(start + RESUMABLE_UPLOAD_CHUNK_BYTES, file.size) - 1;
         const chunk = file.slice(start, end + 1);
-        const chunkRes = await uploadResumableChunkXhr(uploadUrl, chunk, start, end, file.size, (loadedBytes) => {
+        let chunkRes = await uploadResumableChunkXhr(uploadUrl, chunk, start, end, file.size, (loadedBytes) => {
             if (typeof onProgress === 'function') {
                 const pct = Math.min(99, Math.max(0, Math.round(((start + loadedBytes) / file.size) * 100)));
                 onProgress(pct, null);
             }
-        });
+        }, idToken);
+
+        if (chunkRes.status === 401) {
+            idToken = await getOrionAuthIdToken(true);
+            chunkRes = await uploadResumableChunkXhr(uploadUrl, chunk, start, end, file.size, (loadedBytes) => {
+                if (typeof onProgress === 'function') {
+                    const pct = Math.min(99, Math.max(0, Math.round(((start + loadedBytes) / file.size) * 100)));
+                    onProgress(pct, null);
+                }
+            }, idToken);
+        }
+
+        if (chunkRes.status === 413) {
+            let errJson = null;
+            try { errJson = JSON.parse(chunkRes.responseText || '{}'); } catch (_) {}
+            throw formatServer413Error(errJson, 413);
+        }
 
         if (chunkRes.status === 200 || chunkRes.status === 201) {
             let bodyJson = {};
@@ -16509,21 +16614,26 @@ async function uploadLargeFileResumable(file, folderType = 'chat', onProgress = 
 
     if (typeof onProgress === 'function') onProgress(99, 'Finalizing...');
 
-    const finResp = await fetch(APPS_SCRIPT_URL, {
+    const finResp = await fetchWorkerWithAuth(`${CLOUDFLARE_FCM_WORKER_URL}/api/upload/finalize`, {
         method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
             action: 'finalizeResumableUpload',
             fileId: uploadedFileId
         })
     });
+    if (finResp.status === 413) {
+        let errJson = null;
+        try { errJson = await finResp.json(); } catch (_) {}
+        throw formatServer413Error(errJson, 413);
+    }
     if (!finResp.ok) {
-        throw new Error(`Resumable upload finalize HTTP ${finResp.status} — make sure Apps Script was redeployed on the active URL`);
+        throw new Error(`Resumable upload finalize HTTP ${finResp.status}`);
     }
     const finData = await finResp.json();
     if (!finData || finData.success === false) {
         const reason = finData?.error || 'Failed to finalize Google Drive upload';
-        throw new Error(`Resumable upload finalize failed: ${reason} — make sure Apps Script was redeployed on the active URL`);
+        throw new Error(`Resumable upload finalize failed: ${reason}`);
     }
 
     if (typeof onProgress === 'function') onProgress(100, null);
@@ -16540,37 +16650,60 @@ async function uploadLargeFileResumable(file, folderType = 'chat', onProgress = 
     return rawUrl;
 }
 
+function sendStandardUploadXhrAttempt(payloadJson, declaredBytes, idToken, onProgress) {
+    return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', `${CLOUDFLARE_FCM_WORKER_URL}/api/upload`, true);
+        xhr.setRequestHeader('Content-Type', 'application/json');
+        xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+        if (declaredBytes > 0) {
+            xhr.setRequestHeader('X-Upload-Content-Length', String(declaredBytes));
+        }
+        if (xhr.upload && typeof onProgress === 'function') {
+            xhr.upload.onprogress = (ev) => {
+                if (ev.lengthComputable && ev.total > 0) {
+                    const pct = Math.min(92, Math.max(10, Math.round((ev.loaded / ev.total) * 90)));
+                    onProgress(null, null, pct);
+                }
+            };
+        }
+        xhr.onload = () => resolve({ status: xhr.status, responseText: xhr.responseText || '' });
+        xhr.onerror = () => reject(new Error('Network error during upload'));
+        xhr.onabort = () => reject(new Error('Upload aborted'));
+        xhr.send(payloadJson);
+    });
+}
+
 async function uploadStandardPayloadFetch(payload, onProgress = null) {
-    let simulatedBarPct = 12;
-    let progressTimer = null;
     if (typeof onProgress === 'function') {
-        onProgress(null, null, simulatedBarPct);
-        progressTimer = setInterval(() => {
-            simulatedBarPct = Math.min(88, simulatedBarPct + Math.max(1.5, (90 - simulatedBarPct) * 0.14));
-            onProgress(null, null, simulatedBarPct);
-        }, 220);
+        onProgress(null, null, 12);
     }
 
-    try {
-        // Simple text/plain;charset=utf-8 fetch without XHR upload listeners avoids CORS OPTIONS preflight rejected by Apps Script
-        const res = await fetch(APPS_SCRIPT_URL, {
-            method: 'POST',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify(payload)
-        });
-        if (!res.ok) {
-            throw new Error(`Standard upload HTTP ${res.status}`);
-        }
-        try {
-            return await res.json();
-        } catch (_) {
-            throw new Error('Standard upload returned invalid JSON response');
-        }
-    } finally {
-        if (progressTimer) {
-            clearInterval(progressTimer);
-        }
+    const declaredBytes = Number(payload?.fileSize || 0);
+    const payloadJson = JSON.stringify(payload);
+    let token = await getOrionAuthIdToken(false);
+    let res = await sendStandardUploadXhrAttempt(payloadJson, declaredBytes, token, onProgress);
+
+    if (res.status === 401) {
+        token = await getOrionAuthIdToken(true);
+        res = await sendStandardUploadXhrAttempt(payloadJson, declaredBytes, token, onProgress);
     }
+
+    let parsed = null;
+    try {
+        parsed = JSON.parse(res.responseText || '{}');
+    } catch (_) {}
+
+    if (res.status === 413) {
+        throw formatServer413Error(parsed, 413);
+    }
+    if (res.status < 200 || res.status >= 300) {
+        throw new Error(parsed?.error || `Standard upload HTTP ${res.status}`);
+    }
+    if (!parsed) {
+        throw new Error('Standard upload returned invalid JSON response');
+    }
+    return parsed;
 }
 
 async function uploadMediaToDrive(file, folderType = 'chat', onProgress = null) {
@@ -16612,7 +16745,8 @@ async function uploadMediaToDrive(file, folderType = 'chat', onProgress = null) 
                     mimeType: file.type || 'application/octet-stream',
                     base64: base64String,
                     folderType: resolvedFolderType,
-                    mediaCategory: resolvedFolderType
+                    mediaCategory: resolvedFolderType,
+                    fileSize: file.size
                 };
 
                 const data = await uploadStandardPayloadFetch(payload, onProgress);
