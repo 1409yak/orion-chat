@@ -1,6 +1,6 @@
 {
-  "version": "2.0.34",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.34/bundle.zip",
-  "checksum": "30b4cfd80b75acb2995f6714c0e848c14052756baa47e6019a0e87e5e078c5d7",
-  "notes": "Added in-chat message search, a Shared Media & Files gallery for every chat, and automatic offline message retry!"
+  "version": "2.0.35",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.35/bundle.zip",
+  "checksum": "1b2dafe268a684f79b7cc3583118ca4922def363234c426817afb7aecd0762b4",
+  "notes": "Strengthened account security with server-side upload verification and spam protection!"
 }
