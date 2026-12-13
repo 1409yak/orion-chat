@@ -1,7 +1,7 @@
 {
-  "version": "2.0.51",
-  "notes": "Discord-style Voice Channels sidebar category with create modal, max-member caps, live rosters, 60s empty auto-delete, and decoupled text channel names (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.51/bundle.zip?v=2.0.51",
-  "checksum": "7b53696ece86515596a91b7d994f98a87cfd926b6a7f730ea628c0809dfac08f",
+  "version": "2.0.52",
+  "notes": "Unified header navigation: tapping the chat title opens Group Info, and Group + Current Text Channel Rename is consolidated cleanly inside Edit Group (silent).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.52/bundle.zip?v=2.0.52",
+  "checksum": "321096ea99deaab1d49bb66834297d241a46a35ec743753e03238b11ebd50b16",
   "postToUpdates": false
 }

@@ -1218,7 +1218,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.51';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.52';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -5259,17 +5259,9 @@ async function openChat(chatId, title) {
                 }
                 const isSysChannel = isSystemChannelId(chatId);
                 if (!isSysChannel && isGroup) {
-                    const canEditGroup = auth.currentUser?.uid === chatData.creatorId;
                     chatTitleElem.classList.add('is-group-clickable');
-                    chatTitleElem.title = canEditGroup ? 'Click to edit group' : 'Click for group info';
-                    chatTitleElem.onclick = (e) => {
-                        e.stopPropagation();
-                        if (canEditGroup) {
-                            openEditGroupModal(chatId, chatData.groupTitle || chatData.title || resolvedChannelTitle, chatData.description || '', chatData.creatorId);
-                        } else {
-                            openGroupInfoModal(chatId, chatData);
-                        }
-                    };
+                    chatTitleElem.title = 'Click for group info';
+                    chatTitleElem.onclick = null;
                 } else {
                     chatTitleElem.classList.remove('is-group-clickable');
                     chatTitleElem.title = '';
@@ -10742,8 +10734,6 @@ async function openGroupInfoModal(chatId, chatData) {
     if (isDmMenu) {
         if (editBtn) editBtn.style.display = 'none';
         if (inviteBtn) inviteBtn.style.display = 'none';
-        const renameChBtn = document.getElementById('group-info-rename-channel-btn');
-        if (renameChBtn) renameChBtn.style.display = 'none';
         const lbGroupBtn = document.getElementById('group-info-leaderboard-btn');
         if (lbGroupBtn) lbGroupBtn.style.display = 'none';
         const betaTestersDrawerSec = document.getElementById('group-info-beta-testers-section');
@@ -10836,31 +10826,10 @@ async function openGroupInfoModal(chatId, chatData) {
     const isModOrAdmin = isAdmin || myRole === 'mod' || myRole === 'moderator' || Boolean(window.isGlobalModOrAdmin?.());
 
     if (editBtn) {
-        editBtn.style.display = (isCreator || isAdmin) ? 'inline-flex' : 'none';
+        editBtn.style.display = isModOrAdmin ? 'inline-flex' : 'none';
         editBtn.onclick = () => {
             closeAnimatedModal(modal, () => {
                 openEditGroupModal(chatId, chatData.groupTitle || chatData.title, chatData.description, chatData.creatorId);
-            });
-        };
-    }
-
-    const actionsRowEl = modal.querySelector('.group-info-actions');
-    let renameChannelInfoBtn = document.getElementById('group-info-rename-channel-btn');
-    if (!renameChannelInfoBtn && actionsRowEl) {
-        renameChannelInfoBtn = document.createElement('button');
-        renameChannelInfoBtn.id = 'group-info-rename-channel-btn';
-        renameChannelInfoBtn.type = 'button';
-        renameChannelInfoBtn.className = 'glass-btn-secondary group-action-btn';
-        renameChannelInfoBtn.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('edit', 15)}</span><span>Rename Channel</span>`;
-        actionsRowEl.appendChild(renameChannelInfoBtn);
-    }
-    if (renameChannelInfoBtn) {
-        const showRenameChannel = Boolean(chatData.groupId && !chatData.isChannel && isModOrAdmin);
-        renameChannelInfoBtn.style.display = showRenameChannel ? 'inline-flex' : 'none';
-        renameChannelInfoBtn.onclick = () => {
-            const currentChName = resolveTextChannelName(chatId, chatData);
-            closeAnimatedModal(modal, () => {
-                openRenameChannelModal(chatId, currentChName);
             });
         };
     }
@@ -11196,15 +11165,29 @@ function openEditGroupModal(chatId, currentName, currentDescription, groupCreato
     delete modal.dataset.newPic;
     document.getElementById('edit-group-name').value = currentName || '';
     document.getElementById('edit-group-description').value = currentDescription || '';
+    const chGroupEl = document.getElementById('edit-channel-name-group');
+    const chInputEl = document.getElementById('edit-channel-name');
+    if (chGroupEl) chGroupEl.style.display = 'none';
+    if (chInputEl) chInputEl.value = '';
+
     modal.dataset.chatId = chatId;
     modal.dataset.creatorId = groupCreatorId || '';
     modal.style.display = 'flex';
     const isCreatorOrGlobalAdmin = Boolean(auth.currentUser?.uid === groupCreatorId || window.isGlobalAdmin?.());
     document.getElementById('delete-group-area').style.display = isCreatorOrGlobalAdmin ? 'block' : 'none';
     
-    // Populate visibility and group avatar
+    // Populate group name, current text channel name, visibility, and avatar
     get(ref(db, `chats/${chatId}`)).then(snap => {
         const data = snap.val() || {};
+        if (data.groupTitle) {
+            document.getElementById('edit-group-name').value = data.groupTitle;
+        }
+        if (data.isGroup && data.groupId && !data.isChannel) {
+            if (chGroupEl) chGroupEl.style.display = 'block';
+            if (chInputEl) chInputEl.value = resolveTextChannelName(chatId, data);
+        } else if (chGroupEl) {
+            chGroupEl.style.display = 'none';
+        }
         window.setChatVisibility(!!data.isPublic);
         const existingPic = window.toDisplayableDriveImageUrl(data.profilePic || (data.groupId ? groupProfilePics.get(data.groupId) : '') || '');
         if (existingPic) {
@@ -11225,6 +11208,8 @@ document.getElementById('close-edit-group-modal').onclick = () => {
     document.getElementById('edit-group-modal').removeAttribute('data-chatId');
     document.getElementById('edit-group-modal').removeAttribute('data-creatorId');
     document.getElementById('edit-group-modal').removeAttribute('data-newPic');
+    const chInputEl = document.getElementById('edit-channel-name');
+    if (chInputEl) chInputEl.value = '';
     document.getElementById('edit-chat-avatar').innerHTML = window.getOrionSvg('users', 34);
 };
 
@@ -11233,23 +11218,35 @@ document.getElementById('save-group-details-btn').onclick = async () => {
     const chatId = modal.dataset.chatId;
     const groupCreatorId = modal.dataset.creatorId;
     const myUid = auth.currentUser?.uid;
-    const myChatRole = orionState.currentChatMemberData?.[myUid]?.role;
+    const myChatRole = orionState.currentChatMemberData?.[myUid]?.role || window.currentActiveGroupData?.roles?.[myUid];
     const canEditGroup = Boolean(
         myUid && (
             myUid === groupCreatorId ||
             myChatRole === 'admin' ||
-            window.isGlobalAdmin?.()
+            myChatRole === 'mod' ||
+            myChatRole === 'moderator' ||
+            window.isGlobalAdmin?.() ||
+            window.isGlobalModOrAdmin?.()
         )
     );
     if (!canEditGroup) {
-        showNotification("Only the creator or an admin can edit group details.", "error");
+        showNotification("Only the creator, admin, or moderator can edit group details.", "error");
         return;
     }
     const newName = document.getElementById('edit-group-name').value.trim();
     const newDescription = document.getElementById('edit-group-description').value.trim();
+    const chGroupEl = document.getElementById('edit-channel-name-group');
+    const chInputEl = document.getElementById('edit-channel-name');
+    const hasChannelField = Boolean(chGroupEl && chGroupEl.style.display !== 'none' && chInputEl);
+    const newChannelName = hasChannelField ? chInputEl.value.trim().slice(0, 32).trim() : '';
 
     if (!newName) {
         showNotification("Group name cannot be empty.", "info");
+        return;
+    }
+    if (hasChannelField && !newChannelName) {
+        showNotification("Current text channel name cannot be empty.", "info");
+        chInputEl?.focus();
         return;
     }
 
@@ -11294,6 +11291,10 @@ document.getElementById('save-group-details-btn').onclick = async () => {
                 }
                 if (cid === chatId) {
                     updates[`/chats/${cid}/description`] = newDescription || '';
+                    if (newChannelName) {
+                        updates[`/chats/${cid}/name`] = newChannelName;
+                        updates[`/chats/${cid}/title`] = newChannelName;
+                    }
                 }
             });
         } else {
@@ -11313,11 +11314,29 @@ document.getElementById('save-group-details-btn').onclick = async () => {
         if (resolvedPic && chatData.groupId) {
             groupProfilePics.set(chatData.groupId, resolvedPic);
         }
+        const effectiveChannelName = newChannelName || resolveTextChannelName(chatId, chatData);
+        const storedCurrent = allChatsStore.get(chatId);
+        if (storedCurrent) {
+            storedCurrent.groupTitle = newName;
+            storedCurrent.description = newDescription || '';
+            if (chatData.isGroup && chatData.groupId && newChannelName) {
+                storedCurrent.name = newChannelName;
+                storedCurrent.title = newChannelName;
+            } else if (!chatData.isGroup || !chatData.groupId) {
+                storedCurrent.title = newName;
+            }
+            if (resolvedPic) storedCurrent.profilePic = resolvedPic;
+            allChatsStore.set(chatId, storedCurrent);
+            await renderChatLink(chatId, storedCurrent, myUid);
+        }
         if (orionState.currentChatId === chatId) {
             if (orionState.currentChatData) {
                 orionState.currentChatData.description = newDescription || '';
                 orionState.currentChatData.groupTitle = newName;
-                if (!chatData.isGroup || !chatData.groupId) {
+                if (chatData.isGroup && chatData.groupId && newChannelName) {
+                    orionState.currentChatData.name = newChannelName;
+                    orionState.currentChatData.title = newChannelName;
+                } else if (!chatData.isGroup || !chatData.groupId) {
                     orionState.currentChatData.title = newName;
                 }
                 if (resolvedPic) orionState.currentChatData.profilePic = resolvedPic;
@@ -11325,7 +11344,7 @@ document.getElementById('save-group-details-btn').onclick = async () => {
             const titleElem = document.getElementById('chat-title-text');
             if (titleElem) {
                 titleElem.innerText = (chatData.isGroup && chatData.groupId)
-                    ? `# ${resolveTextChannelName(chatId, chatData)}`
+                    ? `# ${effectiveChannelName}`
                     : newName;
             }
             const descElem = document.getElementById('chat-description-text');
@@ -11340,14 +11359,16 @@ document.getElementById('save-group-details-btn').onclick = async () => {
                 headerAvatar.style.display = 'flex';
             }
         }
-        if (chatData.groupId && resolvedPic) {
+        if (chatData.groupId) {
             const safeGid = chatData.groupId.replace(/[^a-zA-Z0-9_-]/g, '_');
-            const groupContainer = document.getElementById(`group-container-${safeGid}`);
+            const groupContainer = document.getElementById(`group-container-${chatData.groupId}`) || document.getElementById(`group-container-${safeGid}`);
             if (groupContainer) {
-                const gAvatar = groupContainer.querySelector('.group-avatar');
-                if (gAvatar) {
-                    gAvatar.innerHTML = `<img src="${escapeHTML(resolvedPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`;
-                    gAvatar.style.display = 'flex';
+                if (resolvedPic) {
+                    const gAvatar = groupContainer.querySelector('.group-avatar');
+                    if (gAvatar) {
+                        gAvatar.innerHTML = `<img src="${escapeHTML(resolvedPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`;
+                        gAvatar.style.display = 'flex';
+                    }
                 }
                 const gTitle = groupContainer.querySelector('.group-title-text');
                 if (gTitle) gTitle.innerText = newName;

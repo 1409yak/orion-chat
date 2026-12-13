@@ -1967,16 +1967,23 @@ body.theme-hacker .uv-banner { background: linear-gradient(135deg, #001a00, #003
 .chat-header-title.is-group-clickable,
 .group-title-clickable {
     cursor: pointer;
+    transition: opacity 0.16s ease;
 }
 
-#chat-title-text.is-group-clickable:hover,
+@media (hover: hover) {
+    .chat-header-info:hover #chat-title-text.is-group-clickable,
+    #chat-title-text.is-group-clickable:hover,
+    .chat-header-title.is-group-clickable:hover,
+    .group-title-clickable:hover {
+        opacity: 0.82 !important;
+    }
+}
+
 #chat-title-text.is-group-clickable:active,
 #chat-title-text.is-group-clickable:focus,
 #chat-title-text.is-group-clickable:focus-visible,
-.chat-header-title.is-group-clickable:hover,
 .chat-header-title.is-group-clickable:active,
 .chat-header-title.is-group-clickable:focus,
-.group-title-clickable:hover,
 .group-title-clickable:active,
 .group-title-clickable:focus {
     color: inherit !important;

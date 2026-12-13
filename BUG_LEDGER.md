@@ -24,6 +24,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Unified Group Header Navigation & Edit Group Rename:* Removed the direct edit menu from clicking the chat header title so tapping the group name opens Group Info on desktop and mobile, and consolidated Rename into the Edit Group menu inside Group Info while keeping group and text channel names decoupled.
+
 - *Discord-Style Voice Channels & Independent Text Channel Naming:* Added a collapsible `VOICE CHANNELS` sidebar category with `+` create modal (name + max members cap), auto-join on creation, live sidebar participant rosters, 60-second empty auto-delete with server-time sync, and decoupled text channel names from parent group names.
 
 - *Voice Call Background Noise Clearing:* Enabled explicit WebRTC `noiseSuppression`/`echoCancellation`/`autoGainControl` constraints, added a Web Audio 95 Hz high-pass filter + smooth hold-window noise gate + vocal compressor, and added a Voice Settings popover with a live mic sensitivity meter.
