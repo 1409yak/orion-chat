@@ -1,8 +1,8 @@
 {
-  "version": "2.0.56",
-  "notes": "Legacy UI/CSS purge, profile card redesign, group header & sticker pack fixes, Admin-locked broadcast channels, Invite modal search, and mobile Members stacking fix (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.56/bundle.zip?v=2.0.56",
-  "checksum": "f42928d1e9be5a3c3e4c29b569c5b8e21bf93afca9c492962408a2a418ba6e5f",
+  "version": "2.0.57",
+  "notes": "Enabled smooth touch scrolling inside the mobile Members panel (silent).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.57/bundle.zip?v=2.0.57",
+  "checksum": "ee23ccbc593b9b335da2b2ab894cba71bf6fcdc2604707c612bb2e1898883614",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.11",

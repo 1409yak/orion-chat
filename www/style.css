@@ -14764,15 +14764,20 @@ body.orion-beta.theme-christmas .orion-quote-author {
 
     /* Mobile-only animated members panel (Lag-free 60/120 FPS transform) */
     #chat-members-sidebar.glass-members-sidebar {
-        display: flex !important; /* needed for panel mode */
-        position: fixed;
-        top: 0;
-        right: 0;
-        height: 100vh;
-        width: 75%;
-        max-width: 360px;
+        display: flex !important;
+        flex-direction: column !important;
+        position: fixed !important;
+        top: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        height: 100dvh !important;
+        max-height: 100dvh !important;
+        width: 78% !important;
+        max-width: 320px !important;
+        overflow: hidden !important;
 
-        z-index: 120;
+        z-index: 910 !important;
+        pointer-events: auto !important;
         transform: translate3d(100%, 0, 0);
         transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
         will-change: transform;
@@ -14780,21 +14785,28 @@ body.orion-beta.theme-christmas .orion-quote-author {
         border-left: 1px solid var(--glass-border);
         border-radius: 18px 0 0 18px !important;
         margin: 0 !important;
-        background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 15%, var(--solid-panel, #0a0a0c)), var(--solid-panel, #0a0a0c)) !important;
+        background: var(--o2-bg-sidebar, #101219) !important;
         backdrop-filter: none !important;
         -webkit-backdrop-filter: none !important;
         padding-top: 10px;
     }
-    /* Adjust padding of members-list-content to not overlap with close button */
-    #members-list-content,
-    .members-list {
-        padding-top: 50px; /* Make space for the close button */
-        padding-bottom: 24px;
+    #chat-members-sidebar #members-list-content,
+    #chat-members-sidebar .members-list {
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        -webkit-overflow-scrolling: touch !important;
+        overscroll-behavior: contain !important;
+        touch-action: pan-y !important;
+        padding-top: 12px !important;
+        padding-bottom: 32px !important;
     }
 
     body.members-open #chat-members-sidebar.glass-members-sidebar {
         transform: translate3d(0, 0, 0);
         z-index: 910 !important;
+        pointer-events: auto !important;
     }
 
     body.members-open .glass-main,
@@ -14812,6 +14824,7 @@ body.orion-beta.theme-christmas .orion-quote-author {
         inset: 0;
         background: rgba(0, 0, 0, 0.56);
         z-index: 900;
+        pointer-events: auto;
     }
 
     /* Ensure chat header keeps buttons aligned */
@@ -16183,14 +16196,36 @@ body.orion-beta.theme-christmas .orion-quote-author {
         position: fixed !important;
         top: 0 !important;
         right: 0 !important;
+        bottom: 0 !important;
         width: 78% !important;
         max-width: 320px !important;
+        height: 100dvh !important;
+        max-height: 100dvh !important;
+        display: flex !important;
+        flex-direction: column !important;
+        overflow: hidden !important;
         z-index: 910 !important;
         opacity: 1 !important;
         filter: none !important;
         pointer-events: auto !important;
         background: var(--o2-bg-sidebar, #101219) !important;
         border-left: 1px solid var(--o2-border-strong) !important;
+    }
+
+    body.orion-beta #chat-members-sidebar #members-list-content,
+    body.orion-beta #chat-members-sidebar .members-list {
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        -webkit-overflow-scrolling: touch !important;
+        overscroll-behavior: contain !important;
+        touch-action: pan-y !important;
+        padding-bottom: 32px !important;
+    }
+
+    body.orion-beta #chat-members-sidebar .member-item {
+        touch-action: pan-y !important;
     }
 
     body.orion-beta .msg-quick-actions,

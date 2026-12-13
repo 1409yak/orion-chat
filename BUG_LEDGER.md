@@ -24,6 +24,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Mobile Members Panel Touch Scrolling Fix:* Configured `#chat-members-sidebar` on mobile (`<= 768px`) as a `100dvh` flex column (`overflow: hidden`) with `flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y;` on `#members-list-content` / `.members-list` / `.member-item` and backdrop isolated at `z-index: 900` below `z-index: 910`.
+
 - *Legacy UI/CSS Purge & UI Polish Pass:* Removed all old-version code and unused legacy CSS, redesigned the bottom-left profile card with avatar presence dot and non-overflowing status, switched group header to show Group Name as primary title and removed the header Pinned Messages button, fixed clipped sticker pack names, restricted broadcast channel creation to system/Admin only, added live friend search to the Invite modal, and fixed the mobile Members panel backdrop z-index overlap.
 
 - *Permanent Android APK Download Banner in Updates Channel:* Added a `version.json`-driven Orion for Android APK download card pinned at the top of the Updates channel (and Settings) while keeping `.apk` binaries excluded from `bundle.zip`.
