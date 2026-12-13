@@ -32,6 +32,54 @@ const DEFAULT_ICE_SERVERS = [
 
 const SPEAKING_RMS_THRESHOLD = 0.028;
 const CALL_RING_TIMEOUT_MS = 30000;
+const VOICE_SETTINGS_STORAGE_KEY = 'orion_voice_settings';
+const GATE_HOLD_MS = 280;
+const GATE_ATTACK_SEC = 0.015;
+const GATE_RELEASE_SEC = 0.12;
+const GATE_CLOSED_GAIN = 0.0001;
+const GATE_MIN_DB = -65;
+const GATE_MAX_DB = -20;
+
+const DEFAULT_VOICE_SETTINGS = {
+    noiseSuppression: true,
+    echoCancellation: true,
+    autoGainControl: true,
+    noiseGateEnabled: true,
+    gateThresholdDb: -45
+};
+
+function loadVoiceSettings() {
+    let parsed = {};
+    try {
+        const raw = localStorage.getItem(VOICE_SETTINGS_STORAGE_KEY);
+        if (raw) parsed = JSON.parse(raw) || {};
+    } catch (_) {}
+    const thresh = Number(parsed?.gateThresholdDb);
+    return {
+        noiseSuppression: parsed?.noiseSuppression !== undefined ? Boolean(parsed.noiseSuppression) : DEFAULT_VOICE_SETTINGS.noiseSuppression,
+        echoCancellation: parsed?.echoCancellation !== undefined ? Boolean(parsed.echoCancellation) : DEFAULT_VOICE_SETTINGS.echoCancellation,
+        autoGainControl: parsed?.autoGainControl !== undefined ? Boolean(parsed.autoGainControl) : DEFAULT_VOICE_SETTINGS.autoGainControl,
+        noiseGateEnabled: parsed?.noiseGateEnabled !== undefined ? Boolean(parsed.noiseGateEnabled) : DEFAULT_VOICE_SETTINGS.noiseGateEnabled,
+        gateThresholdDb: Number.isFinite(thresh)
+            ? Math.min(GATE_MAX_DB, Math.max(GATE_MIN_DB, Math.round(thresh)))
+            : DEFAULT_VOICE_SETTINGS.gateThresholdDb
+    };
+}
+
+function saveVoiceSettings(nextSettings) {
+    voiceState.settings = {
+        ...voiceState.settings,
+        ...nextSettings,
+        gateThresholdDb: Math.min(
+            GATE_MAX_DB,
+            Math.max(GATE_MIN_DB, Math.round(Number(nextSettings?.gateThresholdDb ?? voiceState.settings.gateThresholdDb ?? -45)))
+        )
+    };
+    try {
+        localStorage.setItem(VOICE_SETTINGS_STORAGE_KEY, JSON.stringify(voiceState.settings));
+    } catch (_) {}
+    return voiceState.settings;
+}
 
 const voiceState = {
     viewedChatId: null,
@@ -55,10 +103,22 @@ const voiceState = {
     outgoingCallPath: null,
     outgoingCallTimer: null,
 
+    rawLocalStream: null,
+    processedLocalStream: null,
     localStream: null,
     audioCtx: null,
     localAnalyser: null,
     localSource: null,
+    highpassNode: null,
+    gateGainNode: null,
+    compressorNode: null,
+    destinationNode: null,
+    noiseGateTimer: null,
+    gateOpen: false,
+    gateHoldUntilMs: 0,
+    lastMicLevelDb: -100,
+    settings: loadVoiceSettings(),
+
     speakingTimer: null,
     localSpeaking: false,
     muted: false,
@@ -152,15 +212,265 @@ function ensureAudioContext() {
     return voiceState.audioCtx;
 }
 
-function computeAnalyserRms(analyser, buf) {
-    if (!analyser || !buf) return 0;
-    analyser.getByteTimeDomainData(buf);
+function computeAnalyserRms(analyser, byteBuf) {
+    if (!analyser || !byteBuf) return 0;
+    analyser.getByteTimeDomainData(byteBuf);
     let sumSq = 0;
-    for (let i = 0; i < buf.length; i++) {
-        const norm = (buf[i] - 128) / 128;
+    for (let i = 0; i < byteBuf.length; i++) {
+        const norm = (byteBuf[i] - 128) / 128;
         sumSq += norm * norm;
     }
-    return Math.sqrt(sumSq / buf.length);
+    return Math.sqrt(sumSq / byteBuf.length);
+}
+
+function computeAnalyserRmsFloatOrByte(analyser, floatBuf, byteBuf) {
+    if (!analyser) return 0;
+    if (floatBuf && typeof analyser.getFloatTimeDomainData === 'function') {
+        analyser.getFloatTimeDomainData(floatBuf);
+        let sumSq = 0;
+        for (let i = 0; i < floatBuf.length; i++) {
+            const s = floatBuf[i];
+            sumSq += s * s;
+        }
+        return Math.sqrt(sumSq / floatBuf.length);
+    }
+    return computeAnalyserRms(analyser, byteBuf);
+}
+
+function buildMicAudioConstraints() {
+    const s = voiceState.settings || DEFAULT_VOICE_SETTINGS;
+    return {
+        echoCancellation: { ideal: Boolean(s.echoCancellation) },
+        noiseSuppression: { ideal: Boolean(s.noiseSuppression) },
+        autoGainControl: { ideal: Boolean(s.autoGainControl) },
+        channelCount: { ideal: 1 },
+        sampleRate: { ideal: 48000 }
+    };
+}
+
+async function applyLiveMicTrackConstraints() {
+    const rawTracks = voiceState.rawLocalStream?.getAudioTracks?.() || [];
+    if (rawTracks.length === 0) return;
+    const s = voiceState.settings || DEFAULT_VOICE_SETTINGS;
+    for (const track of rawTracks) {
+        if (typeof track.applyConstraints === 'function') {
+            try {
+                await track.applyConstraints({
+                    echoCancellation: Boolean(s.echoCancellation),
+                    noiseSuppression: Boolean(s.noiseSuppression),
+                    autoGainControl: Boolean(s.autoGainControl)
+                });
+            } catch (err) {
+                console.warn('[OrionVoice] Live applyConstraints unsupported on device:', err?.message || err);
+            }
+        }
+    }
+}
+
+function updateLiveSensitivityMeterDom() {
+    const pop = document.getElementById('voice-settings-popover');
+    if (!pop || pop.style.display === 'none') return;
+    const fillEl = pop.querySelector('#voice-mic-meter-fill');
+    const markerEl = pop.querySelector('#voice-mic-threshold-marker');
+    const dbReadoutEl = pop.querySelector('#voice-mic-level-db');
+    if (!fillEl) return;
+
+    const threshDb = Number(voiceState.settings?.gateThresholdDb ?? -45);
+    const gateEnabled = Boolean(voiceState.settings?.noiseGateEnabled);
+    const micOff = Boolean(voiceState.muted || voiceState.deafened);
+    const db = micOff ? -100 : Number(voiceState.lastMicLevelDb ?? -100);
+
+    const clampedDb = Math.min(GATE_MAX_DB, Math.max(GATE_MIN_DB, db));
+    const pct = ((clampedDb - GATE_MIN_DB) / (GATE_MAX_DB - GATE_MIN_DB)) * 100;
+    const threshPct = ((threshDb - GATE_MIN_DB) / (GATE_MAX_DB - GATE_MIN_DB)) * 100;
+
+    fillEl.style.width = `${Math.max(0, Math.min(100, pct)).toFixed(1)}%`;
+    if (markerEl) {
+        markerEl.style.left = `${Math.max(0, Math.min(100, threshPct)).toFixed(1)}%`;
+        markerEl.style.display = gateEnabled ? 'block' : 'none';
+    }
+
+    const isOpen = !micOff && (!gateEnabled || voiceState.gateOpen || db >= threshDb);
+    fillEl.classList.toggle('is-open', isOpen);
+    fillEl.classList.toggle('is-gated', !isOpen && !micOff);
+    fillEl.classList.toggle('is-muted', micOff);
+
+    if (dbReadoutEl) {
+        dbReadoutEl.textContent = micOff ? 'Muted' : (db <= -95 ? '-∞ dB' : `${Math.round(db)} dB`);
+    }
+}
+
+function rampGateGain(gainNode, ctx, targetValue, durationSec) {
+    if (!gainNode || !ctx) return;
+    const now = ctx.currentTime;
+    try {
+        gainNode.gain.cancelScheduledValues(now);
+        const current = Math.max(GATE_CLOSED_GAIN, Math.min(1.0, Number(gainNode.gain.value || 0)));
+        gainNode.gain.setValueAtTime(current, now);
+        gainNode.gain.linearRampToValueAtTime(targetValue, now + Math.max(0.005, durationSec));
+    } catch (_) {
+        gainNode.gain.value = targetValue;
+    }
+}
+
+function startNoiseGateLoop() {
+    if (voiceState.noiseGateTimer) {
+        clearInterval(voiceState.noiseGateTimer);
+        voiceState.noiseGateTimer = null;
+    }
+    const analyser = voiceState.localAnalyser;
+    if (!analyser) return;
+
+    const fftSize = analyser.fftSize || 256;
+    const floatBuf = new Float32Array(fftSize);
+    const byteBuf = new Uint8Array(fftSize);
+
+    voiceState.noiseGateTimer = setInterval(() => {
+        if (!voiceState.localAnalyser || !voiceState.audioCtx) return;
+
+        const rms = computeAnalyserRmsFloatOrByte(voiceState.localAnalyser, floatBuf, byteBuf);
+        const db = rms > 0.00001 ? Math.max(-100, 20 * Math.log10(rms)) : -100;
+        voiceState.lastMicLevelDb = db;
+
+        const micMuted = Boolean(voiceState.muted || voiceState.deafened);
+        const gateEnabled = Boolean(voiceState.settings?.noiseGateEnabled);
+        const threshDb = Number(voiceState.settings?.gateThresholdDb ?? -45);
+        const nowMs = performance.now();
+
+        if (voiceState.gateGainNode) {
+            if (micMuted) {
+                if (voiceState.gateOpen) {
+                    voiceState.gateOpen = false;
+                    voiceState.gateHoldUntilMs = 0;
+                    rampGateGain(voiceState.gateGainNode, voiceState.audioCtx, GATE_CLOSED_GAIN, GATE_ATTACK_SEC);
+                }
+            } else if (!gateEnabled) {
+                if (!voiceState.gateOpen) {
+                    voiceState.gateOpen = true;
+                    rampGateGain(voiceState.gateGainNode, voiceState.audioCtx, 1.0, GATE_ATTACK_SEC);
+                }
+            } else if (db >= threshDb) {
+                voiceState.gateHoldUntilMs = nowMs + GATE_HOLD_MS;
+                if (!voiceState.gateOpen) {
+                    voiceState.gateOpen = true;
+                    rampGateGain(voiceState.gateGainNode, voiceState.audioCtx, 1.0, GATE_ATTACK_SEC);
+                }
+            } else if (voiceState.gateOpen && nowMs > voiceState.gateHoldUntilMs) {
+                voiceState.gateOpen = false;
+                rampGateGain(voiceState.gateGainNode, voiceState.audioCtx, GATE_CLOSED_GAIN, GATE_RELEASE_SEC);
+            }
+        }
+
+        const nextSpeaking = !micMuted && (gateEnabled ? (voiceState.gateOpen && db >= threshDb - 3) : (rms > SPEAKING_RMS_THRESHOLD));
+        if (nextSpeaking !== voiceState.localSpeaking) {
+            voiceState.localSpeaking = nextSpeaking;
+            updateSpeakingRingsInDom();
+        }
+
+        updateLiveSensitivityMeterDom();
+    }, 30);
+}
+
+function stopNoiseGateLoop() {
+    if (voiceState.noiseGateTimer) {
+        clearInterval(voiceState.noiseGateTimer);
+        voiceState.noiseGateTimer = null;
+    }
+    voiceState.gateOpen = false;
+    voiceState.gateHoldUntilMs = 0;
+    voiceState.lastMicLevelDb = -100;
+}
+
+function teardownLocalAudioProcessingPipeline() {
+    stopNoiseGateLoop();
+    const nodes = ['localSource', 'highpassNode', 'gateGainNode', 'compressorNode', 'destinationNode'];
+    nodes.forEach((key) => {
+        if (voiceState[key]) {
+            try { voiceState[key].disconnect(); } catch (_) {}
+            voiceState[key] = null;
+        }
+    });
+    voiceState.localAnalyser = null;
+
+    const trackedStreams = new Set([
+        voiceState.rawLocalStream,
+        voiceState.processedLocalStream,
+        voiceState.localStream
+    ].filter(Boolean));
+    trackedStreams.forEach((stream) => {
+        try {
+            stream.getTracks().forEach((track) => {
+                try { track.stop(); } catch (_) {}
+            });
+        } catch (_) {}
+    });
+    voiceState.rawLocalStream = null;
+    voiceState.processedLocalStream = null;
+    voiceState.localStream = null;
+}
+
+function setupLocalAudioProcessingPipeline(rawStream) {
+    voiceState.rawLocalStream = rawStream;
+    const ctx = ensureAudioContext();
+    if (!ctx || typeof ctx.createMediaStreamDestination !== 'function') {
+        voiceState.processedLocalStream = null;
+        voiceState.localStream = rawStream;
+        return rawStream;
+    }
+
+    try {
+        const src = ctx.createMediaStreamSource(rawStream);
+
+        // 1. High-pass filter at 95 Hz to strip PC fan drone, AC hum, wind, and desk bumps
+        const highpass = ctx.createBiquadFilter();
+        highpass.type = 'highpass';
+        highpass.frequency.value = 95;
+        highpass.Q.value = 0.7;
+
+        // 2. Real-time RMS dBFS detector for the noise gate & live sensitivity meter
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.45;
+
+        // 3. Smooth GainNode noise gate
+        const gateGain = ctx.createGain();
+        const gateDisabled = !voiceState.settings?.noiseGateEnabled;
+        gateGain.gain.value = gateDisabled ? 1.0 : GATE_CLOSED_GAIN;
+        voiceState.gateOpen = gateDisabled;
+        voiceState.gateHoldUntilMs = 0;
+
+        // 4. Gentle vocal compressor to level speech without clipping
+        const compressor = ctx.createDynamicsCompressor();
+        compressor.threshold.value = -20;
+        compressor.ratio.value = 3;
+        compressor.attack.value = 0.005;
+        compressor.release.value = 0.15;
+
+        const dest = ctx.createMediaStreamDestination();
+
+        src.connect(highpass);
+        highpass.connect(analyser);
+        analyser.connect(gateGain);
+        gateGain.connect(compressor);
+        compressor.connect(dest);
+
+        voiceState.localSource = src;
+        voiceState.highpassNode = highpass;
+        voiceState.localAnalyser = analyser;
+        voiceState.gateGainNode = gateGain;
+        voiceState.compressorNode = compressor;
+        voiceState.destinationNode = dest;
+        voiceState.processedLocalStream = dest.stream;
+        voiceState.localStream = dest.stream;
+
+        startNoiseGateLoop();
+        return dest.stream;
+    } catch (err) {
+        console.warn('[OrionVoice] Audio processing pipeline failed, falling back to raw stream:', err);
+        voiceState.processedLocalStream = null;
+        voiceState.localStream = rawStream;
+        return rawStream;
+    }
 }
 
 function applyPeerOutputGain(peerUid) {
@@ -211,21 +521,9 @@ function updateSpeakingRingsInDom() {
 
 function startSpeakingLoop() {
     if (voiceState.speakingTimer) return;
-    const localBuf = new Uint8Array(128);
     const remoteBuf = new Uint8Array(128);
     voiceState.speakingTimer = setInterval(() => {
         let changed = false;
-        if (voiceState.localAnalyser && !voiceState.muted && !voiceState.deafened) {
-            const rms = computeAnalyserRms(voiceState.localAnalyser, localBuf);
-            const next = rms > SPEAKING_RMS_THRESHOLD;
-            if (next !== voiceState.localSpeaking) {
-                voiceState.localSpeaking = next;
-                changed = true;
-            }
-        } else if (voiceState.localSpeaking) {
-            voiceState.localSpeaking = false;
-            changed = true;
-        }
 
         voiceState.peers.forEach((peer) => {
             if (peer.analyser) {
@@ -444,6 +742,148 @@ function renderVoiceStage() {
     }
 }
 
+function closeVoiceSettingsPopover() {
+    const pop = document.getElementById('voice-settings-popover');
+    if (pop) pop.style.display = 'none';
+    document.querySelectorAll('.voice-bar-settings-btn').forEach((b) => {
+        b.classList.remove('active');
+        b.setAttribute('aria-expanded', 'false');
+    });
+}
+
+function openVoiceSettingsPopover(anchorEl) {
+    let pop = document.getElementById('voice-settings-popover');
+    if (pop && pop.style.display === 'block') {
+        closeVoiceSettingsPopover();
+        return;
+    }
+
+    if (!pop) {
+        pop = document.createElement('div');
+        pop.id = 'voice-settings-popover';
+        pop.className = 'voice-settings-popover';
+        pop.setAttribute('role', 'dialog');
+        pop.setAttribute('aria-label', 'Voice Settings');
+        pop.innerHTML = `
+            <div class="voice-settings-header">
+                <span>Voice Settings</span>
+                <button type="button" class="voice-settings-close-btn" aria-label="Close Voice Settings">&times;</button>
+            </div>
+            <label class="voice-settings-toggle-row">
+                <span>Noise Suppression</span>
+                <input type="checkbox" id="voice-set-ns">
+            </label>
+            <label class="voice-settings-toggle-row">
+                <span>Echo Cancellation</span>
+                <input type="checkbox" id="voice-set-ec">
+            </label>
+            <label class="voice-settings-toggle-row">
+                <span>Background Noise Gate</span>
+                <input type="checkbox" id="voice-set-gate">
+            </label>
+            <div class="voice-settings-sensitivity-block">
+                <div class="voice-settings-sens-head">
+                    <span>Input Sensitivity</span>
+                    <span class="voice-settings-sens-values">
+                        <span id="voice-mic-level-db">-∞ dB</span>
+                        <span class="voice-settings-thresh-badge" id="voice-gate-thresh-label">-45 dB</span>
+                    </span>
+                </div>
+                <div class="voice-mic-meter-track">
+                    <div class="voice-mic-meter-fill" id="voice-mic-meter-fill"></div>
+                    <div class="voice-mic-threshold-marker" id="voice-mic-threshold-marker"></div>
+                </div>
+                <input type="range" id="voice-gate-threshold-slider" class="voice-settings-slider" min="${GATE_MIN_DB}" max="${GATE_MAX_DB}" step="1">
+                <div class="voice-settings-slider-scale">
+                    <span>More Sensitive (${GATE_MIN_DB} dB)</span>
+                    <span>Strict (${GATE_MAX_DB} dB)</span>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(pop);
+
+        pop.querySelector('.voice-settings-close-btn')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closeVoiceSettingsPopover();
+        });
+
+        pop.querySelector('#voice-set-ns')?.addEventListener('change', (e) => {
+            saveVoiceSettings({ noiseSuppression: e.target.checked });
+            applyLiveMicTrackConstraints();
+        });
+
+        pop.querySelector('#voice-set-ec')?.addEventListener('change', (e) => {
+            saveVoiceSettings({ echoCancellation: e.target.checked });
+            applyLiveMicTrackConstraints();
+        });
+
+        pop.querySelector('#voice-set-gate')?.addEventListener('change', (e) => {
+            const enabled = e.target.checked;
+            saveVoiceSettings({ noiseGateEnabled: enabled });
+            if (voiceState.gateGainNode && voiceState.audioCtx && !(voiceState.muted || voiceState.deafened)) {
+                if (!enabled) {
+                    voiceState.gateOpen = true;
+                    rampGateGain(voiceState.gateGainNode, voiceState.audioCtx, 1.0, GATE_ATTACK_SEC);
+                }
+            }
+            updateLiveSensitivityMeterDom();
+        });
+
+        pop.querySelector('#voice-gate-threshold-slider')?.addEventListener('input', (e) => {
+            const val = Number(e.target.value);
+            const updated = saveVoiceSettings({ gateThresholdDb: val });
+            const lbl = pop.querySelector('#voice-gate-thresh-label');
+            if (lbl) lbl.textContent = `${updated.gateThresholdDb} dB`;
+            updateLiveSensitivityMeterDom();
+        });
+    }
+
+    const s = voiceState.settings || DEFAULT_VOICE_SETTINGS;
+    const nsEl = pop.querySelector('#voice-set-ns');
+    const ecEl = pop.querySelector('#voice-set-ec');
+    const gateEl = pop.querySelector('#voice-set-gate');
+    const sliderEl = pop.querySelector('#voice-gate-threshold-slider');
+    const lblEl = pop.querySelector('#voice-gate-thresh-label');
+
+    if (nsEl) nsEl.checked = Boolean(s.noiseSuppression);
+    if (ecEl) ecEl.checked = Boolean(s.echoCancellation);
+    if (gateEl) gateEl.checked = Boolean(s.noiseGateEnabled);
+    if (sliderEl) sliderEl.value = String(s.gateThresholdDb);
+    if (lblEl) lblEl.textContent = `${s.gateThresholdDb} dB`;
+
+    pop.style.display = 'flex';
+    updateLiveSensitivityMeterDom();
+
+    if (anchorEl) {
+        anchorEl.classList.add('active');
+        anchorEl.setAttribute('aria-expanded', 'true');
+        const rect = anchorEl.getBoundingClientRect();
+        const popW = pop.offsetWidth || 268;
+        const popH = pop.offsetHeight || 235;
+        let left = rect.right - popW;
+        left = Math.max(10, Math.min(window.innerWidth - popW - 10, left));
+        let top = rect.top - popH - 10;
+        if (top < 10) {
+            top = Math.min(window.innerHeight - popH - 10, rect.bottom + 10);
+        }
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.top = `${Math.round(top)}px`;
+    }
+}
+
+document.addEventListener('click', (e) => {
+    const pop = document.getElementById('voice-settings-popover');
+    if (!pop || pop.style.display === 'none') return;
+    if (pop.contains(e.target) || e.target?.closest?.('.voice-bar-settings-btn')) return;
+    closeVoiceSettingsPopover();
+});
+
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+        closeVoiceSettingsPopover();
+    }
+});
+
 function renderVoiceConnectedBars() {
     const desktopBar = document.getElementById('voice-connected-bar');
     const mobileBar = document.getElementById('voice-connected-mobile-bar');
@@ -460,9 +900,25 @@ function renderVoiceConnectedBars() {
         bar.style.display = '';
         const roomBtn = bar.querySelector('.voice-bar-room-btn');
         const roomLabel = bar.querySelector('.voice-bar-room-name');
+        const controls = bar.querySelector('.voice-bar-controls');
         const muteBtn = bar.querySelector('.voice-bar-mute-btn');
         const deafenBtn = bar.querySelector('.voice-bar-deafen-btn');
         const leaveBtn = bar.querySelector('.voice-bar-leave-btn');
+
+        let settingsBtn = bar.querySelector('.voice-bar-settings-btn');
+        if (!settingsBtn && controls) {
+            settingsBtn = document.createElement('button');
+            settingsBtn.type = 'button';
+            settingsBtn.className = 'voice-bar-icon-btn voice-bar-settings-btn';
+            settingsBtn.setAttribute('aria-label', 'Voice settings');
+            settingsBtn.setAttribute('aria-expanded', 'false');
+            settingsBtn.title = 'Voice Settings';
+            if (leaveBtn && leaveBtn.parentElement === controls) {
+                controls.insertBefore(settingsBtn, leaveBtn);
+            } else {
+                controls.appendChild(settingsBtn);
+            }
+        }
 
         if (roomLabel) roomLabel.textContent = voiceState.activeRoomName || 'Voice Room';
         if (roomBtn) {
@@ -483,6 +939,14 @@ function renderVoiceConnectedBars() {
             deafenBtn.title = voiceState.deafened ? 'Undeafen Audio' : 'Deafen Audio';
             deafenBtn.innerHTML = window.getOrionSvg(voiceState.deafened ? 'headphonesOff' : 'headphones', 15);
             deafenBtn.onclick = () => toggleVoiceDeafen();
+        }
+        if (settingsBtn) {
+            settingsBtn.innerHTML = window.getOrionSvg('gear', 15);
+            settingsBtn.title = 'Voice Settings';
+            settingsBtn.onclick = (e) => {
+                e.stopPropagation();
+                openVoiceSettingsPopover(settingsBtn);
+            };
         }
         if (leaveBtn) {
             leaveBtn.innerHTML = window.getOrionSvg('phoneOff', 15);
@@ -849,13 +1313,11 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
     if (!myUid || !roomId || voiceState.joining) return false;
     if (voiceState.activeRoomId === roomId) return true;
 
-    if (!window.isSecureContext && !/^(localhost|127\.0\.0\.1)$/i.test(window.location?.hostname || '')) {
-        showNotification('Microphone requires a secure HTTPS context or updated Orion APK.', 'error');
-        return false;
-    }
-
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
-        showNotification('Microphone access is unavailable in this browser/WebView — update to the latest Orion APK.', 'error');
+        const origin = window.location?.origin || 'unknown-origin';
+        const secure = Boolean(window.isSecureContext);
+        console.error('[OrionVoice] navigator.mediaDevices.getUserMedia unavailable:', { origin, isSecureContext: secure });
+        showNotification(`Mic unavailable (${origin}, secureContext=${secure}) — ensure HTTPS origin & updated Orion APK.`, 'error');
         return false;
     }
 
@@ -865,24 +1327,16 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
     let stream = null;
     try {
         stream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-                echoCancellation: true,
-                noiseSuppression: true,
-                autoGainControl: true
-            },
+            audio: buildMicAudioConstraints(),
             video: false
         });
     } catch (err) {
         voiceState.joining = false;
         renderVoiceStage();
-        const errName = err?.name || '';
-        if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
-            showNotification('No microphone device found — connect a mic and try again.', 'error');
-        } else if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError' || errName === 'SecurityError') {
-            showNotification('Microphone permission denied — allow mic access in Android App Settings or update to the latest Orion APK', 'error');
-        } else {
-            showNotification(`Could not access microphone (${errName || 'error'}): ${err?.message || 'check device settings'}`, 'error');
-        }
+        const errName = err?.name || 'Error';
+        const errMsg = err?.message || String(err || 'Unknown microphone error');
+        console.error('[OrionVoice] getUserMedia failed:', errName, errMsg, err);
+        showNotification(`Microphone failed (${errName}: ${errMsg}) — check mic permission in App Settings.`, 'error');
         return false;
     }
 
@@ -892,7 +1346,6 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
     }
 
     try {
-        voiceState.localStream = stream;
         voiceState.muted = false;
         voiceState.deafened = false;
         voiceState.wasMutedBeforeDeafen = false;
@@ -902,18 +1355,7 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
         voiceState.activePartnerUid = options.partnerUid || null;
         voiceState.stageCollapsed = false;
 
-        const ctx = ensureAudioContext();
-        if (ctx) {
-            try {
-                const src = ctx.createMediaStreamSource(stream);
-                const analyser = ctx.createAnalyser();
-                analyser.fftSize = 256;
-                analyser.smoothingTimeConstant = 0.5;
-                src.connect(analyser);
-                voiceState.localSource = src;
-                voiceState.localAnalyser = analyser;
-            } catch (_) {}
-        }
+        setupLocalAudioProcessingPipeline(stream);
         startSpeakingLoop();
 
         const iceServers = await fetchVoiceIceServers();
@@ -1026,6 +1468,7 @@ export async function leaveVoiceRoom(options = {}) {
     clearOutgoingCallInvite();
     stopSpeakingLoop();
     closeVoiceUserPopover();
+    closeVoiceSettingsPopover();
 
     if (typeof voiceState.activeParticipantsUnsub === 'function') {
         try { voiceState.activeParticipantsUnsub(); } catch (_) {}
@@ -1042,18 +1485,7 @@ export async function leaveVoiceRoom(options = {}) {
 
     Array.from(voiceState.peers.keys()).forEach((peerUid) => destroyPeerConnection(peerUid));
 
-    if (voiceState.localSource) {
-        try { voiceState.localSource.disconnect(); } catch (_) {}
-        voiceState.localSource = null;
-    }
-    voiceState.localAnalyser = null;
-
-    if (voiceState.localStream) {
-        voiceState.localStream.getTracks().forEach((track) => {
-            try { track.stop(); } catch (_) {}
-        });
-        voiceState.localStream = null;
-    }
+    teardownLocalAudioProcessingPipeline();
 
     if (voiceState.audioCtx && voiceState.audioCtx.state !== 'closed') {
         try { await voiceState.audioCtx.close(); } catch (_) {}
@@ -1078,10 +1510,17 @@ export async function leaveVoiceRoom(options = {}) {
 
 function syncLocalMediaAndPresenceState() {
     const effectiveMicOff = Boolean(voiceState.muted || voiceState.deafened);
-    if (voiceState.localStream) {
-        voiceState.localStream.getAudioTracks().forEach((t) => {
-            t.enabled = !effectiveMicOff;
+    [voiceState.rawLocalStream, voiceState.processedLocalStream, voiceState.localStream]
+        .filter(Boolean)
+        .forEach((stream) => {
+            stream.getAudioTracks().forEach((t) => {
+                t.enabled = !effectiveMicOff;
+            });
         });
+    if (effectiveMicOff && voiceState.gateGainNode && voiceState.audioCtx) {
+        voiceState.gateOpen = false;
+        voiceState.gateHoldUntilMs = 0;
+        rampGateGain(voiceState.gateGainNode, voiceState.audioCtx, GATE_CLOSED_GAIN, GATE_ATTACK_SEC);
     }
     applyAllPeersOutputGain();
 
