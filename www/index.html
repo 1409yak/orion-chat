@@ -335,6 +335,8 @@
                     </button>
                 </form>
 
+                <div id="auth-saved-accounts-section" class="auth-saved-accounts-section" style="display: none;"></div>
+
                 <div class="auth-footer-switch">
                     <span id="auth-footer-prompt">New to Orion?</span>
                     <button type="button" id="auth-footer-toggle-btn" class="auth-footer-link">Create an account</button>
@@ -439,6 +441,9 @@
                             </div>
                         </div>
                     </div>
+                    <button type="button" id="switch-account-btn" class="orion-switch-acct-btn" title="Switch Account" aria-label="Switch Account">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5"></path><path d="M21 3l-7 7"></path><path d="M8 21H3v-5"></path><path d="M3 21l7-7"></path></svg>
+                    </button>
                     <button type="button" id="beta-sidebar-settings-btn" class="o2-settings-gear-btn" title="Settings" aria-label="Open Settings" style="display: none;">
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
                     </button>
@@ -1055,11 +1060,6 @@
                     </div>
                     <div id="group-info-beta-testers-container"></div>
                 </div>
-
-                <div id="group-info-members-section" class="group-info-members-section">
-                    <div class="section-header" style="margin-bottom: 6px;">MEMBERS (<span id="group-info-members-count">0</span>)</div>
-                    <div id="group-info-members-list" class="selection-scroll group-info-members-list"></div>
-                </div>
             </div>
 
             <div class="modal-actions-vertical group-info-footer">
@@ -1157,20 +1157,25 @@
     </div>
 
     <div id="admin-panel-modal" class="modal">
-        <div class="glass-card modal-content" style="width: 850px; max-width: 95vw; padding: 0; overflow: hidden;">
+        <div class="glass-card modal-content admin-panel-shell" style="width: 850px; max-width: 95vw; padding: 0; overflow: hidden;">
             <div class="premium-layout" id="admin-layout">
-                <div class="premium-sidebar">
-                    <h3 style="padding: 20px; margin: 0; font-size: 16px; color: var(--accent);">Admin Panel</h3>
-                    <div class="admin-nav-item active" data-tab="users">User Management</div>
-                    <div class="admin-nav-item" data-tab="requests" style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
-                        <span>Requests</span>
-                        <span id="admin-requests-badge" style="display: none; background: #ff4b2b; color: #ffffff; font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 999px; line-height: 1.2; box-shadow: 0 0 8px rgba(255, 75, 43, 0.4);">0</span>
+                <div class="premium-sidebar admin-sidebar-pane">
+                    <div class="admin-sidebar-header">
+                        <h3 style="padding: 20px; margin: 0; font-size: 16px; color: var(--accent);">Admin Panel</h3>
+                        <button type="button" id="close-admin-panel-top-btn" class="admin-mobile-close-btn" aria-label="Close Admin Panel">&times;</button>
                     </div>
-                    <div class="admin-nav-item" data-tab="stats">Statistics</div>
-                    <div class="admin-nav-item" id="admin-nav-beta-testers-item" data-tab="beta-testers" style="display: none;">Beta Testers</div>
-                    <div class="admin-nav-item" id="admin-nav-beta-item" data-tab="beta" style="display: none;">Admin Beta</div>
+                    <div class="admin-nav-strip">
+                        <div class="admin-nav-item active" data-tab="users">User Management</div>
+                        <div class="admin-nav-item" data-tab="requests" style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+                            <span>Requests</span>
+                            <span id="admin-requests-badge" style="display: none; background: #ff4b2b; color: #ffffff; font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 999px; line-height: 1.2; box-shadow: 0 0 8px rgba(255, 75, 43, 0.4);">0</span>
+                        </div>
+                        <div class="admin-nav-item" data-tab="stats">Statistics</div>
+                        <div class="admin-nav-item" id="admin-nav-beta-testers-item" data-tab="beta-testers" style="display: none;">Beta Testers</div>
+                        <div class="admin-nav-item" id="admin-nav-beta-item" data-tab="beta" style="display: none;">Admin Beta</div>
+                    </div>
                 </div>
-                <div class="premium-main">
+                <div class="premium-main admin-main-pane">
                     <div id="admin-tab-users" class="admin-tab-content">
                         <h4 style="margin-top: 0;">Manage user permissions</h4>
                         <input type="text" id="admin-premium-search" placeholder="Search by name or email..." autocomplete="off" style="width:100%;padding:10px 12px;margin-bottom:14px;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.15);border-radius:10px;color:#fff;font-size:14px;outline:none;box-sizing:border-box;">
@@ -1207,7 +1212,7 @@
                             <h4 style="margin: 0;">Beta Testers</h4>
                             <span class="orion-beta-pill">BETA</span>
                         </div>
-                        <p style="margin: 0 0 12px; font-size: 12.5px; opacity: 0.72;">Invite registered users to the private <strong>Beta Tests</strong> group and gated experimental features like Voice Calls.</p>
+                        <p style="margin: 0 0 12px; font-size: 12.5px; opacity: 0.72;">Invite registered users to the private <strong>Beta Tests</strong> group and upcoming gated experimental features.</p>
                         <div id="admin-beta-testers-container"></div>
                     </div>
 
@@ -1266,10 +1271,18 @@
                             </form>
                             <small id="settings-email-msg" class="settings-msg"></small>
                         </div>
+                        <div class="setting-card" id="settings-saved-accounts-card" style="margin-top: 14px;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px;">
+                                <h5 style="margin: 0;">Saved Accounts</h5>
+                                <button type="button" id="settings-add-account-btn" class="glass-btn-secondary" style="font-size: 12px; padding: 6px 12px;">+ Add Account</button>
+                            </div>
+                            <small style="display: block; margin-bottom: 10px; opacity: 0.72;">Switch quickly between up to 5 signed-in Orion accounts stored locally on this device.</small>
+                            <div id="settings-saved-accounts-list" class="orion-saved-accounts-list"></div>
+                        </div>
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.53</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.54</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">

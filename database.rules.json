@@ -51,7 +51,7 @@
         "voiceChannels": {
           ".read": "auth != null && ($groupId !== 'group_beta_tests' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || root.child('betaProgram').child('testers').child(auth.uid).exists())",
           "$vcId": {
-            ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || (root.child('betaProgram').child('testers').child(auth.uid).exists() && (data.parent().parent().child('members').child(auth.uid).exists() || data.parent().parent().child('creatorId').val() === auth.uid)))",
+            ".write": "auth != null && ($groupId !== 'group_beta_tests' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || root.child('betaProgram').child('testers').child(auth.uid).exists()) && (data.parent().parent().child('members').child(auth.uid).exists() || data.parent().parent().child('creatorId').val() === auth.uid || root.child('members').child($groupId).child(auth.uid).exists() || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true')",
             ".validate": "!newData.exists() || newData.hasChildren(['id', 'groupId', 'name', 'createdBy'])"
           }
         },
@@ -255,19 +255,19 @@
     },
     "voiceRooms": {
       "$roomId": {
-        ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || root.child('betaProgram').child('testers').child(auth.uid).exists())",
-        ".write": "auth != null && !newData.exists() && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || root.child('betaProgram').child('testers').child(auth.uid).exists()) && !data.child('participants').exists()",
+        ".read": "auth != null",
+        ".write": "auth != null && !newData.exists() && !data.child('participants').exists()",
         "participants": {
           "$uid": {
-            ".write": "auth != null && ((auth.uid === $uid && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || root.child('betaProgram').child('testers').child(auth.uid).exists() || !newData.exists())) || (!newData.exists() && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true')))"
+            ".write": "auth != null && (auth.uid === $uid || (!newData.exists() && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true')))"
           }
         },
         "signals": {
           "$targetUid": {
-            ".read": "auth != null && auth.uid === $targetUid && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || root.child('betaProgram').child('testers').child(auth.uid).exists())",
-            ".write": "auth != null && auth.uid === $targetUid && (!newData.exists() || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || root.child('betaProgram').child('testers').child(auth.uid).exists())",
+            ".read": "auth != null && auth.uid === $targetUid",
+            ".write": "auth != null && auth.uid === $targetUid",
             "$signalId": {
-              ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || root.child('betaProgram').child('testers').child(auth.uid).exists()) && (auth.uid === $targetUid || (newData.exists() && newData.child('from').val() === auth.uid))"
+              ".write": "auth != null && (auth.uid === $targetUid || (newData.exists() && newData.child('from').val() === auth.uid))"
             }
           }
         }
@@ -275,10 +275,10 @@
     },
     "voiceCalls": {
       "$targetUid": {
-        ".read": "auth != null && auth.uid === $targetUid && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || root.child('betaProgram').child('testers').child(auth.uid).exists())",
+        ".read": "auth != null && auth.uid === $targetUid",
         ".write": "auth != null && auth.uid === $targetUid && !newData.exists()",
         "$callId": {
-          ".write": "auth != null && ((auth.uid === $targetUid && (!newData.exists() || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || root.child('betaProgram').child('testers').child(auth.uid).exists())) || ((root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || root.child('betaProgram').child('testers').child(auth.uid).exists()) && ((!data.exists() && newData.child('callerUid').val() === auth.uid) || (data.exists() && data.child('callerUid').val() === auth.uid && !newData.exists()))))"
+          ".write": "auth != null && (auth.uid === $targetUid || (!data.exists() && newData.child('callerUid').val() === auth.uid) || (data.exists() && data.child('callerUid').val() === auth.uid && !newData.exists()))"
         }
       }
     },

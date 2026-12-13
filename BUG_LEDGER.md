@@ -24,6 +24,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Voice Calls Public Launch, Saved Account Switcher, Group Sidebar Cards & Mobile Admin Redesign:* Graduated Discord-style Voice Channels and DM voice calls from Beta to Main for all users (updating RTDB rules), added local multi-account switching via named Firebase App sessions, wrapped sidebar groups in distinct cards with uniform monogram/avatar headers and nested channel guides, removed duplicate Members from Group Info, and rebuilt the Admin Panel as a full-screen touch-friendly mobile sheet.
+
 - *Fixed Browser Mic Silence & Global Type-to-Focus:* Unlocked `AudioContext` synchronously inside user click with direct-track fallback when gate is bypassed/suspended, verified upstream `AnalyserNode` wiring before the noise-gate `GainNode`, added a Microphone input selector in Voice Settings, and fixed modal-visibility checks blocking global keydown auto-focus on `#message-input`.
 
 - *Unified Group Header Navigation & Edit Group Rename:* Removed the direct edit menu from clicking the chat header title so tapping the group name opens Group Info on desktop and mobile, and consolidated Rename into the Edit Group menu inside Group Info while keeping group and text channel names decoupled.

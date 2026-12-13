@@ -1,7 +1,7 @@
 {
-  "version": "2.0.53",
-  "notes": "Fixed desktop browser voice mic AudioContext unlock & direct raw-stream fallback, added Voice Settings mic input selector, and fixed global press-any-key auto-focus on #message-input (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.53/bundle.zip?v=2.0.53",
-  "checksum": "cbd0b102e6834c434211b3bddb80056b6af264bdd6fc5c1f1d30ee4c989e42a9",
-  "postToUpdates": false
+  "version": "2.0.54",
+  "notes": "Voice Calls & Discord-style Voice Channels are now live for everyone! Also added Saved Accounts for quick switching, redesigned group chat cards in the sidebar, and improved mobile layouts.",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.54/bundle.zip?v=2.0.54",
+  "checksum": "fab382b74abb6d9d972256eafeeeaa65c107426f87f19484402c22599ad74959",
+  "postToUpdates": true
 }

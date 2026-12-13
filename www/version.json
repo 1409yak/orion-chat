@@ -1,7 +1,7 @@
 {
-  "version": "2.0.48",
-  "notes": "Clear error message for locked Beta Tests invites and instant Beta group sidebar hydration (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.48/bundle.zip?v=2.0.48",
-  "checksum": "4fe1d0d47d821b4d501060741e7b828f59a861ba31a528214ac42cde21b80130",
-  "postToUpdates": false
+  "version": "2.0.54",
+  "notes": "Voice Calls & Discord-style Voice Channels are now live for everyone! Also added Saved Accounts for quick switching, redesigned group chat cards in the sidebar, and improved mobile layouts.",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.54/bundle.zip?v=2.0.54",
+  "checksum": "fab382b74abb6d9d972256eafeeeaa65c107426f87f19484402c22599ad74959",
+  "postToUpdates": true
 }

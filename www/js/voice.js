@@ -158,7 +158,7 @@ const voiceState = {
 };
 
 function isVoiceBetaAllowed() {
-    return Boolean(typeof Orion.isBetaUser === 'function' && Orion.isBetaUser());
+    return Boolean(getMyUid());
 }
 
 function getMyUid() {
@@ -1689,7 +1689,7 @@ function renderGroupVoiceChannels(groupId) {
     if (channels.length === 0) {
         const emptyHint = document.createElement('div');
         emptyHint.className = 'vc-empty-hint';
-        emptyHint.textContent = 'No active voice channels — tap + to create one';
+        emptyHint.textContent = 'No voice channels — tap +';
         listEl.appendChild(emptyHint);
         return;
     }
@@ -1976,7 +1976,14 @@ export function mountGroupVoiceSidebar(groupContainer, groupId, chatData = null)
 
     const safeGid = String(groupId).replace(/[^a-zA-Z0-9_-]/g, '_');
     const catEl = groupContainer.querySelector(`#group-voice-cat-${safeGid}`);
-    const eligible = isVoiceBetaAllowed() && isBetaChatOrGroup(groupId, chatData);
+    const eligible = isVoiceBetaAllowed() &&
+        !chatData?.isChannel &&
+        chatData?.type !== 'channel' &&
+        !chatData?.isSystem &&
+        !chatData?.isSavedMessages &&
+        groupId !== 'saved_messages' &&
+        groupId !== 'channel_orion_updates' &&
+        groupId !== 'channel_bug_reports';
 
     if (!catEl) return;
 
@@ -2075,7 +2082,7 @@ export function mountGroupVoiceSidebar(groupContainer, groupId, chatData = null)
 
 export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
     if (!isVoiceBetaAllowed()) {
-        showNotification('Voice calls are currently restricted to Admin & invited Beta Testers.', 'error');
+        showNotification('Please sign in to join voice calls.', 'error');
         return false;
     }
     const myUid = getMyUid();
@@ -2599,33 +2606,39 @@ export async function onActiveChatChanged(chatId, chatData = null) {
     if (!chatId || !myUid || !isVoiceBetaAllowed()) return;
 
     const effectiveData = voiceState.viewedChatData || {};
-    const isBetaGroup = isBetaChatOrGroup(chatId, effectiveData);
-    const isChannelOrGroup = Boolean(
-        effectiveData.isGroup ||
-        effectiveData.isChannel ||
-        effectiveData.type === 'channel' ||
-        effectiveData.groupId ||
+    const isSystemChat = Boolean(
         effectiveData.isSystem ||
         effectiveData.isSavedMessages ||
         chatId === 'saved_messages' ||
         chatId === 'channel_orion_updates' ||
         chatId === 'channel_bug_reports'
     );
+    const isChannelOrGroup = Boolean(
+        effectiveData.isGroup ||
+        effectiveData.isChannel ||
+        effectiveData.type === 'channel' ||
+        effectiveData.groupId ||
+        isSystemChat
+    );
+    const isEligibleGroup = Boolean(
+        !isSystemChat &&
+        !effectiveData.isChannel &&
+        effectiveData.type !== 'channel' &&
+        (effectiveData.isGroup || effectiveData.groupId || isBetaChatOrGroup(chatId, effectiveData))
+    );
 
     let eligible = false;
     let isDm = false;
     let partnerUid = null;
 
-    if (isBetaGroup) {
+    if (isEligibleGroup) {
         eligible = true;
     } else if (!isChannelOrGroup && chatId.includes('_')) {
         const parts = chatId.split('_');
         if (parts.length === 2 && parts.includes(myUid)) {
             partnerUid = parts.find((id) => id !== myUid) || null;
-            if (partnerUid && typeof Orion.isUserBetaOrAdmin === 'function') {
-                eligible = await Orion.isUserBetaOrAdmin(partnerUid);
-                isDm = eligible;
-            }
+            eligible = Boolean(partnerUid);
+            isDm = eligible;
         }
     }
 

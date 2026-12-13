@@ -1,14 +1,14 @@
 /* OrionWeb/js/config.js — App Constants, Firebase Init, Shared State & Core Utilities */
 
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { initializeApp, getApps, getApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 
-import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, reauthenticateWithCredential, EmailAuthProvider, updateEmail, verifyBeforeUpdateEmail, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getAuth, initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, setPersistence, updateCurrentUser, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, reauthenticateWithCredential, EmailAuthProvider, updateEmail, verifyBeforeUpdateEmail, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 import { getMessaging, getToken, onMessage } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 
 import { getDatabase, ref, set, push, update, onValue, serverTimestamp, get, remove, off, onChildAdded, onChildChanged, onChildRemoved, query, orderByChild, equalTo, increment, onDisconnect, endAt, limitToLast, limitToFirst, endBefore, startAt, startAfter, orderByKey, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
-export { initializeApp, getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, reauthenticateWithCredential, EmailAuthProvider, updateEmail, verifyBeforeUpdateEmail, sendPasswordResetEmail, getMessaging, getToken, onMessage, getDatabase, ref, set, push, update, onValue, serverTimestamp, get, remove, off, onChildAdded, onChildChanged, onChildRemoved, query, orderByChild, equalTo, increment, onDisconnect, endAt, limitToLast, limitToFirst, endBefore, startAt, startAfter, orderByKey, runTransaction };
+export { initializeApp, getApps, getApp, deleteApp, getAuth, initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, setPersistence, updateCurrentUser, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, reauthenticateWithCredential, EmailAuthProvider, updateEmail, verifyBeforeUpdateEmail, sendPasswordResetEmail, getMessaging, getToken, onMessage, getDatabase, ref, set, push, update, onValue, serverTimestamp, get, remove, off, onChildAdded, onChildChanged, onChildRemoved, query, orderByChild, equalTo, increment, onDisconnect, endAt, limitToLast, limitToFirst, endBefore, startAt, startAfter, orderByKey, runTransaction };
 
 
 export const orionState = {
@@ -86,7 +86,7 @@ const handleUrlJoin = (...args) => Orion.fn.handleUrlJoin?.(...args);
 const dismissKeyboard = (...args) => Orion.fn.dismissKeyboard?.(...args);
 const detachAdminRequestsListener = (...args) => Orion.fn.detachAdminRequestsListener?.(...args);
 
-const firebaseConfig = {
+export const firebaseConfig = {
     apiKey: "AIzaSyB6cY9r8eyDmqvWeUKIUpUxIGY5R_4Mqn8",
     authDomain: "orion-291b5.firebaseapp.com",
     databaseURL: "https://orion-291b5-default-rtdb.europe-west1.firebasedatabase.app",
@@ -725,7 +725,8 @@ window.getOrionSvg = function(name, size = 16) {
         phoneOff: '<path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"></path><line x1="23" y1="1" x2="1" y2="23"></line>',
         phoneCall: '<path d="M15.05 5A5 5 0 0 1 19 8.95M15.05 1A9 9 0 0 1 23 8.94m-1 7.98v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>',
         chevronDown: '<polyline points="6 9 12 15 18 9"></polyline>',
-        edit: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>'
+        edit: '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>',
+        switchAccounts: '<polyline points="17 1 21 5 17 9"></polyline><path d="M3 11V9a4 4 0 0 1 4-4h14"></path><polyline points="7 23 3 19 7 15"></polyline><path d="M21 13v2a4 4 0 0 1-4 4H3"></path>'
     };
     const inner = p[name] || p.sparkles;
     return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
@@ -1217,7 +1218,7 @@ export async function fetchWorkerWithAuth(url, options = {}) {
     return response;
 }
 
-export const CURRENT_APP_VERSION = '2.0.53';
+export const CURRENT_APP_VERSION = '2.0.54';
 
 export const CURRENT_VERSION = CURRENT_APP_VERSION;
 

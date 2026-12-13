@@ -19815,3 +19815,581 @@ body.orion-beta .voice-connected-desktop-bar {
     width: auto !important;
     padding: 9px 16px !important;
 }
+
+/* ---------------- SAVED ACCOUNTS & ACCOUNT SWITCHER ---------------- */
+.orion-switch-acct-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.8);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.orion-switch-acct-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    border-color: rgba(255, 255, 255, 0.22);
+}
+
+.orion-account-switcher-popover {
+    position: fixed;
+    z-index: 9500;
+    background: rgba(18, 20, 29, 0.96);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 14px;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.orion-account-popover-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 4px 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    font-size: 12px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.orion-account-popover-add {
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 9px;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.orion-account-popover-add:hover {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.orion-saved-accounts-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 240px;
+    overflow-y: auto;
+}
+
+.orion-saved-account-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.orion-saved-account-row:hover {
+    background: rgba(255, 255, 255, 0.07);
+    border-color: rgba(255, 255, 255, 0.15);
+}
+
+.orion-saved-account-row.is-active {
+    border-color: rgba(34, 197, 94, 0.42);
+    background: rgba(34, 197, 94, 0.08);
+}
+
+.orion-saved-account-pick {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 4px;
+    background: transparent;
+    border: none;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.orion-saved-account-avatar {
+    position: relative;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.orion-saved-account-avatar img {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.orion-saved-active-dot {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #22c55e;
+    border: 2px solid #12141d;
+}
+
+.orion-saved-account-meta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+
+.orion-saved-account-name {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.orion-saved-active-pill {
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(34, 197, 94, 0.2);
+    color: #86efac;
+    border: 1px solid rgba(34, 197, 94, 0.4);
+}
+
+.orion-saved-account-email {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.56);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.orion-saved-account-remove {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    border: none;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.52);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.orion-saved-account-remove:hover {
+    background: rgba(239, 68, 68, 0.2);
+    color: #fca5a5;
+}
+
+.orion-saved-empty {
+    font-size: 12px;
+    opacity: 0.6;
+    text-align: center;
+    padding: 8px 4px;
+}
+
+.auth-saved-accounts-section {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.auth-saved-accounts-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    opacity: 0.65;
+    margin-bottom: 8px;
+}
+
+.orion-add-account-card {
+    width: 400px;
+    max-width: 92vw;
+    padding: 20px;
+}
+
+/* ---------------- DISTINCT GROUP CARDS IN LEFT SIDEBAR ---------------- */
+#chats-list .sidebar-group-wrap {
+    background: rgba(255, 255, 255, 0.03) !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    border-radius: 14px !important;
+    margin: 0 6px 10px !important;
+    padding: 6px !important;
+    transition: border-color 0.2s ease, background 0.2s ease !important;
+    box-shadow: none !important;
+}
+
+#chats-list .sidebar-group-wrap:hover {
+    background: rgba(255, 255, 255, 0.042) !important;
+    border-color: rgba(255, 255, 255, 0.13) !important;
+}
+
+#chats-list .sidebar-group-wrap.is-active-group {
+    border-color: rgba(var(--accent-rgb, 224, 72, 90), 0.45) !important;
+    background: rgba(255, 255, 255, 0.05) !important;
+}
+
+#chats-list .sidebar-group-wrap .group-header {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    padding: 6px 8px !important;
+    border-radius: 10px !important;
+    background: rgba(255, 255, 255, 0.04) !important;
+    text-transform: none !important;
+    letter-spacing: 0.01em !important;
+    color: var(--text-primary, #f5f6fa) !important;
+}
+
+#chats-list .sidebar-group-wrap .group-avatar {
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+    border-radius: 8px !important;
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    flex-shrink: 0;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.08);
+}
+
+#chats-list .sidebar-group-wrap .group-avatar.is-monogram {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    line-height: 1;
+}
+
+#chats-list .sidebar-group-wrap .group-title-text {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.02em;
+    color: var(--text-primary, #f5f6fa);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#chats-list .sidebar-group-wrap .group-chevron {
+    margin-left: auto;
+    font-size: 11px;
+    opacity: 0.58;
+    flex-shrink: 0;
+}
+
+#chats-list .sidebar-group-wrap .sidebar-category-section {
+    margin: 8px 2px 2px;
+}
+
+#chats-list .sidebar-group-wrap .sidebar-category-header {
+    padding: 3px 6px 3px;
+    font-size: 10px;
+    opacity: 0.65;
+}
+
+#chats-list .sidebar-group-wrap .sidebar-category-items {
+    border-left: 2px solid rgba(255, 255, 255, 0.08);
+    margin-left: 14px;
+    padding-left: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+#chats-list .sidebar-group-wrap .chat-link.sub-channel {
+    margin: 1px 0 !important;
+    padding: 6px 8px !important;
+    border-radius: 8px !important;
+}
+
+#chats-list .sidebar-group-wrap .vc-empty-hint {
+    padding: 4px 8px;
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0.58;
+}
+
+/* ---------------- MEMBERS SIDEBAR SUBTITLE FIX ---------------- */
+#chat-members-sidebar .member-item,
+.members-list .member-item {
+    height: auto !important;
+    min-height: 48px !important;
+    padding: 8px 10px !important;
+    overflow: visible !important;
+}
+
+.member-text-stack {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.member-name-row {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+}
+
+.member-name-row .member-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.member-role-subtitle {
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: 0.01em;
+}
+
+.member-role-subtitle.is-creator {
+    color: #fbbf24;
+}
+
+.member-role-subtitle.is-admin {
+    color: #fb7185;
+}
+
+.member-role-subtitle.is-mod {
+    color: #34d399;
+}
+
+/* ---------------- ADMIN PANEL CARDS & MOBILE REDESIGN ---------------- */
+.admin-mobile-close-btn {
+    display: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.07);
+    color: #fff;
+    font-size: 22px;
+    line-height: 1;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.admin-user-card {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--glass-border);
+    border-radius: 14px;
+    padding: 12px 14px;
+    margin-bottom: 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.admin-user-card-top {
+    min-width: 0;
+    flex: 1;
+}
+
+.admin-user-card-name {
+    display: block;
+    font-size: 14px;
+    word-break: break-word;
+}
+
+.admin-user-card-email {
+    display: block;
+    opacity: 0.62;
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.admin-user-card-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+@media (max-width: 768px) {
+    #admin-panel-modal {
+        padding: 0 !important;
+        align-items: stretch !important;
+        justify-content: stretch !important;
+    }
+
+    #admin-panel-modal .admin-panel-shell {
+        width: 100vw !important;
+        max-width: 100vw !important;
+        height: 100dvh !important;
+        max-height: 100dvh !important;
+        margin: 0 !important;
+        border-radius: 0 !important;
+        display: flex !important;
+        flex-direction: column !important;
+        overflow: hidden !important;
+    }
+
+    #admin-layout {
+        height: 100% !important;
+        max-height: 100% !important;
+        flex-direction: column !important;
+        width: 100% !important;
+    }
+
+    #admin-layout .admin-sidebar-pane {
+        width: 100% !important;
+        max-width: 100% !important;
+        border-right: none !important;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        flex-shrink: 0;
+        overflow: visible !important;
+    }
+
+    #admin-layout .admin-sidebar-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 12px 6px 14px;
+        gap: 10px;
+    }
+
+    #admin-layout .admin-sidebar-header h3 {
+        padding: 0 !important;
+        font-size: 17px !important;
+    }
+
+    #admin-layout .admin-mobile-close-btn {
+        display: inline-flex;
+    }
+
+    #admin-layout .admin-nav-strip {
+        display: flex;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        gap: 6px;
+        padding: 4px 12px 10px;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+    }
+
+    #admin-layout .admin-nav-strip::-webkit-scrollbar {
+        display: none;
+    }
+
+    #admin-layout .admin-nav-item {
+        flex: 0 0 auto;
+        white-space: nowrap;
+        min-height: 36px;
+        display: inline-flex !important;
+        align-items: center;
+        padding: 6px 13px !important;
+        border-radius: 999px !important;
+        margin: 0 !important;
+        font-size: 13px !important;
+    }
+
+    #admin-layout .admin-main-pane {
+        flex: 1 1 0 !important;
+        min-height: 0 !important;
+        width: 100% !important;
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch;
+        padding: 12px 14px 36px !important;
+    }
+
+    #admin-panel-modal #admin-users-list,
+    #admin-panel-modal #admin-requests-list {
+        max-height: none !important;
+        overflow: visible !important;
+    }
+
+    #admin-panel-modal input[type="text"],
+    #admin-panel-modal input[type="search"],
+    #admin-panel-modal select {
+        font-size: 16px !important;
+        width: 100% !important;
+        box-sizing: border-box !important;
+    }
+
+    #admin-tab-stats .theme-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 10px !important;
+    }
+
+    #admin-panel-modal .admin-user-card,
+    #admin-panel-modal .beta-tester-row {
+        flex-direction: column !important;
+        align-items: stretch !important;
+        gap: 10px !important;
+        padding: 12px !important;
+        border-radius: 12px !important;
+    }
+
+    #admin-panel-modal .admin-user-card-email {
+        white-space: normal;
+        word-break: break-all;
+    }
+
+    #admin-panel-modal .admin-user-card-actions {
+        width: 100%;
+    }
+
+    #admin-panel-modal .tier-slider {
+        width: 100% !important;
+    }
+
+    #admin-panel-modal .admin-user-card button,
+    #admin-panel-modal .beta-tester-row button,
+    #admin-panel-modal .admin-beta-test-actions button,
+    #admin-panel-modal #admin-requests-list button {
+        min-height: 36px !important;
+        padding: 6px 12px !important;
+        font-size: 13px !important;
+    }
+}

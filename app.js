@@ -1,6 +1,6 @@
 /* OrionWeb/app.js — Orion Chat Main Bootstrapper & Coordinator */
 
-import { orionState, Orion, currentChatMemberBadges, showConfirm, getChatMessagesBasePath, db, showNotification, auth, getDisplayName, MAX_STICKERS_PER_PACK, stickerMetadataCache, formatMoney, escapeHTML, isSystemChannelId, isSavedMessagesChatId, SAVED_MESSAGES_CHAT_ID, BETA_TESTS_GROUP_ID, isBetaChatOrGroup, startBetaProgramSync, stopBetaProgramSync, closeAnimatedModal, openAnimatedModal, getStickerDisplayName, VERSION_JSON_BASE_URL, CURRENT_APP_VERSION, formatStorageBytes, CLOUDFLARE_FCM_WORKER_URL, messaging, generateFriendId, userNameplateCache, allChatsStore, dataUrlToFile, activeChatDataListeners, activeUnreadListeners, activeMentionListeners, activeBugReportPreviewListeners, activeSavedMessagesPreviewListeners, activeFriendsListListeners, activeGroupChannelWatchers, localPendingUnreadChatIds, pendingViewedMessagesByChat, chatLinkUiUpdaters, updateCategoryBadges, BUG_REPORTS_CHANNEL_ID, formatSmartTimestamp, groupProfilePics, currentChatMemberNames, currentChatMemberPics, CHAT_PAGE_SIZE, viewedMessagesInSession, activeLobbyCardUnsubs, sanitizeMojibakeEmoji, pendingNameplateFetches, activeMemberStatusOffs, recentUserMessages, SPAM_IDENTICAL_MESSAGE_TIME_WINDOW_MS, SPAM_THRESHOLD, SPAM_MUTE_DURATION_MINUTES, SPAM_MESSAGE_HISTORY_LENGTH, CURRENT_VERSION, copyTextToClipboard, stripUndefinedProps, MAX_CACHED_CHATS, remove, ref, get, set, serverTimestamp, query, limitToLast, push, update, runTransaction, onValue, onDisconnect, getToken, onMessage, onAuthStateChanged, sendPasswordResetEmail, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, orderByChild, equalTo, orderByKey, endBefore, startAt, onChildAdded, onChildChanged, onChildRemoved, reauthenticateWithCredential, EmailAuthProvider, updateEmail, verifyBeforeUpdateEmail } from './js/config.js';
+import { orionState, Orion, currentChatMemberBadges, showConfirm, getChatMessagesBasePath, db, showNotification, auth, getDisplayName, MAX_STICKERS_PER_PACK, stickerMetadataCache, formatMoney, escapeHTML, isSystemChannelId, isSavedMessagesChatId, SAVED_MESSAGES_CHAT_ID, BETA_TESTS_GROUP_ID, isBetaChatOrGroup, startBetaProgramSync, stopBetaProgramSync, closeAnimatedModal, openAnimatedModal, getStickerDisplayName, VERSION_JSON_BASE_URL, CURRENT_APP_VERSION, formatStorageBytes, CLOUDFLARE_FCM_WORKER_URL, messaging, generateFriendId, userNameplateCache, allChatsStore, dataUrlToFile, activeChatDataListeners, activeUnreadListeners, activeMentionListeners, activeBugReportPreviewListeners, activeSavedMessagesPreviewListeners, activeFriendsListListeners, activeGroupChannelWatchers, localPendingUnreadChatIds, pendingViewedMessagesByChat, chatLinkUiUpdaters, updateCategoryBadges, BUG_REPORTS_CHANNEL_ID, formatSmartTimestamp, groupProfilePics, currentChatMemberNames, currentChatMemberPics, CHAT_PAGE_SIZE, viewedMessagesInSession, activeLobbyCardUnsubs, sanitizeMojibakeEmoji, pendingNameplateFetches, activeMemberStatusOffs, recentUserMessages, SPAM_IDENTICAL_MESSAGE_TIME_WINDOW_MS, SPAM_THRESHOLD, SPAM_MUTE_DURATION_MINUTES, SPAM_MESSAGE_HISTORY_LENGTH, CURRENT_VERSION, copyTextToClipboard, stripUndefinedProps, MAX_CACHED_CHATS, firebaseConfig, initializeApp, getApps, deleteApp, getAuth, initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, setPersistence, updateCurrentUser, remove, ref, get, set, serverTimestamp, query, limitToLast, push, update, runTransaction, onValue, onDisconnect, getToken, onMessage, onAuthStateChanged, sendPasswordResetEmail, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, orderByChild, equalTo, orderByKey, endBefore, startAt, onChildAdded, onChildChanged, onChildRemoved, reauthenticateWithCredential, EmailAuthProvider, updateEmail, verifyBeforeUpdateEmail } from './js/config.js';
 
 import { notifyIncomingMessage, applyUiPrefs, applyTheme, resolveNameplateId, applyNameplateToElement, loadNotificationSettings, notificationPrefs, renderNotificationSettingsTab, syncUiPrefToggles } from './js/themes-effects.js';
 
@@ -1218,7 +1218,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.53';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.54';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -2147,6 +2147,12 @@ onAuthStateChanged(auth, (user) => {
         initApp(user.uid);
         fetchMyProfile(user.uid);
         startBetaProgramSync(user.uid);
+        if (window.OrionVoice?.syncAccess) {
+            window.OrionVoice.syncAccess();
+        }
+        if (window.OrionSavedAccounts?.mirrorUser) {
+            window.OrionSavedAccounts.mirrorUser(user).catch(() => {});
+        }
         watchMySystemMute(user.uid);
         setupPresence(user.uid);
         setupNotifications(user.uid);
@@ -2175,6 +2181,7 @@ onAuthStateChanged(auth, (user) => {
         window.stickerPacksCache.clear();
         window.myStickerPackIds.clear();
         orionState.currentChatId = null;
+    syncActiveSidebarGroupHighlight(null);
         orionState.currentChatData = null;
         if (typeof window.clearStagedAttachments === 'function') {
             window.clearStagedAttachments();
@@ -2185,6 +2192,9 @@ onAuthStateChanged(auth, (user) => {
         document.body.classList.add('orion-logged-out');
         document.getElementById('auth-container').style.display = 'flex';
         document.getElementById('app-container').style.display = 'none';
+        if (window.OrionSavedAccounts?.renderLoginList) {
+            window.OrionSavedAccounts.renderLoginList();
+        }
         window.hideBootLoader();
     }
 });
@@ -2442,6 +2452,517 @@ window.addEventListener("focus", () => {
     }
 })();
 
+// --- Saved Accounts & One-Tap Account Switcher (Per-Account Firebase Sessions) ---
+(function initOrionSavedAccountsManager() {
+    const SAVED_ACCOUNTS_KEY = 'orion_saved_accounts';
+    const MAX_SAVED_ACCOUNTS = 5;
+    const secondaryAuthCache = new Map();
+
+    function readSavedAccounts() {
+        try {
+            const raw = localStorage.getItem(SAVED_ACCOUNTS_KEY);
+            const parsed = raw ? JSON.parse(raw) : [];
+            if (!Array.isArray(parsed)) return [];
+            return parsed
+                .filter((a) => a && typeof a.uid === 'string' && a.uid.trim())
+                .map((a) => ({
+                    uid: String(a.uid),
+                    email: String(a.email || ''),
+                    username: String(a.username || a.email?.split('@')[0] || 'User'),
+                    avatar: String(a.avatar || ''),
+                    provider: String(a.provider || 'password'),
+                    lastUsed: Number(a.lastUsed || 0)
+                }))
+                .sort((a, b) => b.lastUsed - a.lastUsed)
+                .slice(0, MAX_SAVED_ACCOUNTS);
+        } catch (_) {
+            return [];
+        }
+    }
+
+    function writeSavedAccounts(list) {
+        try {
+            const cleaned = (Array.isArray(list) ? list : [])
+                .filter((a) => a && a.uid)
+                .sort((a, b) => Number(b.lastUsed || 0) - Number(a.lastUsed || 0))
+                .slice(0, MAX_SAVED_ACCOUNTS);
+            localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(cleaned));
+            return cleaned;
+        } catch (_) {
+            return [];
+        }
+    }
+
+    function upsertSavedAccount(entry) {
+        if (!entry || !entry.uid) return readSavedAccounts();
+        const existingList = readSavedAccounts();
+        const prev = existingList.find((a) => a.uid === entry.uid);
+        const nextEntry = {
+            uid: String(entry.uid),
+            email: entry.email || prev?.email || '',
+            username: entry.username || prev?.username || (entry.email ? entry.email.split('@')[0] : 'User'),
+            avatar: entry.avatar !== undefined ? String(entry.avatar || '') : (prev?.avatar || ''),
+            provider: entry.provider || prev?.provider || 'password',
+            lastUsed: Number(entry.lastUsed || Date.now())
+        };
+        const merged = [nextEntry, ...existingList.filter((a) => a.uid !== entry.uid)];
+        return writeSavedAccounts(merged);
+    }
+
+    async function getSecondaryAccountAuth(uid) {
+        if (!uid) return null;
+        if (secondaryAuthCache.has(uid)) {
+            return secondaryAuthCache.get(uid);
+        }
+        const appName = `orion_acct_${uid}`;
+        let namedApp = getApps().find((a) => a.name === appName) || null;
+        if (!namedApp) {
+            namedApp = initializeApp(firebaseConfig, appName);
+        }
+        let secAuth = null;
+        try {
+            secAuth = initializeAuth(namedApp, {
+                persistence: [indexedDBLocalPersistence, browserLocalPersistence]
+            });
+        } catch (_) {
+            secAuth = getAuth(namedApp);
+            try {
+                await setPersistence(secAuth, browserLocalPersistence);
+            } catch (_e2) {}
+        }
+        if (typeof secAuth?.authStateReady === 'function') {
+            try { await secAuth.authStateReady(); } catch (_) {}
+        }
+        secondaryAuthCache.set(uid, secAuth);
+        return secAuth;
+    }
+
+    async function mirrorUser(user, profile = null) {
+        if (!user || !user.uid) return;
+        upsertSavedAccount({
+            uid: user.uid,
+            email: user.email || profile?.email || '',
+            username: profile?.username || user.displayName || (user.email ? user.email.split('@')[0] : 'User'),
+            avatar: profile?.avatar || '',
+            provider: user.providerData?.[0]?.providerId || 'password',
+            lastUsed: Date.now()
+        });
+        try {
+            const secAuth = await getSecondaryAccountAuth(user.uid);
+            if (secAuth) {
+                await updateCurrentUser(secAuth, user);
+            }
+        } catch (err) {
+            console.warn('[SavedAccounts] Mirror session warning:', err?.message || err);
+        }
+        renderAllSavedAccountLists();
+    }
+
+    function updateProfileMetadata(uid, profile = {}) {
+        if (!uid) return;
+        const list = readSavedAccounts();
+        const existing = list.find((a) => a.uid === uid);
+        if (!existing && auth.currentUser?.uid !== uid) return;
+        upsertSavedAccount({
+            uid,
+            email: profile.email || existing?.email || auth.currentUser?.email || '',
+            username: profile.username || existing?.username || 'User',
+            avatar: profile.avatar !== undefined ? profile.avatar : (existing?.avatar || ''),
+            lastUsed: existing?.lastUsed || Date.now()
+        });
+        renderAllSavedAccountLists();
+    }
+
+    function openExpiredSessionLogin(accountEntry) {
+        closeSwitcherPopover();
+        closeAnimatedModal(document.getElementById('premium-panel-modal'));
+        document.body.classList.add('orion-logged-out');
+        const authCont = document.getElementById('auth-container');
+        const appCont = document.getElementById('app-container');
+        if (authCont) authCont.style.display = 'flex';
+        if (appCont) appCont.style.display = 'none';
+        if (typeof window.setOrionAuthMode === 'function') {
+            window.setOrionAuthMode('login');
+        }
+        const emailInput = document.getElementById('email');
+        const passInput = document.getElementById('password');
+        const errBanner = document.getElementById('auth-error-banner');
+        if (emailInput && accountEntry?.email) {
+            emailInput.value = accountEntry.email;
+        }
+        if (passInput) passInput.value = '';
+        if (errBanner) {
+            errBanner.textContent = 'Session expired \u2014 sign in once to reconnect';
+            errBanner.style.display = 'block';
+        }
+        showNotification('Session expired \u2014 sign in once to reconnect', 'info');
+        setTimeout(() => passInput?.focus(), 60);
+    }
+
+    async function switchToSavedAccount(targetUid) {
+        if (!targetUid) return;
+        const currentUid = auth.currentUser?.uid || null;
+        if (currentUid && currentUid === targetUid) {
+            closeSwitcherPopover();
+            return;
+        }
+        const accounts = readSavedAccounts();
+        const targetEntry = accounts.find((a) => a.uid === targetUid);
+        try {
+            if (window.OrionVoice?.forceDisconnect) {
+                await window.OrionVoice.forceDisconnect();
+            }
+        } catch (_) {}
+        try {
+            if (typeof window.clearChatCleanups === 'function') {
+                window.clearChatCleanups();
+            }
+        } catch (_) {}
+
+        try {
+            const secAuth = await getSecondaryAccountAuth(targetUid);
+            if (!secAuth || !secAuth.currentUser || secAuth.currentUser.uid !== targetUid) {
+                openExpiredSessionLogin(targetEntry);
+                return;
+            }
+            await secAuth.currentUser.getIdToken(true);
+            await updateCurrentUser(auth, secAuth.currentUser);
+            if (auth.currentUser) {
+                await auth.currentUser.getIdToken(true);
+            }
+            upsertSavedAccount({
+                ...(targetEntry || { uid: targetUid }),
+                uid: targetUid,
+                lastUsed: Date.now()
+            });
+            window.location.reload();
+        } catch (err) {
+            console.warn('[SavedAccounts] Failed to swap session:', err?.code || err?.message || err);
+            openExpiredSessionLogin(targetEntry);
+        }
+    }
+
+    async function removeSavedAccount(targetUid) {
+        if (!targetUid) return;
+        const nextList = readSavedAccounts().filter((a) => a.uid !== targetUid);
+        writeSavedAccounts(nextList);
+
+        try {
+            const appName = `orion_acct_${targetUid}`;
+            const namedApp = getApps().find((a) => a.name === appName) || null;
+            const secAuth = secondaryAuthCache.get(targetUid) || (namedApp ? getAuth(namedApp) : null);
+            if (secAuth) {
+                try { await signOut(secAuth); } catch (_) {}
+            }
+            secondaryAuthCache.delete(targetUid);
+            if (namedApp) {
+                try { await deleteApp(namedApp); } catch (_) {}
+            }
+        } catch (_) {}
+
+        renderAllSavedAccountLists();
+        showNotification('Account removed from this device.', 'info');
+    }
+
+    function ensureAddAccountModal() {
+        let modal = document.getElementById('orion-add-account-modal');
+        if (modal) return modal;
+
+        modal = document.createElement('div');
+        modal.id = 'orion-add-account-modal';
+        modal.className = 'modal';
+        modal.innerHTML = `
+            <div class="glass-card modal-content orion-add-account-card">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px;">
+                    <div>
+                        <h3 style="margin:0; font-size:17px;">Add Account</h3>
+                        <small style="opacity:0.65;">Sign in to another Orion account without losing your saved list.</small>
+                    </div>
+                    <button type="button" id="orion-add-acct-close" class="icon-btn" aria-label="Close">&times;</button>
+                </div>
+                <div id="orion-add-acct-error" class="auth-error-banner" style="display:none; margin-bottom:10px;" role="alert"></div>
+                <form id="orion-add-acct-form" autocomplete="on" style="display:flex; flex-direction:column; gap:10px;">
+                    <div>
+                        <label for="orion-add-acct-email" style="display:block; font-size:12px; opacity:0.75; margin-bottom:4px;">Email</label>
+                        <input type="email" id="orion-add-acct-email" placeholder="you@example.com" required autocomplete="email" style="width:100%; box-sizing:border-box;">
+                    </div>
+                    <div>
+                        <label for="orion-add-acct-password" style="display:block; font-size:12px; opacity:0.75; margin-bottom:4px;">Password</label>
+                        <input type="password" id="orion-add-acct-password" placeholder="Enter your password" required autocomplete="current-password" style="width:100%; box-sizing:border-box;">
+                    </div>
+                    <div class="modal-actions" style="margin-top:6px;">
+                        <button type="button" id="orion-add-acct-cancel" class="glass-btn-secondary">Cancel</button>
+                        <button type="submit" id="orion-add-acct-submit" class="glass-btn-primary">Sign In &amp; Switch</button>
+                    </div>
+                </form>
+            </div>
+        `;
+        document.body.appendChild(modal);
+
+        const closeBtn = modal.querySelector('#orion-add-acct-close');
+        const cancelBtn = modal.querySelector('#orion-add-acct-cancel');
+        const form = modal.querySelector('#orion-add-acct-form');
+        const emailEl = modal.querySelector('#orion-add-acct-email');
+        const passEl = modal.querySelector('#orion-add-acct-password');
+        const errEl = modal.querySelector('#orion-add-acct-error');
+        const submitBtn = modal.querySelector('#orion-add-acct-submit');
+
+        const closeFn = () => closeAnimatedModal(modal);
+        if (closeBtn) closeBtn.onclick = closeFn;
+        if (cancelBtn) cancelBtn.onclick = closeFn;
+        modal.onclick = (e) => { if (e.target === modal) closeFn(); };
+
+        if (form) {
+            form.onsubmit = async (e) => {
+                e.preventDefault();
+                const email = (emailEl?.value || '').trim();
+                const pass = (passEl?.value || '').trim();
+                if (!email || !pass) return;
+
+                if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+                if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Signing in...'; }
+
+                const tempAppName = `orion_acct_add_${Date.now()}`;
+                let tempApp = null;
+                try {
+                    tempApp = initializeApp(firebaseConfig, tempAppName);
+                    const tempAuth = initializeAuth(tempApp, {
+                        persistence: [indexedDBLocalPersistence, browserLocalPersistence]
+                    });
+                    const cred = await signInWithEmailAndPassword(tempAuth, email, pass);
+                    const signedUser = cred.user;
+                    let fetchedName = signedUser.displayName || email.split('@')[0] || 'User';
+                    let fetchedAvatar = '';
+                    try {
+                        const uSnap = await get(ref(db, `users/${signedUser.uid}`));
+                        const uData = uSnap.val();
+                        if (uData) {
+                            fetchedName = getDisplayName(uData) || fetchedName;
+                            fetchedAvatar = uData.profilePic || '';
+                        }
+                    } catch (_) {}
+
+                    upsertSavedAccount({
+                        uid: signedUser.uid,
+                        email: signedUser.email || email,
+                        username: fetchedName,
+                        avatar: fetchedAvatar,
+                        provider: 'password',
+                        lastUsed: Date.now()
+                    });
+
+                    try {
+                        if (window.OrionVoice?.forceDisconnect) {
+                            await window.OrionVoice.forceDisconnect();
+                        }
+                    } catch (_) {}
+                    try {
+                        if (typeof window.clearChatCleanups === 'function') {
+                            window.clearChatCleanups();
+                        }
+                    } catch (_) {}
+
+                    const secAuth = await getSecondaryAccountAuth(signedUser.uid);
+                    if (secAuth) {
+                        await updateCurrentUser(secAuth, signedUser);
+                    }
+                    await updateCurrentUser(auth, signedUser);
+                    try { await deleteApp(tempApp); tempApp = null; } catch (_) {}
+                    closeAnimatedModal(modal);
+                    window.location.reload();
+                } catch (err) {
+                    if (errEl) {
+                        errEl.textContent = err?.code === 'auth/invalid-credential' || err?.code === 'auth/wrong-password'
+                            ? 'Incorrect email or password.'
+                            : (err?.message || 'Sign-in failed.');
+                        errEl.style.display = 'block';
+                    }
+                } finally {
+                    if (tempApp) { try { await deleteApp(tempApp); } catch (_) {} }
+                    if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Sign In & Switch'; }
+                }
+            };
+        }
+        return modal;
+    }
+
+    function openAddAccountModal(prefillEmail = '') {
+        closeSwitcherPopover();
+        if (readSavedAccounts().length >= MAX_SAVED_ACCOUNTS) {
+            showNotification(`Up to ${MAX_SAVED_ACCOUNTS} saved accounts supported. Remove one first.`, 'info');
+            return;
+        }
+        const modal = ensureAddAccountModal();
+        const emailEl = modal.querySelector('#orion-add-acct-email');
+        const passEl = modal.querySelector('#orion-add-acct-password');
+        const errEl = modal.querySelector('#orion-add-acct-error');
+        if (emailEl) emailEl.value = prefillEmail || '';
+        if (passEl) passEl.value = '';
+        if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+        openAnimatedModal(modal);
+        setTimeout(() => (prefillEmail ? passEl : emailEl)?.focus(), 60);
+    }
+
+    function renderAccountRowsInto(containerEl, { compact = false, showHeaderRemove = true } = {}) {
+        if (!containerEl) return;
+        const accounts = readSavedAccounts();
+        const activeUid = auth.currentUser?.uid || null;
+        containerEl.innerHTML = '';
+
+        if (accounts.length === 0) {
+            containerEl.innerHTML = `<div class="orion-saved-empty">${compact ? 'Only this account saved.' : 'No saved accounts yet.'}</div>`;
+            return;
+        }
+
+        accounts.forEach((acc) => {
+            const isCurrent = Boolean(activeUid && acc.uid === activeUid);
+            const row = document.createElement('div');
+            row.className = `orion-saved-account-row${isCurrent ? ' is-active' : ''}${compact ? ' is-compact' : ''}`;
+            const picUrl = acc.avatar ? window.toDisplayableDriveImageUrl(acc.avatar) : '';
+            const initials = escapeHTML((acc.username || 'U').slice(0, 2).toUpperCase());
+
+            row.innerHTML = `
+                <button type="button" class="orion-saved-account-pick" title="${isCurrent ? 'Current account' : 'Switch to this account'}">
+                    <span class="orion-saved-account-avatar">
+                        ${picUrl ? `<img src="${escapeHTML(picUrl)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">` : `<span>${initials}</span>`}
+                        ${isCurrent ? '<span class="orion-saved-active-dot" aria-label="Active"></span>' : ''}
+                    </span>
+                    <span class="orion-saved-account-meta">
+                        <span class="orion-saved-account-name">${escapeHTML(acc.username || 'User')}${isCurrent ? ' <span class="orion-saved-active-pill">Active</span>' : ''}</span>
+                        <span class="orion-saved-account-email">${escapeHTML(acc.email || acc.uid)}</span>
+                    </span>
+                </button>
+                ${showHeaderRemove ? `<button type="button" class="orion-saved-account-remove" title="Remove saved account" aria-label="Remove saved account">&times;</button>` : ''}
+            `;
+
+            const pickBtn = row.querySelector('.orion-saved-account-pick');
+            if (pickBtn) {
+                pickBtn.onclick = () => switchToSavedAccount(acc.uid);
+            }
+            const removeBtn = row.querySelector('.orion-saved-account-remove');
+            if (removeBtn) {
+                removeBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    removeSavedAccount(acc.uid);
+                };
+            }
+            containerEl.appendChild(row);
+        });
+    }
+
+    function ensureSwitcherPopover() {
+        let pop = document.getElementById('orion-account-switcher-popover');
+        if (pop) return pop;
+        pop = document.createElement('div');
+        pop.id = 'orion-account-switcher-popover';
+        pop.className = 'orion-account-switcher-popover';
+        pop.style.display = 'none';
+        pop.innerHTML = `
+            <div class="orion-account-popover-header">
+                <span>Switch Account</span>
+                <button type="button" id="orion-acct-popover-add-btn" class="orion-account-popover-add">+ Add Account</button>
+            </div>
+            <div id="orion-acct-popover-list" class="orion-saved-accounts-list"></div>
+        `;
+        document.body.appendChild(pop);
+        const addBtn = pop.querySelector('#orion-acct-popover-add-btn');
+        if (addBtn) {
+            addBtn.onclick = (e) => {
+                e.stopPropagation();
+                openAddAccountModal();
+            };
+        }
+        document.addEventListener('click', (e) => {
+            if (pop.style.display === 'none') return;
+            const trigger = document.getElementById('switch-account-btn');
+            if (!pop.contains(e.target) && (!trigger || !trigger.contains(e.target))) {
+                closeSwitcherPopover();
+            }
+        });
+        return pop;
+    }
+
+    function closeSwitcherPopover() {
+        const pop = document.getElementById('orion-account-switcher-popover');
+        if (pop) pop.style.display = 'none';
+    }
+
+    function toggleSwitcherPopover(anchorEl) {
+        const pop = ensureSwitcherPopover();
+        const isOpen = pop.style.display !== 'none';
+        if (isOpen) {
+            closeSwitcherPopover();
+            return;
+        }
+        renderAccountRowsInto(pop.querySelector('#orion-acct-popover-list'), { compact: true });
+        pop.style.display = 'flex';
+        const rect = anchorEl?.getBoundingClientRect?.();
+        if (rect) {
+            const popW = Math.min(286, window.innerWidth - 20);
+            pop.style.width = `${popW}px`;
+            const left = Math.max(10, Math.min(rect.left, window.innerWidth - popW - 10));
+            const bottom = Math.max(12, window.innerHeight - rect.top + 8);
+            pop.style.left = `${left}px`;
+            pop.style.bottom = `${bottom}px`;
+            pop.style.top = 'auto';
+        }
+    }
+
+    function renderLoginList() {
+        const section = document.getElementById('auth-saved-accounts-section');
+        if (!section) return;
+        const accounts = readSavedAccounts();
+        if (accounts.length === 0) {
+            section.style.display = 'none';
+            section.innerHTML = '';
+            return;
+        }
+        section.style.display = 'block';
+        section.innerHTML = `
+            <div class="auth-saved-accounts-title">Saved Accounts</div>
+            <div id="auth-saved-accounts-list" class="orion-saved-accounts-list"></div>
+        `;
+        renderAccountRowsInto(section.querySelector('#auth-saved-accounts-list'), { compact: true });
+    }
+
+    function renderSettingsList() {
+        const listEl = document.getElementById('settings-saved-accounts-list');
+        if (listEl) renderAccountRowsInto(listEl, { compact: false });
+    }
+
+    function renderAllSavedAccountLists() {
+        renderLoginList();
+        renderSettingsList();
+        const popList = document.getElementById('orion-acct-popover-list');
+        if (popList) renderAccountRowsInto(popList, { compact: true });
+    }
+
+    const switchBtn = document.getElementById('switch-account-btn');
+    if (switchBtn) {
+        switchBtn.onclick = (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleSwitcherPopover(switchBtn);
+        };
+    }
+    const settingsAddBtn = document.getElementById('settings-add-account-btn');
+    if (settingsAddBtn) {
+        settingsAddBtn.onclick = () => openAddAccountModal();
+    }
+
+    window.OrionSavedAccounts = {
+        mirrorUser,
+        updateProfileMetadata,
+        switchToSavedAccount,
+        openAddAccountModal,
+        removeSavedAccount,
+        renderLoginList,
+        renderSettingsList,
+        renderAllSavedAccountLists,
+        closeSwitcherPopover
+    };
+})();
+
 window.addEventListener('keydown', (e) => {
     const protectedGameOverlayIds = ['flag-game-screen', 'wordle-game-screen', 'doodle-game-screen', 'spy-game-ui'];
     const isElementVisible = (el) => {
@@ -2647,15 +3168,19 @@ if (chatsHeader && chatsList) {
 document.getElementById('logout-btn').onclick = async () => {
     try {
         if (typeof updateTypingStatus === 'function') updateTypingStatus(false);
+        if (window.OrionVoice?.forceDisconnect) {
+            await window.OrionVoice.forceDisconnect();
+        }
         window.clearChatCleanups();
         ++orionState.currentChatOpenToken;
         closeAnimatedModal(document.getElementById('profile-modal'));
+        window.OrionSavedAccounts?.closeSwitcherPopover?.();
         const uid = auth.currentUser?.uid;
         if (uid) {
             await update(ref(db, `users/${uid}`), { 
                 status: 'offline',
                 fcmToken: null 
-            });
+            }).catch(() => {});
         }
         document.body.classList.add('orion-logged-out');
         await signOut(auth);
@@ -2691,6 +3216,13 @@ function fetchMyProfile(uid) {
         }
         window.currentUserData = { ...data, username: getDisplayName(data) };
         window.cacheOrionUserProfile(uid, data);
+        if (window.OrionSavedAccounts?.updateProfileMetadata) {
+            window.OrionSavedAccounts.updateProfileMetadata(uid, {
+                email: auth.currentUser?.email || data.email || '',
+                username: getDisplayName(data),
+                avatar: data.profilePic || ''
+            });
+        }
 
         // Ensure email is in the database record if it's missing (helps others see the correct nickname)
         if (!data.email && auth.currentUser.email) {
@@ -4267,6 +4799,71 @@ function openRenameChannelModal(chatId, currentName = '') {
 }
 window.openRenameChannelModal = openRenameChannelModal;
 
+function buildGroupMonogramData(groupTitle, groupId) {
+    const clean = String(groupTitle || 'Group').trim();
+    const words = clean.split(/[\s_-]+/).filter(Boolean);
+    let initials = '';
+    if (words.length >= 2) {
+        initials = (words[0][0] || '') + (words[1][0] || '');
+    } else if (words.length === 1) {
+        initials = words[0].slice(0, 2);
+    } else {
+        initials = 'GR';
+    }
+    initials = initials.toUpperCase();
+    const seedStr = String(groupId || clean);
+    let hash = 0;
+    for (let i = 0; i < seedStr.length; i++) {
+        hash = ((hash << 5) - hash + seedStr.charCodeAt(i)) | 0;
+    }
+    const palette = [
+        { bg: 'rgba(224, 72, 90, 0.24)', fg: '#ff8da1', border: 'rgba(224, 72, 90, 0.42)' },
+        { bg: 'rgba(56, 189, 248, 0.22)', fg: '#7dd3fc', border: 'rgba(56, 189, 248, 0.4)' },
+        { bg: 'rgba(167, 139, 250, 0.24)', fg: '#c4b5fd', border: 'rgba(167, 139, 250, 0.42)' },
+        { bg: 'rgba(52, 211, 153, 0.22)', fg: '#6ee7b7', border: 'rgba(52, 211, 153, 0.4)' },
+        { bg: 'rgba(251, 191, 36, 0.22)', fg: '#fde68a', border: 'rgba(251, 191, 36, 0.4)' },
+        { bg: 'rgba(244, 114, 182, 0.22)', fg: '#f9a8d4', border: 'rgba(244, 114, 182, 0.4)' }
+    ];
+    const tone = palette[Math.abs(hash) % palette.length];
+    return { initials, tone };
+}
+
+function renderGroupHeaderAvatar(groupContainer, groupId, groupTitle, profilePic) {
+    if (!groupContainer) return;
+    const gAvatar = groupContainer.querySelector('.group-avatar');
+    if (!gAvatar) return;
+    if (profilePic) {
+        const safeGroupPic = window.toDisplayableDriveImageUrl(profilePic);
+        gAvatar.classList.remove('is-monogram');
+        gAvatar.style.background = '';
+        gAvatar.style.color = '';
+        gAvatar.style.borderColor = '';
+        gAvatar.innerHTML = `<img src="${escapeHTML(safeGroupPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`;
+        gAvatar.style.display = 'flex';
+        if (window.twemoji) twemoji.parse(gAvatar);
+        groupProfilePics.set(groupId, safeGroupPic);
+        return;
+    }
+    const { initials, tone } = buildGroupMonogramData(groupTitle, groupId);
+    gAvatar.classList.add('is-monogram');
+    gAvatar.style.background = tone.bg;
+    gAvatar.style.color = tone.fg;
+    gAvatar.style.borderColor = tone.border;
+    gAvatar.textContent = initials;
+    gAvatar.style.display = 'flex';
+}
+
+function syncActiveSidebarGroupHighlight(activeElOrGid = null) {
+    document.querySelectorAll('.sidebar-group-wrap.is-active-group').forEach((el) => {
+        el.classList.remove('is-active-group');
+    });
+    if (!activeElOrGid) return;
+    const target = typeof activeElOrGid === 'string'
+        ? document.getElementById(`group-container-${activeElOrGid}`)
+        : activeElOrGid;
+    if (target) target.classList.add('is-active-group');
+}
+
 async function renderChatLink(chatId, data, myUid) {
     if (isBetaChatOrGroup(chatId, data) && !Orion.isBetaUser?.()) {
         document.getElementById(`link-${chatId}`)?.remove();
@@ -4603,9 +5200,9 @@ async function renderChatLink(chatId, data, myUid) {
             const isBetaGroupHeader = gid === BETA_TESTS_GROUP_ID || data.isBetaGroup === true;
             groupContainer.innerHTML = `
                 <div class="group-header" onclick="toggleGroupFold('${gid}')">
-                    <span class="group-chevron">\u{25BE}</span>
-                    <div class="avatar-sm group-avatar" style="display: none; width: 24px; height: 24px; margin-right: 0; flex-shrink: 0;"></div>
+                    <div class="avatar-sm group-avatar" style="width: 28px; height: 28px; margin-right: 0; flex-shrink: 0;"></div>
                     <span class="group-title-text">${escapeHTML(data.groupTitle || "Group")}</span>${isBetaGroupHeader ? '<span class="orion-beta-pill">BETA</span>' : ''}
+                    <span class="group-chevron">\u{25BE}</span>
                 </div>
                 <div class="group-chats-list" id="group-list-${gid}">
                     <div class="sidebar-category-section${textFolded ? ' is-collapsed' : ''}" data-category="text" id="group-text-cat-${safeGid}">
@@ -4667,20 +5264,14 @@ async function renderChatLink(chatId, data, myUid) {
             }).catch(() => {});
         }
 
-        // Apply the profile picture to the Group Header if available
-        if (data.profilePic) {
-            const safeGroupPic = window.toDisplayableDriveImageUrl(data.profilePic);
-            const gAvatar = groupContainer.querySelector('.group-avatar');
-            if (gAvatar) {
-                gAvatar.innerHTML = `<img src="${escapeHTML(safeGroupPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`;
-                gAvatar.style.display = 'flex';
-                twemoji.parse(gAvatar);
-            }
-            groupProfilePics.set(data.groupId, safeGroupPic);
-        }
+        // Apply custom pic or deterministic monogram to the uniform 28x28 Group Header badge
+        renderGroupHeaderAvatar(groupContainer, data.groupId, data.groupTitle || 'Group', data.profilePic || groupProfilePics.get(data.groupId) || '');
         const targetTextList = document.getElementById(`group-text-list-${safeGid}`) || document.getElementById(`group-list-${gid}`);
         if (targetTextList && div.parentNode !== targetTextList) {
             targetTextList.appendChild(div);
+        }
+        if (chatId === orionState.currentChatId) {
+            syncActiveSidebarGroupHighlight(groupContainer);
         }
         window.OrionVoice?.mountGroupVoiceSidebar?.(groupContainer, data.groupId, data);
     } else {
@@ -4991,6 +5582,9 @@ async function openChat(chatId, title) {
     document.querySelectorAll('.chat-link').forEach(l => l.classList.remove('active'));
     const activeLink = document.getElementById(`link-${chatId}`);
     if (activeLink) activeLink.classList.add('active');
+    const activeGroupEl = activeLink?.closest?.('.sidebar-group-wrap') ||
+        (orionState.currentChatData?.groupId ? document.getElementById(`group-container-${orionState.currentChatData.groupId}`) : null);
+    syncActiveSidebarGroupHighlight(activeGroupEl);
 
     // Clear unread indicator when opening the chat
     window.markChatAsRead(chatId);
@@ -5201,6 +5795,7 @@ async function openChat(chatId, title) {
         if (!chatData) return;
         if (isBetaChatOrGroup(chatId, chatData) && !Orion.isBetaUser?.()) {
             orionState.currentChatId = null;
+    syncActiveSidebarGroupHighlight(null);
             orionState.currentChatData = null;
             document.body.classList.remove('chat-open');
             window.OrionVoice?.onActiveChatChanged?.(null, null);
@@ -8119,10 +8714,16 @@ async function renderMembersList(msnap, groupCreatorId) {
             const pfp = uData.profilePic ? window.toDisplayableDriveImageUrl(uData.profilePic) : '';
 
             let roleIcon = "";
-            if (isCreator || memberRole === 'admin') {
-                roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#ffd700; flex-shrink:0;" title="${isCreator ? 'Creator / Admin' : 'Admin'}">${window.getOrionSvg('crown', 13)}</span>`;
-            } else if (memberRole === 'mod') {
+            let roleSubtitleHtml = "";
+            if (isCreator) {
+                roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#ffd700; flex-shrink:0;" title="Creator / Admin">${window.getOrionSvg('crown', 13)}</span>`;
+                roleSubtitleHtml = `<span class="member-role-subtitle is-creator">Group Creator</span>`;
+            } else if (memberRole === 'admin') {
+                roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#ffd700; flex-shrink:0;" title="Admin">${window.getOrionSvg('crown', 13)}</span>`;
+                roleSubtitleHtml = `<span class="member-role-subtitle is-admin">Admin</span>`;
+            } else if (memberRole === 'mod' || memberRole === 'moderator') {
                 roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#38ef7d; flex-shrink:0;" title="Moderator">${window.getOrionSvg('shield', 13)}</span>`;
+                roleSubtitleHtml = `<span class="member-role-subtitle is-mod">Moderator</span>`;
             }
 
             const sidebarCsHtml = typeof window.formatOrionCustomStatusHtml === 'function'
@@ -8138,10 +8739,11 @@ async function renderMembersList(msnap, groupCreatorId) {
                         </div>
                         <span class="status-dot ${status === 'online' ? 'online' : ''}"></span>
                     </div>
-                    <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden;">
-                        <div style="display: flex; align-items: center; overflow: hidden;">
-                            <span class="member-name" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(displayUsername)}</span>${roleIcon}
+                    <div class="member-text-stack">
+                        <div class="member-name-row">
+                            <span class="member-name">${escapeHTML(displayUsername)}</span>${roleIcon}
                         </div>
+                        ${roleSubtitleHtml}
                         ${sidebarCsHtml}
                     </div>
                 </div>
@@ -9266,12 +9868,18 @@ if (closeModalBtn) {
 }
 
 const closeAdminPanelBtn = document.getElementById('close-admin-panel-modal');
+const closeAdminPanelTopBtn = document.getElementById('close-admin-panel-top-btn');
+
+const closeAdminPanelFn = () => {
+    cleanupBetaTestersManager(document.getElementById('admin-beta-testers-container'));
+    closeAnimatedModal(document.getElementById('admin-panel-modal'));
+};
 
 if (closeAdminPanelBtn) {
-    closeAdminPanelBtn.onclick = () => {
-        cleanupBetaTestersManager(document.getElementById('admin-beta-testers-container'));
-        closeAnimatedModal(document.getElementById('admin-panel-modal'));
-    };
+    closeAdminPanelBtn.onclick = closeAdminPanelFn;
+}
+if (closeAdminPanelTopBtn) {
+    closeAdminPanelTopBtn.onclick = closeAdminPanelFn;
 }
 
 function closeSettings() {
@@ -9545,6 +10153,9 @@ async function renderAccountTab() {
         const accVer = document.getElementById('account-tab-app-version');
         if (accVer) accVer.textContent = CURRENT_VERSION;
         updateSettingsVersionDisplay();
+        if (window.OrionSavedAccounts?.renderSettingsList) {
+            window.OrionSavedAccounts.renderSettingsList();
+        }
         if (typeof window.syncBetaRedesignCard === 'function') window.syncBetaRedesignCard();
     }
 
@@ -10214,7 +10825,7 @@ function renderAdminPremiumList(users) {
             const activeIndex = Math.max(0, ADMIN_USER_TIERS.findIndex(t => t.value === currentTier));
 
             const item = document.createElement('div');
-            item.style.cssText = 'background: rgba(255, 255, 255, 0.04); border: 1px solid var(--glass-border); border-radius: 14px; padding: 12px 14px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;';
+            item.className = 'admin-user-card';
 
             const adminTag = user.isAdmin ? ` <span class="orion-ui-icon" style="color:#ffd700; margin-left:4px; vertical-align:middle;" title="Admin">${window.getOrionSvg('crown', 13)}</span>` : '';
             const sliderHtml = `
@@ -10227,11 +10838,11 @@ function renderAdminPremiumList(users) {
             `;
 
             item.innerHTML = `
-                <div style="min-width: 0; flex: 1;">
-                    <strong style="display: block; font-size: 14px;">${escapeHTML(user.username)}${adminTag}</strong>
-                    <small style="display: block; opacity: 0.6; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(user.email || 'No email')}</small>
+                <div class="admin-user-card-top">
+                    <strong class="admin-user-card-name">${escapeHTML(user.username)}${adminTag}</strong>
+                    <small class="admin-user-card-email">${escapeHTML(user.email || 'No email')}</small>
                 </div>
-                ${sliderHtml}
+                <div class="admin-user-card-actions">${sliderHtml}</div>
             `;
 
             const sliderEl = item.querySelector('.tier-slider');
@@ -10678,9 +11289,6 @@ async function openGroupInfoModal(chatId, chatData) {
     const titleEl = document.getElementById('group-info-title');
     const descEl = document.getElementById('group-info-description');
     const statsEl = document.getElementById('group-info-stats');
-    const countEl = document.getElementById('group-info-members-count');
-    const listEl = document.getElementById('group-info-members-list');
-    const membersSection = document.getElementById('group-info-members-section');
     const editBtn = document.getElementById('group-info-edit-btn');
     const inviteBtn = document.getElementById('group-info-invite-btn');
     const scrollBodyEl = modal.querySelector('.group-info-scroll-body');
@@ -10754,7 +11362,6 @@ async function openGroupInfoModal(chatId, chatData) {
         const betaTestersDrawerCont = document.getElementById('group-info-beta-testers-container');
         if (betaTestersDrawerCont) cleanupBetaTestersManager(betaTestersDrawerCont);
         if (betaTestersDrawerSec) betaTestersDrawerSec.style.display = 'none';
-        if (membersSection) membersSection.style.display = 'none';
         document.getElementById('group-info-beta-pill')?.remove();
 
         const headerTitle = document.getElementById('chat-title-text')?.innerText || chatData.title || 'Direct Message';
@@ -10793,7 +11400,6 @@ async function openGroupInfoModal(chatId, chatData) {
         return;
     }
 
-    if (membersSection) membersSection.style.display = '';
     avatarEl.style.cursor = '';
     avatarEl.onclick = null;
 
@@ -10869,8 +11475,6 @@ async function openGroupInfoModal(chatId, chatData) {
         };
     }
 
-    listEl.innerHTML = '<div style="text-align: center; padding: 20px; opacity: 0.5;">Loading members...</div>';
-
     try {
         const [membersSnap, groupSnap] = await Promise.all([
             get(ref(db, `members/${chatId}`)),
@@ -10885,179 +11489,17 @@ async function openGroupInfoModal(chatId, chatData) {
             });
         }
         const memberUids = Array.from(uidSet);
-        if (countEl) countEl.innerText = memberUids.length;
         if (statsEl) statsEl.innerText = `${memberUids.length} member${memberUids.length !== 1 ? 's' : ''} \u2022 ${chatData.isChannel ? 'Broadcast Channel' : 'Group Chat'}`;
-
-        const mutedUsers = groupData.mutedUsers || {};
-
-        let betaTestersMap = {};
-        if (isBetaChatOrGroup(chatId, chatData) || Boolean(window.isGlobalAdmin?.())) {
-            try {
-                const betaSnap = await get(ref(db, 'betaProgram/testers'));
-                betaTestersMap = betaSnap.val() || {};
-            } catch (_) {}
-        }
-
-        let systemMutesMap = {};
-        try {
-            const sysMutesSnap = await get(ref(db, 'systemMutes'));
-            systemMutesMap = sysMutesSnap.val() || {};
-        } catch (_) {}
 
         const resolvedMyRole = membersMap[myUid]?.role || orionState.currentChatMemberData?.[myUid]?.role || groupData.roles?.[myUid] || groupData.members?.[myUid]?.role || 'member';
         const resolvedIsAdmin = isCreator || resolvedMyRole === 'admin' || window.isGlobalAdmin();
-        const isMod = resolvedMyRole === 'mod' || resolvedMyRole === 'moderator' || window.isGlobalModOrAdmin();
-        const canModerate = resolvedIsAdmin || isMod;
-
-        if (canModerate && myUid && (isCreator || resolvedMyRole === 'admin')) {
+        if (resolvedIsAdmin && myUid) {
             update(ref(db, `groups/${groupId}/roles`), {
                 [myUid]: 'admin'
             }).catch(() => {});
         }
-
-        const detailsPromises = memberUids.map(async (uid) => {
-            const uSnap = await get(ref(db, `users/${uid}`));
-            const uData = uSnap.val() || {};
-            window.cacheOrionUserProfile(uid, uData);
-            const displayName = getDisplayName(uData);
-            const isGlobalAdmin = uData.role === 'admin' || uData.isAdmin === true || String(uData.isAdmin).toLowerCase() === "true";
-            const isPremium = isGlobalAdmin || uData.type === 'Premium';
-            const rawMemberEntry = membersMap[uid] || (typeof groupData.members?.[uid] === 'object' ? groupData.members[uid] : null);
-            return {
-                uid,
-                displayName: displayName,
-                username: displayName || uData.username || '',
-                profilePic: uData.profilePic,
-                nameplate: uData.nameplate || null,
-                isPremium,
-                isBetaTester: Boolean(betaTestersMap[uid]) || isGlobalAdmin,
-                role: rawMemberEntry?.role || groupData.roles?.[uid] || 'member',
-                memberMutedUntil: rawMemberEntry?.mutedUntil || 0,
-                memberMuteEntry: rawMemberEntry || null,
-                isCreator: uid === chatData.creatorId,
-                isGlobalAdmin,
-                status: uData.status,
-                isOnline: uData.status === 'online',
-                customStatus: uData.customStatus || null
-            };
-        });
-        const details = await Promise.all(detailsPromises);
-        details.sort((a, b) => {
-            const aOnline = (a.status === 'online' || a.isOnline) ? 1 : 0;
-            const bOnline = (b.status === 'online' || b.isOnline) ? 1 : 0;
-            if (bOnline !== aOnline) {
-                return bOnline - aOnline;
-            }
-            if (a.isCreator !== b.isCreator) return a.isCreator ? -1 : 1;
-            return (a.username || a.displayName || '').localeCompare(b.username || b.displayName || '');
-        });
-
-        listEl.innerHTML = '';
-        if (details.length === 0) {
-            listEl.innerHTML = '<div style="text-align: center; padding: 16px; opacity: 0.6; font-size: 13px;">No members found.</div>';
-        }
-        for (const m of details) {
-            const roleInfo = getGroupRoleInfo(m.role);
-            const badgeHtml = (roleInfo && roleInfo.badge) ? `<span class="custom-user-badge" style="border-color: ${roleInfo.color}55; color: ${roleInfo.color};">${formatRoleBadgeHtml(roleInfo, 11)}</span>` : '';
-            const betaPillHtml = m.isBetaTester ? `<span class="orion-beta-pill" style="font-size: 9px; padding: 1px 6px;">Beta</span>` : '';
-            const row = document.createElement('div');
-            row.className = 'member-item group-info-member-row';
-            const resolvedMemberPlate = resolveNameplateId(m.nameplate);
-            userNameplateCache.set(m.uid, resolvedMemberPlate);
-            applyNameplateToElement(row, m.nameplate, m.isPremium);
-            const hasHat = window.userHasSantaHat(m.uid, resolvedMemberPlate);
-            row.classList.toggle('has-santa-hat', hasHat);
-            const memberPic = m.profilePic ? window.toDisplayableDriveImageUrl(m.profilePic) : '';
-            row.innerHTML = `
-                <div class="member-avatar-container" style="position: relative; width: 36px; height: 36px; flex-shrink: 0;">
-                    <div class="avatar-wrap" style="width: 36px; height: 36px;">
-                        ${memberPic ? `<img src="${escapeHTML(memberPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;" loading="lazy">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
-                        ${hasHat ? window.getSantaHatSvgHtml() : ''}
-                    </div>
-                    <span class="status-dot ${m.status === 'online' ? 'online' : ''}"></span>
-                </div>
-                <div style="flex: 1; min-width: 0; display: flex; flex-direction: column;">
-                    <div style="display: flex; align-items: center; gap: 6px; overflow: hidden;">
-                        <span class="member-name" style="font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(m.displayName)}</span>
-                        ${badgeHtml}
-                        ${betaPillHtml}
-                    </div>
-                    ${m.isCreator ? '<span style="font-size: 11px; color: #ffd700; font-weight: 600;">Group Creator</span>' : (m.role === 'admin' ? '<span style="font-size: 11px; color: #ff4d6d; font-weight: 600;">Admin</span>' : (m.role === 'mod' || m.role === 'moderator' ? '<span style="font-size: 11px; color: #38bdf8; font-weight: 600;">Mod</span>' : ''))}
-                    ${typeof window.formatOrionCustomStatusHtml === 'function' ? window.formatOrionCustomStatusHtml(m.customStatus, 'member-custom-status') : ''}
-                </div>
-            `;
-            const targetIsGroupAdmin = window.isGroupAdmin(groupData, m.uid, {
-                creatorId: chatData.creatorId,
-                chatData,
-                memberData: membersMap,
-                memberRole: m.role
-            });
-            if (canModerate && m.uid !== myUid && !m.isCreator && !m.isGlobalAdmin && !targetIsGroupAdmin) {
-                const muteEntry = mutedUsers[m.uid];
-                const isGroupMuted = window.isActiveMuteEntry(muteEntry);
-                const isMemberMuted = Number(m.memberMutedUntil) > Date.now();
-                const isSysMuted = window.isActiveMuteEntry(systemMutesMap[m.uid]) ||
-                    (isGroupMuted && window.isSystemMuteEntry(muteEntry)) ||
-                    (isMemberMuted && window.isSystemMuteEntry(m.memberMuteEntry));
-                let isMuted = (isGroupMuted && !window.isSystemMuteEntry(muteEntry)) ||
-                    (isMemberMuted && !window.isSystemMuteEntry(m.memberMuteEntry));
-
-                const muteBtn = document.createElement('button');
-                muteBtn.className = 'glass-btn-secondary mute-toggle-btn';
-                muteBtn.dataset.muteUid = m.uid;
-
-                const applyMuteBtnVisual = (mutedState, sysState) => {
-                    if (sysState) {
-                        muteBtn.innerText = window.isGlobalAdmin() ? 'Lift Sys Mute' : 'System Muted';
-                        muteBtn.style.cssText = 'padding: 4px 10px; font-size: 11px; border-radius: 8px; margin-left: auto; cursor: pointer; flex-shrink: 0; background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); font-weight: 600;';
-                        if (!window.isGlobalAdmin()) {
-                            muteBtn.style.opacity = '0.72';
-                            muteBtn.style.cursor = 'not-allowed';
-                            muteBtn.title = 'System mutes can only be lifted by Orion Admins';
-                        }
-                        return;
-                    }
-                    muteBtn.innerText = mutedState ? 'Unmute' : 'Mute';
-                    muteBtn.style.cssText = `padding: 4px 10px; font-size: 12px; border-radius: 8px; margin-left: auto; cursor: pointer; flex-shrink: 0; background: ${mutedState ? 'rgba(239, 68, 68, 0.2)' : 'rgba(255, 255, 255, 0.08)'}; color: ${mutedState ? '#f87171' : '#fff'}; border: 1px solid ${mutedState ? 'rgba(239, 68, 68, 0.4)' : 'rgba(255, 255, 255, 0.15)'}; font-weight: 600;`;
-                };
-
-                applyMuteBtnVisual(isMuted, isSysMuted);
-                muteBtn.onclick = async (e) => {
-                    e.stopPropagation();
-                    if (isSysMuted) {
-                        if (!window.isGlobalAdmin()) {
-                            showNotification("System mutes can only be edited or lifted by Orion Admins.", "info");
-                            return;
-                        }
-                        await window.liftSystemMute(m.uid, groupId, chatId);
-                        applyMuteBtnVisual(false, false);
-                        isMuted = false;
-                        return;
-                    }
-                    if (isMuted) {
-                        const ok = await window.unmuteUser(groupId, m.uid, chatId);
-                        if (ok) {
-                            mutedUsers[m.uid] = null;
-                            isMuted = false;
-                            applyMuteBtnVisual(false, false);
-                        }
-                    } else {
-                        window.openMuteModal(groupId, m.uid, m.displayName);
-                    }
-                };
-                row.appendChild(muteBtn);
-            }
-            twemoji.parse(row);
-            row.onclick = () => {
-                closeAnimatedModal(modal, () => {
-                    showUserProfile(m.uid, chatId, chatData.creatorId);
-                });
-            };
-            listEl.appendChild(row);
-        }
     } catch (err) {
-        console.error("Error populating group info members:", err);
-        listEl.innerHTML = '<div style="text-align: center; padding: 20px; opacity: 0.5;">Could not load members.</div>';
+        console.error("Error loading group info stats:", err);
     }
 
     openAnimatedModal(modal);
@@ -11162,6 +11604,7 @@ Orion.onBetaStatusChange?.(async (allowed) => {
         document.getElementById(`group-container-${BETA_TESTS_GROUP_ID}`)?.remove();
         if (orionState.currentChatId && isBetaChatOrGroup(orionState.currentChatId, orionState.currentChatData)) {
             orionState.currentChatId = null;
+    syncActiveSidebarGroupHighlight(null);
             orionState.currentChatData = null;
             document.body.classList.remove('chat-open');
             const cont = document.getElementById('messages-container');
@@ -11377,13 +11820,7 @@ document.getElementById('save-group-details-btn').onclick = async () => {
             const safeGid = chatData.groupId.replace(/[^a-zA-Z0-9_-]/g, '_');
             const groupContainer = document.getElementById(`group-container-${chatData.groupId}`) || document.getElementById(`group-container-${safeGid}`);
             if (groupContainer) {
-                if (resolvedPic) {
-                    const gAvatar = groupContainer.querySelector('.group-avatar');
-                    if (gAvatar) {
-                        gAvatar.innerHTML = `<img src="${escapeHTML(resolvedPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`;
-                        gAvatar.style.display = 'flex';
-                    }
-                }
+                renderGroupHeaderAvatar(groupContainer, chatData.groupId, newName, resolvedPic || groupProfilePics.get(chatData.groupId) || '');
                 const gTitle = groupContainer.querySelector('.group-title-text');
                 if (gTitle) gTitle.innerText = newName;
             }
@@ -11723,6 +12160,7 @@ function exitChat() {
     orionState.activeTypingOff = null;
 
     orionState.currentChatId = null;
+    syncActiveSidebarGroupHighlight(null);
     orionState.currentChatData = null;
     if (exitingChatId) {
         refreshSidebarChatPreview(exitingChatId);
