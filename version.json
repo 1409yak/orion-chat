@@ -1,7 +1,7 @@
 {
-  "version": "2.0.50",
-  "notes": "Voice call background noise clearing: WebRTC DSP constraints, 95 Hz high-pass filter, smooth hold-window noise gate, vocal compressor, and Voice Settings popover with live mic sensitivity meter (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.50/bundle.zip?v=2.0.50",
-  "checksum": "b0732cb07b904c7bd3d0f0a1fce120b9e3538b00c9fd7f7edf3c33b29490baa6",
+  "version": "2.0.51",
+  "notes": "Discord-style Voice Channels sidebar category with create modal, max-member caps, live rosters, 60s empty auto-delete, and decoupled text channel names (silent).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.51/bundle.zip?v=2.0.51",
+  "checksum": "7b53696ece86515596a91b7d994f98a87cfd926b6a7f730ea628c0809dfac08f",
   "postToUpdates": false
 }

@@ -1218,7 +1218,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.50';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.51';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -4114,6 +4114,150 @@ document.getElementById('submit-code-btn').onclick = async () => {
     }
 };
 
+function resolveTextChannelName(chatId, data) {
+    if (!data) return 'general';
+    const rawName = typeof data.name === 'string' ? data.name.trim() : '';
+    if (rawName) return rawName;
+    const rawTitle = typeof data.title === 'string' ? data.title.trim() : '';
+    const rawGroupTitle = typeof data.groupTitle === 'string' ? data.groupTitle.trim() : '';
+    if (rawTitle && (!data.groupId || !rawGroupTitle || rawTitle !== rawGroupTitle)) {
+        return rawTitle;
+    }
+    return data.groupId ? 'general' : (rawTitle || 'Chat');
+}
+
+function canManageTextChannel(chatId, data) {
+    const myUid = auth.currentUser?.uid;
+    if (!myUid) return false;
+    if (window.isGlobalAdmin?.() || window.isGlobalModOrAdmin?.()) return true;
+    if (data?.creatorId && data.creatorId === myUid) return true;
+    const role = (orionState.currentChatId === chatId ? orionState.currentChatMemberData?.[myUid]?.role : null)
+        || (data?.groupId && window.currentActiveGroupData?.roles?.[myUid])
+        || null;
+    return role === 'admin' || role === 'mod' || role === 'moderator';
+}
+
+function toggleSidebarCategoryFold(safeGid, categoryName) {
+    const sec = document.getElementById(`group-${categoryName}-cat-${safeGid}`);
+    if (!sec) return;
+    const collapsed = sec.classList.toggle('is-collapsed');
+    try {
+        localStorage.setItem(`cat_fold_${safeGid}_${categoryName}`, collapsed ? 'true' : 'false');
+    } catch (_) {}
+}
+
+function openCreateTextChannelModal(groupId, sampleChatId = null) {
+    if (!groupId) return;
+    orionState._pendingSubchannelGroupId = groupId;
+    orionState._pendingSubchannelChatId = sampleChatId || null;
+    const modal = document.getElementById('subchannel-modal');
+    const input = document.getElementById('subchannel-name-input');
+    if (input) {
+        input.value = '';
+        input.maxLength = 32;
+    }
+    if (modal) {
+        modal.style.display = 'flex';
+        setTimeout(() => input?.focus(), 40);
+    }
+}
+window.openCreateTextChannelModal = openCreateTextChannelModal;
+
+function openRenameChannelModal(chatId, currentName = '') {
+    if (!chatId) return;
+    const chatData = allChatsStore.get(chatId) || {};
+    let modal = document.getElementById('orion-rename-channel-modal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'orion-rename-channel-modal';
+        modal.className = 'modal orion-create-vc-modal';
+        modal.innerHTML = `
+            <div class="glass-card modal-content orion-create-vc-card" role="dialog" aria-modal="true" aria-labelledby="orion-rename-ch-title">
+                <div class="orion-create-vc-header">
+                    <h3 id="orion-rename-ch-title">Rename Text Channel</h3>
+                    <button type="button" class="orion-create-vc-close" aria-label="Close">&times;</button>
+                </div>
+                <div class="orion-create-vc-body">
+                    <label class="orion-vc-field-label" for="orion-rename-ch-input">Channel Name</label>
+                    <input type="text" id="orion-rename-ch-input" class="orion-vc-input" maxlength="32" placeholder="e.g. general, announcements, memes" autocomplete="off">
+                </div>
+                <div class="orion-create-vc-actions">
+                    <button type="button" class="glass-btn-secondary" id="orion-rename-ch-cancel">Cancel</button>
+                    <button type="button" class="glass-btn-primary" id="orion-rename-ch-save">Save Name</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+
+        const closeRename = () => { modal.style.display = 'none'; };
+        const submitRename = async () => {
+            const targetChatId = modal.dataset.chatId;
+            const inputEl = modal.querySelector('#orion-rename-ch-input');
+            const newName = String(inputEl?.value || '').trim().slice(0, 32);
+            if (!targetChatId || !newName) {
+                showNotification('Channel name cannot be empty.', 'info');
+                inputEl?.focus();
+                return;
+            }
+            const saveBtn = modal.querySelector('#orion-rename-ch-save');
+            if (saveBtn) saveBtn.disabled = true;
+            try {
+                const updates = {};
+                updates[`/chats/${targetChatId}/name`] = newName;
+                updates[`/chats/${targetChatId}/title`] = newName;
+                await update(ref(db), updates);
+
+                const existing = allChatsStore.get(targetChatId) || {};
+                const nextData = { ...existing, name: newName, title: newName };
+                allChatsStore.set(targetChatId, nextData);
+                await renderChatLink(targetChatId, nextData, auth.currentUser?.uid);
+
+                if (orionState.currentChatId === targetChatId) {
+                    if (orionState.currentChatData) {
+                        orionState.currentChatData.name = newName;
+                        orionState.currentChatData.title = newName;
+                    }
+                    const titleElem = document.getElementById('chat-title-text');
+                    if (titleElem) titleElem.innerText = `# ${newName}`;
+                }
+                closeRename();
+                showNotification(`Channel renamed to # ${escapeHTML(newName)}`, 'success');
+            } catch (err) {
+                console.error('[Channels] Rename failed:', err);
+                showNotification('Could not rename channel: ' + (err?.message || 'error'), 'error');
+            } finally {
+                if (saveBtn) saveBtn.disabled = false;
+            }
+        };
+
+        modal.querySelector('#orion-rename-ch-save')?.addEventListener('click', submitRename);
+        modal.querySelector('#orion-rename-ch-cancel')?.addEventListener('click', closeRename);
+        modal.querySelector('.orion-create-vc-close')?.addEventListener('click', closeRename);
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) closeRename();
+        });
+        modal.querySelector('#orion-rename-ch-input')?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                submitRename();
+            } else if (e.key === 'Escape') {
+                closeRename();
+            }
+        });
+    }
+
+    modal.dataset.chatId = chatId;
+    const inputEl = modal.querySelector('#orion-rename-ch-input');
+    const resolved = currentName || resolveTextChannelName(chatId, chatData);
+    if (inputEl) inputEl.value = resolved;
+    modal.style.display = 'flex';
+    setTimeout(() => {
+        inputEl?.focus();
+        inputEl?.select?.();
+    }, 40);
+}
+window.openRenameChannelModal = openRenameChannelModal;
+
 async function renderChatLink(chatId, data, myUid) {
     if (isBetaChatOrGroup(chatId, data) && !Orion.isBetaUser?.()) {
         document.getElementById(`link-${chatId}`)?.remove();
@@ -4136,11 +4280,13 @@ async function renderChatLink(chatId, data, myUid) {
 
     // Determine displayTitle
     const isSavedMessages = isSavedMessagesChatId(chatId);
+    const isSubChannel = !isSavedMessages && !!data.groupId;
     let displayTitle = isSavedMessages
         ? 'Saved Messages'
-        : (data.title || data.name || (chatId === 'channel_orion_updates' ? 'Orion Updates' : (chatId === 'channel_bug_reports' ? 'Bug Reports' : 'Chat')));
+        : (isSubChannel
+            ? resolveTextChannelName(chatId, data)
+            : (data.title || data.name || (chatId === 'channel_orion_updates' ? 'Orion Updates' : (chatId === 'channel_bug_reports' ? 'Bug Reports' : 'Chat'))));
     let chatPic = isSavedMessages ? '' : window.toDisplayableDriveImageUrl(data.profilePic);
-    const isSubChannel = !isSavedMessages && !!data.groupId;
 
     const isDmChat = !isSavedMessages && !(data.isGroup || data.isChannel || data.type === 'channel' || data.groupId || isSystemChannelId(chatId));
     if (isDmChat) {
@@ -4225,19 +4371,38 @@ async function renderChatLink(chatId, data, myUid) {
             notifBadgeHtml = `<span class="orion-chat-notif-badge is-mentions" title="Mentions only" aria-label="Mentions only">@</span>`;
         }
         const isBetaChat = isBetaChatOrGroup(chatId, data);
-        const betaBadgeHtml = isBetaChat ? `<span class="orion-beta-pill">BETA</span>` : '';
+        const betaBadgeHtml = (!isSubChannel && isBetaChat) ? `<span class="orion-beta-pill">BETA</span>` : '';
+        const renameBtnHtml = isSubChannel
+            ? `<button type="button" class="sidebar-channel-rename-btn" title="Rename Text Channel" aria-label="Rename Text Channel">${window.getOrionSvg('edit', 12)}</button>`
+            : '';
 
         div.innerHTML = `
             ${iconHtml}
             <div class="chat-info">
-                <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 4px;">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 4px;">
                     <span class="chat-title-row"><strong>${escapeHTML(displayTitle)}</strong>${betaBadgeHtml}${notifBadgeHtml}</span>
-                    ${timePreview ? `<span class="chat-item-time">${timePreview}</span>` : ''}
+                    <span class="chat-item-meta-right">${renameBtnHtml}${timePreview ? `<span class="chat-item-time">${timePreview}</span>` : ''}</span>
                 </div>
                 ${snippetHtml}
             </div>
             ${indicator}
         `;
+        if (isSubChannel) {
+            const renameBtn = div.querySelector('.sidebar-channel-rename-btn');
+            if (renameBtn) {
+                renameBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    openRenameChannelModal(chatId, displayTitle);
+                };
+            }
+            div.oncontextmenu = (e) => {
+                if (canManageTextChannel(chatId, data) || document.getElementById(`group-container-${gid}`)?.classList.contains('can-manage-group-channels')) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    openRenameChannelModal(chatId, displayTitle);
+                }
+            };
+        }
         twemoji.parse(div);
     };
 
@@ -4413,13 +4578,18 @@ async function renderChatLink(chatId, data, myUid) {
 
     // --- Unified Grouping Logic ---
     if (data.groupId) {
+        const safeGid = String(gid).replace(/[^a-zA-Z0-9_-]/g, '_');
         if (!groupContainer) {
             groupContainer = document.createElement('div');
             groupContainer.id = `group-container-${gid}`;
-            
+            groupContainer.dataset.groupId = data.groupId;
+
             // Load collapsed state from storage
             const isCollapsed = localStorage.getItem(`group_fold_${gid}`) === 'true';
             groupContainer.className = 'sidebar-group-wrap' + (isCollapsed ? ' collapsed' : '');
+
+            const textFolded = localStorage.getItem(`cat_fold_${safeGid}_text`) === 'true';
+            const voiceFolded = localStorage.getItem(`cat_fold_${safeGid}_voice`) === 'true';
 
             const isBetaGroupHeader = gid === BETA_TESTS_GROUP_ID || data.isBetaGroup === true;
             groupContainer.innerHTML = `
@@ -4428,12 +4598,64 @@ async function renderChatLink(chatId, data, myUid) {
                     <div class="avatar-sm group-avatar" style="display: none; width: 24px; height: 24px; margin-right: 0; flex-shrink: 0;"></div>
                     <span class="group-title-text">${escapeHTML(data.groupTitle || "Group")}</span>${isBetaGroupHeader ? '<span class="orion-beta-pill">BETA</span>' : ''}
                 </div>
-                <div class="group-chats-list" id="group-list-${gid}"></div>
+                <div class="group-chats-list" id="group-list-${gid}">
+                    <div class="sidebar-category-section${textFolded ? ' is-collapsed' : ''}" data-category="text" id="group-text-cat-${safeGid}">
+                        <div class="sidebar-category-header" role="button" tabindex="0">
+                            <span class="cat-chevron">\u{25BE}</span>
+                            <span class="cat-label">TEXT CHANNELS</span>
+                            <button type="button" class="cat-add-btn cat-add-text-btn" title="Create Text Channel" aria-label="Create Text Channel">+</button>
+                        </div>
+                        <div class="sidebar-category-items" id="group-text-list-${safeGid}"></div>
+                    </div>
+                    <div class="sidebar-category-section${voiceFolded ? ' is-collapsed' : ''}" data-category="voice" id="group-voice-cat-${safeGid}" style="display:none;">
+                        <div class="sidebar-category-header" role="button" tabindex="0">
+                            <span class="cat-chevron">\u{25BE}</span>
+                            <span class="cat-label">VOICE CHANNELS</span>
+                            <button type="button" class="cat-add-btn cat-add-voice-btn" title="Create Voice Channel" aria-label="Create Voice Channel">+</button>
+                        </div>
+                        <div class="sidebar-category-items" id="group-voice-list-${safeGid}"></div>
+                    </div>
+                </div>
             `;
+
+            const textCatHeader = groupContainer.querySelector(`#group-text-cat-${safeGid} .sidebar-category-header`);
+            if (textCatHeader) {
+                textCatHeader.onclick = (e) => {
+                    if (e.target.closest('.cat-add-btn')) return;
+                    toggleSidebarCategoryFold(safeGid, 'text');
+                };
+            }
+            const voiceCatHeader = groupContainer.querySelector(`#group-voice-cat-${safeGid} .sidebar-category-header`);
+            if (voiceCatHeader) {
+                voiceCatHeader.onclick = (e) => {
+                    if (e.target.closest('.cat-add-btn')) return;
+                    toggleSidebarCategoryFold(safeGid, 'voice');
+                };
+            }
+            const addTextBtn = groupContainer.querySelector('.cat-add-text-btn');
+            if (addTextBtn) {
+                addTextBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    openCreateTextChannelModal(data.groupId, chatId);
+                };
+            }
+
             list.appendChild(groupContainer);
         } else {
             const titleText = groupContainer.querySelector('.group-title-text');
             if (titleText) titleText.innerText = data.groupTitle || "Group";
+        }
+
+        if (canManageTextChannel(chatId, data)) {
+            groupContainer.classList.add('can-manage-group-channels');
+        } else if (myUid && !groupContainer.dataset.roleChecked) {
+            groupContainer.dataset.roleChecked = '1';
+            get(ref(db, `groups/${data.groupId}/roles/${myUid}`)).then((rSnap) => {
+                const role = rSnap.val();
+                if (role === 'admin' || role === 'mod' || role === 'moderator' || window.isGlobalAdmin?.()) {
+                    groupContainer.classList.add('can-manage-group-channels');
+                }
+            }).catch(() => {});
         }
 
         // Apply the profile picture to the Group Header if available
@@ -4447,10 +4669,11 @@ async function renderChatLink(chatId, data, myUid) {
             }
             groupProfilePics.set(data.groupId, safeGroupPic);
         }
-        const targetGroupList = document.getElementById(`group-list-${gid}`);
-        if (div.parentNode !== targetGroupList) {
-            targetGroupList.appendChild(div);
+        const targetTextList = document.getElementById(`group-text-list-${safeGid}`) || document.getElementById(`group-list-${gid}`);
+        if (targetTextList && div.parentNode !== targetTextList) {
+            targetTextList.appendChild(div);
         }
+        window.OrionVoice?.mountGroupVoiceSidebar?.(groupContainer, data.groupId, data);
     } else {
         if (div.parentNode !== list) {
             list.appendChild(div);
@@ -4469,8 +4692,8 @@ async function renderChatLink(chatId, data, myUid) {
         if (aSaved !== bSaved) return aSaved ? -1 : 1;
         const getTs = (el) => {
             if (el.classList.contains('sidebar-group-wrap')) {
-                const sub = Array.from(el.querySelector('.group-chats-list').children);
-                return Math.max(...sub.map(c => Number(c.dataset.timestamp || 0)));
+                const sub = Array.from(el.querySelectorAll('.chat-link'));
+                return sub.length ? Math.max(...sub.map(c => Number(c.dataset.timestamp || 0))) : 0;
             }
             return Number(el.dataset.timestamp || 0);
         };
@@ -5027,10 +5250,12 @@ async function openChat(chatId, title) {
 
         const isChannelOrGroup = chatData.isGroup || chatData.isChannel || chatData.type === 'channel' || chatData.isSystem || isSystemChannelId(chatId);
         if (isChannelOrGroup) {
-            const nextGroupTitle = chatData.title || chatData.name || title || '';
+            const resolvedChannelTitle = (isGroup && chatData.groupId)
+                ? `# ${resolveTextChannelName(chatId, chatData)}`
+                : (chatData.title || chatData.name || title || '');
             if (chatTitleElem) {
-                if (chatTitleElem.innerText !== nextGroupTitle) {
-                    chatTitleElem.innerText = nextGroupTitle;
+                if (chatTitleElem.innerText !== resolvedChannelTitle) {
+                    chatTitleElem.innerText = resolvedChannelTitle;
                 }
                 const isSysChannel = isSystemChannelId(chatId);
                 if (!isSysChannel && isGroup) {
@@ -5040,7 +5265,7 @@ async function openChat(chatId, title) {
                     chatTitleElem.onclick = (e) => {
                         e.stopPropagation();
                         if (canEditGroup) {
-                            openEditGroupModal(chatId, chatData.title || chatData.name || nextGroupTitle, chatData.description || '', chatData.creatorId);
+                            openEditGroupModal(chatId, chatData.groupTitle || chatData.title || resolvedChannelTitle, chatData.description || '', chatData.creatorId);
                         } else {
                             openGroupInfoModal(chatId, chatData);
                         }
@@ -5055,7 +5280,8 @@ async function openChat(chatId, title) {
             const defaultSysDesc = chatId === 'channel_bug_reports'
                 ? "Private bug reports — only you and The Admin can see your messages here."
                 : "Official system updates and announcements";
-            const nextDesc = chatData.description || defaultSysDesc;
+            const defaultGroupDesc = chatData.groupId && chatData.groupTitle ? `${chatData.groupTitle} • Text Channel` : '';
+            const nextDesc = chatData.description || (isGroup ? defaultGroupDesc : defaultSysDesc);
             if (chatDescriptionElem.innerText !== nextDesc) {
                 chatDescriptionElem.innerText = nextDesc;
             }
@@ -7803,15 +8029,15 @@ async function renderMembersList(msnap, groupCreatorId) {
     // Sub-channel creation button logic
     const subChannelBtn = document.getElementById('open-subchannel-modal-btn');
     if (subChannelBtn) {
-        const hasGroup = orionState.currentChatMemberData?.[myUid]?.role === 'admin' || amICreator;
-        // Only show if user is admin/creator AND it's a group chat context
+        const myRole = orionState.currentChatMemberData?.[myUid]?.role || window.currentActiveGroupData?.roles?.[myUid];
+        const hasGroupPerm = myRole === 'admin' || myRole === 'mod' || myRole === 'moderator' || amICreator || Boolean(window.isGlobalAdmin?.());
         get(ref(db, `chats/${orionState.currentChatId}`)).then(snap => {
-            subChannelBtn.style.display = (hasGroup && snap.val()?.groupId) ? 'block' : 'none';
+            const gId = snap.val()?.groupId;
+            subChannelBtn.style.display = (hasGroupPerm && gId) ? 'block' : 'none';
+            subChannelBtn.onclick = () => {
+                if (gId) openCreateTextChannelModal(gId, orionState.currentChatId);
+            };
         });
-        
-        subChannelBtn.onclick = () => {
-            document.getElementById('subchannel-modal').style.display = 'flex';
-        };
     }
 
     activeMemberStatusOffs.forEach(offFunc => offFunc());
@@ -8813,7 +9039,8 @@ document.getElementById('confirm-creation-btn').onclick = async () => {
         const chatId = chatRef.key;
 
         updates[`/chats/${chatId}`] = { 
-            title: "Main", 
+            name: "general",
+            title: "general", 
             groupTitle: name,
             groupId: groupId,
             last_message: "Group created", 
@@ -8833,7 +9060,7 @@ document.getElementById('confirm-creation-btn').onclick = async () => {
 
         await update(ref(db), updates);
         await syncGroupMemberCount(groupId);
-        openChat(chatId, "Main");
+        openChat(chatId, "# general");
     } else {
         // Standalone blogging channel
         const newChatRef = push(ref(db, 'chats'));
@@ -8859,41 +9086,59 @@ document.getElementById('confirm-creation-btn').onclick = async () => {
 };
 
 document.getElementById('confirm-subchannel-btn').onclick = async () => {
-    const name = document.getElementById('subchannel-name-input').value.trim();
-    if (!name) return;
+    const rawInput = document.getElementById('subchannel-name-input').value.trim();
+    const name = rawInput.slice(0, 32).trim();
+    if (!name) {
+        showNotification('Enter a channel name (1–32 chars).', 'info');
+        return;
+    }
 
-    const snap = await get(ref(db, `chats/${orionState.currentChatId}`));
-    const parentData = snap.val();
-    if (!parentData || !parentData.groupId) return;
+    const refChatId = orionState._pendingSubchannelChatId || orionState.currentChatId;
+    const snap = refChatId ? await get(ref(db, `chats/${refChatId}`)) : null;
+    const parentData = snap?.val() || {};
+    const targetGroupId = orionState._pendingSubchannelGroupId || parentData.groupId;
+    if (!targetGroupId) return;
 
     const newChatRef = push(ref(db, 'chats'));
     const chatId = newChatRef.key;
 
-    // Inherit group metadata
+    let groupTitle = parentData.groupTitle || '';
+    if (!groupTitle) {
+        try {
+            const gNameSnap = await get(ref(db, `groups/${targetGroupId}/name`));
+            groupTitle = gNameSnap.val() || 'Group';
+        } catch (_) {
+            groupTitle = 'Group';
+        }
+    }
+
+    // Inherit group metadata without coupling text channel name to parent group name
     const updates = {};
     const newChatData = { 
+        name,
         title: name, 
-        groupId: parentData.groupId,
-        groupTitle: parentData.groupTitle,
+        groupId: targetGroupId,
+        groupTitle,
         last_message: "Channel created", 
         timestamp: serverTimestamp(), 
         isGroup: true, 
         creatorId: auth.currentUser.uid 
     };
-    if (parentData.profilePic) {
-        newChatData.profilePic = parentData.profilePic;
+    const resolvedPic = parentData.profilePic || groupProfilePics.get(targetGroupId);
+    if (resolvedPic) {
+        newChatData.profilePic = resolvedPic;
     }
     updates[`/chats/${chatId}`] = newChatData;
 
     // Sync ALL group members so newly created channels are immediately visible to everyone in the group
     const [groupMemSnap, groupRolesSnap, currentMemSnap] = await Promise.all([
-        get(ref(db, `groups/${parentData.groupId}/members`)),
-        get(ref(db, `groups/${parentData.groupId}/roles`)),
-        get(ref(db, `members/${orionState.currentChatId}`))
+        get(ref(db, `groups/${targetGroupId}/members`)),
+        get(ref(db, `groups/${targetGroupId}/roles`)),
+        refChatId ? get(ref(db, `members/${refChatId}`)) : Promise.resolve(null)
     ]);
-    const groupMembersMap = groupMemSnap.val() || {};
-    const groupRolesMap = groupRolesSnap.val() || {};
-    const currentMembersMap = currentMemSnap.val() || {};
+    const groupMembersMap = groupMemSnap?.val() || {};
+    const groupRolesMap = groupRolesSnap?.val() || {};
+    const currentMembersMap = currentMemSnap?.val() || {};
     const allMemberUids = new Set([
         ...Object.keys(groupMembersMap),
         ...Object.keys(currentMembersMap),
@@ -8904,22 +9149,26 @@ document.getElementById('confirm-subchannel-btn').onclick = async () => {
         if (!uid) return;
         const currentRole = typeof currentMembersMap[uid] === 'object' ? currentMembersMap[uid]?.role : null;
         const resolvedRole = groupRolesMap[uid] || currentRole || (uid === parentData.creatorId ? 'admin' : 'member');
-        updates[`/groups/${parentData.groupId}/members/${uid}`] = true;
+        updates[`/groups/${targetGroupId}/members/${uid}`] = true;
         updates[`/user_chats/${uid}/${chatId}`] = true;
         updates[`/members/${chatId}/${uid}`] = { role: resolvedRole };
     });
 
     await update(ref(db), updates);
+    orionState._pendingSubchannelGroupId = null;
+    orionState._pendingSubchannelChatId = null;
     const myUid = auth.currentUser.uid;
     allChatsStore.set(chatId, { id: chatId, ...newChatData });
     await renderChatLink(chatId, newChatData, myUid);
     updateCategoryBadges(Array.from(allChatsStore.values()));
     closeAnimatedModal(document.getElementById('subchannel-modal'));
     document.getElementById('subchannel-name-input').value = '';
-    openChat(chatId, name);
+    openChat(chatId, `# ${name}`);
 };
 
 document.getElementById('close-subchannel-modal').onclick = () => {
+    orionState._pendingSubchannelGroupId = null;
+    orionState._pendingSubchannelChatId = null;
     closeAnimatedModal(document.getElementById('subchannel-modal'));
 };
 
@@ -10493,6 +10742,8 @@ async function openGroupInfoModal(chatId, chatData) {
     if (isDmMenu) {
         if (editBtn) editBtn.style.display = 'none';
         if (inviteBtn) inviteBtn.style.display = 'none';
+        const renameChBtn = document.getElementById('group-info-rename-channel-btn');
+        if (renameChBtn) renameChBtn.style.display = 'none';
         const lbGroupBtn = document.getElementById('group-info-leaderboard-btn');
         if (lbGroupBtn) lbGroupBtn.style.display = 'none';
         const betaTestersDrawerSec = document.getElementById('group-info-beta-testers-section');
@@ -10582,12 +10833,34 @@ async function openGroupInfoModal(chatId, chatData) {
     const isCreator = myUid && myUid === chatData.creatorId;
     const myRole = orionState.currentChatMemberData?.[myUid]?.role || window.currentActiveGroupData?.roles?.[myUid];
     const isAdmin = isCreator || myRole === 'admin' || Boolean(window.isGlobalAdmin?.());
+    const isModOrAdmin = isAdmin || myRole === 'mod' || myRole === 'moderator' || Boolean(window.isGlobalModOrAdmin?.());
 
     if (editBtn) {
         editBtn.style.display = (isCreator || isAdmin) ? 'inline-flex' : 'none';
         editBtn.onclick = () => {
             closeAnimatedModal(modal, () => {
-                openEditGroupModal(chatId, chatData.title, chatData.description, chatData.creatorId);
+                openEditGroupModal(chatId, chatData.groupTitle || chatData.title, chatData.description, chatData.creatorId);
+            });
+        };
+    }
+
+    const actionsRowEl = modal.querySelector('.group-info-actions');
+    let renameChannelInfoBtn = document.getElementById('group-info-rename-channel-btn');
+    if (!renameChannelInfoBtn && actionsRowEl) {
+        renameChannelInfoBtn = document.createElement('button');
+        renameChannelInfoBtn.id = 'group-info-rename-channel-btn';
+        renameChannelInfoBtn.type = 'button';
+        renameChannelInfoBtn.className = 'glass-btn-secondary group-action-btn';
+        renameChannelInfoBtn.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('edit', 15)}</span><span>Rename Channel</span>`;
+        actionsRowEl.appendChild(renameChannelInfoBtn);
+    }
+    if (renameChannelInfoBtn) {
+        const showRenameChannel = Boolean(chatData.groupId && !chatData.isChannel && isModOrAdmin);
+        renameChannelInfoBtn.style.display = showRenameChannel ? 'inline-flex' : 'none';
+        renameChannelInfoBtn.onclick = () => {
+            const currentChName = resolveTextChannelName(chatId, chatData);
+            closeAnimatedModal(modal, () => {
+                openRenameChannelModal(chatId, currentChName);
             });
         };
     }
@@ -11020,7 +11293,6 @@ document.getElementById('save-group-details-btn').onclick = async () => {
                     updates[`/chats/${cid}/profilePic`] = resolvedPic;
                 }
                 if (cid === chatId) {
-                    updates[`/chats/${cid}/title`] = newName;
                     updates[`/chats/${cid}/description`] = newDescription || '';
                 }
             });
@@ -11037,19 +11309,25 @@ document.getElementById('save-group-details-btn').onclick = async () => {
         const cleanUpdates = stripUndefinedProps(updates);
         await update(ref(db), cleanUpdates);
 
-        // Update local caches & live DOM immediately (header avatar, title, sidebar avatar)
+        // Update local caches & live DOM immediately (keep custom text channel name decoupled!)
         if (resolvedPic && chatData.groupId) {
             groupProfilePics.set(chatData.groupId, resolvedPic);
         }
         if (orionState.currentChatId === chatId) {
             if (orionState.currentChatData) {
-                orionState.currentChatData.title = newName;
                 orionState.currentChatData.description = newDescription || '';
                 orionState.currentChatData.groupTitle = newName;
+                if (!chatData.isGroup || !chatData.groupId) {
+                    orionState.currentChatData.title = newName;
+                }
                 if (resolvedPic) orionState.currentChatData.profilePic = resolvedPic;
             }
             const titleElem = document.getElementById('chat-title-text');
-            if (titleElem) titleElem.innerText = newName;
+            if (titleElem) {
+                titleElem.innerText = (chatData.isGroup && chatData.groupId)
+                    ? `# ${resolveTextChannelName(chatId, chatData)}`
+                    : newName;
+            }
             const descElem = document.getElementById('chat-description-text');
             if (descElem) {
                 descElem.innerText = newDescription || '';

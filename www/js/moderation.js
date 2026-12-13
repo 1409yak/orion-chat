@@ -989,7 +989,8 @@ export async function ensureBetaTestsGroup(myUid = auth.currentUser?.uid) {
                 if (!cSnap.exists()) {
                     initUpdates[`chats/${BETA_TESTS_GROUP_ID}`] = {
                         id: BETA_TESTS_GROUP_ID,
-                        title: 'Beta Tests',
+                        name: 'general',
+                        title: 'general',
                         groupTitle: 'Beta Tests',
                         groupId: BETA_TESTS_GROUP_ID,
                         isGroup: true,

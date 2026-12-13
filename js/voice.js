@@ -22,6 +22,7 @@ import {
     onValue,
     onChildAdded,
     onDisconnect,
+    runTransaction,
     serverTimestamp
 } from './config.js';
 
@@ -39,6 +40,7 @@ const GATE_RELEASE_SEC = 0.12;
 const GATE_CLOSED_GAIN = 0.0001;
 const GATE_MIN_DB = -65;
 const GATE_MAX_DB = -20;
+const VOICE_CHANNEL_EMPTY_DELETE_MS = 60000;
 
 const DEFAULT_VOICE_SETTINGS = {
     noiseSuppression: true,
@@ -95,6 +97,9 @@ const voiceState = {
     activeRoomId: null,
     activeRoomName: '',
     activeRoomIsDm: false,
+    activeRoomIsVc: false,
+    activeGroupId: null,
+    activeVcId: null,
     activePartnerUid: null,
     activeParticipants: {},
     activeParticipantsUnsub: null,
@@ -102,6 +107,13 @@ const voiceState = {
     activeConnMonitorUnsub: null,
     outgoingCallPath: null,
     outgoingCallTimer: null,
+
+    serverTimeOffset: 0,
+    serverTimeOffsetStarted: false,
+    groupVcWatchers: new Map(), // groupId -> { unsub, channelsMap, safeGid, chatData }
+    vcRoomWatchers: new Map(), // roomId -> { groupId, vcId, unsub, participants }
+    vcEmptyTimers: new Map(), // roomId -> timeoutId
+    vcCountdownInterval: null,
 
     rawLocalStream: null,
     processedLocalStream: null,
@@ -502,20 +514,31 @@ function applyAllPeersOutputGain() {
 
 function updateSpeakingRingsInDom() {
     const myUid = getMyUid();
-    const stageEl = document.getElementById('voice-stage-panel');
-    if (!stageEl) return;
-    stageEl.querySelectorAll('.voice-participant-card[data-uid]').forEach((card) => {
-        const uid = card.dataset.uid;
-        let isSpeaking = false;
+    const resolveIsSpeaking = (uid, participantsMap) => {
+        if (!uid) return false;
         if (uid === myUid) {
-            isSpeaking = Boolean(voiceState.activeRoomId && !voiceState.muted && !voiceState.deafened && voiceState.localSpeaking);
-        } else {
-            const peer = voiceState.peers.get(uid);
-            const pData = voiceState.viewedParticipants?.[uid];
-            const pref = getPeerAudioPref(uid);
-            isSpeaking = Boolean(peer?.speaking && !pData?.muted && !pData?.deafened && !pref.muted && !voiceState.deafened);
+            return Boolean(voiceState.activeRoomId && !voiceState.muted && !voiceState.deafened && voiceState.localSpeaking);
         }
-        card.classList.toggle('is-speaking', isSpeaking);
+        const peer = voiceState.peers.get(uid);
+        const pData = participantsMap?.[uid];
+        const pref = getPeerAudioPref(uid);
+        return Boolean(peer?.speaking && !pData?.muted && !pData?.deafened && !pref.muted && !voiceState.deafened);
+    };
+
+    const stageEl = document.getElementById('voice-stage-panel');
+    if (stageEl) {
+        const stageParticipants = (voiceState.activeRoomIsVc && voiceState.activeRoomId)
+            ? voiceState.activeParticipants
+            : voiceState.viewedParticipants;
+        stageEl.querySelectorAll('.voice-participant-card[data-uid]').forEach((card) => {
+            card.classList.toggle('is-speaking', resolveIsSpeaking(card.dataset.uid, stageParticipants));
+        });
+    }
+
+    document.querySelectorAll('.vc-roster-item[data-uid]').forEach((row) => {
+        const roomId = row.dataset.roomId;
+        const pMap = roomId ? voiceState.vcRoomWatchers.get(roomId)?.participants : null;
+        row.classList.toggle('is-speaking', resolveIsSpeaking(row.dataset.uid, pMap));
     });
 }
 
@@ -592,10 +615,43 @@ function getParticipantListForViewedRoom() {
         .sort((a, b) => Number(a.joinedAt || 0) - Number(b.joinedAt || 0));
 }
 
+function getStageRoomContext() {
+    if (voiceState.viewedRoomIsDm && voiceState.viewedRoomEligible && voiceState.viewedChatId) {
+        const isInThisRoom = Boolean(voiceState.activeRoomId && voiceState.activeRoomId === voiceState.viewedChatId);
+        return {
+            roomId: voiceState.viewedChatId,
+            roomName: resolveRoomDisplayName(voiceState.viewedChatId, voiceState.viewedChatData),
+            participants: getParticipantListForViewedRoom(),
+            isInThisRoom,
+            isDm: true
+        };
+    }
+    const viewedGroupId = voiceState.viewedChatData?.groupId || voiceState.viewedChatId;
+    if (
+        voiceState.activeRoomIsVc &&
+        voiceState.activeRoomId &&
+        viewedGroupId &&
+        voiceState.activeGroupId === viewedGroupId
+    ) {
+        const participants = Object.values(voiceState.activeParticipants || {})
+            .filter((p) => p && p.uid)
+            .sort((a, b) => Number(a.joinedAt || 0) - Number(b.joinedAt || 0));
+        return {
+            roomId: voiceState.activeRoomId,
+            roomName: voiceState.activeRoomName || 'Voice Channel',
+            participants,
+            isInThisRoom: true,
+            isDm: false
+        };
+    }
+    return null;
+}
+
 function renderChatVoiceButton() {
     const btn = document.getElementById('chat-voice-btn');
     if (!btn) return;
-    if (!isVoiceBetaAllowed() || !voiceState.viewedRoomEligible || !voiceState.viewedChatId) {
+    // Only show header voice call button in eligible 1-on-1 Beta DMs (group voice channels live in the left sidebar)
+    if (!isVoiceBetaAllowed() || !voiceState.viewedRoomEligible || !voiceState.viewedRoomIsDm || !voiceState.viewedChatId) {
         btn.style.display = 'none';
         btn.classList.remove('is-active-room', 'has-participants');
         return;
@@ -608,14 +664,14 @@ function renderChatVoiceButton() {
     btn.style.display = 'inline-flex';
     btn.classList.toggle('is-active-room', isInThisRoom);
     btn.classList.toggle('has-participants', count > 0);
-    btn.title = isInThisRoom ? 'Voice Stage (Connected)' : (count > 0 ? `Join Voice (${count} active)` : 'Join Voice');
+    btn.title = isInThisRoom ? 'Voice Stage (Connected)' : (count > 0 ? `Join Call (${count} active)` : 'Start Voice Call');
 
     const labelEl = btn.querySelector('.voice-btn-label');
     const dotEl = btn.querySelector('.voice-btn-live-dot');
     const countEl = btn.querySelector('.voice-btn-count');
 
     if (labelEl) {
-        labelEl.textContent = isInThisRoom ? 'In Voice' : (count > 0 ? '' : 'Join Voice');
+        labelEl.textContent = isInThisRoom ? 'In Call' : (count > 0 ? '' : 'Call');
         labelEl.style.display = (count > 0 && !isInThisRoom) ? 'none' : '';
     }
     if (dotEl) {
@@ -631,14 +687,14 @@ function renderVoiceStage() {
     const stage = document.getElementById('voice-stage-panel');
     if (!stage) return;
 
-    if (!isVoiceBetaAllowed() || !voiceState.viewedRoomEligible || !voiceState.viewedChatId) {
+    const ctxInfo = isVoiceBetaAllowed() ? getStageRoomContext() : null;
+    if (!ctxInfo) {
         stage.style.display = 'none';
         closeVoiceUserPopover();
         return;
     }
 
-    const participants = getParticipantListForViewedRoom();
-    const isInThisRoom = Boolean(voiceState.activeRoomId && voiceState.activeRoomId === voiceState.viewedChatId);
+    const { participants, isInThisRoom, roomName } = ctxInfo;
 
     if (participants.length === 0 && !isInThisRoom) {
         stage.style.display = 'none';
@@ -655,9 +711,8 @@ function renderVoiceStage() {
     const collapseBtn = stage.querySelector('#voice-stage-collapse-btn');
     const listEl = stage.querySelector('#voice-stage-participants');
 
-    const roomLabel = resolveRoomDisplayName(voiceState.viewedChatId, voiceState.viewedChatData);
-    if (titleEl) titleEl.textContent = roomLabel;
-    if (countEl) countEl.textContent = `${participants.length} ${participants.length === 1 ? 'connected' : 'connected'}`;
+    if (titleEl) titleEl.textContent = roomName;
+    if (countEl) countEl.textContent = `${participants.length} connected`;
 
     if (actionBtn) {
         actionBtn.textContent = voiceState.joining ? 'Connecting...' : (isInThisRoom ? 'Leave' : 'Join Voice');
@@ -923,8 +978,24 @@ function renderVoiceConnectedBars() {
         if (roomLabel) roomLabel.textContent = voiceState.activeRoomName || 'Voice Room';
         if (roomBtn) {
             roomBtn.onclick = () => {
-                if (voiceState.activeRoomId && typeof window.openChat === 'function') {
-                    window.openChat(voiceState.activeRoomId, voiceState.activeRoomName || 'Voice Room');
+                if (!voiceState.activeRoomId || typeof window.openChat !== 'function') return;
+                if (voiceState.activeRoomIsVc && voiceState.activeGroupId) {
+                    const currentGroupMatch = voiceState.viewedChatId && (voiceState.viewedChatData?.groupId === voiceState.activeGroupId || voiceState.viewedChatId === voiceState.activeGroupId);
+                    if (currentGroupMatch) return;
+                    let targetChat = allChatsStore.get(voiceState.activeGroupId) ? voiceState.activeGroupId : null;
+                    if (!targetChat) {
+                        for (const [cid, cVal] of allChatsStore.entries()) {
+                            if (cVal?.groupId === voiceState.activeGroupId) {
+                                targetChat = cid;
+                                break;
+                            }
+                        }
+                    }
+                    if (targetChat) {
+                        window.openChat(targetChat, voiceState.activeRoomName || 'Group');
+                    }
+                } else {
+                    window.openChat(voiceState.activeRoomId, voiceState.activeRoomName || 'Voice Call');
                 }
             };
         }
@@ -1304,6 +1375,536 @@ async function ringBetaDmPartner(roomId, partnerUid) {
     }
 }
 
+function ensureServerTimeOffsetSync() {
+    if (voiceState.serverTimeOffsetStarted) return;
+    voiceState.serverTimeOffsetStarted = true;
+    try {
+        onValue(ref(db, '.info/serverTimeOffset'), (snap) => {
+            const val = Number(snap.val());
+            voiceState.serverTimeOffset = Number.isFinite(val) ? val : 0;
+        });
+    } catch (_) {}
+}
+
+function getServerNowMs() {
+    return Date.now() + Number(voiceState.serverTimeOffset || 0);
+}
+
+function parseVoiceChannelRoomId(roomId) {
+    if (!roomId || typeof roomId !== 'string' || !roomId.startsWith('vc_')) return null;
+    const withoutPrefix = roomId.slice(3);
+    // groupId + '_' + vcId (try matching known watched groups first)
+    for (const gid of voiceState.groupVcWatchers.keys()) {
+        const prefix = `${gid}_`;
+        if (withoutPrefix.startsWith(prefix)) {
+            return { groupId: gid, vcId: withoutPrefix.slice(prefix.length) };
+        }
+    }
+    const lastIdx = withoutPrefix.lastIndexOf('_');
+    if (lastIdx > 0 && lastIdx < withoutPrefix.length - 1) {
+        return { groupId: withoutPrefix.slice(0, lastIdx), vcId: withoutPrefix.slice(lastIdx + 1) };
+    }
+    return null;
+}
+
+function clearVoiceChannelEmptyTimer(roomId) {
+    const timer = voiceState.vcEmptyTimers.get(roomId);
+    if (timer) {
+        clearTimeout(timer);
+        voiceState.vcEmptyTimers.delete(roomId);
+    }
+}
+
+async function markVoiceChannelEmptyIfNeeded(groupId, vcId, roomId) {
+    if (!groupId || !vcId || !roomId) return;
+    try {
+        const pSnap = await get(ref(db, `voiceRooms/${roomId}/participants`));
+        if (pSnap.exists() && pSnap.numChildren() > 0) return;
+
+        await runTransaction(ref(db, `groups/${groupId}/voiceChannels/${vcId}`), (cur) => {
+            if (!cur || typeof cur !== 'object' || !cur.id) return;
+            if (cur.emptySince != null) return cur;
+            return { ...cur, emptySince: serverTimestamp() };
+        });
+    } catch (_) {}
+}
+
+async function cleanupEmptyVoiceChannel(groupId, vcId) {
+    if (!groupId || !vcId) return;
+    const roomId = `vc_${groupId}_${vcId}`;
+    clearVoiceChannelEmptyTimer(roomId);
+
+    try {
+        const [vcSnap, pSnap] = await Promise.all([
+            get(ref(db, `groups/${groupId}/voiceChannels/${vcId}`)),
+            get(ref(db, `voiceRooms/${roomId}/participants`))
+        ]);
+        if (!vcSnap.exists()) return;
+        const vcVal = vcSnap.val() || {};
+        if (pSnap.exists() && pSnap.numChildren() > 0) {
+            if (vcVal.emptySince != null) {
+                set(ref(db, `groups/${groupId}/voiceChannels/${vcId}/emptySince`), null).catch(() => {});
+            }
+            return;
+        }
+        if (vcVal.emptySince == null) {
+            await markVoiceChannelEmptyIfNeeded(groupId, vcId, roomId);
+            return;
+        }
+        const elapsed = getServerNowMs() - Number(vcVal.emptySince);
+        if (elapsed < VOICE_CHANNEL_EMPTY_DELETE_MS - 1500) {
+            scheduleVoiceChannelEmptyCheck(groupId, vcId, vcVal);
+            return;
+        }
+
+        await remove(ref(db, `groups/${groupId}/voiceChannels/${vcId}`));
+        await remove(ref(db, `voiceRooms/${roomId}`)).catch(() => {});
+    } catch (err) {
+        console.warn('[Voice] Empty channel cleanup skipped/failed:', err?.message || err);
+    }
+}
+
+function scheduleVoiceChannelEmptyCheck(groupId, vcId, vc) {
+    const roomId = `vc_${groupId}_${vcId}`;
+    clearVoiceChannelEmptyTimer(roomId);
+    if (!vc || vc.emptySince == null) return;
+
+    const pWatcher = voiceState.vcRoomWatchers.get(roomId);
+    const pCount = Object.keys(pWatcher?.participants || {}).length;
+    if (pCount > 0) return;
+
+    const elapsed = Math.max(0, getServerNowMs() - Number(vc.emptySince));
+    const remainingMs = VOICE_CHANNEL_EMPTY_DELETE_MS - elapsed;
+    if (remainingMs <= 0) {
+        cleanupEmptyVoiceChannel(groupId, vcId);
+        return;
+    }
+
+    const timeoutId = setTimeout(() => {
+        cleanupEmptyVoiceChannel(groupId, vcId);
+    }, remainingMs + 150);
+    voiceState.vcEmptyTimers.set(roomId, timeoutId);
+    ensureVoiceCountdownTicker();
+}
+
+function ensureVoiceCountdownTicker() {
+    if (voiceState.vcCountdownInterval) return;
+    voiceState.vcCountdownInterval = setInterval(() => {
+        let hasActiveCountdown = false;
+        const nowServer = getServerNowMs();
+
+        document.querySelectorAll('.vc-countdown-pill[data-empty-since]').forEach((pill) => {
+            const emptySince = Number(pill.dataset.emptySince || 0);
+            if (!emptySince) return;
+            hasActiveCountdown = true;
+            const remSec = Math.max(0, Math.ceil((VOICE_CHANNEL_EMPTY_DELETE_MS - (nowServer - emptySince)) / 1000));
+            pill.textContent = `${remSec}s`;
+        });
+
+        if (!hasActiveCountdown) {
+            clearInterval(voiceState.vcCountdownInterval);
+            voiceState.vcCountdownInterval = null;
+        }
+    }, 1000);
+}
+
+function renderGroupVoiceChannels(groupId) {
+    const watcher = voiceState.groupVcWatchers.get(groupId);
+    if (!watcher) return;
+    const listEl = document.getElementById(`group-voice-list-${watcher.safeGid}`);
+    if (!listEl) return;
+
+    const myUid = getMyUid();
+    const channels = Object.values(watcher.channelsMap || {})
+        .filter((vc) => vc && vc.id && vc.name)
+        .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+
+    listEl.innerHTML = '';
+
+    if (channels.length === 0) {
+        const emptyHint = document.createElement('div');
+        emptyHint.className = 'vc-empty-hint';
+        emptyHint.textContent = 'No active voice channels — tap + to create one';
+        listEl.appendChild(emptyHint);
+        return;
+    }
+
+    const nowServer = getServerNowMs();
+
+    channels.forEach((vc) => {
+        const vcId = vc.id;
+        const roomId = `vc_${groupId}_${vcId}`;
+        const pMap = voiceState.vcRoomWatchers.get(roomId)?.participants || {};
+        const participants = Object.values(pMap)
+            .filter((p) => p && p.uid)
+            .sort((a, b) => Number(a.joinedAt || 0) - Number(b.joinedAt || 0));
+        const count = participants.length;
+        const maxMembers = Math.max(0, Number(vc.maxMembers || 0));
+        const isFull = maxMembers > 0 && count >= maxMembers;
+        const isJoined = voiceState.activeRoomId === roomId;
+
+        const wrap = document.createElement('div');
+        wrap.className = 'voice-channel-wrap';
+        wrap.dataset.roomId = roomId;
+
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'voice-channel-row' + (isJoined ? ' is-active' : '') + (isFull ? ' is-full' : '');
+
+        let countdownHtml = '';
+        if (count === 0 && vc.emptySince != null) {
+            const remSec = Math.max(0, Math.ceil((VOICE_CHANNEL_EMPTY_DELETE_MS - (nowServer - Number(vc.emptySince))) / 1000));
+            countdownHtml = `<span class="vc-countdown-pill" data-empty-since="${escapeHTML(String(vc.emptySince))}" title="Auto-deletes when empty for 60s">${remSec}s</span>`;
+            ensureVoiceCountdownTicker();
+        }
+
+        let capHtml = '';
+        if (maxMembers > 0) {
+            capHtml = `<span class="vc-cap-pill${isFull ? ' is-full' : ''}">${count} / ${maxMembers}</span>`;
+        } else if (count > 0) {
+            capHtml = `<span class="vc-cap-pill">${count}</span>`;
+        }
+
+        row.innerHTML = `
+            <span class="vc-speaker-icon orion-ui-icon" aria-hidden="true">${window.getOrionSvg ? window.getOrionSvg('volume2', 14) : '🔊'}</span>
+            <span class="vc-name">${escapeHTML(vc.name)}</span>
+            <span class="vc-pills">${countdownHtml}${capHtml}</span>
+        `;
+
+        row.onclick = (e) => {
+            e.stopPropagation();
+            if (voiceState.activeRoomId === roomId) {
+                voiceState.stageCollapsed = !voiceState.stageCollapsed;
+                renderVoiceStage();
+                return;
+            }
+            if (isFull && (!myUid || !pMap[myUid])) {
+                showNotification(`Voice channel is full (${count}/${maxMembers})`, 'error');
+                return;
+            }
+            joinVoiceRoom(roomId, null, {
+                isDm: false,
+                isVoiceChannel: true,
+                groupId,
+                vcId,
+                channelName: vc.name,
+                maxMembers
+            });
+        };
+
+        wrap.appendChild(row);
+
+        if (participants.length > 0) {
+            const roster = document.createElement('div');
+            roster.className = 'voice-channel-roster';
+
+            participants.forEach((p) => {
+                const isSelf = p.uid === myUid;
+                const pref = isSelf ? { muted: false } : getPeerAudioPref(p.uid);
+                const item = document.createElement('div');
+                item.className = 'vc-roster-item';
+                item.dataset.uid = p.uid;
+                item.dataset.roomId = roomId;
+
+                const avatarUrl = p.avatar ? window.toDisplayableDriveImageUrl(p.avatar) : '';
+                const avatarInner = avatarUrl
+                    ? `<img src="${escapeHTML(avatarUrl)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`
+                    : `<span class="vc-roster-avatar-fallback">${window.getOrionSvg ? window.getOrionSvg('user', 11) : '•'}</span>`;
+
+                let micStateHtml = '';
+                if (p.deafened) {
+                    micStateHtml = `<span class="vc-roster-state is-muted" title="Deafened">${window.getOrionSvg ? window.getOrionSvg('headphonesOff', 11) : ''}</span>`;
+                } else if (p.muted || (!isSelf && pref.muted)) {
+                    micStateHtml = `<span class="vc-roster-state is-muted" title="Muted">${window.getOrionSvg ? window.getOrionSvg('micOff', 11) : ''}</span>`;
+                }
+
+                item.innerHTML = `
+                    <span class="vc-roster-avatar">${avatarInner}</span>
+                    <span class="vc-roster-name">${escapeHTML(p.username || 'User')}</span>
+                    ${micStateHtml}
+                `;
+                roster.appendChild(item);
+            });
+
+            if (window.twemoji) twemoji.parse(roster);
+            wrap.appendChild(roster);
+        }
+
+        listEl.appendChild(wrap);
+    });
+
+    updateSpeakingRingsInDom();
+}
+
+function teardownGroupVoiceWatcher(groupId) {
+    const watcher = voiceState.groupVcWatchers.get(groupId);
+    if (!watcher) return;
+    voiceState.groupVcWatchers.delete(groupId);
+    try { watcher.unsub?.(); } catch (_) {}
+
+    const prefix = `vc_${groupId}_`;
+    Array.from(voiceState.vcRoomWatchers.keys()).forEach((roomId) => {
+        if (roomId.startsWith(prefix)) {
+            const rw = voiceState.vcRoomWatchers.get(roomId);
+            try { rw?.unsub?.(); } catch (_) {}
+            voiceState.vcRoomWatchers.delete(roomId);
+            clearVoiceChannelEmptyTimer(roomId);
+        }
+    });
+}
+
+function closeCreateVoiceChannelModal() {
+    const modal = document.getElementById('orion-create-vc-modal');
+    if (modal) modal.style.display = 'none';
+}
+
+export function openCreateVoiceChannelModal(groupId) {
+    if (!groupId || !isVoiceBetaAllowed()) return;
+    let modal = document.getElementById('orion-create-vc-modal');
+
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'orion-create-vc-modal';
+        modal.className = 'modal orion-create-vc-modal';
+        modal.innerHTML = `
+            <div class="glass-card modal-content orion-create-vc-card" role="dialog" aria-modal="true" aria-labelledby="orion-create-vc-title">
+                <div class="orion-create-vc-header">
+                    <h3 id="orion-create-vc-title">Create Voice Channel</h3>
+                    <button type="button" class="orion-create-vc-close" aria-label="Close">&times;</button>
+                </div>
+                <div class="orion-create-vc-body">
+                    <label class="orion-vc-field-label" for="orion-vc-name-input">Channel Name</label>
+                    <input type="text" id="orion-vc-name-input" class="orion-vc-input" maxlength="32" placeholder="e.g. Gaming, Lounge, Study" autocomplete="off">
+
+                    <div class="orion-vc-cap-header">
+                        <label class="orion-vc-field-label" for="orion-vc-max-input">Max Members</label>
+                        <input type="number" id="orion-vc-max-input" class="orion-vc-cap-number" min="0" max="25" placeholder="0 = ∞" title="2–25 members, or 0 for Unlimited">
+                    </div>
+                    <div class="orion-vc-cap-pills" id="orion-vc-cap-pills">
+                        <button type="button" class="orion-vc-cap-pill" data-cap="2">2</button>
+                        <button type="button" class="orion-vc-cap-pill" data-cap="4">4</button>
+                        <button type="button" class="orion-vc-cap-pill" data-cap="6">6</button>
+                        <button type="button" class="orion-vc-cap-pill" data-cap="8">8</button>
+                        <button type="button" class="orion-vc-cap-pill" data-cap="10">10</button>
+                        <button type="button" class="orion-vc-cap-pill is-active" data-cap="0">Unlimited</button>
+                    </div>
+                </div>
+                <div class="orion-create-vc-actions">
+                    <button type="button" class="glass-btn-secondary" id="orion-vc-cancel-btn">Cancel</button>
+                    <button type="button" class="glass-btn-primary" id="orion-vc-submit-btn">Create &amp; Join</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+
+        const syncCapPills = (capVal) => {
+            modal.querySelectorAll('.orion-vc-cap-pill').forEach((btn) => {
+                btn.classList.toggle('is-active', Number(btn.dataset.cap) === capVal);
+            });
+        };
+
+        modal.querySelectorAll('.orion-vc-cap-pill').forEach((btn) => {
+            btn.onclick = () => {
+                const cap = Number(btn.dataset.cap || 0);
+                const numEl = modal.querySelector('#orion-vc-max-input');
+                if (numEl) numEl.value = String(cap);
+                syncCapPills(cap);
+            };
+        });
+
+        const numEl = modal.querySelector('#orion-vc-max-input');
+        if (numEl) {
+            numEl.addEventListener('input', () => {
+                const val = Number(numEl.value || 0);
+                syncCapPills(Number.isFinite(val) ? val : -1);
+            });
+        }
+
+        const submitCreateVc = async () => {
+            const targetGroupId = modal.dataset.groupId;
+            const myUid = getMyUid();
+            if (!targetGroupId || !myUid) return;
+
+            const nameEl = modal.querySelector('#orion-vc-name-input');
+            const capInputEl = modal.querySelector('#orion-vc-max-input');
+            const rawName = String(nameEl?.value || '').trim().slice(0, 32);
+            if (!rawName) {
+                showNotification('Enter a voice channel name.', 'info');
+                nameEl?.focus();
+                return;
+            }
+
+            let maxMembers = Math.round(Number(capInputEl?.value || 0));
+            if (!Number.isFinite(maxMembers) || maxMembers < 0) maxMembers = 0;
+            if (maxMembers === 1) maxMembers = 2;
+            if (maxMembers > 25) maxMembers = 25;
+
+            const submitBtn = modal.querySelector('#orion-vc-submit-btn');
+            if (submitBtn) submitBtn.disabled = true;
+
+            try {
+                const vcRef = push(ref(db, `groups/${targetGroupId}/voiceChannels`));
+                const vcId = vcRef.key;
+                await set(vcRef, {
+                    id: vcId,
+                    groupId: targetGroupId,
+                    name: rawName,
+                    maxMembers,
+                    createdBy: myUid,
+                    createdAt: serverTimestamp(),
+                    emptySince: null
+                });
+
+                closeCreateVoiceChannelModal();
+                const roomId = `vc_${targetGroupId}_${vcId}`;
+                await joinVoiceRoom(roomId, null, {
+                    isDm: false,
+                    isVoiceChannel: true,
+                    groupId: targetGroupId,
+                    vcId,
+                    channelName: rawName,
+                    maxMembers
+                });
+            } catch (err) {
+                console.error('[Voice] Failed creating voice channel:', err);
+                showNotification('Could not create voice channel: ' + (err?.message || 'error'), 'error');
+            } finally {
+                if (submitBtn) submitBtn.disabled = false;
+            }
+        };
+
+        modal.querySelector('#orion-vc-submit-btn')?.addEventListener('click', submitCreateVc);
+        modal.querySelector('#orion-vc-cancel-btn')?.addEventListener('click', closeCreateVoiceChannelModal);
+        modal.querySelector('.orion-create-vc-close')?.addEventListener('click', closeCreateVoiceChannelModal);
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) closeCreateVoiceChannelModal();
+        });
+        modal.querySelector('#orion-vc-name-input')?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                submitCreateVc();
+            } else if (e.key === 'Escape') {
+                closeCreateVoiceChannelModal();
+            }
+        });
+    }
+
+    modal.dataset.groupId = groupId;
+    const nameEl = modal.querySelector('#orion-vc-name-input');
+    const numEl = modal.querySelector('#orion-vc-max-input');
+    if (nameEl) nameEl.value = '';
+    if (numEl) numEl.value = '0';
+    modal.querySelectorAll('.orion-vc-cap-pill').forEach((btn) => {
+        btn.classList.toggle('is-active', Number(btn.dataset.cap) === 0);
+    });
+
+    modal.style.display = 'flex';
+    setTimeout(() => nameEl?.focus(), 40);
+}
+
+export function mountGroupVoiceSidebar(groupContainer, groupId, chatData = null) {
+    if (!groupContainer || !groupId) return;
+    ensureServerTimeOffsetSync();
+
+    const safeGid = String(groupId).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const catEl = groupContainer.querySelector(`#group-voice-cat-${safeGid}`);
+    const eligible = isVoiceBetaAllowed() && isBetaChatOrGroup(groupId, chatData);
+
+    if (!catEl) return;
+
+    if (!eligible) {
+        catEl.style.display = 'none';
+        teardownGroupVoiceWatcher(groupId);
+        return;
+    }
+
+    catEl.style.display = '';
+    const addBtn = catEl.querySelector('.cat-add-voice-btn');
+    if (addBtn && !addBtn.dataset.vcWired) {
+        addBtn.dataset.vcWired = '1';
+        addBtn.onclick = (e) => {
+            e.stopPropagation();
+            openCreateVoiceChannelModal(groupId);
+        };
+    }
+
+    if (voiceState.groupVcWatchers.has(groupId)) {
+        const w = voiceState.groupVcWatchers.get(groupId);
+        w.safeGid = safeGid;
+        w.chatData = chatData || w.chatData;
+        renderGroupVoiceChannels(groupId);
+        return;
+    }
+
+    const watcherEntry = {
+        unsub: null,
+        channelsMap: {},
+        safeGid,
+        chatData
+    };
+    voiceState.groupVcWatchers.set(groupId, watcherEntry);
+
+    watcherEntry.unsub = onValue(ref(db, `groups/${groupId}/voiceChannels`), (snap) => {
+        const w = voiceState.groupVcWatchers.get(groupId);
+        if (!w) return;
+        const val = snap.val() || {};
+        w.channelsMap = val;
+
+        const activeVcIds = new Set(Object.keys(val).filter((id) => val[id] && val[id].id));
+
+        // Detach removed channel participant watchers
+        Array.from(voiceState.vcRoomWatchers.keys()).forEach((roomId) => {
+            const rw = voiceState.vcRoomWatchers.get(roomId);
+            if (rw && rw.groupId === groupId && !activeVcIds.has(rw.vcId)) {
+                try { rw.unsub?.(); } catch (_) {}
+                voiceState.vcRoomWatchers.delete(roomId);
+                clearVoiceChannelEmptyTimer(roomId);
+                if (voiceState.activeRoomId === roomId) {
+                    leaveVoiceRoom({ reason: 'Voice channel was closed.' });
+                }
+            }
+        });
+
+        // Attach / refresh participant watchers
+        activeVcIds.forEach((vcId) => {
+            const vc = val[vcId];
+            const roomId = `vc_${groupId}_${vcId}`;
+            if (!voiceState.vcRoomWatchers.has(roomId)) {
+                const rw = { groupId, vcId, unsub: null, participants: {} };
+                voiceState.vcRoomWatchers.set(roomId, rw);
+                rw.unsub = onValue(ref(db, `voiceRooms/${roomId}/participants`), (pSnap) => {
+                    const pVal = pSnap.val() || {};
+                    rw.participants = pVal;
+                    const pCount = Object.keys(pVal).length;
+                    const latestVc = voiceState.groupVcWatchers.get(groupId)?.channelsMap?.[vcId];
+
+                    if (pCount > 0) {
+                        clearVoiceChannelEmptyTimer(roomId);
+                    } else if (latestVc && latestVc.id) {
+                        if (latestVc.emptySince == null) {
+                            markVoiceChannelEmptyIfNeeded(groupId, vcId, roomId);
+                        } else {
+                            scheduleVoiceChannelEmptyCheck(groupId, vcId, latestVc);
+                        }
+                    }
+
+                    renderGroupVoiceChannels(groupId);
+                }, () => {});
+            } else {
+                const rw = voiceState.vcRoomWatchers.get(roomId);
+                const pCount = Object.keys(rw?.participants || {}).length;
+                if (pCount === 0 && vc.emptySince != null) {
+                    scheduleVoiceChannelEmptyCheck(groupId, vcId, vc);
+                } else if (pCount > 0) {
+                    clearVoiceChannelEmptyTimer(roomId);
+                }
+            }
+        });
+
+        renderGroupVoiceChannels(groupId);
+    }, () => {});
+}
+
 export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
     if (!isVoiceBetaAllowed()) {
         showNotification('Voice calls are currently restricted to Admin & invited Beta Testers.', 'error');
@@ -1312,6 +1913,37 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
     const myUid = getMyUid();
     if (!myUid || !roomId || voiceState.joining) return false;
     if (voiceState.activeRoomId === roomId) return true;
+
+    const parsedVc = (options.isVoiceChannel && options.groupId && options.vcId)
+        ? { groupId: options.groupId, vcId: options.vcId }
+        : parseVoiceChannelRoomId(roomId);
+    const isVcRoom = Boolean(parsedVc);
+    let resolvedChannelName = options.channelName || '';
+    let resolvedMaxMembers = Math.max(0, Number(options.maxMembers || 0));
+
+    if (isVcRoom) {
+        try {
+            const [vcSnap, pSnap] = await Promise.all([
+                get(ref(db, `groups/${parsedVc.groupId}/voiceChannels/${parsedVc.vcId}`)),
+                get(ref(db, `voiceRooms/${roomId}/participants`))
+            ]);
+            if (!vcSnap.exists()) {
+                showNotification('Voice channel no longer exists.', 'error');
+                return false;
+            }
+            const vcVal = vcSnap.val() || {};
+            resolvedChannelName = resolvedChannelName || vcVal.name || 'Voice Channel';
+            resolvedMaxMembers = Math.max(0, Number(vcVal.maxMembers || resolvedMaxMembers || 0));
+            const curParticipants = pSnap.val() || {};
+            const curCount = Object.keys(curParticipants).length;
+            if (resolvedMaxMembers > 0 && !curParticipants[myUid] && curCount >= resolvedMaxMembers) {
+                showNotification(`Voice channel is full (${curCount}/${resolvedMaxMembers})`, 'error');
+                return false;
+            }
+        } catch (err) {
+            console.warn('[Voice] Could not verify channel capacity:', err);
+        }
+    }
 
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
         const origin = window.location?.origin || 'unknown-origin';
@@ -1350,8 +1982,13 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
         voiceState.deafened = false;
         voiceState.wasMutedBeforeDeafen = false;
         voiceState.activeRoomId = roomId;
-        voiceState.activeRoomName = resolveRoomDisplayName(roomId, chatData || allChatsStore.get(roomId));
-        voiceState.activeRoomIsDm = Boolean(options.isDm);
+        voiceState.activeRoomIsDm = Boolean(!isVcRoom && options.isDm);
+        voiceState.activeRoomIsVc = isVcRoom;
+        voiceState.activeGroupId = isVcRoom ? parsedVc.groupId : null;
+        voiceState.activeVcId = isVcRoom ? parsedVc.vcId : null;
+        voiceState.activeRoomName = isVcRoom
+            ? (resolvedChannelName || 'Voice Channel')
+            : resolveRoomDisplayName(roomId, chatData || allChatsStore.get(roomId));
         voiceState.activePartnerUid = options.partnerUid || null;
         voiceState.stageCollapsed = false;
 
@@ -1363,6 +2000,19 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
             // Aborted while fetching ICE
             voiceState.joining = false;
             return false;
+        }
+
+        // Re-verify maxMembers right before registering participant (avoid race condition)
+        if (isVcRoom && resolvedMaxMembers > 0) {
+            const freshSnap = await get(ref(db, `voiceRooms/${roomId}/participants`));
+            const freshMap = freshSnap.val() || {};
+            const freshCount = Object.keys(freshMap).length;
+            if (!freshMap[myUid] && freshCount >= resolvedMaxMembers) {
+                voiceState.joining = false;
+                await leaveVoiceRoom({ silent: true });
+                showNotification(`Voice channel is full (${freshCount}/${resolvedMaxMembers})`, 'error');
+                return false;
+            }
         }
 
         const myProfile = getMyVoiceProfile();
@@ -1380,6 +2030,11 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
             deafened: false,
             joinedAt: serverTimestamp()
         });
+
+        if (isVcRoom) {
+            clearVoiceChannelEmptyTimer(roomId);
+            set(ref(db, `groups/${parsedVc.groupId}/voiceChannels/${parsedVc.vcId}/emptySince`), null).catch(() => {});
+        }
 
         voiceState.activeConnMonitorUnsub = onValue(ref(db, '.info/connected'), (snap) => {
             if (snap.val() === true && voiceState.activeRoomId === roomId) {
@@ -1431,12 +2086,18 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
 
             renderChatVoiceButton();
             renderVoiceStage();
+            if (isVcRoom) {
+                renderGroupVoiceChannels(parsedVc.groupId);
+            }
         });
 
         voiceState.joining = false;
         renderChatVoiceButton();
         renderVoiceStage();
         renderVoiceConnectedBars();
+        if (isVcRoom) {
+            renderGroupVoiceChannels(parsedVc.groupId);
+        }
 
         if (voiceState.activeRoomIsDm && voiceState.activePartnerUid) {
             ringBetaDmPartner(roomId, voiceState.activePartnerUid);
@@ -1453,11 +2114,17 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
 
 export async function leaveVoiceRoom(options = {}) {
     const roomId = voiceState.activeRoomId;
+    const wasVc = voiceState.activeRoomIsVc;
+    const oldGroupId = voiceState.activeGroupId;
+    const oldVcId = voiceState.activeVcId;
     const myUid = getMyUid();
 
     voiceState.activeRoomId = null;
     voiceState.activeRoomName = '';
     voiceState.activeRoomIsDm = false;
+    voiceState.activeRoomIsVc = false;
+    voiceState.activeGroupId = null;
+    voiceState.activeVcId = null;
     voiceState.activePartnerUid = null;
     voiceState.activeParticipants = {};
     voiceState.muted = false;
@@ -1497,11 +2164,17 @@ export async function leaveVoiceRoom(options = {}) {
             remove(ref(db, `voiceRooms/${roomId}/participants/${myUid}`)),
             remove(ref(db, `voiceRooms/${roomId}/signals/${myUid}`))
         ]);
+        if (wasVc && oldGroupId && oldVcId) {
+            markVoiceChannelEmptyIfNeeded(oldGroupId, oldVcId, roomId);
+        }
     }
 
     renderChatVoiceButton();
     renderVoiceStage();
     renderVoiceConnectedBars();
+    if (wasVc && oldGroupId) {
+        renderGroupVoiceChannels(oldGroupId);
+    }
 
     if (options.reason && !options.silent) {
         showNotification(options.reason, 'info');
@@ -1534,6 +2207,9 @@ function syncLocalMediaAndPresenceState() {
 
     renderVoiceConnectedBars();
     renderVoiceStage();
+    if (voiceState.activeRoomIsVc && voiceState.activeGroupId) {
+        renderGroupVoiceChannels(voiceState.activeGroupId);
+    }
     updateSpeakingRingsInDom();
 }
 
@@ -1812,6 +2488,12 @@ export function syncAccess() {
         if (voiceState.activeRoomId) {
             leaveVoiceRoom({ reason: 'Beta voice access ended.' });
         }
+        Array.from(voiceState.groupVcWatchers.keys()).forEach((gid) => {
+            const w = voiceState.groupVcWatchers.get(gid);
+            const catEl = w ? document.getElementById(`group-voice-cat-${w.safeGid}`) : null;
+            if (catEl) catEl.style.display = 'none';
+            teardownGroupVoiceWatcher(gid);
+        });
         detachViewedRoomWatcher();
         voiceState.viewedRoomEligible = false;
         renderChatVoiceButton();
@@ -1819,6 +2501,13 @@ export function syncAccess() {
         renderVoiceConnectedBars();
         return;
     }
+    document.querySelectorAll('.sidebar-group-wrap[data-group-id]').forEach((container) => {
+        const gid = container.dataset.groupId;
+        if (gid) {
+            const existingW = voiceState.groupVcWatchers.get(gid);
+            mountGroupVoiceSidebar(container, gid, existingW?.chatData || { groupId: gid });
+        }
+    });
     if (voiceState.viewedChatId) {
         onActiveChatChanged(voiceState.viewedChatId, voiceState.viewedChatData);
     } else {
@@ -1873,6 +2562,8 @@ const OrionVoice = {
     toggleVoiceMute,
     toggleVoiceDeafen,
     onActiveChatChanged,
+    mountGroupVoiceSidebar,
+    openCreateVoiceChannelModal,
     syncAccess,
     forceDisconnect: (reason) => leaveVoiceRoom({ reason: reason || 'Disconnected from voice.' }),
     isConnected: () => Boolean(voiceState.activeRoomId)

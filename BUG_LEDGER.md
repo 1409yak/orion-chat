@@ -24,6 +24,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Discord-Style Voice Channels & Independent Text Channel Naming:* Added a collapsible `VOICE CHANNELS` sidebar category with `+` create modal (name + max members cap), auto-join on creation, live sidebar participant rosters, 60-second empty auto-delete with server-time sync, and decoupled text channel names from parent group names.
+
 - *Voice Call Background Noise Clearing:* Enabled explicit WebRTC `noiseSuppression`/`echoCancellation`/`autoGainControl` constraints, added a Web Audio 95 Hz high-pass filter + smooth hold-window noise gate + vocal compressor, and added a Voice Settings popover with a live mic sensitivity meter.
 
 - *Mobile Group Header Redesign, Group Info Members Fix & Native Android Mic Bridge:* Removed redundant header Notifications button, added Pinned Messages header button, compacted mobile header controls so chat titles never truncate away, fixed mobile Group Info scrolling/members visibility, and added `RECORD_AUDIO` + `WebChromeClient.onPermissionRequest` runtime bridge in Android for WebRTC voice.

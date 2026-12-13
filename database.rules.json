@@ -48,6 +48,13 @@
           ".read": "auth != null && data.parent().child('members').child(auth.uid).exists()",
           ".write": "auth != null && data.parent().child('members').child(auth.uid).exists()"
         },
+        "voiceChannels": {
+          ".read": "auth != null && ($groupId !== 'group_beta_tests' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || root.child('betaProgram').child('testers').child(auth.uid).exists())",
+          "$vcId": {
+            ".write": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || (root.child('betaProgram').child('testers').child(auth.uid).exists() && (data.parent().parent().child('members').child(auth.uid).exists() || data.parent().parent().child('creatorId').val() === auth.uid)))",
+            ".validate": "!newData.exists() || newData.hasChildren(['id', 'groupId', 'name', 'createdBy'])"
+          }
+        },
         "name": {
           ".read": "auth != null"
         },
@@ -249,6 +256,7 @@
     "voiceRooms": {
       "$roomId": {
         ".read": "auth != null && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || root.child('betaProgram').child('testers').child(auth.uid).exists())",
+        ".write": "auth != null && !newData.exists() && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || root.child('betaProgram').child('testers').child(auth.uid).exists()) && !data.child('participants').exists()",
         "participants": {
           "$uid": {
             ".write": "auth != null && ((auth.uid === $uid && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || root.child('betaProgram').child('testers').child(auth.uid).exists() || !newData.exists())) || (!newData.exists() && (root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true')))"

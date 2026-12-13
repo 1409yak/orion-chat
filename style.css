@@ -19398,3 +19398,382 @@ body.orion-beta .voice-connected-desktop-bar {
     font-size: 10px;
     color: rgba(255, 255, 255, 0.5);
 }
+
+/* =====================================================================
+   DISCORD-STYLE SIDEBAR CATEGORIES, VOICE CHANNELS & RENAME CONTROLS
+   ===================================================================== */
+.group-chats-list::before {
+    display: none;
+}
+
+.sidebar-category-section {
+    margin: 4px 4px 8px;
+}
+
+.sidebar-category-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px 4px;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: rgba(255, 255, 255, 0.52);
+    text-transform: uppercase;
+    cursor: pointer;
+    user-select: none;
+}
+
+.sidebar-category-header:hover {
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.sidebar-category-header .cat-chevron {
+    font-size: 11px;
+    transition: transform 0.2s ease;
+    opacity: 0.7;
+}
+
+.sidebar-category-section.is-collapsed .cat-chevron {
+    transform: rotate(-90deg);
+}
+
+.sidebar-category-section.is-collapsed .sidebar-category-items {
+    display: none;
+}
+
+.sidebar-category-header .cat-label {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.cat-add-btn {
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.78);
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.cat-add-btn:hover {
+    background: rgba(255, 255, 255, 0.15);
+    color: #fff;
+}
+
+.cat-add-text-btn {
+    display: none;
+}
+
+.sidebar-group-wrap.can-manage-group-channels .cat-add-text-btn {
+    display: inline-flex;
+}
+
+.chat-item-meta-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+}
+
+.sidebar-channel-rename-btn {
+    display: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    border: none;
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.78);
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    cursor: pointer;
+}
+
+.sidebar-channel-rename-btn:hover {
+    background: rgba(255, 255, 255, 0.2);
+    color: #fff;
+}
+
+.sidebar-group-wrap.can-manage-group-channels .chat-link.sub-channel:hover .sidebar-channel-rename-btn,
+.sidebar-group-wrap.can-manage-group-channels .chat-link.sub-channel.active .sidebar-channel-rename-btn {
+    display: inline-flex;
+}
+
+/* Voice Channels List & Live Sidebar Roster */
+.vc-empty-hint {
+    padding: 6px 12px 6px 26px;
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.42);
+}
+
+.voice-channel-wrap {
+    margin: 2px 6px;
+    display: flex;
+    flex-direction: column;
+}
+
+.voice-channel-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px 8px 18px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.voice-channel-row:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+}
+
+.voice-channel-row.is-active {
+    background: color-mix(in srgb, #22c55e 16%, rgba(255, 255, 255, 0.06));
+    border-color: rgba(34, 197, 94, 0.35);
+    color: #4ade80;
+}
+
+.vc-speaker-icon {
+    opacity: 0.72;
+    flex-shrink: 0;
+}
+
+.voice-channel-row.is-active .vc-speaker-icon {
+    opacity: 1;
+    color: #4ade80;
+}
+
+.vc-name {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.vc-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.vc-countdown-pill {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.07);
+    color: rgba(255, 255, 255, 0.5);
+    font-variant-numeric: tabular-nums;
+}
+
+.vc-cap-pill {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.09);
+    color: rgba(255, 255, 255, 0.75);
+    font-variant-numeric: tabular-nums;
+}
+
+.vc-cap-pill.is-full {
+    background: rgba(245, 158, 11, 0.2);
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.4);
+}
+
+.voice-channel-roster {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 3px 8px 6px 32px;
+}
+
+.vc-roster-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 3px 6px;
+    border-radius: 8px;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.8);
+}
+
+.vc-roster-avatar {
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    overflow: hidden;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.1);
+    border: 2px solid transparent;
+    transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.vc-roster-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.vc-roster-item.is-speaking .vc-roster-avatar {
+    border-color: #22c55e;
+    box-shadow: 0 0 8px rgba(34, 197, 94, 0.75);
+}
+
+.vc-roster-name {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.vc-roster-state.is-muted {
+    color: #f87171;
+    display: inline-flex;
+    align-items: center;
+}
+
+/* Create Voice Channel & Rename Text Channel Dark Modals */
+.orion-create-vc-modal .orion-create-vc-card {
+    width: min(380px, calc(100vw - 24px));
+    padding: 18px 20px;
+    border-radius: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.orion-create-vc-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.orion-create-vc-header h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+.orion-create-vc-close {
+    border: none;
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.8);
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.orion-create-vc-body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.orion-vc-field-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: rgba(255, 255, 255, 0.65);
+}
+
+.orion-vc-input {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    font-size: 13.5px;
+    box-sizing: border-box;
+    outline: none;
+}
+
+.orion-vc-input:focus {
+    border-color: var(--accent, #5865f2);
+}
+
+.orion-vc-cap-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-top: 4px;
+}
+
+.orion-vc-cap-number {
+    width: 78px;
+    padding: 5px 8px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    font-size: 12.5px;
+    text-align: center;
+}
+
+.orion-vc-cap-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.orion-vc-cap-pill {
+    padding: 6px 11px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.05);
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.orion-vc-cap-pill.is-active {
+    background: color-mix(in srgb, var(--accent, #5865f2) 28%, rgba(255, 255, 255, 0.08));
+    border-color: var(--accent, #5865f2);
+    color: #fff;
+}
+
+.orion-create-vc-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+.orion-create-vc-actions button {
+    width: auto !important;
+    padding: 9px 16px !important;
+}
