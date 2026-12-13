@@ -1439,7 +1439,8 @@ export default {
               redirect: "follow",
               headers: {
                 "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) OrionUpdater/1.0",
-                Accept: "*/*",
+                Accept: "application/zip, application/octet-stream, */*",
+                "Accept-Encoding": "identity",
               },
               cf: { cacheTtl: 0 },
             });
@@ -1458,6 +1459,13 @@ export default {
         }
 
         const buffer = await ghRes.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        if (bytes.byteLength < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+          return new Response("Upstream asset is not a valid ZIP archive", {
+            status: 502,
+            headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" },
+          });
+        }
 
         const responseHeaders = {
           "Content-Type": "application/zip",
@@ -1465,7 +1473,8 @@ export default {
           "Content-Disposition": `attachment; filename="bundle-${targetTag}.zip"`,
           "Access-Control-Allow-Origin": "*",
           "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-          "Access-Control-Expose-Headers": "Content-Length",
+          "Access-Control-Allow-Headers": "Content-Type, Cache-Control, Pragma, Range",
+          "Access-Control-Expose-Headers": "Content-Length, Content-Type",
           "Cache-Control": "no-cache, no-store, must-revalidate",
           "Accept-Ranges": "bytes",
         };

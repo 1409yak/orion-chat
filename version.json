@@ -1,7 +1,7 @@
 {
-  "version": "2.0.46",
-  "notes": "OTA cache-busting and concrete download failure diagnostics (silent beta maintenance).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.46/bundle.zip?v=2.0.46",
-  "checksum": "65fda2d75b5cea043798c8cc58cbf6b9a661ca57f4748b2e86b9129cd9653e4f",
+  "version": "2.0.47",
+  "notes": "Permanent mobile OTA fix: deterministic POSIX bundle packaging and release overwrite guard.",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.47/bundle.zip?v=2.0.47",
+  "checksum": "2bb675723dae44cdc55f956a814b520fb41611f0d6025622b7761fcbd1045da4",
   "postToUpdates": false
 }
