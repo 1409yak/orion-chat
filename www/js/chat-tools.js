@@ -319,9 +319,8 @@ window.positionReplyPreview = function() {
     const membersPanel = document.getElementById('chat-members-sidebar') || document.querySelector('.glass-members-sidebar');
     const chatContainer = document.getElementById('chat-container');
     const inputArea = document.querySelector('.glass-input-area');
-    const isBeta = document.body.classList.contains('orion-beta');
-    const isBetaMembersCollapsed = isBeta && document.body.classList.contains('orion-beta-members-collapsed');
-    let rightOffset = isBeta ? 16 : 12;
+    const isBetaMembersCollapsed = document.body.classList.contains('orion-beta-members-collapsed');
+    let rightOffset = 16;
     let betaMembersWidth = 0;
 
     if (membersPanel && membersPanel.offsetParent !== null && !isBetaMembersCollapsed) {
@@ -329,13 +328,7 @@ window.positionReplyPreview = function() {
         const rect = membersPanel.getBoundingClientRect();
         if (panelStyle.position !== 'fixed' && panelStyle.display !== 'none' && rect.width > 0) {
             betaMembersWidth = Math.ceil(rect.width);
-            if (isBeta) {
-                rightOffset = betaMembersWidth + 16;
-            } else {
-                const marginLeft = parseFloat(panelStyle.marginLeft) || 0;
-                const marginRight = parseFloat(panelStyle.marginRight) || 0;
-                rightOffset = Math.max(Math.ceil(rect.width) + 20, Math.ceil(rect.width + marginLeft + marginRight) + 12);
-            }
+            rightOffset = betaMembersWidth + 16;
         }
     }
 
@@ -703,11 +696,6 @@ function closePinnedMessagesPopover() {
         activePinsPopoverEl.remove();
         activePinsPopoverEl = null;
     }
-    const pinsBtn = document.getElementById('o2-pins-toggle-btn');
-    if (pinsBtn) {
-        pinsBtn.classList.remove('active');
-        pinsBtn.setAttribute('aria-expanded', 'false');
-    }
 }
 window.closePinnedMessagesPopover = closePinnedMessagesPopover;
 
@@ -719,7 +707,7 @@ function openPinnedMessagesPopover(anchorEl) {
     }
 
     const pins = Array.isArray(orionState.activePinnedList) ? orionState.activePinnedList : [];
-    const anchor = anchorEl || document.getElementById('o2-pins-toggle-btn');
+    const anchor = anchorEl || document.getElementById('chat-header-menu-btn');
 
     const pop = document.createElement('div');
     pop.id = 'orion-pins-popover';
@@ -792,21 +780,16 @@ window.openPinnedMessagesPopover = openPinnedMessagesPopover;
 
 document.addEventListener('click', (e) => {
     if (!activePinsPopoverEl) return;
-    if (e.target.closest('#orion-pins-popover') || e.target.closest('#o2-pins-toggle-btn')) return;
+    if (e.target.closest('#orion-pins-popover')) return;
     closePinnedMessagesPopover();
 });
 
 function renderActivePinnedBannerItem() {
     const banner = document.getElementById('pinned-message-banner');
     const pinsContainer = document.getElementById('pinned-messages-container');
-    const pinsHeaderBtn = document.getElementById('o2-pins-toggle-btn');
     if (!banner || !pinsContainer) return;
 
     const totalPins = Array.isArray(orionState.activePinnedList) ? orionState.activePinnedList.length : 0;
-    if (pinsHeaderBtn) {
-        pinsHeaderBtn.classList.toggle('has-pins', totalPins > 0 && Boolean(orionState.currentChatId));
-        pinsHeaderBtn.title = totalPins > 0 ? `Pinned Messages (${totalPins})` : 'Pinned Messages';
-    }
 
     if (totalPins === 0 || !orionState.currentChatId) {
         banner.style.display = 'none';
@@ -940,11 +923,6 @@ export function updatePinnedMessageBanner(chatData, expectedChatId = orionState.
     let pins = Array.isArray(chatData?.pinnedMessages) ? [...chatData.pinnedMessages] : [];
     if (chatData?.pinnedMessageId && pins.length === 0) {
         pins = [chatData.pinnedMessageId]; // Legacy
-    }
-
-    const pinsToggleBtn = document.getElementById('o2-pins-toggle-btn');
-    if (pinsToggleBtn) {
-        pinsToggleBtn.dataset.hasPins = (pins.length > 0 && expectedChatId) ? '1' : '0';
     }
 
     if (pins.length === 0 || !expectedChatId) {
@@ -1775,12 +1753,9 @@ window.addEventListener('click', (e) => {
     window.syncChatHeaderToolButtons = function(chatId) {
         const searchBtn = document.getElementById('chat-search-btn');
         const mediaBtn = document.getElementById('chat-media-gallery-btn');
-        const pinsBtn = document.getElementById('o2-pins-toggle-btn');
         const show = Boolean(chatId);
-        const isSaved = show && typeof isSavedMessagesChatId === 'function' && isSavedMessagesChatId(chatId);
         if (searchBtn) searchBtn.style.display = show ? 'inline-flex' : 'none';
         if (mediaBtn) mediaBtn.style.display = show ? 'inline-flex' : 'none';
-        if (pinsBtn) pinsBtn.style.display = (show && !isSaved) ? 'inline-flex' : 'none';
         if (typeof window.closePinnedMessagesPopover === 'function') {
             window.closePinnedMessagesPopover();
         }
@@ -3820,7 +3795,7 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         const sidebarBtn = document.getElementById('my-sidebar-status-btn');
         if (sidebarLabel && sidebarBtn) {
             sidebarBtn.classList.toggle('has-active-status', active);
-            sidebarLabel.innerHTML = active ? html : '+ Set Status';
+            sidebarLabel.innerHTML = active ? html : 'Set status';
         }
 
         const profilePreview = document.getElementById('profile-custom-status-preview');

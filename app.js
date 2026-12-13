@@ -324,10 +324,6 @@ function refreshAllOpenStickerViews() {
         if (document.body.classList.contains('o2-view-stickers')) {
             window.renderStickerCollectionsUI(document.getElementById('o2-stickers-root'));
         }
-        const colModal = document.getElementById('sticker-collections-modal');
-        if (colModal && (colModal.classList.contains('modal-visible') || colModal.style.display === 'flex')) {
-            window.renderStickerCollectionsUI(document.getElementById('modal-sticker-collections-root'));
-        }
     }
     if (orionState.activePickerTab === 'stickers' && document.getElementById('emoji-picker')?.style.display !== 'none') {
         renderPickerStickers();
@@ -1218,7 +1214,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.55';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.56';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -3352,14 +3348,12 @@ function fetchMyProfile(uid) {
             if (avatarSm) avatarSm.innerHTML = window.getOrionSvg('user', 18);
         }
 
-        // Update self-status in sidebar and Profile modal
+        // Update self-status in sidebar avatar dot and Profile modal
         const myDot = document.getElementById('my-status-dot');
-        const myStatusText = document.getElementById('my-status-text');
         const myProfileDot = document.getElementById('my-profile-modal-status-dot');
         const isOnline = data.status === 'online';
-        if (myDot && myStatusText) {
+        if (myDot) {
             myDot.classList.toggle('online', isOnline);
-            myStatusText.innerText = isOnline ? 'Online' : 'Offline';
         }
         if (myProfileDot) {
             myProfileDot.style.background = isOnline ? '#22c55e' : '#4b5563';
@@ -3400,22 +3394,10 @@ function fetchMyProfile(uid) {
         
         // Update global premium status for the emoji picker and upload permissions
         orionState.isCurrentUserPremium = isPremium;
-
-        // Orion 2.0 is the main default UI for all users unless explicitly switched to 'classic'
-        let uiMode = 'main';
-        try {
-            uiMode = localStorage.getItem('orion_ui_mode') === 'classic' ? 'classic' : 'main';
-        } catch (_) {}
-        const shouldUseMainUi = uiMode !== 'classic';
-        if (document.body.classList.contains('orion-beta') !== shouldUseMainUi) {
-            if (typeof window.applyBetaRedesignState === 'function') {
-                window.applyBetaRedesignState(shouldUseMainUi);
-            } else {
-                document.body.classList.toggle('orion-beta', shouldUseMainUi);
-            }
-        }
-        if (typeof window.syncBetaRedesignCard === 'function') {
-            window.syncBetaRedesignCard();
+        document.body.classList.add('orion-beta');
+        const popNewGroupLabel = document.getElementById('o2-pop-new-group-label');
+        if (popNewGroupLabel) {
+            popNewGroupLabel.textContent = isAdmin ? 'New Group / Channel' : 'New Group';
         }
 
         applyUiPrefs();
@@ -4844,8 +4826,11 @@ function openRenameChannelModal(chatId, currentName = '') {
                         orionState.currentChatData.name = newName;
                         orionState.currentChatData.title = newName;
                     }
-                    const titleElem = document.getElementById('chat-title-text');
-                    if (titleElem) titleElem.innerText = `# ${newName}`;
+                    const descElem = document.getElementById('chat-description-text');
+                    if (descElem) {
+                        descElem.innerText = `# ${newName}`;
+                        descElem.style.display = 'block';
+                    }
                 }
                 closeRename();
                 showNotification(`Channel renamed to # ${escapeHTML(newName)}`, 'success');
@@ -5840,7 +5825,6 @@ async function openChat(chatId, title) {
         const openMembersBtn = document.getElementById('open-members-panel');
         const headerMenuBtn = document.getElementById('chat-header-menu-btn');
         const chatMembersSidebar = document.getElementById('chat-members-sidebar');
-        const pinsToggleBtn = document.getElementById('o2-pins-toggle-btn');
 
         if (chatTitleElem) {
             chatTitleElem.innerText = 'Saved Messages';
@@ -5856,7 +5840,6 @@ async function openChat(chatId, title) {
         if (openMembersBtn) openMembersBtn.style.display = 'none';
         if (headerMenuBtn) headerMenuBtn.style.display = 'none';
         if (chatMembersSidebar) chatMembersSidebar.style.display = 'none';
-        if (pinsToggleBtn) pinsToggleBtn.style.display = 'none';
         const betaMembersBtn = document.getElementById('beta-members-toggle-btn');
         if (betaMembersBtn) {
             betaMembersBtn.dataset.eligible = '0';
@@ -5877,8 +5860,6 @@ async function openChat(chatId, title) {
         document.getElementById('chat-header-beta-pill')?.remove();
         window.OrionVoice?.onActiveChatChanged?.(chatId, savedChatData);
     } else {
-        const pinsToggleBtn = document.getElementById('o2-pins-toggle-btn');
-        if (pinsToggleBtn) pinsToggleBtn.style.display = '';
         window.OrionVoice?.onActiveChatChanged?.(chatId, orionState.currentChatData);
         orionState.activeChatMetaOff = onValue(chatRef, (chatSnap) => {
         if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
@@ -5951,14 +5932,14 @@ async function openChat(chatId, title) {
 
         const isChannelOrGroup = chatData.isGroup || chatData.isChannel || chatData.type === 'channel' || chatData.isSystem || isSystemChannelId(chatId);
         if (isChannelOrGroup) {
-            const resolvedChannelTitle = (isGroup && chatData.groupId)
-                ? `# ${resolveTextChannelName(chatId, chatData)}`
+            const isSysChannel = isSystemChannelId(chatId);
+            const resolvedPrimaryTitle = (isGroup && !isSysChannel)
+                ? (chatData.groupTitle || chatData.title || chatData.name || title || 'Group')
                 : (chatData.title || chatData.name || title || '');
             if (chatTitleElem) {
-                if (chatTitleElem.innerText !== resolvedChannelTitle) {
-                    chatTitleElem.innerText = resolvedChannelTitle;
+                if (chatTitleElem.innerText !== resolvedPrimaryTitle) {
+                    chatTitleElem.innerText = resolvedPrimaryTitle;
                 }
-                const isSysChannel = isSystemChannelId(chatId);
                 if (!isSysChannel && isGroup) {
                     chatTitleElem.classList.add('is-group-clickable');
                     chatTitleElem.title = 'Click for group info';
@@ -5973,15 +5954,17 @@ async function openChat(chatId, title) {
             const defaultSysDesc = chatId === 'channel_bug_reports'
                 ? "Private bug reports — only you and The Admin can see your messages here."
                 : "Official system updates and announcements";
-            const defaultGroupDesc = chatData.groupId && chatData.groupTitle ? `${chatData.groupTitle} • Text Channel` : '';
-            const nextDesc = chatData.description || (isGroup ? defaultGroupDesc : defaultSysDesc);
+            const defaultGroupDesc = (isGroup && chatData.groupId)
+                ? `# ${resolveTextChannelName(chatId, chatData)}`
+                : (chatData.description || '');
+            const nextDesc = isSysChannel
+                ? (chatData.description || defaultSysDesc)
+                : (isGroup && chatData.groupId ? defaultGroupDesc : (chatData.description || defaultSysDesc));
             if (chatDescriptionElem.innerText !== nextDesc) {
                 chatDescriptionElem.innerText = nextDesc;
             }
             chatDescriptionElem.style.color = '';
-            chatDescriptionElem.style.display = 'block';
-
-            const isSysChannel = isSystemChannelId(chatId);
+            chatDescriptionElem.style.display = nextDesc ? 'block' : 'none';
             if (openMembersBtn) openMembersBtn.style.display = isSysChannel ? 'none' : '';
             if (headerMenuBtn) headerMenuBtn.style.display = isSysChannel ? 'none' : '';
             if (chatMembersSidebar) chatMembersSidebar.style.display = isSysChannel ? 'none' : '';
@@ -9371,7 +9354,7 @@ if (composerExpandToolsBtn) {
 
 function autoResizeMessageInput() {
     if (!messageInput) return;
-    const minH = document.body.classList.contains('orion-beta') ? 38 : 42;
+    const minH = 38;
     const prevH = messageInput.style.height;
     messageInput.style.height = 'auto';
     if (!messageInput.value) {
@@ -9714,15 +9697,22 @@ function renderSelectedTags() {
 }
 
 window.setCreationType = (type) => {
-    document.getElementById('creation-type').value = type;
-    document.querySelectorAll('.duration-chip').forEach(c => c.classList.remove('active'));
-    document.getElementById(`type-select-${type}`).classList.add('active');
-    document.getElementById('creation-name-label').innerText = type === 'group' ? 'Group Name' : 'Channel Name';
+    const canCreateBroadcast = Boolean(window.isGlobalAdmin?.());
+    const effectiveType = (type === 'channel' && canCreateBroadcast) ? 'channel' : 'group';
+    document.getElementById('creation-type').value = effectiveType;
+    document.querySelectorAll('#creation-type-field .duration-chip').forEach(c => c.classList.remove('active'));
+    document.getElementById(`type-select-${effectiveType}`)?.classList.add('active');
+    document.getElementById('creation-name-label').innerText = effectiveType === 'group' ? 'Group Name' : 'Broadcast Channel Name';
 };
 
 document.getElementById('confirm-creation-btn').onclick = async () => {
     const name = document.getElementById('creation-name-input').value.trim();
-    const type = document.getElementById('creation-type').value;
+    const rawType = document.getElementById('creation-type').value;
+    const type = (rawType === 'channel' && window.isGlobalAdmin?.()) ? 'channel' : 'group';
+    if (rawType === 'channel' && !window.isGlobalAdmin?.()) {
+        showNotification("Only system administrators can create broadcast channels.", "error");
+        return;
+    }
 
     if (!name || orionState.selectedGroupMembers.length === 0) {
         showNotification("Enter a name and select friends.", "info");
@@ -9931,6 +9921,11 @@ document.getElementById('close-add-friend-modal').onclick = () => {
 
 document.getElementById('open-creation-modal').onclick = () => {
     closeSidebarDrawer();
+    const isAdmin = Boolean(window.isGlobalAdmin?.());
+    const typeField = document.getElementById('creation-type-field');
+    const modalTitle = document.getElementById('creation-modal-title');
+    if (typeField) typeField.style.display = isAdmin ? 'block' : 'none';
+    if (modalTitle) modalTitle.textContent = isAdmin ? 'Create New' : 'New Group';
     openAnimatedModal(document.getElementById('creation-modal'));
     orionState.selectedGroupMembers = []; // Reset selection only when opening the modal
     window.setCreationType('group');
@@ -10082,7 +10077,6 @@ function setActivePremiumTab(tabId) {
             renderNotificationSettingsTab();
         } else if (tabId === 'optimisation') {
             syncUiPrefToggles();
-            if (typeof window.syncBetaRedesignCard === 'function') window.syncBetaRedesignCard();
         } else if (tabId === 'storage') {
             if (typeof window.updateStorageUsageUI === 'function') window.updateStorageUsageUI();
         } else if (tabId === 'account') {
@@ -10198,9 +10192,6 @@ function openPremiumPanelModal(initialTab = 'account', startFoldedOnMobile = fal
         }
 
         setActivePremiumTab(initialTab);
-        if (typeof window.syncBetaRedesignCard === 'function') {
-            window.syncBetaRedesignCard();
-        }
         if (typeof window.updateStorageUsageUI === 'function') {
             window.updateStorageUsageUI();
         }
@@ -10250,7 +10241,6 @@ async function renderAccountTab() {
         if (window.OrionSavedAccounts?.renderSettingsList) {
             window.OrionSavedAccounts.renderSettingsList();
         }
-        if (typeof window.syncBetaRedesignCard === 'function') window.syncBetaRedesignCard();
     }
 
 function setEmailMsg(text, isError) {
@@ -10738,44 +10728,17 @@ window.openStickersHub = function(tab = 'library', editPackId = null) {
         if (tab) stickerCollectionsTab = tab;
         stickerEditingPackId = editPackId || null;
         if (typeof closeSidebarDrawer === 'function') closeSidebarDrawer();
-        if (document.body.classList.contains('orion-beta')) {
-            document.body.classList.remove('o2-view-friends');
-            document.body.classList.remove('o2-view-customization');
-            document.body.classList.add('o2-view-stickers');
-            if (typeof window.setO2RailActive === 'function') window.setO2RailActive('stickers');
-            const modal = document.getElementById('sticker-collections-modal');
-            if (modal && (modal.classList.contains('modal-visible') || modal.style.display === 'flex')) {
-                closeAnimatedModal(modal);
-            }
-            const o2Root = document.getElementById('o2-stickers-root');
-            const modalRoot = document.getElementById('modal-sticker-collections-root');
-            if (modalRoot) modalRoot.innerHTML = '';
-            if (o2Root) renderStickerCollectionsUI(o2Root);
-        } else {
-            const modal = document.getElementById('sticker-collections-modal');
-            const rootEl = document.getElementById('modal-sticker-collections-root');
-            const o2Root = document.getElementById('o2-stickers-root');
-            if (o2Root) o2Root.innerHTML = '';
-            if (rootEl) renderStickerCollectionsUI(rootEl);
-            if (modal) openAnimatedModal(modal);
-        }
+        document.body.classList.remove('o2-view-friends');
+        document.body.classList.remove('o2-view-customization');
+        document.body.classList.add('o2-view-stickers');
+        if (typeof window.setO2RailActive === 'function') window.setO2RailActive('stickers');
+        const o2Root = document.getElementById('o2-stickers-root');
+        if (o2Root) renderStickerCollectionsUI(o2Root);
     };
 
 window.openStickerCollectionsModal = function(tab = 'explore', editPackId = null) {
         window.openStickersHub(tab || 'explore', editPackId || null);
     };
-
-const standardStickersBtn = document.getElementById('standard-stickers-btn');
-
-if (standardStickersBtn) {
-        standardStickersBtn.onclick = () => window.openStickersHub('library');
-    }
-
-const closeCollectionsModalBtn = document.getElementById('close-sticker-collections-modal');
-
-if (closeCollectionsModalBtn) {
-        closeCollectionsModalBtn.onclick = () => closeAnimatedModal(document.getElementById('sticker-collections-modal'));
-    }
 
 if (orionState.activeAdminRequestsOff === undefined) orionState.activeAdminRequestsOff = null;
 
@@ -11237,6 +11200,8 @@ async function openGroupInviteModal(chatId, chatData = null) {
     const dropdownTrigger = document.getElementById('invite-friend-dropdown-trigger');
     const dropdownLabel = document.getElementById('invite-friend-dropdown-label');
     const dropdownMenu = document.getElementById('invite-friend-dropdown-menu');
+    const dropdownList = document.getElementById('invite-friend-dropdown-list');
+    const searchInput = document.getElementById('invite-friend-search-input');
 
     const closeDropdown = () => {
         if (dropdownMenu) dropdownMenu.style.display = 'none';
@@ -11244,9 +11209,11 @@ async function openGroupInviteModal(chatId, chatData = null) {
     };
 
     if (dropdownLabel) dropdownLabel.textContent = 'Choose a friend to invite...';
+    if (searchInput) searchInput.value = '';
     closeDropdown();
 
     if (dropdownTrigger && dropdownMenu) {
+        const listTarget = dropdownList || dropdownMenu;
         dropdownTrigger.onclick = (e) => {
             e.stopPropagation();
             const isOpen = dropdownMenu.style.display === 'flex';
@@ -11255,10 +11222,15 @@ async function openGroupInviteModal(chatId, chatData = null) {
             } else {
                 dropdownMenu.style.display = 'flex';
                 dropdownTrigger.setAttribute('aria-expanded', 'true');
+                setTimeout(() => searchInput?.focus(), 30);
             }
         };
 
-        dropdownMenu.innerHTML = '<div class="invite-friend-empty">Loading friends...</div>';
+        if (searchInput) {
+            searchInput.onclick = (e) => e.stopPropagation();
+        }
+
+        listTarget.innerHTML = '<div class="invite-friend-empty">Loading friends...</div>';
         openAnimatedModal(modal);
 
         try {
@@ -11274,7 +11246,7 @@ async function openGroupInviteModal(chatId, chatData = null) {
 
             const friendUids = Object.keys(friendsObj);
             if (friendUids.length === 0) {
-                dropdownMenu.innerHTML = '<div class="invite-friend-empty">No added friends yet.</div>';
+                listTarget.innerHTML = '<div class="invite-friend-empty">No added friends yet.</div>';
                 return;
             }
 
@@ -11296,58 +11268,75 @@ async function openGroupInviteModal(chatId, chatData = null) {
             });
 
             if (validFriends.length === 0) {
-                dropdownMenu.innerHTML = '<div class="invite-friend-empty">No added friends yet.</div>';
+                listTarget.innerHTML = '<div class="invite-friend-empty">No added friends yet.</div>';
                 return;
             }
 
-            dropdownMenu.innerHTML = '';
-            validFriends.forEach(friend => {
-                const opt = document.createElement('button');
-                opt.type = 'button';
-                opt.className = 'invite-friend-option' + (friend.isMember ? ' is-member' : '');
-                opt.setAttribute('role', 'option');
-                if (friend.isMember) opt.disabled = true;
+            const renderFilteredInviteFriends = (rawQuery = '') => {
+                const q = String(rawQuery || '').trim().toLowerCase();
+                const filtered = q
+                    ? validFriends.filter((f) => String(f.name || '').toLowerCase().includes(q))
+                    : validFriends;
 
-                const avatarMarkup = friend.pic
-                    ? `<img src="${escapeHTML(friend.pic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`
-                    : window.getOrionSvg('user', 14);
-
-                opt.innerHTML = `
-                    <span class="invite-friend-option-avatar">${avatarMarkup}</span>
-                    <span class="invite-friend-option-name">${escapeHTML(friend.name)}</span>
-                    ${friend.isMember ? '<span class="invite-friend-option-badge">Already in group</span>' : '<span class="invite-friend-option-badge">Send invite</span>'}
-                `;
-
-                if (!friend.isMember) {
-                    opt.onclick = async (e) => {
-                        e.stopPropagation();
-                        opt.disabled = true;
-                        const badge = opt.querySelector('.invite-friend-option-badge');
-                        if (badge) badge.textContent = 'Sending...';
-                        try {
-                            await sendGroupInviteToFriendDM(friend.uid, friend.name, inviteCode, groupName);
-                            if (badge) {
-                                badge.textContent = 'Sent';
-                                badge.classList.add('is-sent');
-                            }
-                            if (dropdownLabel) dropdownLabel.textContent = `Invite sent to ${friend.name}`;
-                            closeDropdown();
-                            showNotification(`Invite sent to ${friend.name}`, "success");
-                        } catch (err) {
-                            console.error('[GroupInvite] Failed to send DM invite:', err);
-                            opt.disabled = false;
-                            if (badge) badge.textContent = 'Send invite';
-                            showNotification("Failed to send invite.", "error");
-                        }
-                    };
+                listTarget.innerHTML = '';
+                if (filtered.length === 0) {
+                    listTarget.innerHTML = '<div class="invite-friend-empty">No matching friends</div>';
+                    return;
                 }
 
-                dropdownMenu.appendChild(opt);
-            });
-            twemoji.parse(dropdownMenu);
+                filtered.forEach(friend => {
+                    const opt = document.createElement('button');
+                    opt.type = 'button';
+                    opt.className = 'invite-friend-option' + (friend.isMember ? ' is-member' : '');
+                    opt.setAttribute('role', 'option');
+                    if (friend.isMember) opt.disabled = true;
+
+                    const avatarMarkup = friend.pic
+                        ? `<img src="${escapeHTML(friend.pic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`
+                        : window.getOrionSvg('user', 14);
+
+                    opt.innerHTML = `
+                        <span class="invite-friend-option-avatar">${avatarMarkup}</span>
+                        <span class="invite-friend-option-name">${escapeHTML(friend.name)}</span>
+                        ${friend.isMember ? '<span class="invite-friend-option-badge">Already in group</span>' : '<span class="invite-friend-option-badge">Send invite</span>'}
+                    `;
+
+                    if (!friend.isMember) {
+                        opt.onclick = async (e) => {
+                            e.stopPropagation();
+                            opt.disabled = true;
+                            const badge = opt.querySelector('.invite-friend-option-badge');
+                            if (badge) badge.textContent = 'Sending...';
+                            try {
+                                await sendGroupInviteToFriendDM(friend.uid, friend.name, inviteCode, groupName);
+                                if (badge) {
+                                    badge.textContent = 'Sent';
+                                    badge.classList.add('is-sent');
+                                }
+                                if (dropdownLabel) dropdownLabel.textContent = `Invite sent to ${friend.name}`;
+                                closeDropdown();
+                                showNotification(`Invite sent to ${friend.name}`, "success");
+                            } catch (err) {
+                                console.error('[GroupInvite] Failed to send DM invite:', err);
+                                opt.disabled = false;
+                                if (badge) badge.textContent = 'Send invite';
+                                showNotification("Failed to send invite.", "error");
+                            }
+                        };
+                    }
+
+                    listTarget.appendChild(opt);
+                });
+                twemoji.parse(listTarget);
+            };
+
+            if (searchInput) {
+                searchInput.oninput = () => renderFilteredInviteFriends(searchInput.value);
+            }
+            renderFilteredInviteFriends('');
         } catch (err) {
             console.error('[GroupInvite] Error loading friends:', err);
-            dropdownMenu.innerHTML = '<div class="invite-friend-empty">Could not load friends.</div>';
+            listTarget.innerHTML = '<div class="invite-friend-empty">Could not load friends.</div>';
         }
     } else {
         openAnimatedModal(modal);
@@ -11413,7 +11402,7 @@ async function openGroupInfoModal(chatId, chatData) {
         pinsGroupBtn.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'inline-flex';
         pinsGroupBtn.onclick = () => {
             closeAnimatedModal(modal, () => {
-                const anchor = document.getElementById('o2-pins-toggle-btn');
+                const anchor = document.getElementById('chat-header-menu-btn');
                 if (typeof window.openPinnedMessagesPopover === 'function') {
                     window.openPinnedMessagesPopover(anchor);
                 }
@@ -11895,14 +11884,15 @@ document.getElementById('save-group-details-btn').onclick = async () => {
             }
             const titleElem = document.getElementById('chat-title-text');
             if (titleElem) {
-                titleElem.innerText = (chatData.isGroup && chatData.groupId)
-                    ? `# ${effectiveChannelName}`
-                    : newName;
+                titleElem.innerText = newName;
             }
             const descElem = document.getElementById('chat-description-text');
             if (descElem) {
-                descElem.innerText = newDescription || '';
-                descElem.style.display = newDescription ? 'block' : 'none';
+                const nextSubtitle = (chatData.isGroup && chatData.groupId)
+                    ? `# ${effectiveChannelName}`
+                    : (newDescription || '');
+                descElem.innerText = nextSubtitle;
+                descElem.style.display = nextSubtitle ? 'block' : 'none';
             }
             const headerAvatar = document.getElementById('chat-header-avatar');
             if (headerAvatar && resolvedPic) {
@@ -12139,6 +12129,12 @@ document.getElementById('open-members-panel').onclick = (e) => {
     document.body.classList.toggle('members-open');
     if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
 };
+
+document.getElementById('mobile-members-backdrop')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    document.body.classList.remove('members-open');
+    if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
+});
 
 document.addEventListener('click', (e) => {
     if (!document.body.classList.contains('members-open')) return;
@@ -13322,7 +13318,6 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
     window.renderO2FriendsView = renderO2FriendsView;
 
     function openO2FriendsView(initialTab = 'online') {
-        if (!document.body.classList.contains('orion-beta')) return;
         document.body.classList.remove('o2-view-customization');
         document.body.classList.remove('o2-view-stickers');
         document.body.classList.add('o2-view-friends');
@@ -13331,43 +13326,27 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         if (typeof closeSidebarDrawer === 'function') closeSidebarDrawer();
     }
 
-    function applyBetaRedesignState(enabled) {
-        const active = Boolean(enabled);
-        document.body.classList.toggle('orion-beta', active);
-        if (active) {
-            const collapsed = localStorage.getItem('orion_beta_members_collapsed') === '1';
-            document.body.classList.toggle('orion-beta-members-collapsed', collapsed);
-            const railKey = document.body.classList.contains('o2-view-stickers')
-                ? 'stickers'
-                : (document.body.classList.contains('o2-view-customization')
-                    ? 'customization'
-                    : (document.body.classList.contains('o2-view-friends') ? 'friends' : 'chats'));
-            setO2RailActive(railKey);
-            renderO2FriendsView();
-            if (railKey === 'stickers' && typeof window.renderStickerCollectionsUI === 'function') {
-                window.renderStickerCollectionsUI(document.getElementById('o2-stickers-root'));
-            }
-        } else {
-            document.body.classList.remove('orion-beta-members-collapsed');
-            document.body.classList.remove('o2-view-friends');
-            document.body.classList.remove('o2-view-customization');
-            document.body.classList.remove('o2-view-stickers');
-            document.body.classList.remove('o2-pins-hidden');
-            const chatContainer = document.getElementById('chat-container');
-            if (chatContainer) chatContainer.classList.remove('o2-has-docked-preview');
-            const createPop = document.getElementById('o2-sidebar-create-popover');
-            if (createPop) createPop.style.display = 'none';
-            closeBetaCommandPalette();
+    function initMainUiLayout() {
+        document.body.classList.add('orion-beta');
+        const collapsed = localStorage.getItem('orion_beta_members_collapsed') === '1';
+        document.body.classList.toggle('orion-beta-members-collapsed', collapsed);
+        const railKey = document.body.classList.contains('o2-view-stickers')
+            ? 'stickers'
+            : (document.body.classList.contains('o2-view-customization')
+                ? 'customization'
+                : (document.body.classList.contains('o2-view-friends') ? 'friends' : 'chats'));
+        setO2RailActive(railKey);
+        renderO2FriendsView();
+        if (railKey === 'stickers' && typeof window.renderStickerCollectionsUI === 'function') {
+            window.renderStickerCollectionsUI(document.getElementById('o2-stickers-root'));
         }
         applyUiPrefs();
         syncUiPrefToggles();
-        syncBetaRedesignCard();
         if (typeof window.positionReplyPreview === 'function') {
             window.positionReplyPreview();
             setTimeout(window.positionReplyPreview, 240);
         }
     }
-    window.applyBetaRedesignState = applyBetaRedesignState;
 
     // Rail navigation handlers
     const railChats = document.getElementById('o2-rail-chats');
@@ -13488,19 +13467,6 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         inlineQrBtn.onclick = () => openAnimatedModal(document.getElementById('add-friend-modal'));
     }
 
-    // Header Pinned Messages popover
-    const pinsToggleBtn = document.getElementById('o2-pins-toggle-btn');
-    if (pinsToggleBtn) {
-        pinsToggleBtn.onclick = (e) => {
-            e.stopPropagation();
-            if (typeof window.openPinnedMessagesPopover === 'function') {
-                window.openPinnedMessagesPopover(pinsToggleBtn);
-            } else {
-                document.body.classList.toggle('o2-pins-hidden');
-            }
-        };
-    }
-
     // Inline Composer Action Buttons
     document.getElementById('o2-action-files')?.addEventListener('click', () => {
         const pm = document.getElementById('plus-menu');
@@ -13536,19 +13502,6 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             picker.style.display = 'none';
         }
     });
-
-    function syncBetaRedesignCard() {
-        const toggleBtn = document.getElementById('toggle-ui-version-btn');
-        if (!toggleBtn) return;
-        let isClassic = false;
-        try {
-            isClassic = localStorage.getItem('orion_ui_mode') === 'classic';
-        } catch (_) {}
-        if (!document.body.classList.contains('orion-beta')) isClassic = true;
-        toggleBtn.textContent = isClassic ? 'Back to Main Version' : 'Old Version';
-        toggleBtn.setAttribute('aria-pressed', isClassic ? 'true' : 'false');
-    }
-    window.syncBetaRedesignCard = syncBetaRedesignCard;
 
     const sidebarSettingsBtn = document.getElementById('beta-sidebar-settings-btn');
     if (sidebarSettingsBtn) {
@@ -13698,7 +13651,6 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
     }
 
     function openBetaCommandPalette() {
-        if (!document.body.classList.contains('orion-beta')) return;
         const appEl = document.getElementById('app-container');
         if (!appEl || appEl.style.display === 'none') return;
         const overlay = document.getElementById('beta-command-palette');
@@ -13767,7 +13719,6 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
 
     document.addEventListener('keydown', (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key && e.key.toLowerCase() === 'k') {
-            if (!document.body.classList.contains('orion-beta')) return;
             e.preventDefault();
             const overlay = document.getElementById('beta-command-palette');
             if (overlay && overlay.style.display === 'flex') {
@@ -13784,11 +13735,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         }
     });
 
-    let bootMainUi = true;
-    try {
-        bootMainUi = localStorage.getItem('orion_ui_mode') !== 'classic';
-    } catch (_) {}
-    applyBetaRedesignState(bootMainUi);
+    initMainUiLayout();
 })();
 
 // Register callbacks for upstream modules

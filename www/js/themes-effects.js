@@ -1274,16 +1274,12 @@ const uiPrefs = {
 };
 
 export function applyUiPrefs() {
-    const perf = uiPrefs.get('perf');
-    const isBeta = document.body.classList.contains('orion-beta');
-    document.body.classList.toggle('perf-mode', perf);
+    document.body.classList.add('orion-beta');
+    document.body.classList.toggle('perf-mode', uiPrefs.get('perf'));
     document.body.classList.toggle('no-blur', uiPrefs.get('noblur'));
     document.body.classList.toggle('lg-still', uiPrefs.get('lgstill'));
-    // Liquid glass: enabled by default unless explicitly disabled, and paused cleanly when Orion 2.0 Beta is active
-    const lg = uiPrefs.get('lg') && !perf && !isBeta;
-    document.body.classList.toggle('liquid-glass', lg);
-    document.body.classList.toggle('theme-liquid-glass', lg);
-    setLiquidCursorLight(lg && !uiPrefs.get('lgstill'));
+    document.body.classList.remove('liquid-glass', 'theme-liquid-glass');
+    setLiquidCursorLight(false);
 }
 
 let _lgLightOn = false, _lgRaf = 0, _lgX = 0, _lgY = 0;
@@ -1403,42 +1399,6 @@ function bindAppearanceCustomizationHandlers() {
         }
     }
 
-const uiVersionBtnEl = document.getElementById('toggle-ui-version-btn');
-
-if (uiVersionBtnEl) {
-        uiVersionBtnEl.onclick = () => {
-            let currentlyClassic = false;
-            try {
-                currentlyClassic = localStorage.getItem('orion_ui_mode') === 'classic';
-            } catch (_) {}
-            const nextMode = currentlyClassic ? 'main' : 'classic';
-            const nextMain = nextMode !== 'classic';
-            try {
-                localStorage.setItem('orion_ui_mode', nextMode);
-            } catch (_) {}
-            if (typeof window.applyBetaRedesignState === 'function') {
-                window.applyBetaRedesignState(nextMain);
-            } else {
-                document.body.classList.toggle('orion-beta', nextMain);
-            }
-            if (typeof window.syncBetaRedesignCard === 'function') {
-                window.syncBetaRedesignCard();
-            }
-            showNotification(
-                nextMain ? "Switched back to Orion 2.0." : "Switched to Old Version.",
-                "success"
-            );
-            // If Customization is open in background or re-opened later, keep Liquid Glass rows in sync
-            const o2Body = document.getElementById('o2-customization-body');
-            const modalBody = document.getElementById('customization-modal-body');
-            if (nextMain && document.body.classList.contains('o2-view-customization') && o2Body) {
-                renderCustomizationHub(o2Body, orionState.activeCustomizationSubTab);
-            } else if (!nextMain && modalBody && document.getElementById('customization-modal')?.style.display === 'flex') {
-                renderCustomizationHub(modalBody, orionState.activeCustomizationSubTab);
-            }
-        };
-    }
-
 async function renderSeasonalCustomizationSection(containerEl, targetBodyEl) {
         if (!containerEl) return;
         const isXmas = window.isChristmasSeason();
@@ -1497,7 +1457,7 @@ async function renderSeasonalCustomizationSection(containerEl, targetBodyEl) {
                         </div>
                         <div style="display:flex; align-items:center; gap:6px; font-size:11.5px; opacity:0.86;">
                             <span style="width:14px;height:14px;border-radius:50%;background:linear-gradient(135deg,#11231f,#e03e4f,#f0c96b);display:inline-block;border:1px solid rgba(220,240,234,0.32);"></span>
-                            <span>${isXmasThemeActive ? 'Click to switch back to Default' : 'Works across Orion 2.0 & Classic'}</span>
+                            <span>${isXmasThemeActive ? 'Click to switch back to Default' : 'Winter snow & cozy Christmas atmosphere'}</span>
                         </div>
                     </button>
 
@@ -1569,12 +1529,6 @@ function renderCustomizationHub(targetBodyEl, subTab = orionState.activeCustomiz
         if (!targetBodyEl) return;
         orionState.activeCustomizationSubTab = subTab === 'nameplates' ? 'nameplates' : 'appearance';
 
-        // Clear inactive Customization host so IDs (theme grid, nameplate grid, toggles) never duplicate in DOM
-        const o2Body = document.getElementById('o2-customization-body');
-        const modalBody = document.getElementById('customization-modal-body');
-        if (o2Body && o2Body !== targetBodyEl) o2Body.innerHTML = '';
-        if (modalBody && modalBody !== targetBodyEl) modalBody.innerHTML = '';
-
         document.querySelectorAll('[data-custom-tab]').forEach(btn => {
             btn.classList.toggle('active', btn.dataset.customTab === orionState.activeCustomizationSubTab);
         });
@@ -1592,35 +1546,8 @@ function renderCustomizationHub(targetBodyEl, subTab = orionState.activeCustomiz
             return;
         }
 
-        const isBetaActive = document.body.classList.contains('orion-beta');
-
         targetBodyEl.innerHTML = `
             <div id="seasonal-customization-section" class="seasonal-customization-section"></div>
-
-            <div id="lg-customization-section" class="customization-section orion-lg-setting-row" style="${isBetaActive ? 'display: none;' : ''} margin-bottom: 22px;">
-                <h4 style="margin-top: 0; margin-bottom: 12px;">Interface &amp; Effects</h4>
-                <div id="lg-theme-row" class="setting-row orion-lg-setting-row">
-                    <div class="setting-text">
-                        <strong>Liquid Glass theme</strong>
-                        <p>Translucent frosted glass over an animated background. Turn off for a simpler Minimalist look.</p>
-                    </div>
-                    <label class="switch">
-                        <input type="checkbox" id="toggle-liquid-glass" aria-label="Liquid Glass theme" checked>
-                        <span class="switch-slider"></span>
-                    </label>
-                </div>
-
-                <div class="setting-row orion-lg-setting-row" id="lg-anim-row">
-                    <div class="setting-text">
-                        <strong>Animate glass highlights</strong>
-                        <p>Soft moving sheen across the backdrop. Turn off to keep the backdrop still.</p>
-                    </div>
-                    <label class="switch">
-                        <input type="checkbox" id="toggle-lg-anim" aria-label="Animate glass highlights" checked>
-                        <span class="switch-slider"></span>
-                    </label>
-                </div>
-            </div>
 
             <div class="customization-section">
                 <h4 style="margin-top: 0; margin-bottom: 4px;">Chat Wallpaper</h4>
@@ -1638,7 +1565,6 @@ function renderCustomizationHub(targetBodyEl, subTab = orionState.activeCustomiz
         renderSeasonalCustomizationSection(document.getElementById('seasonal-customization-section'), targetBodyEl);
         bindAppearanceCustomizationHandlers();
         syncUiPrefToggles();
-        if (typeof window.syncBetaRedesignCard === 'function') window.syncBetaRedesignCard();
         renderWallpaperOptions(document.getElementById('wallpaper-selection-grid'));
         renderThemeOptions();
     }
@@ -1646,40 +1572,19 @@ function renderCustomizationHub(targetBodyEl, subTab = orionState.activeCustomiz
 window.openCustomizationHub = function(subTab = 'appearance') {
         orionState.activeCustomizationSubTab = subTab === 'nameplates' ? 'nameplates' : 'appearance';
         if (typeof closeSidebarDrawer === 'function') closeSidebarDrawer();
-        if (document.body.classList.contains('orion-beta')) {
-            document.body.classList.remove('o2-view-friends');
-            document.body.classList.remove('o2-view-stickers');
-            document.body.classList.add('o2-view-customization');
-            if (typeof window.setO2RailActive === 'function') window.setO2RailActive('customization');
-            renderCustomizationHub(document.getElementById('o2-customization-body'), orionState.activeCustomizationSubTab);
-        } else {
-            const modal = document.getElementById('customization-modal');
-            if (modal) openAnimatedModal(modal);
-            renderCustomizationHub(document.getElementById('customization-modal-body'), orionState.activeCustomizationSubTab);
-        }
+        document.body.classList.remove('o2-view-friends');
+        document.body.classList.remove('o2-view-stickers');
+        document.body.classList.add('o2-view-customization');
+        if (typeof window.setO2RailActive === 'function') window.setO2RailActive('customization');
+        renderCustomizationHub(document.getElementById('o2-customization-body'), orionState.activeCustomizationSubTab);
     };
 
 document.querySelectorAll('[data-custom-tab]').forEach(btn => {
         btn.addEventListener('click', () => {
             const tab = btn.dataset.customTab === 'nameplates' ? 'nameplates' : 'appearance';
-            const bodyEl = document.body.classList.contains('orion-beta')
-                ? document.getElementById('o2-customization-body')
-                : document.getElementById('customization-modal-body');
-            renderCustomizationHub(bodyEl, tab);
+            renderCustomizationHub(document.getElementById('o2-customization-body'), tab);
         });
     });
-
-const closeCustomModalBtn = document.getElementById('close-customization-modal');
-
-if (closeCustomModalBtn) {
-        closeCustomModalBtn.onclick = () => closeAnimatedModal(document.getElementById('customization-modal'));
-    }
-
-const standardCustomBtn = document.getElementById('standard-customization-btn');
-
-if (standardCustomBtn) {
-        standardCustomBtn.onclick = () => window.openCustomizationHub('appearance');
-    }
 
 const perfToggle = document.getElementById('toggle-perf-mode');
 

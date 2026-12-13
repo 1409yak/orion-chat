@@ -1,8 +1,8 @@
 {
-  "version": "2.0.55",
-  "notes": "Added permanent Android APK download banner in Orion Updates and Settings App Info (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.55/bundle.zip?v=2.0.55",
-  "checksum": "41f22da6166e88032141141868d270c55ca27cfc096ca513e13561ff94be17e4",
+  "version": "2.0.56",
+  "notes": "Legacy UI/CSS purge, profile card redesign, group header & sticker pack fixes, Admin-locked broadcast channels, Invite modal search, and mobile Members stacking fix (silent).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.56/bundle.zip?v=2.0.56",
+  "checksum": "f42928d1e9be5a3c3e4c29b569c5b8e21bf93afca9c492962408a2a418ba6e5f",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.11",

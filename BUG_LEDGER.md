@@ -24,6 +24,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Legacy UI/CSS Purge & UI Polish Pass:* Removed all old-version code and unused legacy CSS, redesigned the bottom-left profile card with avatar presence dot and non-overflowing status, switched group header to show Group Name as primary title and removed the header Pinned Messages button, fixed clipped sticker pack names, restricted broadcast channel creation to system/Admin only, added live friend search to the Invite modal, and fixed the mobile Members panel backdrop z-index overlap.
+
 - *Permanent Android APK Download Banner in Updates Channel:* Added a `version.json`-driven Orion for Android APK download card pinned at the top of the Updates channel (and Settings) while keeping `.apk` binaries excluded from `bundle.zip`.
 
 - *Voice Calls Public Launch, Saved Account Switcher, Group Sidebar Cards & Mobile Admin Redesign:* Graduated Discord-style Voice Channels and DM voice calls from Beta to Main for all users (updating RTDB rules), added local multi-account switching via named Firebase App sessions, wrapped sidebar groups in distinct cards with uniform monogram/avatar headers and nested channel guides, removed duplicate Members from Group Info, and rebuilt the Admin Panel as a full-screen touch-friendly mobile sheet.
