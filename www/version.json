@@ -1,7 +1,7 @@
 {
-  "version": "2.0.47",
-  "notes": "Permanent mobile OTA fix: deterministic POSIX bundle packaging and release overwrite guard.",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.47/bundle.zip?v=2.0.47",
-  "checksum": "2bb675723dae44cdc55f956a814b520fb41611f0d6025622b7761fcbd1045da4",
+  "version": "2.0.48",
+  "notes": "Clear error message for locked Beta Tests invites and instant Beta group sidebar hydration (silent).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.48/bundle.zip?v=2.0.48",
+  "checksum": "4fe1d0d47d821b4d501060741e7b828f59a861ba31a528214ac42cde21b80130",
   "postToUpdates": false
 }

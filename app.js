@@ -1218,7 +1218,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.47';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.48';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -6068,13 +6068,34 @@ async function resolveGroupInviteTarget(inviteCode) {
         groupId = cleanCode;
     }
 
+    const isBetaInvite = isBetaChatOrGroup(cleanCode, primaryChatData) || groupId === BETA_TESTS_GROUP_ID;
+    if (isBetaInvite && !Orion.isBetaUser?.()) {
+        const err = new Error('This is a private Beta group — an Admin must add you to Beta Testers first.');
+        err.code = 'PRIVATE_BETA_GROUP';
+        throw err;
+    }
+
     if (groupId) {
-        const [groupSnap, groupChatsSnap] = await Promise.all([
-            get(ref(db, `groups/${groupId}`)),
-            get(query(ref(db, 'chats'), orderByChild('groupId'), equalTo(groupId)))
-        ]);
-        groupData = groupSnap.val() || null;
-        groupChatsSnap.forEach(cSnap => {
+        let groupSnap = null;
+        let groupChatsSnap = null;
+        try {
+            [groupSnap, groupChatsSnap] = await Promise.all([
+                get(ref(db, `groups/${groupId}`)),
+                get(query(ref(db, 'chats'), orderByChild('groupId'), equalTo(groupId)))
+            ]);
+        } catch (err) {
+            console.error('[GroupInvite] Firebase error loading group invite:', { inviteCode: cleanCode, groupId, err });
+            if (isBetaInvite || String(err?.code || err?.message || '').toUpperCase().includes('PERMISSION_DENIED')) {
+                if (isBetaInvite) {
+                    const betaErr = new Error('This is a private Beta group — an Admin must add you to Beta Testers first.');
+                    betaErr.code = 'PRIVATE_BETA_GROUP';
+                    throw betaErr;
+                }
+            }
+            throw err;
+        }
+        groupData = groupSnap?.val() || null;
+        groupChatsSnap?.forEach(cSnap => {
             if (cSnap.key && cSnap.val()) {
                 channelMap.set(cSnap.key, cSnap.val());
             }
@@ -6233,8 +6254,12 @@ async function renderJoinCard(inviteCode, container) {
         if (joinBtn) joinBtn.onclick = triggerJoinOrOpen;
         twemoji.parse(card);
     } catch (e) {
-        console.warn('[JoinCard] Render error:', e);
-        card.innerHTML = `<small style="opacity:0.5">Could not load invite.</small>`;
+        console.error('[JoinCard] Render invite error:', { inviteCode, error: e });
+        if (e?.code === 'PRIVATE_BETA_GROUP' || isBetaChatOrGroup(inviteCode)) {
+            card.innerHTML = `<small style="opacity:0.75">This is a private Beta group — an Admin must add you to Beta Testers first.</small>`;
+        } else {
+            card.innerHTML = `<small style="opacity:0.5">Could not load invite (${escapeHTML(e?.code || e?.message || 'error')}).</small>`;
+        }
     }
 }
 
@@ -6324,8 +6349,12 @@ window.joinGroupByInvite = async function (inviteCode, skipConfirm = false) {
         openChat(target.primaryChatId, target.primaryTitle);
         return true;
     } catch (err) {
-        console.error('[JoinGroup] Failed to join group:', err);
-        showNotification("Failed to join group.", "error");
+        console.error('[JoinGroup] Failed to join group:', { inviteCode, error: err });
+        if (err?.code === 'PRIVATE_BETA_GROUP' || isBetaChatOrGroup(inviteCode)) {
+            showNotification("This is a private Beta group — an Admin must add you to Beta Testers first.", "error");
+        } else {
+            showNotification(`Failed to join group: ${err?.message || 'Permission denied or invalid invite.'}`, "error");
+        }
         return false;
     }
 };
@@ -10725,16 +10754,34 @@ if (groupInfoMediaBtn) {
 window.openGroupInfoModal = openGroupInfoModal;
 window.openChat = openChat;
 
-Orion.onBetaStatusChange?.((allowed) => {
+Orion.onBetaStatusChange?.(async (allowed) => {
     const uid = auth?.currentUser?.uid;
     if (!uid) return;
     if (allowed) {
-        ensureBetaTestsGroup(uid);
+        await ensureBetaTestsGroup(uid);
+        try {
+            const [mainSnap, subSnap] = await Promise.all([
+                get(ref(db, `chats/${BETA_TESTS_GROUP_ID}`)),
+                get(query(ref(db, 'chats'), orderByChild('groupId'), equalTo(BETA_TESTS_GROUP_ID)))
+            ]);
+            if (mainSnap.exists() && mainSnap.val()) {
+                const cData = mainSnap.val();
+                const existing = allChatsStore.get(BETA_TESTS_GROUP_ID) || {};
+                allChatsStore.set(BETA_TESTS_GROUP_ID, { ...existing, id: BETA_TESTS_GROUP_ID, ...cData });
+            }
+            subSnap.forEach((cSnap) => {
+                if (cSnap.key && cSnap.val()) {
+                    const existing = allChatsStore.get(cSnap.key) || {};
+                    allChatsStore.set(cSnap.key, { ...existing, id: cSnap.key, ...cSnap.val() });
+                }
+            });
+        } catch (_) {}
         allChatsStore.forEach((cData, cid) => {
             if (isBetaChatOrGroup(cid, cData)) {
                 renderChatLink(cid, cData, uid).catch(() => {});
             }
         });
+        updateCategoryBadges(Array.from(allChatsStore.values()));
     } else {
         Array.from(allChatsStore.entries()).forEach(([cid, cData]) => {
             if (isBetaChatOrGroup(cid, cData)) {
