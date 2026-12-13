@@ -849,8 +849,13 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
     if (!myUid || !roomId || voiceState.joining) return false;
     if (voiceState.activeRoomId === roomId) return true;
 
+    if (!window.isSecureContext && !/^(localhost|127\.0\.0\.1)$/i.test(window.location?.hostname || '')) {
+        showNotification('Microphone requires a secure HTTPS context or updated Orion APK.', 'error');
+        return false;
+    }
+
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
-        showNotification('Microphone access is unavailable in this browser context.', 'error');
+        showNotification('Microphone access is unavailable in this browser/WebView — update to the latest Orion APK.', 'error');
         return false;
     }
 
@@ -873,8 +878,10 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
         const errName = err?.name || '';
         if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
             showNotification('No microphone device found — connect a mic and try again.', 'error');
+        } else if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError' || errName === 'SecurityError') {
+            showNotification('Microphone permission denied — allow mic access in Android App Settings or update to the latest Orion APK', 'error');
         } else {
-            showNotification('Microphone permission denied — allow mic access in browser/app settings', 'error');
+            showNotification(`Could not access microphone (${errName || 'error'}): ${err?.message || 'check device settings'}`, 'error');
         }
         return false;
     }

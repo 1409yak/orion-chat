@@ -24,6 +24,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Mobile Group Header Redesign, Group Info Members Fix & Native Android Mic Bridge:* Removed redundant header Notifications button, added Pinned Messages header button, compacted mobile header controls so chat titles never truncate away, fixed mobile Group Info scrolling/members visibility, and added `RECORD_AUDIO` + `WebChromeClient.onPermissionRequest` runtime bridge in Android for WebRTC voice.
+
 - *Permanent Mobile OTA `downloadFailed` Fix, POSIX Packager & Release Guard (v2.0.47):* Identified and fixed the `release-ota.yml` GitHub Action race that overwrote `bundle.zip` on release tags (causing a live SHA-256 mismatch despite HTTP 200), replaced ZIP packaging with deterministic POSIX Node script `scripts/package-bundle.js`, added ZIP magic-byte checks on `/download-ota/`, and added `?v=&t=` cache-busting plus concrete HTTP/SHA-256/unzip diagnostics in `downloadAndApplyUpdate()`.
 
 - *Admin Beta Testers Program & Phase 1 Beta Voice Calls:* Added a reusable `betaProgram/testers` system with an Admin-managed private 'Beta Tests' group (`group_beta_tests`) and `isBetaUser()` feature gate. Implemented Phase 1 Discord-style WebRTC voice rooms (RTDB signaling, live presence with `onDisconnect`, green speaking rings, per-user volume sliders, persistent Voice Connected bar, and Beta DM ringing) gated strictly to Admin + invited Beta Testers.

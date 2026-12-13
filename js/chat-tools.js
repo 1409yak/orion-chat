@@ -696,12 +696,119 @@ async function jumpToPinnedMessage(pinMsgId) {
 
 window.jumpToPinnedMessage = jumpToPinnedMessage;
 
+let activePinsPopoverEl = null;
+
+function closePinnedMessagesPopover() {
+    if (activePinsPopoverEl) {
+        activePinsPopoverEl.remove();
+        activePinsPopoverEl = null;
+    }
+    const pinsBtn = document.getElementById('o2-pins-toggle-btn');
+    if (pinsBtn) {
+        pinsBtn.classList.remove('active');
+        pinsBtn.setAttribute('aria-expanded', 'false');
+    }
+}
+window.closePinnedMessagesPopover = closePinnedMessagesPopover;
+
+function openPinnedMessagesPopover(anchorEl) {
+    if (!orionState.currentChatId) return;
+    if (activePinsPopoverEl) {
+        closePinnedMessagesPopover();
+        return;
+    }
+
+    const pins = Array.isArray(orionState.activePinnedList) ? orionState.activePinnedList : [];
+    const anchor = anchorEl || document.getElementById('o2-pins-toggle-btn');
+
+    const pop = document.createElement('div');
+    pop.id = 'orion-pins-popover';
+    pop.className = 'orion-pins-popover';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', 'Pinned Messages');
+
+    const bannerHidden = document.body.classList.contains('o2-pins-hidden');
+    const toggleBannerLabel = bannerHidden ? 'Show Banner' : 'Hide Banner';
+
+    let bodyHtml = '';
+    if (pins.length === 0) {
+        bodyHtml = `<div class="orion-pins-empty">No pinned messages in this chat yet.</div>`;
+    } else {
+        bodyHtml = pins.map((pin) => {
+            const sender = pin.senderName ? escapeHTML(pin.senderName) : 'Message';
+            const preview = escapeHTML(pin.previewText || (pin.deletedOrMissing ? '[Deleted message]' : '[Attachment]'));
+            return `
+                <button type="button" class="orion-pin-pop-item" data-pin-jump="${escapeHTML(pin.msgId)}">
+                    <div class="orion-pin-pop-meta">
+                        <span class="orion-pin-pop-sender">${sender}</span>
+                    </div>
+                    <div class="orion-pin-pop-preview">${preview}</div>
+                </button>
+            `;
+        }).join('');
+    }
+
+    pop.innerHTML = `
+        <div class="orion-pins-popover-header">
+            <span class="orion-pins-popover-title">Pinned Messages (${pins.length})</span>
+            ${pins.length > 0 ? `<button type="button" class="orion-pins-banner-toggle" data-action="toggle-banner">${toggleBannerLabel}</button>` : ''}
+        </div>
+        <div class="orion-pins-popover-list">${bodyHtml}</div>
+    `;
+
+    document.body.appendChild(pop);
+    activePinsPopoverEl = pop;
+
+    if (anchor) {
+        anchor.classList.add('active');
+        anchor.setAttribute('aria-expanded', 'true');
+        const rect = anchor.getBoundingClientRect();
+        const popRect = pop.getBoundingClientRect();
+        const left = Math.max(8, Math.min(rect.right - popRect.width, window.innerWidth - popRect.width - 8));
+        const top = Math.min(window.innerHeight - popRect.height - 12, rect.bottom + 8);
+        pop.style.left = `${Math.round(left)}px`;
+        pop.style.top = `${Math.round(top)}px`;
+    }
+
+    pop.querySelectorAll('[data-pin-jump]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const msgId = btn.getAttribute('data-pin-jump');
+            closePinnedMessagesPopover();
+            if (msgId) jumpToPinnedMessage(msgId);
+        });
+    });
+
+    const toggleBtn = pop.querySelector('[data-action="toggle-banner"]');
+    if (toggleBtn) {
+        toggleBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            document.body.classList.toggle('o2-pins-hidden');
+            toggleBtn.textContent = document.body.classList.contains('o2-pins-hidden') ? 'Show Banner' : 'Hide Banner';
+        });
+    }
+}
+window.openPinnedMessagesPopover = openPinnedMessagesPopover;
+
+document.addEventListener('click', (e) => {
+    if (!activePinsPopoverEl) return;
+    if (e.target.closest('#orion-pins-popover') || e.target.closest('#o2-pins-toggle-btn')) return;
+    closePinnedMessagesPopover();
+});
+
 function renderActivePinnedBannerItem() {
     const banner = document.getElementById('pinned-message-banner');
     const pinsContainer = document.getElementById('pinned-messages-container');
+    const pinsHeaderBtn = document.getElementById('o2-pins-toggle-btn');
     if (!banner || !pinsContainer) return;
 
-    if (!Array.isArray(orionState.activePinnedList) || orionState.activePinnedList.length === 0 || !orionState.currentChatId) {
+    const totalPins = Array.isArray(orionState.activePinnedList) ? orionState.activePinnedList.length : 0;
+    if (pinsHeaderBtn) {
+        pinsHeaderBtn.classList.toggle('has-pins', totalPins > 0 && Boolean(orionState.currentChatId));
+        pinsHeaderBtn.title = totalPins > 0 ? `Pinned Messages (${totalPins})` : 'Pinned Messages';
+    }
+
+    if (totalPins === 0 || !orionState.currentChatId) {
         banner.style.display = 'none';
         pinsContainer.innerHTML = '';
         return;
@@ -718,7 +825,6 @@ function renderActivePinnedBannerItem() {
     }
 
     const hasPerms = canCurrentUserPin(orionState.currentChatData);
-    const totalPins = orionState.activePinnedList.length;
     const senderText = activePin.senderName ? `from ${escapeHTML(activePin.senderName)}` : '';
     const counterHtml = totalPins > 1
         ? `<span class="pinned-banner-counter">${displayIndex + 1} / ${totalPins}</span>`
@@ -1669,9 +1775,15 @@ window.addEventListener('click', (e) => {
     window.syncChatHeaderToolButtons = function(chatId) {
         const searchBtn = document.getElementById('chat-search-btn');
         const mediaBtn = document.getElementById('chat-media-gallery-btn');
+        const pinsBtn = document.getElementById('o2-pins-toggle-btn');
         const show = Boolean(chatId);
+        const isSaved = show && typeof isSavedMessagesChatId === 'function' && isSavedMessagesChatId(chatId);
         if (searchBtn) searchBtn.style.display = show ? 'inline-flex' : 'none';
         if (mediaBtn) mediaBtn.style.display = show ? 'inline-flex' : 'none';
+        if (pinsBtn) pinsBtn.style.display = (show && !isSaved) ? 'inline-flex' : 'none';
+        if (typeof window.closePinnedMessagesPopover === 'function') {
+            window.closePinnedMessagesPopover();
+        }
         if (typeof window.syncChatHeaderNotifButton === 'function') {
             window.syncChatHeaderNotifButton(chatId);
         }
@@ -3389,29 +3501,12 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
     }
 
     function syncChatHeaderNotifButton(chatId = orionState.currentChatId) {
-        const btn = document.getElementById('chat-notif-btn');
         const groupBtn = document.getElementById('group-info-notif-btn');
         const eligible = isChatNotifEligible(chatId);
         const pref = eligible ? getEffectiveChatNotificationPref(chatId) : { mode: 'all', mutedUntil: 0 };
 
-        if (btn) {
-            btn.style.display = eligible ? 'inline-flex' : 'none';
-            btn.classList.toggle('is-muted', pref.mode === 'muted');
-            btn.classList.toggle('is-mentions', pref.mode === 'mentions');
-            if (pref.mode === 'muted') {
-                const rem = pref.mutedUntil > 0 ? ` (${formatMuteRemaining(pref.mutedUntil)})` : ' (Indefinite)';
-                btn.title = `Notifications muted${rem}`;
-                btn.innerHTML = window.getOrionSvg ? window.getOrionSvg('bellOff', 17) : '🔕';
-            } else if (pref.mode === 'mentions') {
-                btn.title = 'Notifications: Mentions Only (@)';
-                btn.innerHTML = `<span class="chat-notif-bell-wrap">${window.getOrionSvg ? window.getOrionSvg('bell', 17) : '🔔'}<span class="chat-notif-at-tag">@</span></span>`;
-            } else {
-                btn.title = 'Notifications: All Messages';
-                btn.innerHTML = window.getOrionSvg ? window.getOrionSvg('bell', 17) : '🔔';
-            }
-        }
-
         if (groupBtn) {
+            groupBtn.style.display = eligible ? '' : 'none';
             const labelEl = groupBtn.querySelector('span:last-child');
             if (labelEl) {
                 labelEl.textContent = pref.mode === 'muted'
@@ -3460,7 +3555,7 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
     function closeChatNotifMenu() {
         activeMenuChatId = null;
         if (menuEl) menuEl.style.display = 'none';
-        const btn = document.getElementById('chat-notif-btn');
+        const btn = document.getElementById('group-info-notif-btn');
         if (btn) btn.setAttribute('aria-expanded', 'false');
     }
 
@@ -3515,7 +3610,7 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
         });
 
         menuEl.style.display = 'flex';
-        const anchorRect = (anchorEl || document.getElementById('chat-notif-btn'))?.getBoundingClientRect();
+        const anchorRect = (anchorEl || document.getElementById('group-info-notif-btn'))?.getBoundingClientRect();
         const menuRect = menuEl.getBoundingClientRect();
         if (anchorRect) {
             const left = Math.max(8, Math.min(anchorRect.right - menuRect.width, window.innerWidth - menuRect.width - 8));
@@ -3523,7 +3618,7 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
             menuEl.style.left = `${Math.round(left)}px`;
             menuEl.style.top = `${Math.round(top)}px`;
         }
-        const headerBtn = document.getElementById('chat-notif-btn');
+        const headerBtn = document.getElementById('group-info-notif-btn');
         if (headerBtn) headerBtn.setAttribute('aria-expanded', 'true');
     }
 
@@ -3612,19 +3707,9 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
         }, 30000);
     };
 
-    const notifBtn = document.getElementById('chat-notif-btn');
-    if (notifBtn) {
-        notifBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            if (orionState.currentChatId) {
-                openChatNotifMenu(orionState.currentChatId, notifBtn);
-            }
-        });
-    }
-
     document.addEventListener('click', (e) => {
         if (!menuEl || menuEl.style.display === 'none') return;
-        if (e.target.closest('#chat-notif-menu') || e.target.closest('#chat-notif-btn') || e.target.closest('#group-info-notif-btn')) return;
+        if (e.target.closest('#chat-notif-menu') || e.target.closest('#group-info-notif-btn')) return;
         closeChatNotifMenu();
     });
     document.addEventListener('keydown', (e) => {

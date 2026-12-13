@@ -1218,7 +1218,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.48';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.49';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -5128,9 +5128,9 @@ async function openChat(chatId, title) {
                 }
             }
         } else {
-            // Strictly hide Members button, Group Details/Menu, and Members Sidebar in 1-on-1 DMs
+            // Strictly hide Members button and Members Sidebar in 1-on-1 DMs, keep menu button available for mobile chat tools
             if (openMembersBtn) openMembersBtn.style.display = 'none';
-            if (headerMenuBtn) headerMenuBtn.style.display = 'none';
+            if (headerMenuBtn) headerMenuBtn.style.display = '';
             if (chatMembersSidebar) chatMembersSidebar.style.display = 'none';
             const betaMembersBtn = document.getElementById('beta-members-toggle-btn');
             if (betaMembersBtn) {
@@ -10425,8 +10425,122 @@ async function openGroupInfoModal(chatId, chatData) {
     const statsEl = document.getElementById('group-info-stats');
     const countEl = document.getElementById('group-info-members-count');
     const listEl = document.getElementById('group-info-members-list');
+    const membersSection = document.getElementById('group-info-members-section');
     const editBtn = document.getElementById('group-info-edit-btn');
     const inviteBtn = document.getElementById('group-info-invite-btn');
+    const scrollBodyEl = modal.querySelector('.group-info-scroll-body');
+    if (scrollBodyEl) scrollBodyEl.scrollTop = 0;
+
+    const isDmMenu = Boolean(chatData?.isDmMenu || (!chatData?.isGroup && !chatData?.isChannel));
+    const myUid = auth.currentUser?.uid;
+
+    const searchGroupBtn = document.getElementById('group-info-search-btn');
+    if (searchGroupBtn) {
+        searchGroupBtn.style.display = 'inline-flex';
+        searchGroupBtn.onclick = () => {
+            closeAnimatedModal(modal, () => {
+                if (typeof window.openInChatSearch === 'function') {
+                    window.openInChatSearch();
+                }
+            });
+        };
+    }
+
+    const pinsGroupBtn = document.getElementById('group-info-pins-btn');
+    if (pinsGroupBtn) {
+        const pinCount = Array.isArray(orionState.activePinnedList) ? orionState.activePinnedList.length : 0;
+        const pinsLabel = pinsGroupBtn.querySelector('span:last-child');
+        if (pinsLabel) {
+            pinsLabel.textContent = pinCount > 0 ? `Pinned (${pinCount})` : 'Pinned';
+        }
+        pinsGroupBtn.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'inline-flex';
+        pinsGroupBtn.onclick = () => {
+            closeAnimatedModal(modal, () => {
+                const anchor = document.getElementById('o2-pins-toggle-btn');
+                if (typeof window.openPinnedMessagesPopover === 'function') {
+                    window.openPinnedMessagesPopover(anchor);
+                }
+            });
+        };
+    }
+
+    const quotesGroupBtn = document.getElementById('group-info-quotes-btn');
+    if (quotesGroupBtn) {
+        quotesGroupBtn.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'inline-flex';
+        quotesGroupBtn.onclick = () => {
+            closeAnimatedModal(modal, () => {
+                if (typeof window.openChatMediaDrawer === 'function') {
+                    window.openChatMediaDrawer('quotes');
+                }
+            });
+        };
+    }
+
+    const notifGroupBtn = document.getElementById('group-info-notif-btn');
+    if (notifGroupBtn) {
+        notifGroupBtn.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'inline-flex';
+        if (typeof window.syncChatHeaderNotifButton === 'function') {
+            window.syncChatHeaderNotifButton(chatId);
+        }
+        notifGroupBtn.onclick = (e) => {
+            e.stopPropagation();
+            if (typeof window.openChatNotifMenu === 'function') {
+                window.openChatNotifMenu(chatId, notifGroupBtn);
+            }
+        };
+    }
+
+    if (isDmMenu) {
+        if (editBtn) editBtn.style.display = 'none';
+        if (inviteBtn) inviteBtn.style.display = 'none';
+        const lbGroupBtn = document.getElementById('group-info-leaderboard-btn');
+        if (lbGroupBtn) lbGroupBtn.style.display = 'none';
+        const betaTestersDrawerSec = document.getElementById('group-info-beta-testers-section');
+        const betaTestersDrawerCont = document.getElementById('group-info-beta-testers-container');
+        if (betaTestersDrawerCont) cleanupBetaTestersManager(betaTestersDrawerCont);
+        if (betaTestersDrawerSec) betaTestersDrawerSec.style.display = 'none';
+        if (membersSection) membersSection.style.display = 'none';
+        document.getElementById('group-info-beta-pill')?.remove();
+
+        const headerTitle = document.getElementById('chat-title-text')?.innerText || chatData.title || 'Direct Message';
+        titleEl.innerText = headerTitle;
+        descEl.style.display = 'none';
+        if (statsEl) statsEl.innerText = 'Direct Message';
+
+        try {
+            const membersSnap = await get(ref(db, `members/${chatId}`));
+            const members = membersSnap.val() || {};
+            const partnerUid = Object.keys(members).find(uid => uid !== myUid);
+            if (partnerUid) {
+                const uSnap = await get(ref(db, `users/${partnerUid}`));
+                const uData = uSnap.val() || {};
+                const partnerName = getDisplayName(uData) || headerTitle;
+                titleEl.innerText = partnerName;
+                const partnerPic = uData.profilePic ? window.toDisplayableDriveImageUrl(uData.profilePic) : '';
+                if (partnerPic) {
+                    avatarEl.innerHTML = `<img src="${escapeHTML(partnerPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;" loading="lazy">`;
+                } else {
+                    avatarEl.innerHTML = window.getOrionSvg('user', 30);
+                }
+                avatarEl.style.cursor = 'pointer';
+                avatarEl.onclick = () => {
+                    closeAnimatedModal(modal, () => {
+                        showUserProfile(partnerUid, chatId);
+                    });
+                };
+                if (statsEl) {
+                    statsEl.innerText = uData.status === 'online' ? 'Online \u2022 Direct Message' : 'Direct Message';
+                }
+            }
+        } catch (_) {}
+
+        openAnimatedModal(modal);
+        return;
+    }
+
+    if (membersSection) membersSection.style.display = '';
+    avatarEl.style.cursor = '';
+    avatarEl.onclick = null;
 
     titleEl.innerText = chatData.groupTitle || chatData.title || 'Group';
     let infoBetaPill = document.getElementById('group-info-beta-pill');
@@ -10465,7 +10579,6 @@ async function openGroupInfoModal(chatId, chatData) {
         avatarEl.innerHTML = chatData.isChannel ? window.getOrionSvg('megaphone', 30) : window.getOrionSvg('users', 30);
     }
 
-    const myUid = auth.currentUser?.uid;
     const isCreator = myUid && myUid === chatData.creatorId;
     const myRole = orionState.currentChatMemberData?.[myUid]?.role || window.currentActiveGroupData?.roles?.[myUid];
     const isAdmin = isCreator || myRole === 'admin' || Boolean(window.isGlobalAdmin?.());
@@ -10480,17 +10593,6 @@ async function openGroupInfoModal(chatId, chatData) {
     }
 
     const groupId = chatData.groupId || chatId;
-    const quotesGroupBtn = document.getElementById('group-info-quotes-btn');
-    if (quotesGroupBtn) {
-        quotesGroupBtn.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'inline-flex';
-        quotesGroupBtn.onclick = () => {
-            closeAnimatedModal(modal, () => {
-                if (typeof window.openChatMediaDrawer === 'function') {
-                    window.openChatMediaDrawer('quotes');
-                }
-            });
-        };
-    }
     const lbGroupBtn = document.getElementById('group-info-leaderboard-btn');
     if (lbGroupBtn) {
         lbGroupBtn.style.display = (isSavedMessagesChatId(chatId) || chatData.isChannel) ? 'none' : 'inline-flex';
@@ -10500,19 +10602,6 @@ async function openGroupInfoModal(chatId, chatData) {
                     window.openOrionLeaderboardModal('flags', { chatId, scope: 'group' });
                 }
             });
-        };
-    }
-    const notifGroupBtn = document.getElementById('group-info-notif-btn');
-    if (notifGroupBtn) {
-        notifGroupBtn.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'inline-flex';
-        if (typeof window.syncChatHeaderNotifButton === 'function') {
-            window.syncChatHeaderNotifButton(chatId);
-        }
-        notifGroupBtn.onclick = (e) => {
-            e.stopPropagation();
-            if (typeof window.openChatNotifMenu === 'function') {
-                window.openChatNotifMenu(chatId, notifGroupBtn);
-            }
         };
     }
     if (inviteBtn) {
@@ -10527,15 +10616,31 @@ async function openGroupInfoModal(chatId, chatData) {
     listEl.innerHTML = '<div style="text-align: center; padding: 20px; opacity: 0.5;">Loading members...</div>';
 
     try {
-        const membersSnap = await get(ref(db, `members/${chatId}`));
+        const [membersSnap, groupSnap] = await Promise.all([
+            get(ref(db, `members/${chatId}`)),
+            get(ref(db, `groups/${groupId}`))
+        ]);
         const membersMap = membersSnap.val() || {};
-        const memberUids = Object.keys(membersMap);
+        const groupData = groupSnap.val() || {};
+        const uidSet = new Set(Object.keys(membersMap));
+        if (groupData.members && typeof groupData.members === 'object') {
+            Object.keys(groupData.members).forEach((uid) => {
+                if (groupData.members[uid]) uidSet.add(uid);
+            });
+        }
+        const memberUids = Array.from(uidSet);
         if (countEl) countEl.innerText = memberUids.length;
         if (statsEl) statsEl.innerText = `${memberUids.length} member${memberUids.length !== 1 ? 's' : ''} \u2022 ${chatData.isChannel ? 'Broadcast Channel' : 'Group Chat'}`;
 
-        const groupSnap = await get(ref(db, `groups/${groupId}`));
-        const groupData = groupSnap.val() || {};
         const mutedUsers = groupData.mutedUsers || {};
+
+        let betaTestersMap = {};
+        if (isBetaChatOrGroup(chatId, chatData) || Boolean(window.isGlobalAdmin?.())) {
+            try {
+                const betaSnap = await get(ref(db, 'betaProgram/testers'));
+                betaTestersMap = betaSnap.val() || {};
+            } catch (_) {}
+        }
 
         let systemMutesMap = {};
         try {
@@ -10543,12 +10648,12 @@ async function openGroupInfoModal(chatId, chatData) {
             systemMutesMap = sysMutesSnap.val() || {};
         } catch (_) {}
 
-        const myRole = membersMap[myUid]?.role || orionState.currentChatMemberData?.[myUid]?.role || groupData.roles?.[myUid] || groupData.members?.[myUid]?.role || 'member';
-        const isAdmin = isCreator || myRole === 'admin' || window.isGlobalAdmin();
-        const isMod = myRole === 'mod' || myRole === 'moderator' || window.isGlobalModOrAdmin();
-        const canModerate = isAdmin || isMod;
+        const resolvedMyRole = membersMap[myUid]?.role || orionState.currentChatMemberData?.[myUid]?.role || groupData.roles?.[myUid] || groupData.members?.[myUid]?.role || 'member';
+        const resolvedIsAdmin = isCreator || resolvedMyRole === 'admin' || window.isGlobalAdmin();
+        const isMod = resolvedMyRole === 'mod' || resolvedMyRole === 'moderator' || window.isGlobalModOrAdmin();
+        const canModerate = resolvedIsAdmin || isMod;
 
-        if (canModerate && myUid && (isCreator || myRole === 'admin')) {
+        if (canModerate && myUid && (isCreator || resolvedMyRole === 'admin')) {
             update(ref(db, `groups/${groupId}/roles`), {
                 [myUid]: 'admin'
             }).catch(() => {});
@@ -10561,6 +10666,7 @@ async function openGroupInfoModal(chatId, chatData) {
             const displayName = getDisplayName(uData);
             const isGlobalAdmin = uData.role === 'admin' || uData.isAdmin === true || String(uData.isAdmin).toLowerCase() === "true";
             const isPremium = isGlobalAdmin || uData.type === 'Premium';
+            const rawMemberEntry = membersMap[uid] || (typeof groupData.members?.[uid] === 'object' ? groupData.members[uid] : null);
             return {
                 uid,
                 displayName: displayName,
@@ -10568,9 +10674,10 @@ async function openGroupInfoModal(chatId, chatData) {
                 profilePic: uData.profilePic,
                 nameplate: uData.nameplate || null,
                 isPremium,
-                role: membersMap[uid]?.role || groupData.roles?.[uid] || 'member',
-                memberMutedUntil: membersMap[uid]?.mutedUntil || 0,
-                memberMuteEntry: membersMap[uid] || null,
+                isBetaTester: Boolean(betaTestersMap[uid]) || isGlobalAdmin,
+                role: rawMemberEntry?.role || groupData.roles?.[uid] || 'member',
+                memberMutedUntil: rawMemberEntry?.mutedUntil || 0,
+                memberMuteEntry: rawMemberEntry || null,
                 isCreator: uid === chatData.creatorId,
                 isGlobalAdmin,
                 status: uData.status,
@@ -10590,9 +10697,13 @@ async function openGroupInfoModal(chatId, chatData) {
         });
 
         listEl.innerHTML = '';
+        if (details.length === 0) {
+            listEl.innerHTML = '<div style="text-align: center; padding: 16px; opacity: 0.6; font-size: 13px;">No members found.</div>';
+        }
         for (const m of details) {
             const roleInfo = getGroupRoleInfo(m.role);
             const badgeHtml = (roleInfo && roleInfo.badge) ? `<span class="custom-user-badge" style="border-color: ${roleInfo.color}55; color: ${roleInfo.color};">${formatRoleBadgeHtml(roleInfo, 11)}</span>` : '';
+            const betaPillHtml = m.isBetaTester ? `<span class="orion-beta-pill" style="font-size: 9px; padding: 1px 6px;">Beta</span>` : '';
             const row = document.createElement('div');
             row.className = 'member-item group-info-member-row';
             const resolvedMemberPlate = resolveNameplateId(m.nameplate);
@@ -10613,8 +10724,9 @@ async function openGroupInfoModal(chatId, chatData) {
                     <div style="display: flex; align-items: center; gap: 6px; overflow: hidden;">
                         <span class="member-name" style="font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(m.displayName)}</span>
                         ${badgeHtml}
+                        ${betaPillHtml}
                     </div>
-                    ${m.isCreator ? '<span style="font-size: 11px; color: #ffd700; font-weight: 600;">Group Creator</span>' : (m.role === 'admin' ? '<span style="font-size: 11px; color: #ff4d6d; font-weight: 600;">Admin</span>' : '')}
+                    ${m.isCreator ? '<span style="font-size: 11px; color: #ffd700; font-weight: 600;">Group Creator</span>' : (m.role === 'admin' ? '<span style="font-size: 11px; color: #ff4d6d; font-weight: 600;">Admin</span>' : (m.role === 'mod' || m.role === 'moderator' ? '<span style="font-size: 11px; color: #38bdf8; font-weight: 600;">Mod</span>' : ''))}
                     ${typeof window.formatOrionCustomStatusHtml === 'function' ? window.formatOrionCustomStatusHtml(m.customStatus, 'member-custom-status') : ''}
                 </div>
             `;
@@ -10695,17 +10807,19 @@ async function openGroupInfoModal(chatId, chatData) {
     openAnimatedModal(modal);
 }
 
-async function handleChatHeaderClick() {
+async function handleChatHeaderClick(openMenuSheet = false) {
     if (!orionState.currentChatId || isSavedMessagesChatId(orionState.currentChatId)) return;
     try {
         const chatSnap = await get(ref(db, `chats/${orionState.currentChatId}`));
         const chatData = chatSnap.val();
         if (!chatData) return;
 
-        if (chatData.isGroup) {
+        if (chatData.isGroup || chatData.isChannel) {
             openGroupInfoModal(orionState.currentChatId, chatData);
+        } else if (openMenuSheet) {
+            openGroupInfoModal(orionState.currentChatId, { ...chatData, isDmMenu: true });
         } else {
-            // Direct message: find partner UID and open their profile view
+            // Direct message title/avatar tap: find partner UID and open their profile view
             const membersSnap = await get(ref(db, `members/${orionState.currentChatId}`));
             const members = membersSnap.val() || {};
             const partnerUid = Object.keys(members).find(uid => uid !== auth.currentUser?.uid);
@@ -10720,11 +10834,11 @@ async function handleChatHeaderClick() {
 
 const headerInfoEl = document.getElementById('chat-header-info');
 
-if (headerInfoEl) headerInfoEl.onclick = handleChatHeaderClick;
+if (headerInfoEl) headerInfoEl.onclick = () => handleChatHeaderClick(false);
 
 const headerMenuBtnEl = document.getElementById('chat-header-menu-btn');
 
-if (headerMenuBtnEl) headerMenuBtnEl.onclick = handleChatHeaderClick;
+if (headerMenuBtnEl) headerMenuBtnEl.onclick = () => handleChatHeaderClick(true);
 
 const closeGroupInfoModalBtn = document.getElementById('close-group-info-modal');
 
@@ -12527,12 +12641,16 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         inlineQrBtn.onclick = () => openAnimatedModal(document.getElementById('add-friend-modal'));
     }
 
-    // Header Pinned Messages toggle
+    // Header Pinned Messages popover
     const pinsToggleBtn = document.getElementById('o2-pins-toggle-btn');
     if (pinsToggleBtn) {
         pinsToggleBtn.onclick = (e) => {
             e.stopPropagation();
-            document.body.classList.toggle('o2-pins-hidden');
+            if (typeof window.openPinnedMessagesPopover === 'function') {
+                window.openPinnedMessagesPopover(pinsToggleBtn);
+            } else {
+                document.body.classList.toggle('o2-pins-hidden');
+            }
         };
     }
 
