@@ -1,7 +1,7 @@
 {
-  "version": "2.0.45",
-  "notes": "Private Beta Testers program and Phase 1 Discord-style voice calls (beta-gated).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.45/bundle.zip",
-  "checksum": "63fcffeaf7343e9c3f5b893400010d20e71fc79c1ccddd87c111e2b59ce7804b",
+  "version": "2.0.46",
+  "notes": "OTA cache-busting and concrete download failure diagnostics (silent beta maintenance).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.46/bundle.zip?v=2.0.46",
+  "checksum": "65fda2d75b5cea043798c8cc58cbf6b9a661ca57f4748b2e86b9129cd9653e4f",
   "postToUpdates": false
 }

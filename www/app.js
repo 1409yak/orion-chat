@@ -1180,7 +1180,8 @@ function buildUncachedManifestUrl() {
     const base = (typeof window.ORION_UPDATE_URL === 'string' && window.ORION_UPDATE_URL.trim())
         ? window.ORION_UPDATE_URL.trim().split('?')[0]
         : VERSION_JSON_BASE_URL;
-    return `${base}?t=${Date.now()}&r=${Math.random().toString(36).slice(2, 7)}`;
+    const ver = String(CURRENT_APP_VERSION || '0').replace(/^v+/i, '').trim();
+    return `${base}?v=${encodeURIComponent(ver)}&t=${Date.now()}&r=${Math.random().toString(36).slice(2, 7)}`;
 }
 
 async function fetchFreshVersionManifest() {
@@ -1217,7 +1218,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.45';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.46';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -1463,7 +1464,7 @@ async function applyUpdateAndReload() {
     orionState.isDownloadingUpdate = true;
     const targetVer = orionState.activeOtaManifest.version || CURRENT_APP_VERSION;
     const bundleUrl = orionState.activeOtaManifest.url || `https://orion-fcm-worker.gaim.workers.dev/download-ota/v${targetVer}/bundle.zip`;
-    const checksum = orionState.activeOtaManifest.checksum || '25cb5c41e94305a32b7d743ac33df4eb05fe0c595b6a49abc00b26cd99f63cd0';
+    const checksum = orionState.activeOtaManifest.checksum || null;
     try {
         await downloadAndApplyUpdate(targetVer, bundleUrl, checksum);
     } finally {
@@ -1624,9 +1625,15 @@ async function downloadAndApplyUpdate(targetVersion, bundleUrl, checksum = null)
             btn.textContent = "Downloading (please wait)...";
         });
 
-        const cleanTargetVer = String(targetVersion || '').replace(/^v+/i, '').trim();
-        if (downloadUrl && cleanTargetVer && !/[?&]v=/.test(downloadUrl)) {
-            downloadUrl += (downloadUrl.includes('?') ? '&' : '?') + `v=${encodeURIComponent(cleanTargetVer)}`;
+        const cleanTargetVer = String(targetVersion || CURRENT_APP_VERSION || '').replace(/^v+/i, '').trim();
+        try {
+            const parsedUrl = new URL(downloadUrl);
+            if (cleanTargetVer) parsedUrl.searchParams.set('v', cleanTargetVer);
+            parsedUrl.searchParams.set('t', String(Date.now()));
+            downloadUrl = parsedUrl.toString();
+        } catch (_) {
+            const sep = downloadUrl.includes('?') ? '&' : '?';
+            downloadUrl += `${sep}${cleanTargetVer && !/[?&]v=/.test(downloadUrl) ? `v=${encodeURIComponent(cleanTargetVer)}&` : ''}t=${Date.now()}`;
         }
 
         bundleUrl = downloadUrl;
@@ -1634,11 +1641,26 @@ async function downloadAndApplyUpdate(targetVersion, bundleUrl, checksum = null)
         if (!manifestChecksum) {
             throw new Error(`Missing SHA-256 checksum for v${cleanTargetVer || targetVersion} (${bundleUrl})`);
         }
+        const expectedChecksum = String(manifestChecksum).trim().toLowerCase();
+
+        // Clean up any previous failed/error bundle entry for this version before retrying
+        try {
+            if (typeof window.Capacitor?.Plugins?.CapacitorUpdater?.list === 'function' &&
+                typeof window.Capacitor?.Plugins?.CapacitorUpdater?.delete === 'function') {
+                const listRes = await window.Capacitor.Plugins.CapacitorUpdater.list();
+                const bundles = Array.isArray(listRes?.bundles) ? listRes.bundles : [];
+                for (const b of bundles) {
+                    if (b && b.id && b.id !== 'builtin' && String(b.version || '').replace(/^v+/i, '').trim() === cleanTargetVer && b.status === 'error') {
+                        await window.Capacitor.Plugins.CapacitorUpdater.delete({ id: b.id }).catch(() => {});
+                    }
+                }
+            }
+        } catch (_) {}
 
         const downloadOptions = {
             url: bundleUrl,
             version: String(cleanTargetVer || targetVersion),
-            checksum: String(manifestChecksum).trim().toLowerCase()
+            checksum: expectedChecksum
         };
 
         window._lastCapgoDownloadFailure = null;
@@ -1655,41 +1677,71 @@ async function downloadAndApplyUpdate(targetVersion, bundleUrl, checksum = null)
         console.log('[OTA] Reloading app via CapacitorUpdater.reload()...');
         window.Capacitor.Plugins.CapacitorUpdater.reload();
     } catch (err) {
+        const expectedChecksum = String(checksum || orionState.activeOtaManifest?.checksum || '').trim().toLowerCase();
+        const errReason = err?.message || err?.errorMessage || JSON.stringify(err);
+        const nativeEvt = window._lastCapgoDownloadFailure || null;
+        let concreteReason = nativeEvt?.error ? `${nativeEvt.error} (${errReason})` : errReason;
         let httpDiag = '';
+
         try {
             const probeCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-            const probeTimer = probeCtrl ? setTimeout(() => probeCtrl.abort(), 4000) : null;
-            const headRes = await fetch(bundleUrl, {
-                method: 'HEAD',
+            const probeTimer = probeCtrl ? setTimeout(() => probeCtrl.abort(), 12000) : null;
+            const probeRes = await fetch(bundleUrl, {
+                method: 'GET',
                 cache: 'no-store',
+                headers: { 'Cache-Control': 'no-cache' },
                 signal: probeCtrl ? probeCtrl.signal : undefined
             });
             if (probeTimer) clearTimeout(probeTimer);
-            const cl = headRes.headers?.get?.('content-length');
-            httpDiag = `HTTP ${headRes.status}${cl ? ` (${cl} bytes)` : ''}`;
+
+            if (!probeRes.ok) {
+                httpDiag = `HTTP ${probeRes.status}${probeRes.statusText ? ` ${probeRes.statusText}` : ''}`;
+                concreteReason = `${httpDiag} fetching bundle`;
+            } else {
+                const buf = await probeRes.arrayBuffer();
+                httpDiag = `HTTP ${probeRes.status} (${buf.byteLength} bytes)`;
+                const u8 = new Uint8Array(buf);
+                const isZipMagic = u8.length >= 4 && u8[0] === 0x50 && u8[1] === 0x4b;
+                if (!isZipMagic) {
+                    concreteReason = `Invalid ZIP payload (${httpDiag}, missing PK header)`;
+                } else if (expectedChecksum && window.crypto?.subtle?.digest) {
+                    const hashBuf = await window.crypto.subtle.digest('SHA-256', buf);
+                    const actualHash = Array.from(new Uint8Array(hashBuf))
+                        .map(b => b.toString(16).padStart(2, '0'))
+                        .join('');
+                    if (actualHash !== expectedChecksum) {
+                        concreteReason = `SHA-256 mismatch (expected ${expectedChecksum} got ${actualHash})`;
+                    } else {
+                        const nativeDetail = nativeEvt?.error || errReason;
+                        concreteReason = `Unzip / native install failed: ${nativeDetail} (${httpDiag}, SHA-256 verified)`;
+                    }
+                }
+            }
         } catch (probeErr) {
-            httpDiag = `HTTP probe failed (${probeErr?.message || 'network error'})`;
+            const isTimeout = probeErr?.name === 'AbortError';
+            httpDiag = isTimeout ? 'Network timeout (12s)' : `Network error (${probeErr?.message || 'failed'})`;
+            concreteReason = httpDiag;
         }
 
-        const errReason = err?.message || err?.errorMessage || JSON.stringify(err);
-        const nativeEvt = window._lastCapgoDownloadFailure ? ` | Native event: ${JSON.stringify(window._lastCapgoDownloadFailure)}` : '';
-        const diagMessage = `${errReason} | ${httpDiag} | URL: ${bundleUrl}${nativeEvt}`;
+        const nativeEvtStr = nativeEvt ? ` | Native event: ${JSON.stringify(nativeEvt)}` : '';
+        const diagMessage = `${concreteReason} | URL: ${bundleUrl}${nativeEvtStr}`;
         console.error("[OTA] Full update failure details:", {
             version: targetVersion,
             url: bundleUrl,
-            checksum: checksum || orionState.activeOtaManifest?.checksum || null,
+            checksum: expectedChecksum || null,
+            concreteReason,
             httpDiag,
             error: err,
-            nativeEvent: window._lastCapgoDownloadFailure || null
+            nativeEvent: nativeEvt
         });
         btns.forEach(btn => {
             btn.disabled = false;
             btn.textContent = "Failed (Tap to retry)";
         });
         if (typeof showNotification === 'function') {
-            showNotification(`OTA update failed (${httpDiag}): ${errReason}`, 'error');
+            showNotification(`OTA failed: ${concreteReason}`, 'error');
         }
-        alert(`Download failed: ${diagMessage}`);
+        alert(`Update failed: ${diagMessage}`);
     }
 }
 

@@ -36,7 +36,7 @@ const RESUMABLE_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, PUT, HEAD, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Upload-Content-Length, Content-Range",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Upload-Content-Length, Content-Range, Cache-Control, Pragma",
   "Access-Control-Expose-Headers": "Content-Disposition, Content-Length, Content-Type, Range, Retry-After",
 };
 
