@@ -24,6 +24,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Fixed Browser Mic Silence & Global Type-to-Focus:* Unlocked `AudioContext` synchronously inside user click with direct-track fallback when gate is bypassed/suspended, verified upstream `AnalyserNode` wiring before the noise-gate `GainNode`, added a Microphone input selector in Voice Settings, and fixed modal-visibility checks blocking global keydown auto-focus on `#message-input`.
+
 - *Unified Group Header Navigation & Edit Group Rename:* Removed the direct edit menu from clicking the chat header title so tapping the group name opens Group Info on desktop and mobile, and consolidated Rename into the Edit Group menu inside Group Info while keeping group and text channel names decoupled.
 
 - *Discord-Style Voice Channels & Independent Text Channel Naming:* Added a collapsible `VOICE CHANNELS` sidebar category with `+` create modal (name + max members cap), auto-join on creation, live sidebar participant rosters, 60-second empty auto-delete with server-time sync, and decoupled text channel names from parent group names.

@@ -1218,7 +1218,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.52';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.53';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -2444,7 +2444,16 @@ window.addEventListener("focus", () => {
 
 window.addEventListener('keydown', (e) => {
     const protectedGameOverlayIds = ['flag-game-screen', 'wordle-game-screen', 'doodle-game-screen', 'spy-game-ui'];
-    const isElementVisible = (el) => Boolean(el && getComputedStyle(el).display !== 'none');
+    const isElementVisible = (el) => {
+        if (!el || !el.isConnected) return false;
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') <= 0) return false;
+        if (cs.position === 'fixed') {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+        }
+        return el.offsetParent !== null;
+    };
 
     if (e.key === 'Escape') {
         // 1. Close any open dropdowns/popups first
@@ -2572,15 +2581,15 @@ window.addEventListener('keydown', (e) => {
         return;
     }
 
-    const isAnyModalOpen = Array.from(document.querySelectorAll('.modal')).some(m =>
-        m.classList.contains('modal-visible') || isElementVisible(m)
-    );
+    const isAnyModalOpen = Array.from(document.querySelectorAll('.modal')).some((m) => isElementVisible(m));
+    const isAnyOverlayOpen = ['#beta-command-palette', '#voice-settings-popover', '#orion-pins-popover', '#chat-notif-menu']
+        .some((sel) => isElementVisible(document.querySelector(sel)));
     const isAnyGameOverlayOpen = protectedGameOverlayIds.some(id => isElementVisible(document.getElementById(id)));
-    const isPcCameraOpen = Boolean(document.getElementById('pc-camera-modal'));
+    const isPcCameraOpen = isElementVisible(document.getElementById('pc-camera-modal'));
     const viewerModal = document.getElementById('image-viewer-modal');
-    const isViewerOpen = Boolean(viewerModal && !viewerModal.classList.contains('hidden'));
+    const isViewerOpen = Boolean(viewerModal && !viewerModal.classList.contains('hidden') && isElementVisible(viewerModal));
     const fallbackLb = document.getElementById('image-lightbox');
-    const isFallbackLbOpen = Boolean(fallbackLb && getComputedStyle(fallbackLb).display !== 'none');
+    const isFallbackLbOpen = isElementVisible(fallbackLb);
 
     if (isViewerOpen || isFallbackLbOpen) {
         if ((e.key === '+' || e.key === '=') && typeof window.stepLightboxZoom === 'function') {
@@ -2596,11 +2605,11 @@ window.addEventListener('keydown', (e) => {
         return;
     }
 
-    if (isAnyModalOpen || isAnyGameOverlayOpen || isPcCameraOpen) return;
+    if (isAnyModalOpen || isAnyOverlayOpen || isAnyGameOverlayOpen || isPcCameraOpen) return;
 
     const input = document.getElementById('message-input');
-    if (input && !input.disabled && isElementVisible(input)) {
-        input.focus();
+    if (input && !input.disabled && !input.readOnly && isElementVisible(input)) {
+        input.focus({ preventScroll: true });
     }
 });
 
@@ -5226,6 +5235,11 @@ async function openChat(chatId, title) {
         }
         window.currentActiveGroupData = null;
 
+        const composerResetEl = document.getElementById('message-input');
+        if (composerResetEl && !isSystemChannelId(chatId)) {
+            composerResetEl.disabled = false;
+            composerResetEl.readOnly = false;
+        }
         if (isGroup && groupId) {
             orionState.activeGroupMuteOff = onValue(ref(db, `groups/${groupId}`), (groupSnap) => {
                 if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;

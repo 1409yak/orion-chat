@@ -38,7 +38,7 @@ const GATE_HOLD_MS = 280;
 const GATE_ATTACK_SEC = 0.015;
 const GATE_RELEASE_SEC = 0.12;
 const GATE_CLOSED_GAIN = 0.0001;
-const GATE_MIN_DB = -65;
+const GATE_MIN_DB = -75;
 const GATE_MAX_DB = -20;
 const VOICE_CHANNEL_EMPTY_DELETE_MS = 60000;
 
@@ -47,7 +47,8 @@ const DEFAULT_VOICE_SETTINGS = {
     echoCancellation: true,
     autoGainControl: true,
     noiseGateEnabled: true,
-    gateThresholdDb: -45
+    gateThresholdDb: -55,
+    deviceId: ''
 };
 
 function loadVoiceSettings() {
@@ -64,7 +65,8 @@ function loadVoiceSettings() {
         noiseGateEnabled: parsed?.noiseGateEnabled !== undefined ? Boolean(parsed.noiseGateEnabled) : DEFAULT_VOICE_SETTINGS.noiseGateEnabled,
         gateThresholdDb: Number.isFinite(thresh)
             ? Math.min(GATE_MAX_DB, Math.max(GATE_MIN_DB, Math.round(thresh)))
-            : DEFAULT_VOICE_SETTINGS.gateThresholdDb
+            : DEFAULT_VOICE_SETTINGS.gateThresholdDb,
+        deviceId: typeof parsed?.deviceId === 'string' ? parsed.deviceId : ''
     };
 }
 
@@ -74,8 +76,11 @@ function saveVoiceSettings(nextSettings) {
         ...nextSettings,
         gateThresholdDb: Math.min(
             GATE_MAX_DB,
-            Math.max(GATE_MIN_DB, Math.round(Number(nextSettings?.gateThresholdDb ?? voiceState.settings.gateThresholdDb ?? -45)))
-        )
+            Math.max(GATE_MIN_DB, Math.round(Number(nextSettings?.gateThresholdDb ?? voiceState.settings.gateThresholdDb ?? DEFAULT_VOICE_SETTINGS.gateThresholdDb)))
+        ),
+        deviceId: nextSettings?.deviceId !== undefined
+            ? String(nextSettings.deviceId || '')
+            : String(voiceState.settings?.deviceId || '')
     };
     try {
         localStorage.setItem(VOICE_SETTINGS_STORAGE_KEY, JSON.stringify(voiceState.settings));
@@ -212,16 +217,22 @@ function getHiddenAudioHost() {
     return host;
 }
 
-function ensureAudioContext() {
+function unlockVoiceAudioContext() {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return null;
     if (!voiceState.audioCtx || voiceState.audioCtx.state === 'closed') {
         voiceState.audioCtx = new Ctx();
     }
     if (voiceState.audioCtx.state === 'suspended') {
-        voiceState.audioCtx.resume().catch(() => {});
+        try {
+            voiceState.audioCtx.resume().catch(() => {});
+        } catch (_) {}
     }
     return voiceState.audioCtx;
+}
+
+function ensureAudioContext() {
+    return unlockVoiceAudioContext();
 }
 
 function computeAnalyserRms(analyser, byteBuf) {
@@ -238,26 +249,54 @@ function computeAnalyserRms(analyser, byteBuf) {
 function computeAnalyserRmsFloatOrByte(analyser, floatBuf, byteBuf) {
     if (!analyser) return 0;
     if (floatBuf && typeof analyser.getFloatTimeDomainData === 'function') {
-        analyser.getFloatTimeDomainData(floatBuf);
-        let sumSq = 0;
-        for (let i = 0; i < floatBuf.length; i++) {
-            const s = floatBuf[i];
-            sumSq += s * s;
-        }
-        return Math.sqrt(sumSq / floatBuf.length);
+        try {
+            analyser.getFloatTimeDomainData(floatBuf);
+            let sumSq = 0;
+            for (let i = 0; i < floatBuf.length; i++) {
+                const s = floatBuf[i];
+                sumSq += s * s;
+            }
+            return Math.sqrt(sumSq / floatBuf.length);
+        } catch (_) {}
     }
     return computeAnalyserRms(analyser, byteBuf);
 }
 
 function buildMicAudioConstraints() {
     const s = voiceState.settings || DEFAULT_VOICE_SETTINGS;
-    return {
+    const constraints = {
         echoCancellation: { ideal: Boolean(s.echoCancellation) },
         noiseSuppression: { ideal: Boolean(s.noiseSuppression) },
         autoGainControl: { ideal: Boolean(s.autoGainControl) },
         channelCount: { ideal: 1 },
         sampleRate: { ideal: 48000 }
     };
+    if (s.deviceId) {
+        constraints.deviceId = { ideal: s.deviceId };
+    }
+    return constraints;
+}
+
+async function acquireLocalMicStream() {
+    let stream = null;
+    try {
+        stream = await navigator.mediaDevices.getUserMedia({
+            audio: buildMicAudioConstraints(),
+            video: false
+        });
+        const firstTrack = stream.getAudioTracks()[0];
+        if (!firstTrack || firstTrack.readyState === 'ended') {
+            stream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
+            stream = null;
+        }
+    } catch (primaryErr) {
+        console.warn('[OrionVoice] Primary getUserMedia constraints failed, retrying { audio: true }:', primaryErr?.name, primaryErr?.message);
+    }
+
+    if (!stream) {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    }
+    return stream;
 }
 
 async function applyLiveMicTrackConstraints() {
@@ -276,6 +315,42 @@ async function applyLiveMicTrackConstraints() {
                 console.warn('[OrionVoice] Live applyConstraints unsupported on device:', err?.message || err);
             }
         }
+    }
+}
+
+async function syncOutboundVoiceTrack() {
+    const useProcessed = Boolean(
+        voiceState.settings?.noiseGateEnabled &&
+        voiceState.audioCtx &&
+        voiceState.audioCtx.state === 'running' &&
+        voiceState.processedLocalStream?.getAudioTracks?.().length > 0
+    );
+    const targetStream = useProcessed ? voiceState.processedLocalStream : voiceState.rawLocalStream;
+    const targetTrack = targetStream?.getAudioTracks?.()[0] || null;
+    if (targetStream) {
+        voiceState.localStream = targetStream;
+    }
+
+    const effectiveMicOff = Boolean(voiceState.muted || voiceState.deafened);
+    [voiceState.rawLocalStream, voiceState.processedLocalStream]
+        .filter(Boolean)
+        .forEach((s) => s.getAudioTracks().forEach((t) => { t.enabled = !effectiveMicOff; }));
+
+    if (!targetTrack) return;
+
+    const replaceTasks = [];
+    voiceState.peers.forEach((peer) => {
+        if (!peer?.pc) return;
+        const senders = typeof peer.pc.getSenders === 'function' ? peer.pc.getSenders() : [];
+        const audioSender = senders.find((s) => s?.track?.kind === 'audio') || senders[0];
+        if (audioSender && typeof audioSender.replaceTrack === 'function') {
+            replaceTasks.push(audioSender.replaceTrack(targetTrack).catch((err) => {
+                console.warn('[OrionVoice] replaceTrack failed:', err?.message || err);
+            }));
+        }
+    });
+    if (replaceTasks.length > 0) {
+        await Promise.allSettled(replaceTasks);
     }
 }
 
@@ -393,7 +468,7 @@ function stopNoiseGateLoop() {
     voiceState.lastMicLevelDb = -100;
 }
 
-function teardownLocalAudioProcessingPipeline() {
+function teardownLocalAudioProcessingPipeline(stopStreams = true) {
     stopNoiseGateLoop();
     const nodes = ['localSource', 'highpassNode', 'gateGainNode', 'compressorNode', 'destinationNode'];
     nodes.forEach((key) => {
@@ -404,29 +479,43 @@ function teardownLocalAudioProcessingPipeline() {
     });
     voiceState.localAnalyser = null;
 
-    const trackedStreams = new Set([
-        voiceState.rawLocalStream,
-        voiceState.processedLocalStream,
-        voiceState.localStream
-    ].filter(Boolean));
-    trackedStreams.forEach((stream) => {
-        try {
-            stream.getTracks().forEach((track) => {
-                try { track.stop(); } catch (_) {}
-            });
-        } catch (_) {}
-    });
-    voiceState.rawLocalStream = null;
-    voiceState.processedLocalStream = null;
-    voiceState.localStream = null;
+    if (stopStreams) {
+        const trackedStreams = new Set([
+            voiceState.rawLocalStream,
+            voiceState.processedLocalStream,
+            voiceState.localStream
+        ].filter(Boolean));
+        trackedStreams.forEach((stream) => {
+            try {
+                stream.getTracks().forEach((track) => {
+                    try { track.stop(); } catch (_) {}
+                });
+            } catch (_) {}
+        });
+        voiceState.rawLocalStream = null;
+        voiceState.processedLocalStream = null;
+        voiceState.localStream = null;
+    } else {
+        if (voiceState.processedLocalStream) {
+            voiceState.processedLocalStream.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
+        }
+        voiceState.processedLocalStream = null;
+    }
 }
 
-function setupLocalAudioProcessingPipeline(rawStream) {
+async function setupLocalAudioProcessingPipeline(rawStream) {
     voiceState.rawLocalStream = rawStream;
+    const rawTrack = rawStream.getAudioTracks()[0] || null;
     const ctx = ensureAudioContext();
     if (!ctx || typeof ctx.createMediaStreamDestination !== 'function') {
         voiceState.processedLocalStream = null;
         voiceState.localStream = rawStream;
+        console.info('[OrionVoice] Mic pipeline ready (no WebAudio destination):', {
+            label: rawTrack?.label || 'unknown',
+            readyState: rawTrack?.readyState || 'unknown',
+            muted: Boolean(rawTrack?.muted),
+            audioCtxState: ctx?.state || 'unavailable'
+        });
         return rawStream;
     }
 
@@ -439,7 +528,7 @@ function setupLocalAudioProcessingPipeline(rawStream) {
         highpass.frequency.value = 95;
         highpass.Q.value = 0.7;
 
-        // 2. Real-time RMS dBFS detector for the noise gate & live sensitivity meter
+        // 2. Real-time RMS dBFS detector connected strictly UPSTREAM of gateGain
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 256;
         analyser.smoothingTimeConstant = 0.45;
@@ -473,10 +562,24 @@ function setupLocalAudioProcessingPipeline(rawStream) {
         voiceState.compressorNode = compressor;
         voiceState.destinationNode = dest;
         voiceState.processedLocalStream = dest.stream;
-        voiceState.localStream = dest.stream;
+
+        if (ctx.state === 'suspended') {
+            try { await ctx.resume(); } catch (_) {}
+        }
+
+        // Send raw stream directly whenever noise gate is OFF or AudioContext failed to enter running state
+        const useProcessed = Boolean(voiceState.settings?.noiseGateEnabled && ctx.state === 'running' && dest.stream);
+        voiceState.localStream = useProcessed ? dest.stream : rawStream;
 
         startNoiseGateLoop();
-        return dest.stream;
+        console.info('[OrionVoice] Mic pipeline ready:', {
+            label: rawTrack?.label || 'unknown',
+            readyState: rawTrack?.readyState || 'unknown',
+            muted: Boolean(rawTrack?.muted),
+            audioCtxState: ctx.state,
+            mode: useProcessed ? 'processed-gate' : 'raw-direct'
+        });
+        return voiceState.localStream;
     } catch (err) {
         console.warn('[OrionVoice] Audio processing pipeline failed, falling back to raw stream:', err);
         voiceState.processedLocalStream = null;
@@ -722,6 +825,7 @@ function renderVoiceStage() {
             if (isInThisRoom) {
                 leaveVoiceRoom();
             } else {
+                unlockVoiceAudioContext();
                 joinVoiceRoom(voiceState.viewedChatId, voiceState.viewedChatData, {
                     isDm: voiceState.viewedRoomIsDm,
                     partnerUid: voiceState.viewedPartnerUid
@@ -797,6 +901,54 @@ function renderVoiceStage() {
     }
 }
 
+async function populateMicDeviceSelector(popEl) {
+    const selectEl = popEl?.querySelector('#voice-set-device');
+    if (!selectEl || !navigator.mediaDevices?.enumerateDevices) return;
+    try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const inputs = devices.filter((d) => d.kind === 'audioinput');
+        const currentId = String(voiceState.settings?.deviceId || '');
+        selectEl.innerHTML = '';
+
+        const defOpt = document.createElement('option');
+        defOpt.value = '';
+        defOpt.textContent = 'Default Microphone';
+        selectEl.appendChild(defOpt);
+
+        inputs.forEach((dev, idx) => {
+            const opt = document.createElement('option');
+            opt.value = dev.deviceId || '';
+            opt.textContent = dev.label || `Microphone ${idx + 1}`;
+            selectEl.appendChild(opt);
+        });
+
+        selectEl.value = inputs.some((d) => d.deviceId === currentId) ? currentId : '';
+    } catch (err) {
+        console.warn('[OrionVoice] Could not enumerate audio devices:', err?.message || err);
+    }
+}
+
+async function switchVoiceInputDevice(nextDeviceId) {
+    saveVoiceSettings({ deviceId: nextDeviceId || '' });
+    if (!voiceState.activeRoomId || !navigator.mediaDevices?.getUserMedia) return;
+
+    try {
+        const newRawStream = await acquireLocalMicStream();
+        const oldRaw = voiceState.rawLocalStream;
+        teardownLocalAudioProcessingPipeline(false);
+        if (oldRaw) {
+            oldRaw.getTracks().forEach((t) => { try { t.stop(); } catch (_) {} });
+        }
+        await setupLocalAudioProcessingPipeline(newRawStream);
+        await syncOutboundVoiceTrack();
+        const pop = document.getElementById('voice-settings-popover');
+        if (pop) populateMicDeviceSelector(pop);
+    } catch (err) {
+        console.error('[OrionVoice] Failed switching microphone:', err);
+        showNotification(`Could not switch mic (${err?.name || 'Error'}: ${err?.message || 'device error'})`, 'error');
+    }
+}
+
 function closeVoiceSettingsPopover() {
     const pop = document.getElementById('voice-settings-popover');
     if (pop) pop.style.display = 'none';
@@ -808,7 +960,7 @@ function closeVoiceSettingsPopover() {
 
 function openVoiceSettingsPopover(anchorEl) {
     let pop = document.getElementById('voice-settings-popover');
-    if (pop && pop.style.display === 'block') {
+    if (pop && (pop.style.display === 'block' || pop.style.display === 'flex')) {
         closeVoiceSettingsPopover();
         return;
     }
@@ -823,6 +975,12 @@ function openVoiceSettingsPopover(anchorEl) {
             <div class="voice-settings-header">
                 <span>Voice Settings</span>
                 <button type="button" class="voice-settings-close-btn" aria-label="Close Voice Settings">&times;</button>
+            </div>
+            <div class="voice-settings-device-block">
+                <label class="voice-settings-device-label" for="voice-set-device">Microphone Input</label>
+                <select id="voice-set-device" class="voice-settings-select">
+                    <option value="">Default Microphone</option>
+                </select>
             </div>
             <label class="voice-settings-toggle-row">
                 <span>Noise Suppression</span>
@@ -841,7 +999,7 @@ function openVoiceSettingsPopover(anchorEl) {
                     <span>Input Sensitivity</span>
                     <span class="voice-settings-sens-values">
                         <span id="voice-mic-level-db">-∞ dB</span>
-                        <span class="voice-settings-thresh-badge" id="voice-gate-thresh-label">-45 dB</span>
+                        <span class="voice-settings-thresh-badge" id="voice-gate-thresh-label">-55 dB</span>
                     </span>
                 </div>
                 <div class="voice-mic-meter-track">
@@ -862,6 +1020,10 @@ function openVoiceSettingsPopover(anchorEl) {
             closeVoiceSettingsPopover();
         });
 
+        pop.querySelector('#voice-set-device')?.addEventListener('change', (e) => {
+            switchVoiceInputDevice(e.target.value);
+        });
+
         pop.querySelector('#voice-set-ns')?.addEventListener('change', (e) => {
             saveVoiceSettings({ noiseSuppression: e.target.checked });
             applyLiveMicTrackConstraints();
@@ -872,15 +1034,17 @@ function openVoiceSettingsPopover(anchorEl) {
             applyLiveMicTrackConstraints();
         });
 
-        pop.querySelector('#voice-set-gate')?.addEventListener('change', (e) => {
+        pop.querySelector('#voice-set-gate')?.addEventListener('change', async (e) => {
             const enabled = e.target.checked;
             saveVoiceSettings({ noiseGateEnabled: enabled });
+            unlockVoiceAudioContext();
             if (voiceState.gateGainNode && voiceState.audioCtx && !(voiceState.muted || voiceState.deafened)) {
                 if (!enabled) {
                     voiceState.gateOpen = true;
                     rampGateGain(voiceState.gateGainNode, voiceState.audioCtx, 1.0, GATE_ATTACK_SEC);
                 }
             }
+            await syncOutboundVoiceTrack();
             updateLiveSensitivityMeterDom();
         });
 
@@ -907,6 +1071,7 @@ function openVoiceSettingsPopover(anchorEl) {
     if (lblEl) lblEl.textContent = `${s.gateThresholdDb} dB`;
 
     pop.style.display = 'flex';
+    populateMicDeviceSelector(pop);
     updateLiveSensitivityMeterDom();
 
     if (anchorEl) {
@@ -1582,6 +1747,7 @@ function renderGroupVoiceChannels(groupId) {
                 showNotification(`Voice channel is full (${count}/${maxMembers})`, 'error');
                 return;
             }
+            unlockVoiceAudioContext();
             joinVoiceRoom(roomId, null, {
                 isDm: false,
                 isVoiceChannel: true,
@@ -1724,6 +1890,8 @@ export function openCreateVoiceChannelModal(groupId) {
             const targetGroupId = modal.dataset.groupId;
             const myUid = getMyUid();
             if (!targetGroupId || !myUid) return;
+
+            unlockVoiceAudioContext();
 
             const nameEl = modal.querySelector('#orion-vc-name-input');
             const capInputEl = modal.querySelector('#orion-vc-max-input');
@@ -1914,6 +2082,9 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
     if (!myUid || !roomId || voiceState.joining) return false;
     if (voiceState.activeRoomId === roomId) return true;
 
+    // Unlock / resume AudioContext synchronously before any await
+    unlockVoiceAudioContext();
+
     const parsedVc = (options.isVoiceChannel && options.groupId && options.vcId)
         ? { groupId: options.groupId, vcId: options.vcId }
         : parseVoiceChannelRoomId(roomId);
@@ -1958,10 +2129,7 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
 
     let stream = null;
     try {
-        stream = await navigator.mediaDevices.getUserMedia({
-            audio: buildMicAudioConstraints(),
-            video: false
-        });
+        stream = await acquireLocalMicStream();
     } catch (err) {
         voiceState.joining = false;
         renderVoiceStage();
@@ -1992,7 +2160,7 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
         voiceState.activePartnerUid = options.partnerUid || null;
         voiceState.stageCollapsed = false;
 
-        setupLocalAudioProcessingPipeline(stream);
+        await setupLocalAudioProcessingPipeline(stream);
         startSpeakingLoop();
 
         const iceServers = await fetchVoiceIceServers();
@@ -2332,6 +2500,7 @@ function showIncomingCallBanner(call) {
 
     if (acceptBtn) {
         acceptBtn.onclick = async () => {
+            unlockVoiceAudioContext();
             const targetCall = voiceState.activeIncomingCall;
             dismissIncomingCallBanner(true);
             if (!targetCall) return;
@@ -2528,6 +2697,7 @@ function wireHeaderVoiceButton() {
             voiceState.stageCollapsed = !voiceState.stageCollapsed;
             renderVoiceStage();
         } else {
+            unlockVoiceAudioContext();
             joinVoiceRoom(voiceState.viewedChatId, voiceState.viewedChatData, {
                 isDm: voiceState.viewedRoomIsDm,
                 partnerUid: voiceState.viewedPartnerUid

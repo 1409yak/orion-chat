@@ -1217,7 +1217,7 @@ export async function fetchWorkerWithAuth(url, options = {}) {
     return response;
 }
 
-export const CURRENT_APP_VERSION = '2.0.52';
+export const CURRENT_APP_VERSION = '2.0.53';
 
 export const CURRENT_VERSION = CURRENT_APP_VERSION;
 

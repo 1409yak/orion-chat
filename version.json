@@ -1,7 +1,7 @@
 {
-  "version": "2.0.52",
-  "notes": "Unified header navigation: tapping the chat title opens Group Info, and Group + Current Text Channel Rename is consolidated cleanly inside Edit Group (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.52/bundle.zip?v=2.0.52",
-  "checksum": "321096ea99deaab1d49bb66834297d241a46a35ec743753e03238b11ebd50b16",
+  "version": "2.0.53",
+  "notes": "Fixed desktop browser voice mic AudioContext unlock & direct raw-stream fallback, added Voice Settings mic input selector, and fixed global press-any-key auto-focus on #message-input (silent).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.53/bundle.zip?v=2.0.53",
+  "checksum": "cbd0b102e6834c434211b3bddb80056b6af264bdd6fc5c1f1d30ee4c989e42a9",
   "postToUpdates": false
 }
