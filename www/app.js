@@ -1218,7 +1218,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.54';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.55';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -1472,6 +1472,90 @@ async function applyUpdateAndReload() {
     }
 }
 
+let _pendingApkManifestPromise = null;
+
+function getSafeApkDownloadUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return '';
+    try {
+        const parsed = new URL(rawUrl.trim());
+        return parsed.protocol === 'https:' ? parsed.toString() : '';
+    } catch (_) {
+        return '';
+    }
+}
+
+function syncAndroidApkDownloadUi(manifestArg = null) {
+    const manifest = manifestArg || orionState.activeOtaManifest || window.latestVersionData || null;
+    const apk = manifest?.androidApk && typeof manifest.androidApk === 'object' ? manifest.androidApk : null;
+    const apkUrl = getSafeApkDownloadUrl(apk?.url);
+    const cleanVer = apk?.version ? String(apk.version).replace(/^v+/i, '').trim() : '';
+    const noteText = apk?.note ? String(apk.note).trim() : '';
+    const sizeText = apk?.size ? String(apk.size).trim() : '';
+    const subtitleParts = [noteText || 'Includes native microphone support for Mobile Voice Calls', sizeText].filter(Boolean);
+
+    const bannerEl = document.getElementById('updates-apk-banner');
+    if (bannerEl) {
+        const isUpdatesChannel = orionState.currentChatId === 'channel_orion_updates';
+        if (isUpdatesChannel && apkUrl) {
+            const pillEl = document.getElementById('updates-apk-version-pill');
+            const subEl = document.getElementById('updates-apk-subtitle');
+            const dlBtn = document.getElementById('updates-apk-download-btn');
+            if (pillEl) {
+                if (cleanVer) {
+                    pillEl.textContent = `v${cleanVer}`;
+                    pillEl.style.display = 'inline-flex';
+                } else {
+                    pillEl.style.display = 'none';
+                }
+            }
+            if (subEl) subEl.textContent = subtitleParts.join(' \u00b7 ');
+            if (dlBtn) dlBtn.href = apkUrl;
+            bannerEl.style.display = 'flex';
+        } else {
+            bannerEl.style.display = 'none';
+        }
+    }
+
+    const settingsBtn = document.getElementById('settings-download-apk-btn');
+    const settingsLabel = document.getElementById('settings-download-apk-label');
+    if (settingsBtn) {
+        if (apkUrl) {
+            settingsBtn.href = apkUrl;
+            settingsBtn.style.display = 'inline-flex';
+            if (settingsLabel) {
+                const details = [cleanVer ? `v${cleanVer}` : '', sizeText].filter(Boolean).join(' \u00b7 ');
+                settingsLabel.textContent = details ? `Download Android APK (${details})` : 'Download Android APK';
+            }
+        } else {
+            settingsBtn.style.display = 'none';
+        }
+    }
+}
+
+async function ensureOtaManifestForApk() {
+    const existing = orionState.activeOtaManifest || window.latestVersionData;
+    if (existing?.androidApk?.url) {
+        syncAndroidApkDownloadUi(existing);
+        return existing;
+    }
+    if (!_pendingApkManifestPromise) {
+        _pendingApkManifestPromise = fetchFreshVersionManifest()
+            .then((manifest) => {
+                if (manifest) {
+                    orionState.activeOtaManifest = manifest;
+                    window.latestVersionData = manifest;
+                    syncAndroidApkDownloadUi(manifest);
+                }
+                return manifest;
+            })
+            .catch(() => null)
+            .finally(() => {
+                _pendingApkManifestPromise = null;
+            });
+    }
+    return _pendingApkManifestPromise;
+}
+
 async function checkForUpdates(isManual = false) {
     const btnCheck = document.getElementById('btn-check-updates') || document.getElementById('settings-check-update-btn');
     const accountCheckBtn = document.getElementById('account-check-update-btn');
@@ -1501,6 +1585,7 @@ async function checkForUpdates(isManual = false) {
 
         orionState.activeOtaManifest = manifest;
         window.latestVersionData = manifest;
+        syncAndroidApkDownloadUi(manifest);
 
         const currentVersion = await getActiveRunningVersion();
         const cleanManifestVer = String(manifest.version).replace(/^v+/i, '').trim();
@@ -2182,6 +2267,7 @@ onAuthStateChanged(auth, (user) => {
         window.myStickerPackIds.clear();
         orionState.currentChatId = null;
     syncActiveSidebarGroupHighlight(null);
+    syncAndroidApkDownloadUi();
         orionState.currentChatData = null;
         if (typeof window.clearStagedAttachments === 'function') {
             window.clearStagedAttachments();
@@ -5537,6 +5623,8 @@ async function openChat(chatId, title) {
     }
 
     if (chatId === 'channel_orion_updates') {
+        syncAndroidApkDownloadUi();
+        ensureOtaManifestForApk();
         const input = document.getElementById('message-input');
         const sendBtn = document.getElementById('send-btn');
         if (input && sendBtn) {
@@ -5547,6 +5635,7 @@ async function openChat(chatId, title) {
             if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
         }
     } else if (chatId === 'channel_bug_reports') {
+        syncAndroidApkDownloadUi();
         const input = document.getElementById('message-input');
         const sendBtn = document.getElementById('send-btn');
         if (input && sendBtn) {
@@ -5557,6 +5646,7 @@ async function openChat(chatId, title) {
             if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
         }
     } else if (isSavedMessages) {
+        syncAndroidApkDownloadUi();
         const input = document.getElementById('message-input');
         const sendBtn = document.getElementById('send-btn');
         if (input && sendBtn) {
@@ -5567,6 +5657,7 @@ async function openChat(chatId, title) {
             if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
         }
     } else {
+        syncAndroidApkDownloadUi();
         const input = document.getElementById('message-input');
         const sendBtn = document.getElementById('send-btn');
         if (input && sendBtn) {
@@ -5796,6 +5887,7 @@ async function openChat(chatId, title) {
         if (isBetaChatOrGroup(chatId, chatData) && !Orion.isBetaUser?.()) {
             orionState.currentChatId = null;
     syncActiveSidebarGroupHighlight(null);
+    syncAndroidApkDownloadUi();
             orionState.currentChatData = null;
             document.body.classList.remove('chat-open');
             window.OrionVoice?.onActiveChatChanged?.(null, null);
@@ -10003,6 +10095,8 @@ function setActivePremiumTab(tabId) {
 
 function renderAppInfoTab() {
         updateSettingsVersionDisplay();
+        syncAndroidApkDownloadUi();
+        ensureOtaManifestForApk();
         const msgEl = document.getElementById('settings-update-msg');
         if (msgEl && !msgEl.textContent) {
             msgEl.textContent = `Installed build: v${CURRENT_APP_VERSION}`;
@@ -11605,6 +11699,7 @@ Orion.onBetaStatusChange?.(async (allowed) => {
         if (orionState.currentChatId && isBetaChatOrGroup(orionState.currentChatId, orionState.currentChatData)) {
             orionState.currentChatId = null;
     syncActiveSidebarGroupHighlight(null);
+    syncAndroidApkDownloadUi();
             orionState.currentChatData = null;
             document.body.classList.remove('chat-open');
             const cont = document.getElementById('messages-container');
@@ -12161,6 +12256,7 @@ function exitChat() {
 
     orionState.currentChatId = null;
     syncActiveSidebarGroupHighlight(null);
+    syncAndroidApkDownloadUi();
     orionState.currentChatData = null;
     if (exitingChatId) {
         refreshSidebarChatPreview(exitingChatId);

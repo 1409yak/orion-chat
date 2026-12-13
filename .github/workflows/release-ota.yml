@@ -49,7 +49,7 @@ jobs:
         if: steps.check_release.outputs.skip != 'true'
         run: |
           cd www
-          zip -r ../bundle.zip ./* -x "version.json" "*.md" "database.rules.json" ".gitignore"
+          zip -r ../bundle.zip ./* -x "version.json" "*.md" "database.rules.json" ".gitignore" "*.apk"
           cd ..
 
       - name: Generate version.json

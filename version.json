@@ -1,7 +1,13 @@
 {
-  "version": "2.0.54",
-  "notes": "Voice Calls & Discord-style Voice Channels are now live for everyone! Also added Saved Accounts for quick switching, redesigned group chat cards in the sidebar, and improved mobile layouts.",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.54/bundle.zip?v=2.0.54",
-  "checksum": "fab382b74abb6d9d972256eafeeeaa65c107426f87f19484402c22599ad74959",
-  "postToUpdates": true
+  "version": "2.0.55",
+  "notes": "Added permanent Android APK download banner in Orion Updates and Settings App Info (silent).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.55/bundle.zip?v=2.0.55",
+  "checksum": "41f22da6166e88032141141868d270c55ca27cfc096ca513e13561ff94be17e4",
+  "postToUpdates": false,
+  "androidApk": {
+    "version": "2.0.11",
+    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.55/Orion.apk",
+    "size": "8.2 MB",
+    "note": "Includes native microphone support for Mobile Voice Calls"
+  }
 }

@@ -633,6 +633,25 @@
                 <button type="button" id="active-lobby-join-btn">Join</button>
             </div>
 
+            <div id="updates-apk-banner" class="updates-apk-banner" style="display: none;" role="region" aria-label="Orion for Android Download">
+                <div class="updates-apk-left">
+                    <div class="updates-apk-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2.5" ry="2.5"></rect><line x1="12" y1="18" x2="12.01" y2="18"></line></svg>
+                    </div>
+                    <div class="updates-apk-meta">
+                        <div class="updates-apk-title-row">
+                            <span class="updates-apk-title">Orion for Android</span>
+                            <span id="updates-apk-version-pill" class="updates-apk-version-pill" style="display: none;"></span>
+                        </div>
+                        <div id="updates-apk-subtitle" class="updates-apk-subtitle">Includes native microphone support for Mobile Voice Calls</div>
+                    </div>
+                </div>
+                <a id="updates-apk-download-btn" class="updates-apk-download-btn" href="#" download target="_blank" rel="noopener noreferrer">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    <span>Download APK</span>
+                </a>
+            </div>
+
             <div class="chat-body-wrapper">
                 <div id="messages-container" class="messages-container"></div>
                 <div id="chat-members-sidebar" class="glass-members-sidebar">
@@ -1282,7 +1301,7 @@
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.54</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.55</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
@@ -1403,9 +1422,15 @@
                             <small style="display: block; margin-bottom: 14px; opacity: 0.75; line-height: 1.45;">
                                 Keep Orion Chat updated with the latest performance enhancements, security fixes, and features over the air.
                             </small>
-                            <button type="button" id="btn-check-updates" class="settings-action-btn glass-btn-primary with-svg-icon" style="display: inline-flex; align-items: center; gap: 8px; width: auto; padding: 10px 20px;">
-                                <span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg></span><span>Check for Updates</span>
-                            </button>
+                            <div class="appinfo-actions-row">
+                                <button type="button" id="btn-check-updates" class="settings-action-btn glass-btn-primary with-svg-icon" style="display: inline-flex; align-items: center; gap: 8px; width: auto; padding: 10px 20px;">
+                                    <span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg></span><span>Check for Updates</span>
+                                </button>
+                                <a id="settings-download-apk-btn" class="glass-btn-secondary with-svg-icon settings-download-apk-btn" href="#" download target="_blank" rel="noopener noreferrer" style="display: none;">
+                                    <span class="orion-ui-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg></span>
+                                    <span id="settings-download-apk-label">Download Android APK</span>
+                                </a>
+                            </div>
                             <small id="settings-update-msg" class="settings-msg" style="display: block; margin-top: 10px;"></small>
                         </div>
                     </div>
