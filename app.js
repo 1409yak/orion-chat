@@ -1,10 +1,10 @@
 /* OrionWeb/app.js — Orion Chat Main Bootstrapper & Coordinator */
 
-import { orionState, Orion, currentChatMemberBadges, showConfirm, getChatMessagesBasePath, db, showNotification, auth, getDisplayName, MAX_STICKERS_PER_PACK, stickerMetadataCache, formatMoney, escapeHTML, isSystemChannelId, isSavedMessagesChatId, SAVED_MESSAGES_CHAT_ID, closeAnimatedModal, openAnimatedModal, getStickerDisplayName, VERSION_JSON_BASE_URL, CURRENT_APP_VERSION, formatStorageBytes, CLOUDFLARE_FCM_WORKER_URL, messaging, generateFriendId, userNameplateCache, allChatsStore, dataUrlToFile, activeChatDataListeners, activeUnreadListeners, activeMentionListeners, activeBugReportPreviewListeners, activeSavedMessagesPreviewListeners, activeFriendsListListeners, activeGroupChannelWatchers, localPendingUnreadChatIds, pendingViewedMessagesByChat, chatLinkUiUpdaters, updateCategoryBadges, BUG_REPORTS_CHANNEL_ID, formatSmartTimestamp, groupProfilePics, currentChatMemberNames, currentChatMemberPics, CHAT_PAGE_SIZE, viewedMessagesInSession, activeLobbyCardUnsubs, sanitizeMojibakeEmoji, pendingNameplateFetches, activeMemberStatusOffs, recentUserMessages, SPAM_IDENTICAL_MESSAGE_TIME_WINDOW_MS, SPAM_THRESHOLD, SPAM_MUTE_DURATION_MINUTES, SPAM_MESSAGE_HISTORY_LENGTH, CURRENT_VERSION, copyTextToClipboard, stripUndefinedProps, MAX_CACHED_CHATS, remove, ref, get, set, serverTimestamp, query, limitToLast, push, update, runTransaction, onValue, onDisconnect, getToken, onMessage, onAuthStateChanged, sendPasswordResetEmail, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, orderByChild, equalTo, orderByKey, endBefore, startAt, onChildAdded, onChildChanged, onChildRemoved, reauthenticateWithCredential, EmailAuthProvider, updateEmail, verifyBeforeUpdateEmail } from './js/config.js';
+import { orionState, Orion, currentChatMemberBadges, showConfirm, getChatMessagesBasePath, db, showNotification, auth, getDisplayName, MAX_STICKERS_PER_PACK, stickerMetadataCache, formatMoney, escapeHTML, isSystemChannelId, isSavedMessagesChatId, SAVED_MESSAGES_CHAT_ID, BETA_TESTS_GROUP_ID, isBetaChatOrGroup, startBetaProgramSync, stopBetaProgramSync, closeAnimatedModal, openAnimatedModal, getStickerDisplayName, VERSION_JSON_BASE_URL, CURRENT_APP_VERSION, formatStorageBytes, CLOUDFLARE_FCM_WORKER_URL, messaging, generateFriendId, userNameplateCache, allChatsStore, dataUrlToFile, activeChatDataListeners, activeUnreadListeners, activeMentionListeners, activeBugReportPreviewListeners, activeSavedMessagesPreviewListeners, activeFriendsListListeners, activeGroupChannelWatchers, localPendingUnreadChatIds, pendingViewedMessagesByChat, chatLinkUiUpdaters, updateCategoryBadges, BUG_REPORTS_CHANNEL_ID, formatSmartTimestamp, groupProfilePics, currentChatMemberNames, currentChatMemberPics, CHAT_PAGE_SIZE, viewedMessagesInSession, activeLobbyCardUnsubs, sanitizeMojibakeEmoji, pendingNameplateFetches, activeMemberStatusOffs, recentUserMessages, SPAM_IDENTICAL_MESSAGE_TIME_WINDOW_MS, SPAM_THRESHOLD, SPAM_MUTE_DURATION_MINUTES, SPAM_MESSAGE_HISTORY_LENGTH, CURRENT_VERSION, copyTextToClipboard, stripUndefinedProps, MAX_CACHED_CHATS, remove, ref, get, set, serverTimestamp, query, limitToLast, push, update, runTransaction, onValue, onDisconnect, getToken, onMessage, onAuthStateChanged, sendPasswordResetEmail, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, orderByChild, equalTo, orderByKey, endBefore, startAt, onChildAdded, onChildChanged, onChildRemoved, reauthenticateWithCredential, EmailAuthProvider, updateEmail, verifyBeforeUpdateEmail } from './js/config.js';
 
 import { notifyIncomingMessage, applyUiPrefs, applyTheme, resolveNameplateId, applyNameplateToElement, loadNotificationSettings, notificationPrefs, renderNotificationSettingsTab, syncUiPrefToggles } from './js/themes-effects.js';
 
-import { getGroupRoleInfo, formatRoleBadgeHtml, checkMuteStatus, applyCustomBadge, openGroupRoleModal, removeMemberFromGroup, ensureBugReportsChannel, updateGroupMuteUI, updateMessageBadgesForUser, applyMute, BUG_REPORT_MAX_CHARS, getRemainingBugReportCooldownSeconds, markBugReportSentNow, dispatchBugReportToAppsScript } from './js/moderation.js';
+import { getGroupRoleInfo, formatRoleBadgeHtml, checkMuteStatus, applyCustomBadge, openGroupRoleModal, removeMemberFromGroup, ensureBugReportsChannel, ensureBetaTestsGroup, renderBetaTestersManager, cleanupBetaTestersManager, updateGroupMuteUI, updateMessageBadgesForUser, applyMute, BUG_REPORT_MAX_CHARS, getRemainingBugReportCooldownSeconds, markBugReportSentNow, dispatchBugReportToAppsScript } from './js/moderation.js';
 
 import { uploadMediaToDrive, downscaleImageDimensions, openImageLightbox, clearStagedAttachments, sendStagedAttachmentMessage, triggerCameraCapture } from './js/uploads.js';
 
@@ -1217,7 +1217,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.44';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.45';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -2094,6 +2094,7 @@ onAuthStateChanged(auth, (user) => {
 
         initApp(user.uid);
         fetchMyProfile(user.uid);
+        startBetaProgramSync(user.uid);
         watchMySystemMute(user.uid);
         setupPresence(user.uid);
         setupNotifications(user.uid);
@@ -2108,6 +2109,10 @@ onAuthStateChanged(auth, (user) => {
     } else {
         if (typeof window.stopNewYear2027Watcher === 'function') {
             window.stopNewYear2027Watcher();
+        }
+        stopBetaProgramSync();
+        if (window.OrionVoice?.forceDisconnect) {
+            window.OrionVoice.forceDisconnect();
         }
         watchMySystemMute(null);
         window.clearChatCleanups();
@@ -2766,6 +2771,10 @@ function fetchMyProfile(uid) {
         const o2RailAdminBtn = document.getElementById('o2-rail-admin');
         if (o2RailAdminBtn) {
             o2RailAdminBtn.style.display = (data.role === 'admin' || isAdmin) ? 'inline-flex' : 'none';
+        }
+        Orion.notifyBetaStatusChange?.();
+        if (isAdmin || Orion.isBetaUser?.()) {
+            ensureBetaTestsGroup(uid);
         }
         
         const openPremiumBtn = document.getElementById('open-premium-panel-btn');
@@ -3660,6 +3669,7 @@ function initApp(myUid) {
                     const cid = cSnap.key;
                     const cData = cSnap.val();
                     if (!cid || !cData) return;
+                    if (isBetaChatOrGroup(cid, cData) && !Orion.isBetaUser?.()) return;
                     const existing = allChatsStore.get(cid) || {};
                     allChatsStore.set(cid, { ...existing, id: cid, ...cData });
                     renderChatLink(cid, cData, myUid).catch(console.error);
@@ -3720,6 +3730,12 @@ function initApp(myUid) {
                 const chatOff = onValue(chatRef, (csnap) => {
                     const data = csnap.val();
                     if (data) {
+                        if (isBetaChatOrGroup(chatId, data) && !Orion.isBetaUser?.()) {
+                            document.getElementById(`link-${chatId}`)?.remove();
+                            document.getElementById(`group-container-${BETA_TESTS_GROUP_ID}`)?.remove();
+                            markInitialChatHydrated(chatId);
+                            return;
+                        }
                         const existing = allChatsStore.get(chatId) || {};
                         allChatsStore.set(chatId, { ...existing, id: chatId, ...data });
                         renderChatLink(chatId, data, myUid)
@@ -4047,6 +4063,11 @@ document.getElementById('submit-code-btn').onclick = async () => {
 };
 
 async function renderChatLink(chatId, data, myUid) {
+    if (isBetaChatOrGroup(chatId, data) && !Orion.isBetaUser?.()) {
+        document.getElementById(`link-${chatId}`)?.remove();
+        document.getElementById(`group-container-${BETA_TESTS_GROUP_ID}`)?.remove();
+        return;
+    }
     const list = document.getElementById('chats-list');
 
     let div = document.getElementById(`link-${chatId}`);
@@ -4151,12 +4172,14 @@ async function renderChatLink(chatId, data, myUid) {
         } else if (notifPref.mode === 'mentions') {
             notifBadgeHtml = `<span class="orion-chat-notif-badge is-mentions" title="Mentions only" aria-label="Mentions only">@</span>`;
         }
+        const isBetaChat = isBetaChatOrGroup(chatId, data);
+        const betaBadgeHtml = isBetaChat ? `<span class="orion-beta-pill">BETA</span>` : '';
 
         div.innerHTML = `
             ${iconHtml}
             <div class="chat-info">
                 <div style="display: flex; justify-content: space-between; align-items: baseline; gap: 4px;">
-                    <span class="chat-title-row"><strong>${escapeHTML(displayTitle)}</strong>${notifBadgeHtml}</span>
+                    <span class="chat-title-row"><strong>${escapeHTML(displayTitle)}</strong>${betaBadgeHtml}${notifBadgeHtml}</span>
                     ${timePreview ? `<span class="chat-item-time">${timePreview}</span>` : ''}
                 </div>
                 ${snippetHtml}
@@ -4346,11 +4369,12 @@ async function renderChatLink(chatId, data, myUid) {
             const isCollapsed = localStorage.getItem(`group_fold_${gid}`) === 'true';
             groupContainer.className = 'sidebar-group-wrap' + (isCollapsed ? ' collapsed' : '');
 
+            const isBetaGroupHeader = gid === BETA_TESTS_GROUP_ID || data.isBetaGroup === true;
             groupContainer.innerHTML = `
                 <div class="group-header" onclick="toggleGroupFold('${gid}')">
                     <span class="group-chevron">\u{25BE}</span>
                     <div class="avatar-sm group-avatar" style="display: none; width: 24px; height: 24px; margin-right: 0; flex-shrink: 0;"></div>
-                    <span class="group-title-text">${escapeHTML(data.groupTitle || "Group")}</span>
+                    <span class="group-title-text">${escapeHTML(data.groupTitle || "Group")}</span>${isBetaGroupHeader ? '<span class="orion-beta-pill">BETA</span>' : ''}
                 </div>
                 <div class="group-chats-list" id="group-list-${gid}"></div>
             `;
@@ -4494,6 +4518,10 @@ function startChat(me, them, name) {
 }
 
 async function openChat(chatId, title) {
+    if (isBetaChatOrGroup(chatId, allChatsStore.get(chatId)) && !Orion.isBetaUser?.()) {
+        showNotification('Beta Tests is only accessible to Admin and invited Beta Testers.', 'error');
+        return;
+    }
     const existingFeedEl = document.getElementById('messages-container');
     if (chatId && chatId === orionState.currentChatId && existingFeedEl && existingFeedEl.children.length > 0) {
         document.body.classList.add('chat-open');
@@ -4877,15 +4905,40 @@ async function openChat(chatId, title) {
                 headerAvatar.style.display = 'flex';
             }
         }
+        document.getElementById('chat-header-beta-pill')?.remove();
+        window.OrionVoice?.onActiveChatChanged?.(chatId, savedChatData);
     } else {
         const pinsToggleBtn = document.getElementById('o2-pins-toggle-btn');
         if (pinsToggleBtn) pinsToggleBtn.style.display = '';
+        window.OrionVoice?.onActiveChatChanged?.(chatId, orionState.currentChatData);
         orionState.activeChatMetaOff = onValue(chatRef, (chatSnap) => {
         if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
         const chatData = chatSnap.val();
         if (!chatData) return;
+        if (isBetaChatOrGroup(chatId, chatData) && !Orion.isBetaUser?.()) {
+            orionState.currentChatId = null;
+            orionState.currentChatData = null;
+            document.body.classList.remove('chat-open');
+            window.OrionVoice?.onActiveChatChanged?.(null, null);
+            showNotification('Beta Tests access was removed.', 'info');
+            return;
+        }
         orionState.currentChatData = chatData;
         cacheEntry.chatData = chatData;
+        window.OrionVoice?.onActiveChatChanged?.(chatId, chatData);
+        const titleContainerRow = document.getElementById('chat-title-text')?.parentElement;
+        let headerBetaPill = document.getElementById('chat-header-beta-pill');
+        if (isBetaChatOrGroup(chatId, chatData)) {
+            if (titleContainerRow && !headerBetaPill) {
+                headerBetaPill = document.createElement('span');
+                headerBetaPill.id = 'chat-header-beta-pill';
+                headerBetaPill.className = 'orion-beta-pill';
+                headerBetaPill.textContent = 'BETA';
+                titleContainerRow.insertBefore(headerBetaPill, document.getElementById('chat-retention-badge') || null);
+            }
+        } else if (headerBetaPill) {
+            headerBetaPill.remove();
+        }
         updatePinnedMessageBanner(chatData, chatId);
         viewedMessagesInSession.clear();
 
@@ -8880,6 +8933,7 @@ const closeAdminPanelBtn = document.getElementById('close-admin-panel-modal');
 
 if (closeAdminPanelBtn) {
     closeAdminPanelBtn.onclick = () => {
+        cleanupBetaTestersManager(document.getElementById('admin-beta-testers-container'));
         closeAnimatedModal(document.getElementById('admin-panel-modal'));
     };
 }
@@ -9916,9 +9970,13 @@ async function openAdminPanelModal() {
             String(window.currentUserData.isAdmin).toLowerCase() === 'true'
         );
         const adminBetaNavItem = document.getElementById('admin-nav-beta-item');
+        const adminBetaTestersNavItem = document.getElementById('admin-nav-beta-testers-item');
         const adminNyBetaCard = document.getElementById('admin-ny2027-beta-card');
         if (adminBetaNavItem) {
             adminBetaNavItem.style.display = isGlobalAdmin ? 'block' : 'none';
+        }
+        if (adminBetaTestersNavItem) {
+            adminBetaTestersNavItem.style.display = isGlobalAdmin ? 'block' : 'none';
         }
         if (adminNyBetaCard) {
             adminNyBetaCard.style.display = isGlobalAdmin ? 'flex' : 'none';
@@ -9968,6 +10026,11 @@ async function openAdminPanelModal() {
 
         updateAdminUserStats();
         renderAdminPremiumList(orionState.allAdminUsers);
+        if (isGlobalAdmin) {
+            renderBetaTestersManager(document.getElementById('admin-beta-testers-container'), {
+                users: orionState.allAdminUsers
+            });
+        }
     }
 
 async function updateUserType(targetUid, newType) {
@@ -10285,6 +10348,31 @@ async function openGroupInfoModal(chatId, chatData) {
     const inviteBtn = document.getElementById('group-info-invite-btn');
 
     titleEl.innerText = chatData.groupTitle || chatData.title || 'Group';
+    let infoBetaPill = document.getElementById('group-info-beta-pill');
+    if (isBetaChatOrGroup(chatId, chatData)) {
+        if (!infoBetaPill && titleEl) {
+            infoBetaPill = document.createElement('span');
+            infoBetaPill.id = 'group-info-beta-pill';
+            infoBetaPill.className = 'orion-beta-pill';
+            infoBetaPill.style.marginLeft = '8px';
+            infoBetaPill.style.verticalAlign = 'middle';
+            infoBetaPill.textContent = 'BETA';
+            titleEl.appendChild(infoBetaPill);
+        }
+    } else if (infoBetaPill) {
+        infoBetaPill.remove();
+    }
+    const betaTestersDrawerSec = document.getElementById('group-info-beta-testers-section');
+    const betaTestersDrawerCont = document.getElementById('group-info-beta-testers-container');
+    if (betaTestersDrawerSec && betaTestersDrawerCont) {
+        if (isBetaChatOrGroup(chatId, chatData) && Boolean(window.isGlobalAdmin?.())) {
+            betaTestersDrawerSec.style.display = 'block';
+            renderBetaTestersManager(betaTestersDrawerCont, { compact: true });
+        } else {
+            cleanupBetaTestersManager(betaTestersDrawerCont);
+            betaTestersDrawerSec.style.display = 'none';
+        }
+    }
     descEl.innerText = chatData.description || 'No description provided.';
     descEl.style.display = chatData.description ? 'block' : 'none';
 
@@ -10559,11 +10647,17 @@ if (headerMenuBtnEl) headerMenuBtnEl.onclick = handleChatHeaderClick;
 
 const closeGroupInfoModalBtn = document.getElementById('close-group-info-modal');
 
-if (closeGroupInfoModalBtn) closeGroupInfoModalBtn.onclick = () => closeAnimatedModal(document.getElementById('group-info-modal'));
+if (closeGroupInfoModalBtn) closeGroupInfoModalBtn.onclick = () => {
+    cleanupBetaTestersManager(document.getElementById('group-info-beta-testers-container'));
+    closeAnimatedModal(document.getElementById('group-info-modal'));
+};
 
 const closeGroupInfoBtn = document.getElementById('close-group-info-btn');
 
-if (closeGroupInfoBtn) closeGroupInfoBtn.onclick = () => closeAnimatedModal(document.getElementById('group-info-modal'));
+if (closeGroupInfoBtn) closeGroupInfoBtn.onclick = () => {
+    cleanupBetaTestersManager(document.getElementById('group-info-beta-testers-container'));
+    closeAnimatedModal(document.getElementById('group-info-modal'));
+};
 
 const groupInfoMediaBtn = document.getElementById('group-info-media-btn');
 
@@ -10577,6 +10671,36 @@ if (groupInfoMediaBtn) {
 }
 
 window.openGroupInfoModal = openGroupInfoModal;
+window.openChat = openChat;
+
+Orion.onBetaStatusChange?.((allowed) => {
+    const uid = auth?.currentUser?.uid;
+    if (!uid) return;
+    if (allowed) {
+        ensureBetaTestsGroup(uid);
+        allChatsStore.forEach((cData, cid) => {
+            if (isBetaChatOrGroup(cid, cData)) {
+                renderChatLink(cid, cData, uid).catch(() => {});
+            }
+        });
+    } else {
+        Array.from(allChatsStore.entries()).forEach(([cid, cData]) => {
+            if (isBetaChatOrGroup(cid, cData)) {
+                document.getElementById(`link-${cid}`)?.remove();
+            }
+        });
+        document.getElementById(`link-${BETA_TESTS_GROUP_ID}`)?.remove();
+        document.getElementById(`group-container-${BETA_TESTS_GROUP_ID}`)?.remove();
+        if (orionState.currentChatId && isBetaChatOrGroup(orionState.currentChatId, orionState.currentChatData)) {
+            orionState.currentChatId = null;
+            orionState.currentChatData = null;
+            document.body.classList.remove('chat-open');
+            const cont = document.getElementById('messages-container');
+            if (cont) cont.innerHTML = '';
+            showNotification('Beta Tests access was removed.', 'info');
+        }
+    }
+});
 
 window.handleChatHeaderClick = handleChatHeaderClick;
 

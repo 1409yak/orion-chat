@@ -73,7 +73,8 @@ export const orionState = {
   activeAdminRequestsOff: null,
   systemMuteUnsub: null,
   activeCustomizationSubTab: 'appearance',
-  chatNotificationPrefs: new Map()
+  chatNotificationPrefs: new Map(),
+  isBetaTester: false
 };
 export const Orion = (typeof window !== 'undefined' ? (window.Orion = window.Orion || {}) : {});
 Orion.state = orionState;
@@ -716,7 +717,14 @@ window.getOrionSvg = function(name, size = 16) {
         hourglass: '<path d="M5 22h14"></path><path d="M5 2h14"></path><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"></path><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"></path>',
         bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path>',
         bellOff: '<path d="M13.73 21a2 2 0 0 1-3.46 0"></path><path d="M18.63 13A17.89 17.89 0 0 1 18 8"></path><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"></path><path d="M18 8a6 6 0 0 0-9.33-5"></path><line x1="2" y1="2" x2="22" y2="22"></line>',
-        eyeOff: '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line>'
+        eyeOff: '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line>',
+        headphones: '<path d="M3 18v-6a9 9 0 0 1 18 0v6"></path><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>',
+        headphonesOff: '<path d="M3 18v-6a9 9 0 0 1 18 0v6"></path><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path><line x1="2" y1="2" x2="22" y2="22"></line>',
+        mic: '<path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line>',
+        micOff: '<line x1="1" y1="1" x2="23" y2="23"></line><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"></path><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line>',
+        phoneOff: '<path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"></path><line x1="23" y1="1" x2="1" y2="23"></line>',
+        phoneCall: '<path d="M15.05 5A5 5 0 0 1 19 8.95M15.05 1A9 9 0 0 1 23 8.94m-1 7.98v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>',
+        chevronDown: '<polyline points="6 9 12 15 18 9"></polyline>'
     };
     const inner = p[name] || p.sparkles;
     return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
@@ -1049,7 +1057,104 @@ export const BUG_REPORTS_CHANNEL_ID = 'channel_bug_reports';
 
 export const SAVED_MESSAGES_CHAT_ID = 'saved_messages';
 
+export const BETA_TESTS_GROUP_ID = 'group_beta_tests';
+
 export const BUG_REPORT_COOLDOWN_MS = 60000;
+
+export function isBetaChatOrGroup(chatId, chatData = null) {
+    if (chatId === BETA_TESTS_GROUP_ID) return true;
+    if (chatData && (chatData.groupId === BETA_TESTS_GROUP_ID || chatData.isBetaGroup === true)) return true;
+    return false;
+}
+
+if (typeof window !== 'undefined') {
+    window.BETA_TESTS_GROUP_ID = BETA_TESTS_GROUP_ID;
+    window.isBetaChatOrGroup = isBetaChatOrGroup;
+}
+
+const betaStatusListeners = new Set();
+let betaTesterUnsub = null;
+let betaTesterSyncUid = null;
+
+export function isBetaUser() {
+    if (typeof window !== 'undefined' && typeof window.isGlobalAdmin === 'function' && window.isGlobalAdmin()) {
+        return true;
+    }
+    return Boolean(orionState.isBetaTester);
+}
+
+export function notifyBetaStatusChange() {
+    const allowed = isBetaUser();
+    betaStatusListeners.forEach((cb) => {
+        try { cb(allowed); } catch (err) { console.warn('[BetaProgram] Listener error:', err); }
+    });
+}
+
+export function onBetaStatusChange(cb) {
+    if (typeof cb !== 'function') return () => {};
+    betaStatusListeners.add(cb);
+    return () => betaStatusListeners.delete(cb);
+}
+
+export async function isUserBetaOrAdmin(uid) {
+    if (!uid) return false;
+    try {
+        const [uSnap, bSnap] = await Promise.all([
+            get(ref(db, `users/${uid}`)),
+            get(ref(db, `betaProgram/testers/${uid}`))
+        ]);
+        const uVal = uSnap.val() || {};
+        const isAdmin = uVal.role === 'admin' || uVal.isAdmin === true || String(uVal.isAdmin).toLowerCase() === 'true';
+        return Boolean(isAdmin || bSnap.exists());
+    } catch (_) {
+        return false;
+    }
+}
+
+export function stopBetaProgramSync() {
+    if (typeof betaTesterUnsub === 'function') {
+        try { betaTesterUnsub(); } catch (_) {}
+        betaTesterUnsub = null;
+    }
+    betaTesterSyncUid = null;
+    const prev = Boolean(orionState.isBetaTester);
+    orionState.isBetaTester = false;
+    if (prev) notifyBetaStatusChange();
+}
+
+export function startBetaProgramSync(uid) {
+    if (!uid) {
+        stopBetaProgramSync();
+        return;
+    }
+    if (betaTesterSyncUid === uid && typeof betaTesterUnsub === 'function') {
+        return;
+    }
+    if (typeof betaTesterUnsub === 'function') {
+        try { betaTesterUnsub(); } catch (_) {}
+        betaTesterUnsub = null;
+    }
+    betaTesterSyncUid = uid;
+    betaTesterUnsub = onValue(ref(db, `betaProgram/testers/${uid}`), (snap) => {
+        if (auth.currentUser?.uid !== uid) return;
+        const nextVal = snap.exists();
+        const prevEffective = isBetaUser();
+        orionState.isBetaTester = nextVal;
+        const nextEffective = isBetaUser();
+        if (prevEffective !== nextEffective || nextVal) {
+            notifyBetaStatusChange();
+        }
+    }, (err) => {
+        console.warn('[BetaProgram] Sync listener error:', err);
+    });
+}
+
+Orion.isBetaUser = isBetaUser;
+Orion.onBetaStatusChange = onBetaStatusChange;
+Orion.notifyBetaStatusChange = notifyBetaStatusChange;
+Orion.isUserBetaOrAdmin = isUserBetaOrAdmin;
+Orion.startBetaProgramSync = startBetaProgramSync;
+Orion.stopBetaProgramSync = stopBetaProgramSync;
 
 export function isSystemChannelId(chatId) {
     return chatId === 'channel_orion_updates' || chatId === BUG_REPORTS_CHANNEL_ID;
@@ -1111,7 +1216,7 @@ export async function fetchWorkerWithAuth(url, options = {}) {
     return response;
 }
 
-export const CURRENT_APP_VERSION = '2.0.44';
+export const CURRENT_APP_VERSION = '2.0.45';
 
 export const CURRENT_VERSION = CURRENT_APP_VERSION;
 

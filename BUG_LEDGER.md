@@ -23,6 +23,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Admin Beta Testers Program & Phase 1 Beta Voice Calls:* Added a reusable `betaProgram/testers` system with an Admin-managed private 'Beta Tests' group (`group_beta_tests`) and `isBetaUser()` feature gate. Implemented Phase 1 Discord-style WebRTC voice rooms (RTDB signaling, live presence with `onDisconnect`, green speaking rings, per-user volume sliders, persistent Voice Connected bar, and Beta DM ringing) gated strictly to Admin + invited Beta Testers.
+
 - *Fixed Shared Media Drawer Grid, Tab Wrapping & Historical Quotes Loading:* Locked Media tab thumbnails to crisp 3-column 1:1 `object-fit: cover` tiles with zero horizontal overflow, aligned all 4 tabs (Media, Files, Links, Quotes) on a single row, and merged historical chat `/quote` messages into the Quotes tab alongside `quoteHallOfFame`.
 
 - *Polished Custom Status Modal UI:* Replaced unstyled white inputs with a unified dark themed emoji+text input bar, fixed the 7+1 emoji grid wrap into a clean 8-column (4×2 mobile) grid, upgraded Clear After to segmented duration pills, and added modal header close/surface polish.

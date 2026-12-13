@@ -1129,6 +1129,93 @@ async function handleLinkPreviewRequest(request, url, env) {
   }
 }
 
+const DEFAULT_VOICE_STUN_SERVERS = [
+  { urls: "stun:stun.cloudflare.com:3478" },
+  { urls: "stun:stun.l.google.com:19302" },
+];
+
+async function isBetaOrAdminUser(uid, idToken, env) {
+  const tierInfo = await getVerifiedUserTier(uid, idToken, env);
+  if (tierInfo.isAdmin) return true;
+  const rtdbBase = String(env.FIREBASE_RTDB_URL || DEFAULT_FIREBASE_RTDB_URL)
+    .trim()
+    .replace(/\/+$/, "");
+  const betaUrl = `${rtdbBase}/betaProgram/testers/${encodeURIComponent(uid)}.json?auth=${encodeURIComponent(idToken)}`;
+  const res = await fetch(betaUrl, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) return false;
+  const val = await res.json();
+  return Boolean(val && typeof val === "object");
+}
+
+async function handleVoiceIceRequest(request, env) {
+  if (request.method !== "GET") {
+    return jsonResponse({ error: "Method not allowed" }, 405);
+  }
+
+  const authResult = await verifyFirebaseIdToken(request, env);
+  if (!authResult.ok) return authResult.response;
+
+  try {
+    const allowed = await isBetaOrAdminUser(authResult.uid, authResult.idToken, env);
+    if (!allowed) {
+      return jsonResponse({ error: "Voice beta access required" }, 403);
+    }
+  } catch (err) {
+    return jsonResponse({ error: `Authorization check failed: ${err?.message || "error"}` }, 502);
+  }
+
+  const turnKeyId = String(env.CLOUDFLARE_TURN_KEY_ID || "").trim();
+  const turnApiToken = String(env.CLOUDFLARE_TURN_API_TOKEN || "").trim();
+
+  if (turnKeyId && turnApiToken) {
+    try {
+      const cfRes = await fetch(
+        `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(turnKeyId)}/credentials/generate-ice-servers`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${turnApiToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ ttl: 3600 }),
+        }
+      );
+      if (cfRes.ok) {
+        const cfData = await cfRes.json();
+        const rawList = Array.isArray(cfData?.iceServers)
+          ? cfData.iceServers
+          : cfData?.iceServers
+          ? [cfData.iceServers]
+          : [];
+        if (rawList.length > 0) {
+          return jsonResponse(
+            {
+              iceServers: [...DEFAULT_VOICE_STUN_SERVERS, ...rawList],
+              stunOnly: false,
+            },
+            200,
+            { "Cache-Control": "no-store" }
+          );
+        }
+      }
+    } catch (err) {
+      console.warn("[VoiceICE] Cloudflare TURN credential fetch failed, falling back to STUN:", err?.message || err);
+    }
+  }
+
+  return jsonResponse(
+    {
+      iceServers: DEFAULT_VOICE_STUN_SERVERS,
+      stunOnly: true,
+    },
+    200,
+    { "Cache-Control": "no-store" }
+  );
+}
+
 async function getGoogleAccessTokenWithScope(clientEmail, privateKeyPem, scope) {
   const now = Math.floor(Date.now() / 1000);
   const header = { alg: "RS256", typ: "JWT" };
@@ -1325,6 +1412,10 @@ export default {
 
     if (url.pathname === "/api/link-preview") {
       return handleLinkPreviewRequest(request, url, env);
+    }
+
+    if (url.pathname === "/api/voice-ice") {
+      return handleVoiceIceRequest(request, env);
     }
 
     const otaMatch =

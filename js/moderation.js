@@ -1,6 +1,6 @@
 /* OrionWeb/js/moderation.js — Admin/Mod Permissions, Role Modals, Mute Guards & Bug Reports */
 
-import { orionState, Orion, auth, allChatsStore, escapeHTML, BUG_REPORT_COOLDOWN_MS, fetchWorkerWithAuth, CLOUDFLARE_FCM_WORKER_URL, CURRENT_APP_VERSION, showNotification, BUG_REPORTS_CHANNEL_ID, isSavedMessagesChatId, db, getChatMessagesBasePath, getDisplayName, closeAnimatedModal, ref, get, set, serverTimestamp, update, query, limitToLast, push, orderByChild, equalTo } from './config.js';
+import { orionState, Orion, auth, allChatsStore, escapeHTML, BUG_REPORT_COOLDOWN_MS, fetchWorkerWithAuth, CLOUDFLARE_FCM_WORKER_URL, CURRENT_APP_VERSION, showNotification, BUG_REPORTS_CHANNEL_ID, BETA_TESTS_GROUP_ID, isSavedMessagesChatId, db, getChatMessagesBasePath, getDisplayName, closeAnimatedModal, ref, get, set, serverTimestamp, update, query, limitToLast, push, orderByChild, equalTo, onValue } from './config.js';
 
 // Late-bound cross-module callbacks registered on Orion.fn
 const syncGroupMemberCount = (...args) => Orion.fn.syncGroupMemberCount?.(...args);
@@ -953,3 +953,405 @@ window.toggleUserMute = async function(groupId, targetUserId, muteStatus) {
         await window.unmuteUser(groupId, targetUserId, orionState.currentChatId);
     }
 };
+
+/* ---------------- BETA TESTERS PROGRAM & PRIVATE BETA TESTS GROUP ---------------- */
+
+let betaGroupInitInFlight = null;
+
+export async function ensureBetaTestsGroup(myUid = auth.currentUser?.uid) {
+    if (!myUid) return false;
+    const isAdmin = Boolean(window.isGlobalAdmin?.());
+    const isBeta = Boolean(Orion.isBetaUser?.());
+    if (!isAdmin && !isBeta) return false;
+
+    if (betaGroupInitInFlight) return betaGroupInitInFlight;
+    betaGroupInitInFlight = (async () => {
+        try {
+            const groupRef = ref(db, `groups/${BETA_TESTS_GROUP_ID}`);
+            const chatRef = ref(db, `chats/${BETA_TESTS_GROUP_ID}`);
+            const [gSnap, cSnap] = await Promise.all([get(groupRef), get(chatRef)]);
+
+            if (!gSnap.exists() || !cSnap.exists()) {
+                if (!isAdmin) return false;
+                const initUpdates = {};
+                if (!gSnap.exists()) {
+                    initUpdates[`groups/${BETA_TESTS_GROUP_ID}`] = {
+                        id: BETA_TESTS_GROUP_ID,
+                        name: 'Beta Tests',
+                        isBetaGroup: true,
+                        creatorId: myUid,
+                        members: { [myUid]: true },
+                        roles: { [myUid]: 'admin' },
+                        memberCount: 1,
+                        createdAt: serverTimestamp()
+                    };
+                }
+                if (!cSnap.exists()) {
+                    initUpdates[`chats/${BETA_TESTS_GROUP_ID}`] = {
+                        id: BETA_TESTS_GROUP_ID,
+                        title: 'Beta Tests',
+                        groupTitle: 'Beta Tests',
+                        groupId: BETA_TESTS_GROUP_ID,
+                        isGroup: true,
+                        isBetaGroup: true,
+                        description: 'Private Orion Beta testing group — Admin & invited Beta Testers only.',
+                        creatorId: myUid,
+                        last_message: 'Welcome to Beta Tests!',
+                        timestamp: serverTimestamp()
+                    };
+                }
+                initUpdates[`members/${BETA_TESTS_GROUP_ID}/${myUid}`] = { role: 'admin' };
+                initUpdates[`user_chats/${myUid}/${BETA_TESTS_GROUP_ID}`] = true;
+                await update(ref(db), initUpdates);
+                if (typeof syncGroupMemberCount === 'function') {
+                    await syncGroupMemberCount(BETA_TESTS_GROUP_ID);
+                }
+                return true;
+            }
+
+            // Ensure current Beta/Admin user is synced into the group & chat list
+            const syncUpdates = {};
+            const gVal = gSnap.val() || {};
+            const desiredRole = isAdmin ? 'admin' : (gVal.roles?.[myUid] || 'member');
+            const [ucSnap, memSnap] = await Promise.all([
+                get(ref(db, `user_chats/${myUid}/${BETA_TESTS_GROUP_ID}`)),
+                get(ref(db, `members/${BETA_TESTS_GROUP_ID}/${myUid}`))
+            ]);
+            if (!ucSnap.exists()) {
+                syncUpdates[`user_chats/${myUid}/${BETA_TESTS_GROUP_ID}`] = true;
+            }
+            if (!gVal.members?.[myUid]) {
+                syncUpdates[`groups/${BETA_TESTS_GROUP_ID}/members/${myUid}`] = true;
+            }
+            if (isAdmin && gVal.roles?.[myUid] !== 'admin') {
+                syncUpdates[`groups/${BETA_TESTS_GROUP_ID}/roles/${myUid}`] = 'admin';
+            }
+            if (!memSnap.exists() || (isAdmin && memSnap.val()?.role !== 'admin')) {
+                syncUpdates[`members/${BETA_TESTS_GROUP_ID}/${myUid}`] = { role: desiredRole };
+            }
+            if (Object.keys(syncUpdates).length > 0) {
+                await update(ref(db), syncUpdates).catch(() => {});
+                if (typeof syncGroupMemberCount === 'function') {
+                    syncGroupMemberCount(BETA_TESTS_GROUP_ID).catch(() => {});
+                }
+            }
+            return true;
+        } catch (err) {
+            console.warn('[BetaProgram] ensureBetaTestsGroup failed:', err);
+            return false;
+        } finally {
+            betaGroupInitInFlight = null;
+        }
+    })();
+    return betaGroupInitInFlight;
+}
+
+async function getBetaGroupChannelIds() {
+    const ids = new Set([BETA_TESTS_GROUP_ID]);
+    try {
+        const snap = await get(query(ref(db, 'chats'), orderByChild('groupId'), equalTo(BETA_TESTS_GROUP_ID)));
+        snap.forEach(cSnap => {
+            if (cSnap.key) ids.add(cSnap.key);
+        });
+    } catch (_) {}
+    return Array.from(ids);
+}
+
+export async function inviteUserToBetaProgram(targetUser) {
+    if (!window.isGlobalAdmin?.()) {
+        showNotification('Only Orion Admins can invite Beta Testers.', 'error');
+        return false;
+    }
+    const myUid = auth.currentUser?.uid;
+    const targetUid = String(targetUser?.uid || '').trim();
+    if (!myUid || !targetUid) return false;
+
+    const targetUsername = String(
+        targetUser.username || targetUser.displayName || targetUser.fullUsername || targetUser.email?.split('@')[0] || 'User'
+    ).trim().substring(0, 32);
+
+    try {
+        await ensureBetaTestsGroup(myUid);
+        const channelIds = await getBetaGroupChannelIds();
+        const updates = {
+            [`betaProgram/testers/${targetUid}`]: {
+                uid: targetUid,
+                username: targetUsername,
+                invitedBy: myUid,
+                addedAt: serverTimestamp()
+            },
+            [`groups/${BETA_TESTS_GROUP_ID}/members/${targetUid}`]: true,
+            [`groups/${BETA_TESTS_GROUP_ID}/roles/${targetUid}`]: 'member'
+        };
+
+        channelIds.forEach((cid) => {
+            updates[`members/${cid}/${targetUid}`] = { role: 'member' };
+            updates[`user_chats/${targetUid}/${cid}`] = true;
+        });
+
+        await update(ref(db), updates);
+        if (typeof syncGroupMemberCount === 'function') {
+            await syncGroupMemberCount(BETA_TESTS_GROUP_ID);
+        }
+        showNotification(`${escapeHTML(targetUsername)} invited to Beta Testers!`, 'success');
+        return true;
+    } catch (err) {
+        console.error('[BetaProgram] Invite failed:', err);
+        showNotification('Failed to invite Beta Tester: ' + (err?.message || 'error'), 'error');
+        return false;
+    }
+}
+
+export async function removeUserFromBetaProgram(targetUid, targetLabel = 'User') {
+    if (!window.isGlobalAdmin?.()) {
+        showNotification('Only Orion Admins can remove Beta Testers.', 'error');
+        return false;
+    }
+    const uid = String(targetUid || '').trim();
+    if (!uid) return false;
+
+    try {
+        const uSnap = await get(ref(db, `users/${uid}`));
+        const uVal = uSnap.val() || {};
+        const targetIsAdmin = uVal.role === 'admin' || uVal.isAdmin === true || String(uVal.isAdmin).toLowerCase() === 'true';
+
+        const channelIds = await getBetaGroupChannelIds();
+        const updates = {
+            [`betaProgram/testers/${uid}`]: null
+        };
+
+        if (!targetIsAdmin) {
+            updates[`groups/${BETA_TESTS_GROUP_ID}/members/${uid}`] = null;
+            updates[`groups/${BETA_TESTS_GROUP_ID}/roles/${uid}`] = null;
+            channelIds.forEach((cid) => {
+                updates[`members/${cid}/${uid}`] = null;
+                updates[`user_chats/${uid}/${cid}`] = null;
+                updates[`unread/${uid}/${cid}`] = null;
+                updates[`mentions/${uid}/${cid}`] = null;
+                updates[`voiceRooms/${cid}/participants/${uid}`] = null;
+            });
+        }
+
+        await update(ref(db), updates);
+        if (!targetIsAdmin && typeof syncGroupMemberCount === 'function') {
+            await syncGroupMemberCount(BETA_TESTS_GROUP_ID);
+        }
+        showNotification(`${escapeHTML(targetLabel)} removed from Beta Testers.`, 'info');
+        return true;
+    } catch (err) {
+        console.error('[BetaProgram] Remove failed:', err);
+        showNotification('Failed to remove Beta Tester: ' + (err?.message || 'error'), 'error');
+        return false;
+    }
+}
+
+export function cleanupBetaTestersManager(containerEl) {
+    if (!containerEl) return;
+    if (typeof containerEl._betaTestersUnsub === 'function') {
+        try { containerEl._betaTestersUnsub(); } catch (_) {}
+        containerEl._betaTestersUnsub = null;
+    }
+}
+
+export async function renderBetaTestersManager(containerEl, options = {}) {
+    if (!containerEl) return;
+    cleanupBetaTestersManager(containerEl);
+
+    if (!window.isGlobalAdmin?.()) {
+        containerEl.innerHTML = '';
+        containerEl.style.display = 'none';
+        return;
+    }
+    containerEl.style.display = '';
+
+    const compact = Boolean(options.compact);
+    containerEl.innerHTML = `
+        <div class="beta-testers-manager ${compact ? 'is-compact' : ''}">
+            <div class="beta-testers-search-wrap">
+                <input type="search" class="beta-testers-search-input" placeholder="Search registered users by username..." autocomplete="off" aria-label="Search users to invite to Beta">
+            </div>
+            <div class="beta-testers-candidates" style="display: none;"></div>
+            <div class="beta-testers-current-header">
+                <span>Active Beta Testers</span>
+                <span class="beta-testers-count-pill">0</span>
+            </div>
+            <div class="beta-testers-current-list">
+                <div class="beta-testers-empty">Loading beta testers...</div>
+            </div>
+        </div>
+    `;
+
+    const searchInput = containerEl.querySelector('.beta-testers-search-input');
+    const candidatesEl = containerEl.querySelector('.beta-testers-candidates');
+    const currentListEl = containerEl.querySelector('.beta-testers-current-list');
+    const countPillEl = containerEl.querySelector('.beta-testers-count-pill');
+
+    let allUsers = Array.isArray(options.users) && options.users.length > 0
+        ? options.users.slice()
+        : (Array.isArray(orionState.allAdminUsers) && orionState.allAdminUsers.length > 0 ? orionState.allAdminUsers.slice() : []);
+    let testersMap = {};
+
+    const normalizeUsersMap = (rawMap) => {
+        if (!rawMap || typeof rawMap !== 'object') return [];
+        return Object.entries(rawMap).map(([uid, rawUser]) => {
+            const u = rawUser || {};
+            const fullUsername = String(u.displayName || u.username || u.name || (u.email ? u.email.split('@')[0] : 'User'));
+            const isAdmin = u.role === 'admin' || u.isAdmin === true || String(u.isAdmin).toLowerCase() === 'true';
+            return {
+                uid,
+                username: fullUsername.substring(0, 15),
+                fullUsername,
+                email: u.email || '',
+                profilePic: u.profilePic || '',
+                isAdmin
+            };
+        }).sort((a, b) => a.username.localeCompare(b.username));
+    };
+
+    const renderCandidates = () => {
+        if (!candidatesEl || !searchInput) return;
+        const q = searchInput.value.trim().toLowerCase();
+        if (!q) {
+            candidatesEl.style.display = 'none';
+            candidatesEl.innerHTML = '';
+            return;
+        }
+        const matches = allUsers.filter((u) => {
+            if (!u || !u.uid) return false;
+            if (u.isAdmin || testersMap[u.uid]) return false;
+            const uname = (u.username || '').toLowerCase();
+            const full = (u.fullUsername || '').toLowerCase();
+            const email = (u.email || '').toLowerCase();
+            return uname.includes(q) || full.includes(q) || email.includes(q);
+        }).slice(0, 8);
+
+        candidatesEl.style.display = 'flex';
+        if (matches.length === 0) {
+            candidatesEl.innerHTML = '<div class="beta-testers-empty">No eligible users match that search.</div>';
+            return;
+        }
+        candidatesEl.innerHTML = '';
+        matches.forEach((u) => {
+            const row = document.createElement('div');
+            row.className = 'beta-tester-row is-candidate';
+            const pic = u.profilePic ? window.toDisplayableDriveImageUrl(u.profilePic) : '';
+            const avatarHtml = pic
+                ? `<img src="${escapeHTML(pic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`
+                : window.getOrionSvg('user', 14);
+            row.innerHTML = `
+                <div class="beta-tester-row-user">
+                    <div class="beta-tester-avatar">${avatarHtml}</div>
+                    <div class="beta-tester-meta">
+                        <strong>${escapeHTML(u.username)}</strong>
+                        <small>${escapeHTML(u.email || u.uid)}</small>
+                    </div>
+                </div>
+                <button type="button" class="beta-invite-btn">Invite to Beta</button>
+            `;
+            const btn = row.querySelector('.beta-invite-btn');
+            btn.onclick = async () => {
+                btn.disabled = true;
+                btn.textContent = 'Inviting...';
+                const ok = await inviteUserToBetaProgram(u);
+                if (!ok) {
+                    btn.disabled = false;
+                    btn.textContent = 'Invite to Beta';
+                } else {
+                    searchInput.value = '';
+                    renderCandidates();
+                }
+            };
+            candidatesEl.appendChild(row);
+        });
+        if (window.twemoji) twemoji.parse(candidatesEl);
+    };
+
+    const renderCurrentTesters = () => {
+        if (!currentListEl) return;
+        const entries = Object.entries(testersMap || {})
+            .map(([uid, entry]) => {
+                const info = entry && typeof entry === 'object' ? entry : {};
+                const matchedUser = allUsers.find(u => u.uid === uid);
+                return {
+                    uid,
+                    username: info.username || matchedUser?.username || 'Tester',
+                    profilePic: matchedUser?.profilePic || '',
+                    addedAt: Number(info.addedAt || 0)
+                };
+            })
+            .sort((a, b) => (a.username || '').localeCompare(b.username || ''));
+
+        if (countPillEl) countPillEl.textContent = String(entries.length);
+
+        currentListEl.innerHTML = '';
+        if (entries.length === 0) {
+            currentListEl.innerHTML = '<div class="beta-testers-empty">No Beta Testers invited yet. Search above to invite someone.</div>';
+            return;
+        }
+        entries.forEach((t) => {
+            const row = document.createElement('div');
+            row.className = 'beta-tester-row';
+            const pic = t.profilePic ? window.toDisplayableDriveImageUrl(t.profilePic) : '';
+            const avatarHtml = pic
+                ? `<img src="${escapeHTML(pic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`
+                : window.getOrionSvg('user', 14);
+            const dateLabel = t.addedAt ? new Date(t.addedAt).toLocaleDateString() : 'Active';
+            row.innerHTML = `
+                <div class="beta-tester-row-user">
+                    <div class="beta-tester-avatar">${avatarHtml}</div>
+                    <div class="beta-tester-meta">
+                        <strong>${escapeHTML(t.username)}</strong>
+                        <small>Invited · ${escapeHTML(dateLabel)}</small>
+                    </div>
+                </div>
+                <button type="button" class="beta-remove-btn">Remove</button>
+            `;
+            const btn = row.querySelector('.beta-remove-btn');
+            btn.onclick = async () => {
+                btn.disabled = true;
+                btn.textContent = 'Removing...';
+                const ok = await removeUserFromBetaProgram(t.uid, t.username);
+                if (!ok) {
+                    btn.disabled = false;
+                    btn.textContent = 'Remove';
+                }
+            };
+            currentListEl.appendChild(row);
+        });
+        if (window.twemoji) twemoji.parse(currentListEl);
+    };
+
+    if (searchInput) {
+        searchInput.oninput = () => renderCandidates();
+    }
+
+    if (allUsers.length === 0) {
+        get(ref(db, 'users')).then((snap) => {
+            allUsers = normalizeUsersMap(snap.val());
+            if (!Array.isArray(orionState.allAdminUsers) || orionState.allAdminUsers.length === 0) {
+                orionState.allAdminUsers = allUsers.map(u => ({ ...u, type: u.isAdmin ? 'Premium' : 'Basic' }));
+            }
+            renderCandidates();
+            renderCurrentTesters();
+        }).catch(() => {});
+    }
+
+    const unsub = onValue(ref(db, 'betaProgram/testers'), (snap) => {
+        testersMap = snap.val() || {};
+        renderCandidates();
+        renderCurrentTesters();
+    }, (err) => {
+        console.warn('[BetaProgram] Failed loading testers:', err);
+        if (currentListEl) {
+            currentListEl.innerHTML = '<div class="beta-testers-empty">Could not load Beta Testers.</div>';
+        }
+    });
+
+    containerEl._betaTestersUnsub = unsub;
+}
+
+window.ensureBetaTestsGroup = ensureBetaTestsGroup;
+window.inviteUserToBetaProgram = inviteUserToBetaProgram;
+window.removeUserFromBetaProgram = removeUserFromBetaProgram;
+window.renderBetaTestersManager = renderBetaTestersManager;
+window.cleanupBetaTestersManager = cleanupBetaTestersManager;
