@@ -1622,6 +1622,9 @@ window.stepLightboxZoom = function(factor, smooth = true) {
 };
 
 window.closeActiveImageViewer = function() {
+    if (typeof window.closeOrionImageLightbox === 'function') {
+        window.closeOrionImageLightbox();
+    }
     resetLightboxZoom(false);
     const viewer = document.getElementById('image-viewer-modal');
     if (viewer && !viewer.classList.contains('hidden')) {

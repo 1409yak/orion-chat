@@ -1,6 +1,6 @@
 /* OrionWeb/js/chat-tools.js — Connection Monitor, Pagination/Unread/Jump, Pins, Context Pill, Search, Media Drawer & Offline Queue */
 
-import { orionState, Orion, db, auth, currentChatMemberNames, escapeHTML, showNotification, getChatMessagesBasePath, getDisplayName, BUG_REPORTS_CHANNEL_ID, isSavedMessagesChatId, isSystemChannelId, fetchWorkerWithAuth, CLOUDFLARE_FCM_WORKER_URL, chatLinkUiUpdaters, allChatsStore, recentUserMessages, SPAM_MESSAGE_HISTORY_LENGTH, formatStorageBytes, openAnimatedModal, closeAnimatedModal, copyTextToClipboard, SAVED_MESSAGES_CHAT_ID, onValue, ref, update, get, remove, push, query, orderByChild, startAt, limitToFirst, serverTimestamp, set, runTransaction, increment } from './config.js';
+import { orionState, Orion, db, auth, currentChatMemberNames, currentChatMemberPics, formatSmartTimestamp, escapeHTML, showNotification, getChatMessagesBasePath, getDisplayName, BUG_REPORTS_CHANNEL_ID, isSavedMessagesChatId, isSystemChannelId, fetchWorkerWithAuth, CLOUDFLARE_FCM_WORKER_URL, chatLinkUiUpdaters, allChatsStore, recentUserMessages, SPAM_MESSAGE_HISTORY_LENGTH, formatStorageBytes, openAnimatedModal, closeAnimatedModal, copyTextToClipboard, SAVED_MESSAGES_CHAT_ID, onValue, ref, update, get, remove, push, query, orderByChild, startAt, limitToFirst, serverTimestamp, set, runTransaction, increment } from './config.js';
 
 import { markBugReportSentNow, dispatchBugReportToAppsScript, getGroupRoleInfo } from './moderation.js';
 
@@ -1036,6 +1036,39 @@ window.closeDesktopContextQuickActions = function() {
     }
 };
 
+window.openDesktopContextMenuForWrap = function(wrap, clientX, clientY) {
+    if (!wrap || !wrap._quickActionsContext) return;
+    window.closeDesktopContextQuickActions();
+    if (typeof window.closeTouchMessageActions === 'function') {
+        window.closeTouchMessageActions();
+    }
+
+    const ctx = wrap._quickActionsContext;
+    const pill = buildQuickActionsBar(ctx.messageId, ctx.msg, ctx.bubble, wrap, ctx.isMe, { isContextMenu: true });
+    if (!pill) return;
+
+    pill.id = 'orion-context-actions-pill';
+    pill.classList.add('msg-quick-actions--context');
+    pill.style.left = '0px';
+    pill.style.top = '0px';
+    document.body.appendChild(pill);
+    document.body.classList.add('orion-context-menu-open');
+
+    const rect = pill.getBoundingClientRect();
+    const edgeMargin = 8;
+    const maxLeft = Math.max(edgeMargin, window.innerWidth - rect.width - edgeMargin);
+    const maxTop = Math.max(edgeMargin, window.innerHeight - rect.height - edgeMargin);
+    const clampedX = Math.max(edgeMargin, Math.min(clientX, maxLeft));
+    const clampedY = Math.max(edgeMargin, Math.min(clientY, maxTop));
+
+    pill.style.left = `${Math.round(clampedX)}px`;
+    pill.style.top = `${Math.round(clampedY)}px`;
+
+    requestAnimationFrame(() => {
+        if (pill.parentNode) pill.classList.add('is-open');
+    });
+};
+
 (function initDesktopContextQuickActions() {
     const feedEl = document.getElementById('messages-container') || document.getElementById('chat-messages');
     if (!feedEl) return;
@@ -1056,36 +1089,7 @@ window.closeDesktopContextQuickActions = function() {
 
         e.preventDefault();
         e.stopPropagation();
-
-        window.closeDesktopContextQuickActions();
-        if (typeof window.closeTouchMessageActions === 'function') {
-            window.closeTouchMessageActions();
-        }
-
-        const ctx = wrap._quickActionsContext;
-        const pill = buildQuickActionsBar(ctx.messageId, ctx.msg, ctx.bubble, wrap, ctx.isMe);
-        if (!pill) return;
-
-        pill.id = 'orion-context-actions-pill';
-        pill.classList.add('msg-quick-actions--context');
-        pill.style.left = '0px';
-        pill.style.top = '0px';
-        document.body.appendChild(pill);
-        document.body.classList.add('orion-context-menu-open');
-
-        const rect = pill.getBoundingClientRect();
-        const edgeMargin = 8;
-        const maxLeft = Math.max(edgeMargin, window.innerWidth - rect.width - edgeMargin);
-        const maxTop = Math.max(edgeMargin, window.innerHeight - rect.height - edgeMargin);
-        const clampedX = Math.max(edgeMargin, Math.min(e.clientX, maxLeft));
-        const clampedY = Math.max(edgeMargin, Math.min(e.clientY, maxTop));
-
-        pill.style.left = `${Math.round(clampedX)}px`;
-        pill.style.top = `${Math.round(clampedY)}px`;
-
-        requestAnimationFrame(() => {
-            if (pill.parentNode) pill.classList.add('is-open');
-        });
+        window.openDesktopContextMenuForWrap(wrap, e.clientX, e.clientY);
     });
 
     feedEl.addEventListener('click', (e) => {
@@ -1198,102 +1202,230 @@ let swipeStartY = 0;
 
 let activeSwipeMessage = null;
 
+let activeSwipeWrap = null;
+
+let activeSwipeIcon = null;
+
 let isSwipingRight = false;
 
+let swipeDragDistance = 0;
+
+let swipeHapticFired = false;
+
 let suppressSwipeClick = false;
+
+let edgeSwipeActive = false;
+
+let edgeSwipeStartX = 0;
+
+let edgeSwipeStartY = 0;
+
+let edgeSwipeTriggered = false;
+
+function isAnyOverlayOrModalActiveForEdgeSwipe() {
+    if (document.querySelector('.modal.modal-visible')) return true;
+    const orionLb = document.getElementById('orion-image-lightbox');
+    if (orionLb && orionLb.classList.contains('is-open')) return true;
+    const viewerModal = document.getElementById('image-viewer-modal');
+    if (viewerModal && !viewerModal.classList.contains('hidden')) return true;
+    const lbModal = document.getElementById('image-lightbox');
+    if (lbModal && getComputedStyle(lbModal).display !== 'none') return true;
+    if (document.body.classList.contains('members-open')) return true;
+    return false;
+}
+
+function getOrCreateSwipeReplyIcon(wrap) {
+    if (!wrap) return null;
+    let icon = wrap.querySelector(':scope > .msg-swipe-reply-icon');
+    if (!icon) {
+        icon = document.createElement('div');
+        icon.className = 'msg-swipe-reply-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg>`;
+        wrap.appendChild(icon);
+    }
+    return icon;
+}
+
+function resetActiveMessageSwipe(snapBack = true) {
+    if (activeSwipeMessage) {
+        if (snapBack) {
+            activeSwipeMessage.style.transition = 'transform 0.2s ease';
+        }
+        activeSwipeMessage.style.transform = 'translateX(0px)';
+    }
+    if (activeSwipeIcon) {
+        const iconToRemove = activeSwipeIcon;
+        iconToRemove.style.opacity = '0';
+        iconToRemove.classList.remove('is-armed');
+        setTimeout(() => {
+            if (iconToRemove.parentNode) iconToRemove.remove();
+        }, 210);
+    }
+    activeSwipeMessage = null;
+    activeSwipeWrap = null;
+    activeSwipeIcon = null;
+    isSwipingRight = false;
+    swipeDragDistance = 0;
+    swipeHapticFired = false;
+}
 
 document.addEventListener('touchstart', (e) => {
     // Only track single touch
     if (e.touches.length !== 1) return;
 
-    const msgBubble = e.target.closest('.msg-bubble');
-    if (!msgBubble) return;
+    const touchX = e.touches[0].clientX;
+    const touchY = e.touches[0].clientY;
 
-    // Do not swipe system messages or when touching interactive controls
-    if (msgBubble.closest('.system-msg')) return;
+    // Prioritize left-edge swipe to open sidebar on mobile when a chat is open
+    if (
+        window.innerWidth <= 768 &&
+        touchX <= 28 &&
+        document.body.classList.contains('chat-open') &&
+        !document.body.classList.contains('sidebar-open') &&
+        !isAnyOverlayOrModalActiveForEdgeSwipe()
+    ) {
+        edgeSwipeActive = true;
+        edgeSwipeStartX = touchX;
+        edgeSwipeStartY = touchY;
+        edgeSwipeTriggered = false;
+        return;
+    }
+    edgeSwipeActive = false;
+
+    const msgWrap = e.target.closest('.msg-wrapper:not(.system-msg)');
+    const msgBubble = e.target.closest('.msg-bubble') || msgWrap?.querySelector('.msg-bubble');
+    if (!msgWrap || !msgBubble) return;
+
+    // Do not swipe when touching interactive controls
     if (e.target.closest('button, a, input, select, textarea, .msg-quick-actions, .image-embed-wrapper, .chat-embedded-image, .orion-spoiler')) return;
 
+    activeSwipeWrap = msgWrap;
     activeSwipeMessage = msgBubble;
-    swipeStartX = e.touches[0].clientX;
-    swipeStartY = e.touches[0].clientY;
+    swipeStartX = touchX;
+    swipeStartY = touchY;
     isSwipingRight = false;
+    swipeDragDistance = 0;
+    swipeHapticFired = false;
 
     // Disable snap-back transition while finger is actively dragging
     activeSwipeMessage.style.transition = 'none';
 }, { passive: true });
 
 document.addEventListener('touchmove', (e) => {
-    if (!activeSwipeMessage) return;
+    if (edgeSwipeActive && e.touches.length === 1) {
+        if (edgeSwipeTriggered) return;
+        const diffX = e.touches[0].clientX - edgeSwipeStartX;
+        const diffY = e.touches[0].clientY - edgeSwipeStartY;
+        if (diffX > 36 && Math.abs(diffX) > Math.abs(diffY) * 1.5) {
+            edgeSwipeTriggered = true;
+            edgeSwipeActive = false;
+            if (typeof window.openSidebarDrawer === 'function') {
+                window.openSidebarDrawer();
+            }
+        }
+        return;
+    }
+
+    if (!activeSwipeMessage || e.touches.length !== 1) return;
 
     const currentX = e.touches[0].clientX;
     const currentY = e.touches[0].clientY;
     const diffX = currentX - swipeStartX;
     const diffY = currentY - swipeStartY;
 
-    // Lock into swipe mode only if moving horizontally more than vertically
-    if (!isSwipingRight && Math.abs(diffX) > Math.abs(diffY) && diffX > 10) {
-        isSwipingRight = true;
+    // Lock into swipe-to-reply only when horizontal rightward drag dominates
+    if (!isSwipingRight) {
+        if (Math.abs(diffY) > 14 && Math.abs(diffY) > Math.abs(diffX)) {
+            activeSwipeMessage = null;
+            activeSwipeWrap = null;
+            return;
+        }
+        if (diffX > 12 && Math.abs(diffX) > Math.abs(diffY) * 1.5) {
+            isSwipingRight = true;
+            activeSwipeIcon = getOrCreateSwipeReplyIcon(activeSwipeWrap);
+        }
     }
 
-    if (isSwipingRight && diffX > 0) {
-        // Drag the bubble right, capped at 75px max distance
-        const dragDistance = Math.min(diffX, 75);
-        activeSwipeMessage.style.transform = `translateX(${dragDistance}px)`;
+    if (isSwipingRight) {
+        const dragDistance = Math.min(56, Math.max(0, diffX * 0.72));
+        swipeDragDistance = dragDistance;
+        activeSwipeMessage.style.transform = `translateX(${dragDistance.toFixed(1)}px)`;
+
+        if (activeSwipeIcon) {
+            const progress = Math.min(1, dragDistance / 48);
+            const scale = 0.6 + progress * 0.4;
+            activeSwipeIcon.style.opacity = progress.toFixed(2);
+            activeSwipeIcon.style.transform = `translateY(-50%) scale(${scale.toFixed(2)})`;
+            activeSwipeIcon.classList.toggle('is-armed', dragDistance >= 48);
+        }
+
+        if (dragDistance >= 48 && !swipeHapticFired) {
+            swipeHapticFired = true;
+            if (window.navigator?.vibrate) {
+                try { window.navigator.vibrate(12); } catch (_) {}
+            }
+        }
     }
 }, { passive: true });
 
-document.addEventListener('touchend', (e) => {
+document.addEventListener('touchend', () => {
+    edgeSwipeActive = false;
+    edgeSwipeTriggered = false;
+
     if (!activeSwipeMessage) return;
 
+    const swipedBubble = activeSwipeMessage;
+    const swipedWrap = activeSwipeWrap;
+    const didSwipe = isSwipingRight;
+    const finalDragDistance = swipeDragDistance;
+
     try {
-        const diffX = e.changedTouches[0].clientX - swipeStartX;
+        resetActiveMessageSwipe(true);
 
-        // Smoothly snap the message back to its original position
-        activeSwipeMessage.style.transition = 'transform 0.25s ease-out';
-        activeSwipeMessage.style.transform = 'translateX(0px)';
-
-        // If swiped far enough right (e.g., > 50px), trigger the reply action
-        if (isSwipingRight && diffX > 50) {
-            console.log('[SWIPE] Triggering reply action');
+        // Trigger reply once dragged past 48px
+        if (didSwipe && finalDragDistance >= 48) {
             suppressSwipeClick = true;
-            setTimeout(() => { suppressSwipeClick = false; }, 350);
+            window._orionSuppressSwipeClick = true;
+            setTimeout(() => {
+                suppressSwipeClick = false;
+                window._orionSuppressSwipeClick = false;
+            }, 350);
 
-            if (window.navigator?.vibrate) {
-                try { window.navigator.vibrate(30); } catch (_) {}
-            }
-
-            if (activeSwipeMessage._replyData) {
-                const { messageId, text, senderName, senderId } = activeSwipeMessage._replyData;
+            if (swipedBubble._replyData) {
+                const { messageId, text, senderName, senderId } = swipedBubble._replyData;
                 replyToMessage(messageId, text, senderName, senderId || null);
             } else {
-                const wrap = activeSwipeMessage.closest('.msg-wrapper');
-                const msgId = activeSwipeMessage.dataset.messageId || wrap?.id?.replace(/^msg-/, '');
-                const sName = activeSwipeMessage.dataset.senderName || wrap?.querySelector('.msg-author')?.innerText || 'User';
-                const sId = wrap?.dataset?.senderId || null;
-                const txt = activeSwipeMessage.dataset.text || activeSwipeMessage.querySelector('.msg-content')?.innerText || '';
+                const msgId = swipedBubble.dataset.messageId || swipedWrap?.id?.replace(/^msg-/, '');
+                const sName = swipedBubble.dataset.senderName || swipedWrap?.querySelector('.msg-author')?.innerText || 'User';
+                const sId = swipedWrap?.dataset?.senderId || null;
+                const txt = swipedBubble.dataset.text || swipedBubble.querySelector('.msg-content')?.innerText || '';
                 if (msgId) {
                     replyToMessage(msgId, txt, sName, sId);
                 }
             }
-        } else if (isSwipingRight) {
+            if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
+            const msgInp = document.getElementById('message-input');
+            if (msgInp && !msgInp.disabled) {
+                try { msgInp.focus({ preventScroll: true }); } catch (_) { msgInp.focus(); }
+            }
+        } else if (didSwipe) {
             suppressSwipeClick = true;
-            setTimeout(() => { suppressSwipeClick = false; }, 350);
+            window._orionSuppressSwipeClick = true;
+            setTimeout(() => {
+                suppressSwipeClick = false;
+                window._orionSuppressSwipeClick = false;
+            }, 350);
         }
-    } finally {
-        activeSwipeMessage = null;
-        isSwipingRight = false;
+    } catch (_) {
+        resetActiveMessageSwipe(true);
     }
 });
 
-document.addEventListener('touchcancel', (e) => {
-    if (!activeSwipeMessage) return;
-
-    // Reset the UI and clear the active state if Android interrupts the touch
-    activeSwipeMessage.style.transition = 'transform 0.25s ease-out';
-    activeSwipeMessage.style.transform = 'translateX(0px)';
-    
-    activeSwipeMessage = null;
-    isSwipingRight = false;
+document.addEventListener('touchcancel', () => {
+    edgeSwipeActive = false;
+    edgeSwipeTriggered = false;
+    resetActiveMessageSwipe(true);
 });
 
 window.addEventListener('click', (e) => {
@@ -2421,7 +2553,22 @@ window.addEventListener('click', (e) => {
                     img.onerror = () => window.handleDriveImgError(img, item.url);
                     tile.appendChild(img);
                     tile.onclick = () => {
-                        if (typeof window.openImageLightbox === 'function') {
+                        if (typeof window.openOrionImageLightbox === 'function') {
+                            const imageGallery = list
+                                .filter(entry => entry.kind !== 'video')
+                                .map(entry => {
+                                    const rawPic = entry.senderId ? currentChatMemberPics.get(entry.senderId) : '';
+                                    return {
+                                        url: window.toDisplayableDriveImageUrl(entry.url),
+                                        rawUrl: entry.url,
+                                        senderName: entry.senderName || 'Photo',
+                                        senderAvatar: rawPic ? window.toDisplayableDriveImageUrl(rawPic) : '',
+                                        timestamp: entry.timestamp || 0
+                                    };
+                                });
+                            const startIdx = Math.max(0, imageGallery.findIndex(g => g.rawUrl === item.url || g.url === thumbUrl));
+                            window.openOrionImageLightbox({ items: imageGallery, startIndex: startIdx });
+                        } else if (typeof window.openImageLightbox === 'function') {
                             window.openImageLightbox(item.url, item.senderName);
                         }
                     };
@@ -2583,7 +2730,18 @@ window.addEventListener('click', (e) => {
                 `;
 
                 card.querySelector('.orion-hof-quote-img')?.addEventListener('click', () => {
-                    if (typeof window.openImageLightbox === 'function') {
+                    if (typeof window.openOrionImageLightbox === 'function') {
+                        window.openOrionImageLightbox({
+                            items: [{
+                                url: window.toDisplayableDriveImageUrl(item.imageUrl),
+                                rawUrl: item.imageUrl,
+                                senderName: item.authorName || 'Quote',
+                                senderAvatar: avatar || '',
+                                timestamp: item.createdAt || item.timestamp || 0
+                            }],
+                            startIndex: 0
+                        });
+                    } else if (typeof window.openImageLightbox === 'function') {
                         window.openImageLightbox(item.imageUrl, item.authorName || 'Quote');
                     }
                 });
@@ -4454,4 +4612,503 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
 
     window.openOrionQrModal = openOrionQrModal;
     window.generateOrionQrDataUrl = generateQrDataUrl;
+})();
+
+/* =====================================================================
+   FULL-SCREEN SWIPEABLE & PINCH-ZOOMABLE IMAGE LIGHTBOX
+   ===================================================================== */
+(function initOrionImageLightbox() {
+    let lbRoot = null;
+    let lbItems = [];
+    let lbIndex = 0;
+    let scale = 1;
+    let tx = 0;
+    let ty = 0;
+    let isDragging = false;
+    let didDrag = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let dragOriginX = 0;
+    let dragOriginY = 0;
+    let pinchStartDist = 0;
+    let pinchStartScale = 1;
+    let touchSwipeActive = false;
+    let touchSwipeStartX = 0;
+    let touchSwipeStartY = 0;
+    let touchSwipeDeltaX = 0;
+    let lastTapAt = 0;
+    let lastTapX = 0;
+    let lastTapY = 0;
+
+    function ensureLightboxDom() {
+        if (lbRoot && document.body.contains(lbRoot)) return lbRoot;
+        lbRoot = document.createElement('div');
+        lbRoot.id = 'orion-image-lightbox';
+        lbRoot.className = 'orion-image-lightbox';
+        lbRoot.setAttribute('role', 'dialog');
+        lbRoot.setAttribute('aria-modal', 'true');
+        lbRoot.setAttribute('aria-label', 'Image viewer');
+        lbRoot.innerHTML = `
+            <div class="orion-lb-topbar">
+                <div class="orion-lb-sender">
+                    <div id="orion-lb-avatar" class="orion-lb-avatar"></div>
+                    <div class="orion-lb-meta">
+                        <span id="orion-lb-sender-name" class="orion-lb-sender-name">Photo</span>
+                        <span id="orion-lb-timestamp" class="orion-lb-timestamp"></span>
+                    </div>
+                </div>
+                <div class="orion-lb-top-actions">
+                    <button type="button" id="orion-lb-download-btn" class="orion-lb-icon-btn" title="Download / Save" aria-label="Download image">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    </button>
+                    <button type="button" id="orion-lb-close-btn" class="orion-lb-icon-btn" title="Close (Esc)" aria-label="Close image viewer">
+                        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                </div>
+            </div>
+            <div id="orion-lb-stage" class="orion-lb-stage">
+                <button type="button" id="orion-lb-prev-btn" class="orion-lb-nav-btn is-prev" aria-label="Previous image" title="Previous (Left arrow)">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+                </button>
+                <img id="orion-lb-img" class="orion-lb-img" referrerpolicy="no-referrer" alt="Shared image" draggable="false">
+                <button type="button" id="orion-lb-next-btn" class="orion-lb-nav-btn is-next" aria-label="Next image" title="Next (Right arrow)">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+                </button>
+            </div>
+            <div class="orion-lb-bottombar">
+                <span id="orion-lb-counter" class="orion-lb-counter" style="display: none;">1 / 1</span>
+                <button type="button" id="orion-lb-zoom-pill" class="orion-lb-zoom-pill" style="display: none;" title="Reset zoom (0)">100%</button>
+            </div>
+        `;
+        document.body.appendChild(lbRoot);
+        bindLightboxEvents();
+        return lbRoot;
+    }
+
+    function applyTransform(smooth = false, swipeOffsetX = 0) {
+        const img = document.getElementById('orion-lb-img');
+        const zoomPill = document.getElementById('orion-lb-zoom-pill');
+        if (!img) return;
+        img.style.transition = smooth ? 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
+        const effectiveX = scale > 1.02 ? tx : swipeOffsetX;
+        const effectiveY = scale > 1.02 ? ty : 0;
+        img.style.transform = `translate3d(${effectiveX.toFixed(1)}px, ${effectiveY.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+        img.classList.toggle('is-zoomed', scale > 1.02);
+        img.classList.toggle('is-dragging', isDragging);
+        if (zoomPill) {
+            if (scale > 1.03) {
+                zoomPill.textContent = `${Math.round(scale * 100)}%`;
+                zoomPill.style.display = 'inline-flex';
+            } else {
+                zoomPill.style.display = 'none';
+            }
+        }
+    }
+
+    function clampPan() {
+        const img = document.getElementById('orion-lb-img');
+        const stage = document.getElementById('orion-lb-stage');
+        if (!img || !stage || scale <= 1.02) {
+            tx = 0;
+            ty = 0;
+            return;
+        }
+        const stageRect = stage.getBoundingClientRect();
+        const baseW = img.offsetWidth || stageRect.width;
+        const baseH = img.offsetHeight || stageRect.height;
+        const maxX = Math.max(0, (baseW * scale - stageRect.width) / 2 + 48);
+        const maxY = Math.max(0, (baseH * scale - stageRect.height) / 2 + 48);
+        tx = Math.max(-maxX, Math.min(maxX, tx));
+        ty = Math.max(-maxY, Math.min(maxY, ty));
+    }
+
+    function resetZoom(smooth = true) {
+        scale = 1;
+        tx = 0;
+        ty = 0;
+        applyTransform(smooth, 0);
+    }
+
+    function zoomTo(targetScale, clientX = null, clientY = null, smooth = true) {
+        const clamped = Math.max(1, Math.min(5, targetScale));
+        if (clamped <= 1.03) {
+            resetZoom(smooth);
+            return;
+        }
+        const stage = document.getElementById('orion-lb-stage');
+        if (stage && clientX !== null && clientY !== null) {
+            const rect = stage.getBoundingClientRect();
+            const dx = clientX - (rect.left + rect.width / 2);
+            const dy = clientY - (rect.top + rect.height / 2);
+            const ratio = clamped / scale;
+            tx = dx - (dx - tx) * ratio;
+            ty = dy - (dy - ty) * ratio;
+        } else {
+            const ratio = clamped / scale;
+            tx *= ratio;
+            ty *= ratio;
+        }
+        scale = clamped;
+        clampPan();
+        applyTransform(smooth, 0);
+    }
+
+    function renderCurrentSlide() {
+        if (!lbItems.length) return;
+        lbIndex = Math.max(0, Math.min(lbItems.length - 1, lbIndex));
+        const item = lbItems[lbIndex];
+
+        const img = document.getElementById('orion-lb-img');
+        const avatarEl = document.getElementById('orion-lb-avatar');
+        const nameEl = document.getElementById('orion-lb-sender-name');
+        const tsEl = document.getElementById('orion-lb-timestamp');
+        const counterEl = document.getElementById('orion-lb-counter');
+        const prevBtn = document.getElementById('orion-lb-prev-btn');
+        const nextBtn = document.getElementById('orion-lb-next-btn');
+
+        resetZoom(false);
+
+        if (img) {
+            img.dataset.driveFallbackTried = '';
+            img.referrerPolicy = 'no-referrer';
+            img.setAttribute('referrerpolicy', 'no-referrer');
+            img.onerror = () => {
+                if (typeof window.handleDriveImgError === 'function') {
+                    window.handleDriveImgError(img, item.rawUrl || item.url);
+                }
+            };
+            img.src = item.url || item.rawUrl || '';
+        }
+
+        if (nameEl) nameEl.textContent = item.senderName || 'Photo';
+        if (tsEl) {
+            const tsLabel = item.timestampText || (item.timestamp ? formatSmartTimestamp(item.timestamp) : '');
+            tsEl.textContent = tsLabel;
+            tsEl.style.display = tsLabel ? 'block' : 'none';
+        }
+        if (avatarEl) {
+            if (item.senderAvatar) {
+                avatarEl.innerHTML = `<img src="${escapeHTML(item.senderAvatar)}" referrerpolicy="no-referrer" onerror="this.style.display='none'" alt="">`;
+            } else {
+                avatarEl.innerHTML = window.getOrionSvg ? window.getOrionSvg('user', 16) : '';
+            }
+        }
+
+        const multi = lbItems.length > 1;
+        if (counterEl) {
+            counterEl.textContent = `${lbIndex + 1} / ${lbItems.length}`;
+            counterEl.style.display = multi ? 'inline-flex' : 'none';
+        }
+        if (prevBtn) {
+            prevBtn.style.display = multi ? 'inline-flex' : 'none';
+            prevBtn.disabled = lbIndex <= 0;
+        }
+        if (nextBtn) {
+            nextBtn.style.display = multi ? 'inline-flex' : 'none';
+            nextBtn.disabled = lbIndex >= lbItems.length - 1;
+        }
+    }
+
+    function stepSlide(delta) {
+        if (lbItems.length <= 1) return;
+        const nextIdx = lbIndex + delta;
+        if (nextIdx < 0 || nextIdx >= lbItems.length) return;
+        lbIndex = nextIdx;
+        renderCurrentSlide();
+    }
+
+    function closeLightbox() {
+        if (!lbRoot || !lbRoot.classList.contains('is-open')) return;
+        lbRoot.classList.remove('is-open');
+        resetZoom(false);
+        const img = document.getElementById('orion-lb-img');
+        if (img) img.src = '';
+    }
+
+    function collectChatFeedImageGallery(clickedImgEl, fallbackItem) {
+        const cont = document.getElementById('messages-container');
+        if (!cont) return { items: [fallbackItem], startIndex: 0 };
+        const imgEls = Array.from(cont.querySelectorAll('.chat-embedded-image'));
+        if (!imgEls.length) return { items: [fallbackItem], startIndex: 0 };
+
+        const items = [];
+        let startIndex = -1;
+        imgEls.forEach((el) => {
+            const wrap = el.closest('.msg-wrapper');
+            const senderUid = wrap?.dataset?.senderId || '';
+            const authorEl = wrap?.querySelector('.msg-author .author-name-text') || wrap?.querySelector('.msg-author');
+            const senderName = el.dataset.senderName || authorEl?.textContent?.trim() || (senderUid ? currentChatMemberNames.get(senderUid) : '') || 'Photo';
+            const rawAvatar = senderUid ? currentChatMemberPics.get(senderUid) : '';
+            const domAvatar = wrap?.querySelector('.msg-avatar-img')?.getAttribute('src') || '';
+            const senderAvatar = domAvatar || (rawAvatar ? window.toDisplayableDriveImageUrl(rawAvatar) : '');
+            const tsVal = Number(wrap?.dataset?.timestamp || 0);
+            const rawUrl = el.dataset.rawUrl || el.src;
+            if (el === clickedImgEl) startIndex = items.length;
+            items.push({
+                url: el.src || window.toDisplayableDriveImageUrl(rawUrl),
+                rawUrl,
+                senderName,
+                senderAvatar,
+                timestamp: tsVal
+            });
+        });
+
+        if (startIndex < 0) {
+            startIndex = items.findIndex(i => i.url === fallbackItem.url || i.rawUrl === fallbackItem.rawUrl);
+        }
+        if (startIndex < 0) {
+            items.unshift(fallbackItem);
+            startIndex = 0;
+        }
+        return { items, startIndex };
+    }
+
+    function bindLightboxEvents() {
+        const stage = document.getElementById('orion-lb-stage');
+        const img = document.getElementById('orion-lb-img');
+        const closeBtn = document.getElementById('orion-lb-close-btn');
+        const downloadBtn = document.getElementById('orion-lb-download-btn');
+        const prevBtn = document.getElementById('orion-lb-prev-btn');
+        const nextBtn = document.getElementById('orion-lb-next-btn');
+        const zoomPill = document.getElementById('orion-lb-zoom-pill');
+
+        closeBtn?.addEventListener('click', (e) => { e.stopPropagation(); closeLightbox(); });
+        prevBtn?.addEventListener('click', (e) => { e.stopPropagation(); stepSlide(-1); });
+        nextBtn?.addEventListener('click', (e) => { e.stopPropagation(); stepSlide(1); });
+        zoomPill?.addEventListener('click', (e) => { e.stopPropagation(); resetZoom(true); });
+
+        downloadBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const item = lbItems[lbIndex];
+            if (!item) return;
+            const targetUrl = item.rawUrl || item.url;
+            const driveId = typeof window.extractDriveFileId === 'function' ? window.extractDriveFileId(targetUrl) : null;
+            const suggestedName = driveId
+                ? `orion-photo-${driveId.slice(0, 10)}.jpg`
+                : `orion-photo-${Date.now()}.jpg`;
+            if (typeof window.downloadOrionFile === 'function') {
+                window.downloadOrionFile(driveId || targetUrl, suggestedName);
+            }
+        });
+
+        // Backdrop click closes lightbox
+        lbRoot?.addEventListener('click', (e) => {
+            if (didDrag) {
+                didDrag = false;
+                return;
+            }
+            if (e.target === lbRoot || e.target === stage) {
+                closeLightbox();
+            }
+        });
+
+        img?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (didDrag) {
+                setTimeout(() => { didDrag = false; }, 0);
+            }
+        });
+
+        // Desktop wheel zoom
+        stage?.addEventListener('wheel', (e) => {
+            if (!lbRoot?.classList.contains('is-open')) return;
+            e.preventDefault();
+            const factor = e.deltaY < 0 ? 1.18 : 1 / 1.18;
+            zoomTo(scale * factor, e.clientX, e.clientY, false);
+        }, { passive: false });
+
+        // Desktop double-click zoom
+        img?.addEventListener('dblclick', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (scale > 1.05) resetZoom(true);
+            else zoomTo(2.5, e.clientX, e.clientY, true);
+        });
+
+        // Desktop drag-to-pan when zoomed
+        img?.addEventListener('mousedown', (e) => {
+            if (e.button !== 0 || scale <= 1.02) return;
+            e.preventDefault();
+            isDragging = true;
+            didDrag = false;
+            dragStartX = e.clientX;
+            dragStartY = e.clientY;
+            dragOriginX = tx;
+            dragOriginY = ty;
+            applyTransform(false, 0);
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!isDragging || !lbRoot?.classList.contains('is-open')) return;
+            const dx = e.clientX - dragStartX;
+            const dy = e.clientY - dragStartY;
+            if (Math.abs(dx) > 4 || Math.abs(dy) > 4) didDrag = true;
+            tx = dragOriginX + dx;
+            ty = dragOriginY + dy;
+            clampPan();
+            applyTransform(false, 0);
+        });
+
+        window.addEventListener('mouseup', () => {
+            if (!isDragging) return;
+            isDragging = false;
+            applyTransform(false, 0);
+            if (didDrag) setTimeout(() => { didDrag = false; }, 0);
+        });
+
+        // Touch: pinch-to-zoom, drag-to-pan, double-tap zoom, and horizontal swipe navigation
+        stage?.addEventListener('touchstart', (e) => {
+            if (!lbRoot?.classList.contains('is-open')) return;
+            if (e.touches.length === 2) {
+                e.preventDefault();
+                touchSwipeActive = false;
+                isDragging = false;
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                pinchStartDist = Math.hypot(dx, dy);
+                pinchStartScale = scale;
+            } else if (e.touches.length === 1) {
+                if (scale > 1.02) {
+                    isDragging = true;
+                    didDrag = false;
+                    touchSwipeActive = false;
+                    dragStartX = e.touches[0].clientX;
+                    dragStartY = e.touches[0].clientY;
+                    dragOriginX = tx;
+                    dragOriginY = ty;
+                } else {
+                    touchSwipeActive = true;
+                    touchSwipeStartX = e.touches[0].clientX;
+                    touchSwipeStartY = e.touches[0].clientY;
+                    touchSwipeDeltaX = 0;
+                }
+            }
+        }, { passive: false });
+
+        stage?.addEventListener('touchmove', (e) => {
+            if (!lbRoot?.classList.contains('is-open')) return;
+            if (e.touches.length === 2 && pinchStartDist > 0) {
+                e.preventDefault();
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                const dist = Math.hypot(dx, dy);
+                const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+                const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+                zoomTo(pinchStartScale * (dist / pinchStartDist), midX, midY, false);
+            } else if (e.touches.length === 1 && isDragging && scale > 1.02) {
+                e.preventDefault();
+                const dx = e.touches[0].clientX - dragStartX;
+                const dy = e.touches[0].clientY - dragStartY;
+                if (Math.abs(dx) > 4 || Math.abs(dy) > 4) didDrag = true;
+                tx = dragOriginX + dx;
+                ty = dragOriginY + dy;
+                clampPan();
+                applyTransform(false, 0);
+            } else if (e.touches.length === 1 && touchSwipeActive && scale <= 1.02 && lbItems.length > 1) {
+                const dx = e.touches[0].clientX - touchSwipeStartX;
+                const dy = e.touches[0].clientY - touchSwipeStartY;
+                if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+                    e.preventDefault();
+                    touchSwipeDeltaX = dx;
+                    applyTransform(false, dx * 0.65);
+                }
+            }
+        }, { passive: false });
+
+        stage?.addEventListener('touchend', (e) => {
+            if (!lbRoot?.classList.contains('is-open')) return;
+            if (pinchStartDist > 0) {
+                if (scale <= 1.03) resetZoom(true);
+                pinchStartDist = 0;
+            }
+            if (isDragging) {
+                isDragging = false;
+                applyTransform(false, 0);
+            }
+            if (touchSwipeActive) {
+                const finalDx = touchSwipeDeltaX;
+                touchSwipeActive = false;
+                touchSwipeDeltaX = 0;
+                if (Math.abs(finalDx) > 48 && scale <= 1.02 && lbItems.length > 1) {
+                    const dir = finalDx < 0 ? 1 : -1;
+                    if ((dir > 0 && lbIndex < lbItems.length - 1) || (dir < 0 && lbIndex > 0)) {
+                        stepSlide(dir);
+                        return;
+                    }
+                }
+                applyTransform(true, 0);
+            }
+
+            // Mobile double-tap zoom toggle (1x <-> 2.5x)
+            if (e.changedTouches && e.changedTouches.length === 1 && e.touches.length === 0 && !didDrag) {
+                const t = e.changedTouches[0];
+                if (e.target === img) {
+                    const now = Date.now();
+                    const tapDist = Math.hypot(t.clientX - lastTapX, t.clientY - lastTapY);
+                    if (now - lastTapAt < 300 && tapDist < 36) {
+                        lastTapAt = 0;
+                        if (scale > 1.05) resetZoom(true);
+                        else zoomTo(2.5, t.clientX, t.clientY, true);
+                    } else {
+                        lastTapAt = now;
+                        lastTapX = t.clientX;
+                        lastTapY = t.clientY;
+                    }
+                }
+            }
+            if (didDrag) setTimeout(() => { didDrag = false; }, 0);
+        });
+
+        // Keyboard navigation inside lightbox
+        document.addEventListener('keydown', (e) => {
+            if (!lbRoot || !lbRoot.classList.contains('is-open')) return;
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                closeLightbox();
+            } else if (e.key === 'ArrowLeft') {
+                e.preventDefault();
+                stepSlide(-1);
+            } else if (e.key === 'ArrowRight') {
+                e.preventDefault();
+                stepSlide(1);
+            } else if (e.key === '+' || e.key === '=') {
+                e.preventDefault();
+                zoomTo(scale * 1.25, null, null, true);
+            } else if (e.key === '-') {
+                e.preventDefault();
+                zoomTo(scale / 1.25, null, null, true);
+            } else if (e.key === '0') {
+                e.preventDefault();
+                resetZoom(true);
+            }
+        });
+    }
+
+    window.openOrionImageLightbox = function(options = {}) {
+        ensureLightboxDom();
+        if (Array.isArray(options.items) && options.items.length > 0) {
+            lbItems = options.items;
+            lbIndex = Number.isFinite(options.startIndex) ? options.startIndex : 0;
+        } else {
+            const rawUrl = options.rawUrl || options.url || '';
+            const displayUrl = options.displayUrl || (rawUrl ? window.toDisplayableDriveImageUrl(rawUrl) : '');
+            const senderUid = options.senderUid || '';
+            const rawAvatar = senderUid ? currentChatMemberPics.get(senderUid) : '';
+            const fallbackItem = {
+                url: displayUrl,
+                rawUrl: rawUrl || displayUrl,
+                senderName: options.senderName || 'Photo',
+                senderAvatar: options.senderAvatar || (rawAvatar ? window.toDisplayableDriveImageUrl(rawAvatar) : ''),
+                timestamp: options.timestamp || 0
+            };
+            const collected = collectChatFeedImageGallery(options.el || null, fallbackItem);
+            lbItems = collected.items;
+            lbIndex = collected.startIndex;
+        }
+        renderCurrentSlide();
+        lbRoot.classList.add('is-open');
+    };
+
+    window.closeOrionImageLightbox = closeLightbox;
 })();

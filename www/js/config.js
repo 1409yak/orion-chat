@@ -955,6 +955,10 @@ window.updateMessageGrouping = function(el) {
     if (!el || !el.dataset || !el.dataset.msgId) return;
     let prev = el.previousElementSibling;
     while (prev && (!prev.dataset || !prev.dataset.msgId)) {
+        if (prev.classList?.contains('chat-date-divider') || prev.classList?.contains('chat-unread-divider')) {
+            prev = null;
+            break;
+        }
         prev = prev.previousElementSibling;
     }
 
@@ -965,7 +969,7 @@ window.updateMessageGrouping = function(el) {
         el.dataset.hasReply !== '1' &&
         el.dataset.senderId &&
         el.dataset.senderId === prev.dataset.senderId &&
-        Math.abs(Number(el.dataset.timestamp) - Number(prev.dataset.timestamp)) <= 5 * 60 * 1000 &&
+        Math.abs(Number(el.dataset.timestamp) - Number(prev.dataset.timestamp)) <= 3 * 60 * 1000 &&
         new Date(Number(el.dataset.timestamp)).toDateString() === new Date(Number(prev.dataset.timestamp)).toDateString()
     );
 
@@ -1218,7 +1222,7 @@ export async function fetchWorkerWithAuth(url, options = {}) {
     return response;
 }
 
-export const CURRENT_APP_VERSION = '2.0.64';
+export const CURRENT_APP_VERSION = '2.0.65';
 
 export const CURRENT_VERSION = CURRENT_APP_VERSION;
 

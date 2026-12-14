@@ -4195,8 +4195,32 @@ button:not(:disabled):active {
     to { transform: rotate(360deg); }
 }
 
-/* Desktop uses right-click context menu (.msg-quick-actions--context); touch devices tap/long-press for .msg-actions-open */
+/* Desktop floating hover quick-action pill (React, Reply, Forward, More) + touch tap/long-press */
+.msg-grouped-hover-time {
+    display: none;
+}
+
+@media (hover: hover) {
+    .msg-wrapper:not(.system-msg):hover .msg-quick-actions:not(.msg-quick-actions--context) {
+        opacity: 1;
+        pointer-events: auto;
+        transform: translateY(0);
+    }
+
+    .msg-quick-actions:not(.msg-quick-actions--context) .msg-qa-extended-btn {
+        display: none !important;
+    }
+
+    .msg-quick-actions.msg-quick-actions--context .msg-qa-more-btn {
+        display: none !important;
+    }
+}
+
 @media (hover: none), (pointer: coarse) {
+    .msg-quick-actions .msg-qa-more-btn {
+        display: none !important;
+    }
+
     .msg-wrapper.msg-actions-open .msg-quick-actions {
         opacity: 1;
         pointer-events: auto;
@@ -8170,7 +8194,7 @@ body.orion-beta .message-wrapper:not(.system-msg):hover {
 
 body.orion-beta .msg-wrapper.msg-grouped,
 body.orion-beta .message-wrapper.msg-grouped {
-    margin-top: 0 !important;
+    margin-top: 2px !important;
     padding-top: 2px !important;
     padding-bottom: 2px !important;
 }
@@ -8192,12 +8216,37 @@ body.orion-beta .message-wrapper:not(.system-msg) .msg-avatar-col {
 
 body.orion-beta .msg-wrapper.msg-grouped .msg-avatar-col,
 body.orion-beta .message-wrapper.msg-grouped .msg-avatar-col {
-    visibility: hidden !important;
-    height: 0 !important;
+    visibility: visible !important;
+    height: auto !important;
     min-height: 0 !important;
+    align-self: center !important;
     margin: 0 !important;
-    overflow: hidden !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    overflow: visible !important;
     pointer-events: none;
+}
+
+body.orion-beta .msg-wrapper.msg-grouped .msg-avatar-col .avatar-wrap {
+    display: none !important;
+}
+
+body.orion-beta .msg-wrapper.msg-grouped .msg-grouped-hover-time {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.01em;
+    color: var(--o2-text-muted, rgba(226, 232, 240, 0.55));
+    opacity: 0;
+    transition: opacity 0.12s ease;
+    user-select: none;
+    white-space: nowrap;
+}
+
+body.orion-beta .msg-wrapper.msg-grouped:hover .msg-grouped-hover-time {
+    opacity: 0.78;
 }
 
 body.orion-beta .msg-wrapper:not(.system-msg) .msg-avatar-img,
@@ -13758,12 +13807,40 @@ body.orion-beta .chat-media-link-row {
     border-color: var(--o2-border);
 }
 
+.msg-swipe-reply-icon {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: rgba(255, 255, 255, 0.9);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(-50%) scale(0.6);
+    transition: opacity 0.16s ease, transform 0.16s ease, background 0.15s ease, border-color 0.15s ease;
+    z-index: 2;
+}
+
+.msg-swipe-reply-icon.is-armed {
+    background: var(--o2-accent, var(--accent, #6366f1));
+    border-color: rgba(255, 255, 255, 0.32);
+    color: #ffffff;
+    transform: translateY(-50%) scale(1.08) !important;
+}
+
 /* Hover Quick Actions in top-right corner */
 body.orion-beta .msg-quick-actions:not(.msg-quick-actions--context),
 body.orion-beta .msg-wrapper.sent .msg-quick-actions:not(.msg-quick-actions--context) {
     left: auto !important;
-    right: 20px !important;
+    right: 12px !important;
     top: -14px;
+    z-index: 15;
     background: var(--o2-bg-elevated);
     border: 1px solid var(--o2-border-strong);
     border-radius: 9px;
@@ -21133,6 +21210,218 @@ body.orion-beta .profile-dock-actions {
 
 body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
     display: inline-flex !important;
+}
+
+/* =====================================================================
+   FULL-SCREEN SWIPEABLE & PINCH-ZOOMABLE IMAGE LIGHTBOX
+   ===================================================================== */
+.orion-image-lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 99999;
+    background: rgba(6, 7, 11, 0.94);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    display: none;
+    flex-direction: column;
+    justify-content: space-between;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.orion-image-lightbox.is-open {
+    display: flex;
+}
+
+.orion-lb-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    background: linear-gradient(180deg, rgba(6, 7, 11, 0.88) 0%, rgba(6, 7, 11, 0) 100%);
+    z-index: 3;
+    flex-shrink: 0;
+}
+
+.orion-lb-sender {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.orion-lb-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #e2e8f0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.orion-lb-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.orion-lb-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.orion-lb-sender-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: #f8fafc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.orion-lb-timestamp {
+    font-size: 11.5px;
+    color: rgba(226, 232, 240, 0.65);
+}
+
+.orion-lb-top-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.orion-lb-icon-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.orion-lb-icon-btn:hover {
+    background: rgba(255, 255, 255, 0.18);
+}
+
+.orion-lb-stage {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding: 8px 16px;
+}
+
+.orion-lb-img {
+    max-width: 94vw;
+    max-height: 82vh;
+    object-fit: contain;
+    border-radius: 8px;
+    box-shadow: 0 20px 56px rgba(0, 0, 0, 0.55);
+    transform-origin: center center;
+    will-change: transform;
+    cursor: zoom-in;
+    touch-action: none;
+}
+
+.orion-lb-img.is-zoomed {
+    cursor: grab;
+}
+
+.orion-lb-img.is-zoomed.is-dragging {
+    cursor: grabbing;
+}
+
+.orion-lb-nav-btn {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(15, 17, 26, 0.72);
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 4;
+    transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.orion-lb-nav-btn.is-prev { left: 16px; }
+.orion-lb-nav-btn.is-next { right: 16px; }
+
+.orion-lb-nav-btn:hover:not(:disabled) {
+    background: rgba(30, 34, 50, 0.92);
+}
+
+.orion-lb-nav-btn:disabled {
+    opacity: 0.28;
+    cursor: default;
+}
+
+.orion-lb-bottombar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 8px 16px 14px;
+    z-index: 3;
+    flex-shrink: 0;
+}
+
+.orion-lb-counter,
+.orion-lb-zoom-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 5px 13px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: rgba(248, 250, 252, 0.92);
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.orion-lb-zoom-pill {
+    cursor: pointer;
+}
+
+@media (max-width: 768px) {
+    .orion-lb-nav-btn {
+        width: 36px;
+        height: 36px;
+        background: rgba(15, 17, 26, 0.54);
+    }
+    .orion-lb-nav-btn.is-prev { left: 8px; }
+    .orion-lb-nav-btn.is-next { right: 8px; }
+    .orion-lb-img {
+        max-width: 98vw;
+        max-height: 78dvh;
+    }
 }
 
 /* =====================================================================

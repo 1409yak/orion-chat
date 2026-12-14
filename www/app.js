@@ -1214,7 +1214,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.64';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.65';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -3114,11 +3114,16 @@ window.addEventListener('keydown', (e) => {
             return;
         }
 
+        const orionLb = document.getElementById('orion-image-lightbox');
+        const isOrionLbOpen = Boolean(orionLb && orionLb.classList.contains('is-open'));
         const imageViewerModal = document.getElementById('image-viewer-modal');
         const imageLightboxEl = document.getElementById('image-lightbox');
         const isViewerOpen = Boolean(imageViewerModal && !imageViewerModal.classList.contains('hidden'));
         const isLightboxOpen = Boolean(imageLightboxEl && getComputedStyle(imageLightboxEl).display !== 'none');
-        if (isViewerOpen || isLightboxOpen) {
+        if (isOrionLbOpen || isViewerOpen || isLightboxOpen) {
+            if (isOrionLbOpen && typeof window.closeOrionImageLightbox === 'function') {
+                window.closeOrionImageLightbox();
+            }
             if (typeof window.closeActiveImageViewer === 'function') {
                 window.closeActiveImageViewer();
             } else if (imageViewerModal) {
@@ -3189,10 +3194,13 @@ window.addEventListener('keydown', (e) => {
         .some((sel) => isElementVisible(document.querySelector(sel)));
     const isAnyGameOverlayOpen = protectedGameOverlayIds.some(id => isElementVisible(document.getElementById(id)));
     const isPcCameraOpen = isElementVisible(document.getElementById('pc-camera-modal'));
+    const orionLbOpen = Boolean(document.getElementById('orion-image-lightbox')?.classList.contains('is-open'));
     const viewerModal = document.getElementById('image-viewer-modal');
     const isViewerOpen = Boolean(viewerModal && !viewerModal.classList.contains('hidden') && isElementVisible(viewerModal));
     const fallbackLb = document.getElementById('image-lightbox');
     const isFallbackLbOpen = isElementVisible(fallbackLb);
+
+    if (orionLbOpen) return;
 
     if (isViewerOpen || isFallbackLbOpen) {
         if ((e.key === '+' || e.key === '=') && typeof window.stepLightboxZoom === 'function') {
@@ -7757,13 +7765,15 @@ function createQuickActionSvg(pathHtml) {
     return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${pathHtml}</svg>`;
 }
 
-function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
+function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe, options = {}) {
+    const isContextMenu = Boolean(options && options.isContextMenu);
     const bar = document.createElement('div');
     bar.className = 'msg-quick-actions';
 
     // 1. React
     const reactBtn = document.createElement('button');
     reactBtn.type = 'button';
+    reactBtn.className = 'msg-qa-core-btn';
     reactBtn.title = 'React';
     reactBtn.setAttribute('aria-label', 'React');
     reactBtn.innerHTML = createQuickActionSvg('<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/>');
@@ -7796,6 +7806,7 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
     // 2. Reply
     const replyBtn = document.createElement('button');
     replyBtn.type = 'button';
+    replyBtn.className = 'msg-qa-core-btn';
     replyBtn.title = 'Reply';
     replyBtn.setAttribute('aria-label', 'Reply');
     replyBtn.innerHTML = createQuickActionSvg('<polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>');
@@ -7816,6 +7827,7 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
     if (canForward) {
         const fwdBtn = document.createElement('button');
         fwdBtn.type = 'button';
+        fwdBtn.className = 'msg-qa-core-btn';
         fwdBtn.title = 'Forward';
         fwdBtn.setAttribute('aria-label', 'Forward message');
         fwdBtn.innerHTML = createQuickActionSvg('<polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/>');
@@ -7830,12 +7842,31 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
         bar.appendChild(fwdBtn);
     }
 
-    // 2c. Save to Quote Hall of Fame (if this is a /quote card in an eligible chat)
+    // 2c. More (desktop hover pill -> opens full context menu)
+    if (!isContextMenu) {
+        const moreBtn = document.createElement('button');
+        moreBtn.type = 'button';
+        moreBtn.className = 'msg-qa-more-btn';
+        moreBtn.title = 'More actions';
+        moreBtn.setAttribute('aria-label', 'More actions');
+        moreBtn.innerHTML = createQuickActionSvg('<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>');
+        moreBtn.onclick = (e) => {
+            e.stopPropagation();
+            const r = moreBtn.getBoundingClientRect();
+            if (typeof window.openDesktopContextMenuForWrap === 'function') {
+                window.openDesktopContextMenuForWrap(wrap, r.left, r.bottom + 4);
+            }
+        };
+        bar.appendChild(moreBtn);
+    }
+
+    // 2d. Save to Quote Hall of Fame (if this is a /quote card in an eligible chat)
     const isQuoteMessage = Boolean(msg.quoteText || (typeof msg.text === 'string' && parseQuoteCommand(msg.text)));
     const activeCid = orionState.currentChatId;
     if (isQuoteMessage && activeCid && !isSavedMessagesChatId(activeCid) && activeCid !== BUG_REPORTS_CHANNEL_ID) {
         const hofBtn = document.createElement('button');
         hofBtn.type = 'button';
+        hofBtn.className = 'msg-qa-extended-btn';
         hofBtn.title = 'Save to Hall of Fame';
         hofBtn.setAttribute('aria-label', 'Save quote to Hall of Fame');
         hofBtn.innerHTML = createQuickActionSvg('<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>');
@@ -7855,6 +7886,7 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
     if (canCopy) {
         const copyBtn = document.createElement('button');
         copyBtn.type = 'button';
+        copyBtn.className = 'msg-qa-extended-btn';
         copyBtn.title = 'Copy';
         copyBtn.setAttribute('aria-label', 'Copy message');
         copyBtn.innerHTML = createQuickActionSvg('<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>');
@@ -7872,6 +7904,7 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
     if (canEdit) {
         const editBtn = document.createElement('button');
         editBtn.type = 'button';
+        editBtn.className = 'msg-qa-extended-btn';
         editBtn.title = 'Edit';
         editBtn.setAttribute('aria-label', 'Edit message');
         editBtn.innerHTML = createQuickActionSvg('<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>');
@@ -7889,6 +7922,7 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
         const isPinned = isMessageCurrentlyPinned(messageId);
         const pinBtn = document.createElement('button');
         pinBtn.type = 'button';
+        pinBtn.className = 'msg-qa-extended-btn';
         pinBtn.title = isPinned ? 'Unpin' : 'Pin';
         pinBtn.setAttribute('aria-label', isPinned ? 'Unpin message' : 'Pin message');
         pinBtn.innerHTML = createQuickActionSvg('<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>');
@@ -7909,7 +7943,7 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe) {
     if (window.canDeleteMessage(msg)) {
         const deleteBtn = document.createElement('button');
         deleteBtn.type = 'button';
-        deleteBtn.className = 'danger-action';
+        deleteBtn.className = 'danger-action msg-qa-extended-btn';
         deleteBtn.title = 'Delete';
         deleteBtn.setAttribute('aria-label', 'Delete message');
         deleteBtn.innerHTML = createQuickActionSvg('<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>');
@@ -7987,6 +8021,15 @@ function assembleMessageWrapper(wrap, { messageId, msg, senderUid, isMe, isSyste
     }
 
     const avatarCol = createMessageAvatarNode(senderUid, isSystem);
+    if (!isSystem && avatarCol) {
+        const tsNum = Number(msg.timestamp || msg.createdAt || 0);
+        if (tsNum > 0) {
+            const hoverTime = document.createElement('span');
+            hoverTime.className = 'msg-grouped-hover-time';
+            hoverTime.textContent = new Date(tsNum).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+            avatarCol.appendChild(hoverTime);
+        }
+    }
 
     const contentCol = document.createElement('div');
     contentCol.className = 'msg-content-col';
@@ -8198,6 +8241,8 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         const displayUrl = window.toDisplayableDriveImageUrl(url);
         const img = document.createElement('img');
         img.src = displayUrl;
+        img.dataset.rawUrl = url;
+        img.dataset.senderName = msg.sender_name || msg.senderName || (isMe ? 'You' : 'Photo');
         img.className = 'chat-embedded-image';
         img.loading = 'lazy';
         img.decoding = 'async';
@@ -8206,20 +8251,15 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         img.alt = 'Shared image';
         img.onclick = (e) => {
             e.stopPropagation();
-            const modal = document.getElementById('image-viewer-modal');
-            const modalImg = document.getElementById('viewer-main-img');
-            const senderNameEl = document.getElementById('viewer-sender-name');
-
-            if (modal && modalImg && senderNameEl) {
-                modalImg.referrerPolicy = 'no-referrer';
-                modalImg.setAttribute('referrerpolicy', 'no-referrer');
-                modalImg.dataset.driveFallbackTried = '';
-                modalImg.onerror = () => window.handleDriveImgError(modalImg, url);
-                modalImg.src = img.src;
-                senderNameEl.textContent = msg.sender_name || msg.senderName || (isMe ? 'You' : 'Photo');
-                window.currentViewingImage = img.src;
-                if (typeof window.resetLightboxZoom === 'function') window.resetLightboxZoom(false);
-                modal.classList.remove('hidden');
+            if (typeof window.openOrionImageLightbox === 'function') {
+                window.openOrionImageLightbox({
+                    el: img,
+                    url,
+                    displayUrl: img.src,
+                    senderName: msg.sender_name || msg.senderName || (isMe ? 'You' : 'Photo'),
+                    senderUid,
+                    timestamp: msg.timestamp || msg.createdAt || 0
+                });
             } else {
                 openImageLightbox(url);
             }
@@ -8916,6 +8956,28 @@ function updateMessageAvatarsForUser(targetUid, newPfp) {
     });
 }
 
+function restoreComposerFocusAndScroll(feed, keepFocus) {
+    if (feed) {
+        try {
+            feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
+        } catch (_) {
+            feed.scrollTop = feed.scrollHeight;
+        }
+    }
+    if (keepFocus) {
+        const inp = document.getElementById('message-input');
+        if (inp && !inp.disabled && document.activeElement !== inp) {
+            try { inp.focus({ preventScroll: true }); } catch (_) { inp.focus(); }
+        }
+        requestAnimationFrame(() => {
+            const liveInp = document.getElementById('message-input');
+            if (liveInp && !liveInp.disabled && document.activeElement !== liveInp) {
+                try { liveInp.focus({ preventScroll: true }); } catch (_) { liveInp.focus(); }
+            }
+        });
+    }
+}
+
 async function sendMessage(eventOrUnused = null, options = null) {
     // Clear typing status immediately on send
     updateTypingStatus(false);
@@ -8927,6 +8989,11 @@ async function sendMessage(eventOrUnused = null, options = null) {
 
     const hasOverrideText = Boolean(options && typeof options.overrideText === 'string');
     const input = document.getElementById('message-input');
+    const shouldKeepInputFocus = Boolean(
+        !hasOverrideText &&
+        (orionState.keepComposerFocusOnSend || (input && document.activeElement === input))
+    );
+    orionState.keepComposerFocusOnSend = false;
     const myUid = auth.currentUser?.uid;
     if (!myUid) return;
 
@@ -9099,10 +9166,10 @@ async function sendMessage(eventOrUnused = null, options = null) {
             saveChatLastReadTimestamp(destChatId, currentTime);
             orionState.userPinnedToBottom = true;
             orionState.unreadBelowCount = 0;
-            feed.scrollTop = feed.scrollHeight;
             updateJumpToBottomButton(true);
             if (typeof resetPinnedCycleToLatest === 'function') resetPinnedCycleToLatest();
         }
+        restoreComposerFocusAndScroll(feed, shouldKeepInputFocus);
         if (typeof window.triggerChristmasSendSnowPuff === 'function') {
             window.triggerChristmasSendSnowPuff();
         }
@@ -9156,6 +9223,7 @@ async function sendMessage(eventOrUnused = null, options = null) {
             }
             updateInputButtons();
             if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('send');
+            restoreComposerFocusAndScroll(null, shouldKeepInputFocus);
             return;
         } catch (err) {
             console.error("Error updating message:", err);
@@ -9273,10 +9341,10 @@ async function sendMessage(eventOrUnused = null, options = null) {
         saveChatLastReadTimestamp(destChatId, localTimestamp);
         orionState.userPinnedToBottom = true;
         orionState.unreadBelowCount = 0;
-        feed.scrollTop = feed.scrollHeight;
         updateJumpToBottomButton(true);
         if (typeof resetPinnedCycleToLatest === 'function') resetPinnedCycleToLatest();
     }
+    restoreComposerFocusAndScroll(feed, shouldKeepInputFocus);
     if (typeof window.triggerChristmasSendSnowPuff === 'function') {
         window.triggerChristmasSendSnowPuff();
     }
@@ -9335,7 +9403,47 @@ async function sendMessage(eventOrUnused = null, options = null) {
 
 const sendBtn = document.getElementById('send-btn');
 
-if (sendBtn) sendBtn.onclick = sendMessage;
+if (sendBtn) {
+    let touchStartedOnSend = false;
+    let lastTouchSentAt = 0;
+    const preserveFocusOnSendPress = (e) => {
+        const inp = document.getElementById('message-input');
+        if (inp && document.activeElement === inp) {
+            orionState.keepComposerFocusOnSend = true;
+            e.preventDefault();
+        } else {
+            orionState.keepComposerFocusOnSend = false;
+        }
+    };
+    sendBtn.addEventListener('pointerdown', preserveFocusOnSendPress);
+    sendBtn.addEventListener('mousedown', preserveFocusOnSendPress);
+    sendBtn.addEventListener('touchstart', (e) => {
+        touchStartedOnSend = true;
+        preserveFocusOnSendPress(e);
+    }, { passive: false });
+    sendBtn.addEventListener('touchend', (e) => {
+        if (!touchStartedOnSend) return;
+        touchStartedOnSend = false;
+        const touch = e.changedTouches?.[0];
+        if (touch) {
+            const rect = sendBtn.getBoundingClientRect();
+            const inside = touch.clientX >= rect.left - 8 && touch.clientX <= rect.right + 8 &&
+                touch.clientY >= rect.top - 8 && touch.clientY <= rect.bottom + 8;
+            if (inside) {
+                e.preventDefault();
+                lastTouchSentAt = Date.now();
+                sendMessage();
+            }
+        }
+    }, { passive: false });
+    sendBtn.addEventListener('touchcancel', () => {
+        touchStartedOnSend = false;
+    });
+    sendBtn.onclick = (e) => {
+        if (Date.now() - lastTouchSentAt < 450) return;
+        sendMessage(e);
+    };
+}
 
 const stickerBtn = document.getElementById('sticker-btn');
 
@@ -9500,6 +9608,47 @@ function autoResizeMessageInput() {
         window.visualViewport.addEventListener('scroll', syncMobileKeyboardState);
     }
     window.addEventListener('resize', syncMobileKeyboardState);
+
+    // Dismiss mobile keyboard naturally when tapping message feed or intentionally scrolling up
+    const msgFeedEl = document.getElementById('messages-container');
+    if (msgFeedEl) {
+        let feedScrollTouchY = 0;
+        let feedScrollTouchX = 0;
+        let feedScrollMoved = false;
+
+        msgFeedEl.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) {
+                feedScrollTouchX = e.touches[0].clientX;
+                feedScrollTouchY = e.touches[0].clientY;
+                feedScrollMoved = false;
+            }
+        }, { passive: true });
+
+        msgFeedEl.addEventListener('touchmove', (e) => {
+            if (window.innerWidth > 768 || e.touches.length !== 1) return;
+            const inp = document.getElementById('message-input');
+            if (!inp || document.activeElement !== inp) return;
+            const dx = e.touches[0].clientX - feedScrollTouchX;
+            const dy = e.touches[0].clientY - feedScrollTouchY;
+            if (dy > 24 && Math.abs(dy) > Math.abs(dx) * 1.5) {
+                feedScrollMoved = true;
+                inp.blur();
+            }
+        }, { passive: true });
+
+        msgFeedEl.addEventListener('click', (e) => {
+            if (window.innerWidth > 768 || feedScrollMoved) {
+                feedScrollMoved = false;
+                return;
+            }
+            if (window._orionSuppressSwipeClick) return;
+            if (e.target.closest('button, a, input, textarea, select, .msg-quick-actions, .chat-embedded-image, .image-embed-wrapper')) return;
+            const inp = document.getElementById('message-input');
+            if (inp && document.activeElement === inp) {
+                inp.blur();
+            }
+        });
+    }
 })();
 
 messageInput.onkeydown = (e) => {

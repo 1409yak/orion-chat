@@ -24,6 +24,7 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *UI/UX Overhaul Part 1:* Kept mobile keyboard open on message send, added mobile swipe-to-reply and left-edge sidebar gestures, added 3-minute consecutive message grouping with desktop floating hover quick-actions, and built a full-screen zoomable/swipeable image lightbox.
 - *Restored Christmas Nameplates & Redesigned Group Info Menu:* Recovered the festive pine-to-crimson starlight Christmas nameplates without clipping right borders or Santa hats, and expanded Group Info into a wider, cleaner layout with a centered hero header, top-right close button, 4-column quick-action icon tiles, and grouped navigation rows.
 
 - *Detailed Christmas Snowfall, Message-Box Tree, Nameplate Fixes, Bugs & Suggestions & Single Attachment Menu:* Upgraded Christmas theme with 6-pointed crystalline parallax snowflakes and a snow-nestled Christmas tree on the right of the message box, fixed right-edge clipping and alignment on Members panel nameplates, expanded Bug Reports into Bugs & Suggestions with category pills, and removed duplicate File/Media and Camera buttons from the composer bar.
