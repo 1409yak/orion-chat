@@ -333,45 +333,36 @@ window.positionReplyPreview = function() {
     }
 
     if (chatContainer) {
-        chatContainer.style.setProperty('--o2-members-offset', `${isBeta ? betaMembersWidth : 0}px`);
+        chatContainer.style.setProperty('--o2-members-offset', `${betaMembersWidth}px`);
     }
 
-    const bottomOffset = inputArea ? Math.ceil(inputArea.getBoundingClientRect().height) + (isBeta ? 6 : 10) : 88;
+    const bottomOffset = inputArea ? Math.ceil(inputArea.getBoundingClientRect().height) + 6 : 88;
     let activePreviewHeight = 0;
-    const leftEdge = isBeta ? '16px' : '12px';
 
     ['reply-preview-bar', 'edit-preview-bar'].forEach(id => {
         const box = document.getElementById(id);
         if (!box) return;
-        if (isBeta) {
-            box.style.left = '';
-            box.style.right = '';
-            box.style.bottom = '';
-        } else {
-            box.style.left = leftEdge;
-            box.style.right = `${rightOffset}px`;
-            if (bottomOffset > 50) {
-                box.style.bottom = `${bottomOffset}px`;
-            }
-        }
+        box.style.left = '';
+        box.style.right = '';
+        box.style.bottom = '';
         if (window.getComputedStyle(box).display !== 'none') {
             activePreviewHeight = Math.max(activePreviewHeight, Math.ceil(box.getBoundingClientRect().height));
         }
     });
 
     if (chatContainer) {
-        chatContainer.classList.toggle('o2-has-docked-preview', isBeta && activePreviewHeight > 0);
+        chatContainer.classList.toggle('o2-has-docked-preview', activePreviewHeight > 0);
     }
 
     const jumpBtn = document.getElementById('jump-to-bottom-btn');
     const typingEl = document.getElementById('typing-indicator');
     const snowCapOffset = document.body.classList.contains('theme-christmas') ? 16 : 0;
     const baseBottom = (bottomOffset > 50 ? bottomOffset : 78) + snowCapOffset;
-    const previewStackHeight = activePreviewHeight > 0 ? activePreviewHeight + (isBeta ? 16 : 8) : 0;
+    const previewStackHeight = activePreviewHeight > 0 ? activePreviewHeight + 16 : 0;
     let typingStackHeight = 0;
 
     if (typingEl) {
-        typingEl.style.left = isBeta ? '20px' : '16px';
+        typingEl.style.left = '20px';
         typingEl.style.right = `${rightOffset + 48}px`;
         typingEl.style.bottom = `${baseBottom + previewStackHeight}px`;
         if (window.getComputedStyle(typingEl).display !== 'none') {
@@ -384,7 +375,7 @@ window.positionReplyPreview = function() {
         jumpBtn.style.right = `${rightOffset}px`;
         const jumpBottom = (previewStackHeight || typingStackHeight)
             ? baseBottom + previewStackHeight + typingStackHeight
-            : Math.max(84, bottomOffset + snowCapOffset + (isBeta ? 12 : 4));
+            : Math.max(84, bottomOffset + snowCapOffset + 12);
         jumpBtn.style.bottom = `${jumpBottom}px`;
     }
 };

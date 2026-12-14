@@ -1214,7 +1214,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.57';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.58';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -5960,11 +5960,13 @@ async function openChat(chatId, title) {
             const nextDesc = isSysChannel
                 ? (chatData.description || defaultSysDesc)
                 : (isGroup && chatData.groupId ? defaultGroupDesc : (chatData.description || defaultSysDesc));
-            if (chatDescriptionElem.innerText !== nextDesc) {
-                chatDescriptionElem.innerText = nextDesc;
+            if (chatDescriptionElem) {
+                if (chatDescriptionElem.innerText !== nextDesc) {
+                    chatDescriptionElem.innerText = nextDesc;
+                }
+                chatDescriptionElem.style.color = '';
+                chatDescriptionElem.style.display = nextDesc ? 'block' : 'none';
             }
-            chatDescriptionElem.style.color = '';
-            chatDescriptionElem.style.display = nextDesc ? 'block' : 'none';
             if (openMembersBtn) openMembersBtn.style.display = isSysChannel ? 'none' : '';
             if (headerMenuBtn) headerMenuBtn.style.display = isSysChannel ? 'none' : '';
             if (chatMembersSidebar) chatMembersSidebar.style.display = isSysChannel ? 'none' : '';
@@ -6063,13 +6065,15 @@ async function openChat(chatId, title) {
                     const csHtml = typeof window.formatOrionCustomStatusHtml === 'function'
                         ? window.formatOrionCustomStatusHtml(pData?.customStatus, 'orion-header-custom-status')
                         : '';
-                    if (csHtml) {
-                        chatDescriptionElem.innerHTML = `<span>${isOnline ? 'Online' : 'Offline'}</span><span class="orion-header-status-sep"> · </span>${csHtml}`;
-                    } else {
-                        chatDescriptionElem.innerText = isOnline ? 'Online' : 'Offline';
+                    if (chatDescriptionElem) {
+                        if (csHtml) {
+                            chatDescriptionElem.innerHTML = `<span>${isOnline ? 'Online' : 'Offline'}</span><span class="orion-header-status-sep"> · </span>${csHtml}`;
+                        } else {
+                            chatDescriptionElem.innerText = isOnline ? 'Online' : 'Offline';
+                        }
+                        chatDescriptionElem.style.color = isOnline ? '#22c55e' : 'rgba(255, 255, 255, 0.45)';
+                        chatDescriptionElem.style.display = 'block';
                     }
-                    chatDescriptionElem.style.color = isOnline ? '#22c55e' : 'rgba(255, 255, 255, 0.45)';
-                    chatDescriptionElem.style.display = 'block';
 
                     if (headerAvatar) {
                         const status = isOnline ? 'online' : '';
@@ -6103,7 +6107,7 @@ async function openChat(chatId, title) {
                 });
                 window.registerChatCleanup(orionState.activeChatPartnerOff);
             } else {
-                chatDescriptionElem.style.display = 'none';
+                if (chatDescriptionElem) chatDescriptionElem.style.display = 'none';
             }
         }
     });

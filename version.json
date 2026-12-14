@@ -1,8 +1,8 @@
 {
-  "version": "2.0.57",
-  "notes": "Enabled smooth touch scrolling inside the mobile Members panel (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.57/bundle.zip?v=2.0.57",
-  "checksum": "ee23ccbc593b9b335da2b2ab894cba71bf6fcdc2604707c612bb2e1898883614",
+  "version": "2.0.58",
+  "notes": "Fixed chat opening regression on desktop and mobile (silent).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.58/bundle.zip?v=2.0.58",
+  "checksum": "b9cb924a51d4ea6649fa713186a5c639e5f496b1b17aff7019d52da838a2f518",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.11",
