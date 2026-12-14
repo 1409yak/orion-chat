@@ -1536,14 +1536,16 @@ function renderUnoOverlay() {
             `;
         } else {
             const canPlay = Boolean(playValidation?.valid);
+            const showTapAgainHint = selectedCards.length === 1 && canPlay;
             actionBarHtml = `
                 <div class="uno-action-group">
                     <button type="button" id="uno-play-selected-btn" class="uno-play-btn" ${canPlay ? '' : 'disabled'}>
-                        ${selectedCards.length > 1 ? `Play ${selectedCards.length} Cards` : 'Play Card'}
+                        ${selectedCards.length > 1 ? `Play (${selectedCards.length})` : 'Play Card'}
                     </button>
                     <button type="button" id="uno-draw-btn" class="uno-draw-cta${!hasAnyLegalSingle ? ' is-needed' : ''}">
                         ${!hasAnyLegalSingle ? 'Draw Until Playable' : 'Draw 1 Card'}
                     </button>
+                    ${showTapAgainHint ? '<span class="uno-tap-again-pill">Tap again to play</span>' : ''}
                 </div>
             `;
         }
@@ -1727,22 +1729,25 @@ function renderUnoOverlay() {
     shell.querySelector('#uno-catch-btn')?.addEventListener('click', catchUnprotectedUno);
 
     shell.querySelectorAll('.uno-hand-fan .uno-card.is-interactive').forEach((cardEl) => {
-        cardEl.addEventListener('click', () => {
+        cardEl.addEventListener('click', (e) => {
+            e.stopPropagation();
             const cid = cardEl.dataset.cardId;
             if (!cid) return;
             const clickedCard = myHand.find((c) => c.id === cid);
             if (!clickedCard) return;
 
             const existingIdx = unoUiState.selectedCardIds.indexOf(cid);
-            if (existingIdx >= 0) {
-                unoUiState.selectedCardIds.splice(existingIdx, 1);
-                renderUnoOverlay();
-                return;
-            }
 
+            // During active draw stacking (pendingDraw > 0): strictly single-tap toggle selection
             if (pendingDraw > 0) {
+                if (existingIdx >= 0) {
+                    unoUiState.selectedCardIds.splice(existingIdx, 1);
+                    renderUnoOverlay();
+                    return;
+                }
                 if (!isDrawCard(clickedCard)) {
-                    showNotification('Only draw cards (+2, +4, +6, +10) can stack!', 'info');
+                    unoUiState.selectedCardIds = [];
+                    renderUnoOverlay();
                     return;
                 }
                 unoUiState.selectedCardIds.push(cid);
@@ -1750,9 +1755,28 @@ function renderUnoOverlay() {
                 return;
             }
 
+            // Normal turn (pendingDraw === 0):
+            // 1. First tap on a playable card selects it; second tap on the same single selected card plays it immediately
+            if (unoUiState.selectedCardIds.length === 1 && unoUiState.selectedCardIds[0] === cid) {
+                if (isSingleLeadCardLegal(clickedCard, match)) {
+                    submitSelectedCardsPlay(null);
+                } else {
+                    unoUiState.selectedCardIds = [];
+                    renderUnoOverlay();
+                }
+                return;
+            }
+
+            // 2. Deselect an already-selected card inside a multi-card selection
+            if (existingIdx >= 0) {
+                unoUiState.selectedCardIds.splice(existingIdx, 1);
+                renderUnoOverlay();
+                return;
+            }
+
+            // 3. Select first card OR add another card of the exact same value
             if (unoUiState.selectedCardIds.length === 0) {
                 if (!isSingleLeadCardLegal(clickedCard, match)) {
-                    showNotification('That card does not match the active color or symbol.', 'info');
                     return;
                 }
                 unoUiState.selectedCardIds.push(cid);
@@ -1760,16 +1784,21 @@ function renderUnoOverlay() {
                 const leadCard = myHand.find((c) => c.id === unoUiState.selectedCardIds[0]);
                 if (leadCard && clickedCard.value === leadCard.value) {
                     unoUiState.selectedCardIds.push(cid);
-                } else if (isSingleLeadCardLegal(clickedCard, match)) {
-                    unoUiState.selectedCardIds = [cid];
                 } else {
-                    showNotification('Multi-card plays must have the exact same value.', 'info');
-                    return;
+                    // Tapping a different-value or unplayable card clears current selection cleanly
+                    unoUiState.selectedCardIds = [];
                 }
             }
             renderUnoOverlay();
         });
     });
+
+    shell.onclick = (e) => {
+        if (!unoUiState.selectedCardIds.length) return;
+        if (e.target.closest('.uno-hand-fan .uno-card, button, .uno-submodal-card')) return;
+        unoUiState.selectedCardIds = [];
+        renderUnoOverlay();
+    };
 
     shell.querySelectorAll('[data-wild-color]').forEach((btn) => {
         btn.addEventListener('click', () => submitSelectedCardsPlay(btn.dataset.wildColor));

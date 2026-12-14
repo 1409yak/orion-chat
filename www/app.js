@@ -1214,7 +1214,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.67';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.68';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -2751,31 +2751,39 @@ window.addEventListener("focus", () => {
         let modal = document.getElementById('orion-add-account-modal');
         if (modal) return modal;
 
+        const eyeShowSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+        const eyeHideSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg>';
+
         modal = document.createElement('div');
         modal.id = 'orion-add-account-modal';
         modal.className = 'modal';
         modal.innerHTML = `
             <div class="glass-card modal-content orion-add-account-card">
-                <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px;">
+                <div class="orion-add-acct-header">
                     <div>
-                        <h3 style="margin:0; font-size:17px;">Add Account</h3>
-                        <small style="opacity:0.65;">Sign in to another Orion account without losing your saved list.</small>
+                        <h3 class="orion-add-acct-title">Add Account</h3>
+                        <p class="orion-add-acct-subtitle">Sign in to another Orion account without losing your saved list.</p>
                     </div>
-                    <button type="button" id="orion-add-acct-close" class="icon-btn" aria-label="Close">&times;</button>
+                    <button type="button" id="orion-add-acct-close" class="orion-add-acct-close" aria-label="Close">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                    </button>
                 </div>
-                <div id="orion-add-acct-error" class="auth-error-banner" style="display:none; margin-bottom:10px;" role="alert"></div>
-                <form id="orion-add-acct-form" autocomplete="on" style="display:flex; flex-direction:column; gap:10px;">
-                    <div>
-                        <label for="orion-add-acct-email" style="display:block; font-size:12px; opacity:0.75; margin-bottom:4px;">Email</label>
-                        <input type="email" id="orion-add-acct-email" placeholder="you@example.com" required autocomplete="email" style="width:100%; box-sizing:border-box;">
+                <form id="orion-add-acct-form" class="orion-add-acct-form" autocomplete="on">
+                    <div class="orion-add-acct-field">
+                        <label for="orion-add-acct-email" class="orion-add-acct-label">EMAIL</label>
+                        <input type="email" id="orion-add-acct-email" class="orion-add-acct-input" placeholder="you@example.com" required autocomplete="email">
                     </div>
-                    <div>
-                        <label for="orion-add-acct-password" style="display:block; font-size:12px; opacity:0.75; margin-bottom:4px;">Password</label>
-                        <input type="password" id="orion-add-acct-password" placeholder="Enter your password" required autocomplete="current-password" style="width:100%; box-sizing:border-box;">
+                    <div class="orion-add-acct-field">
+                        <label for="orion-add-acct-password" class="orion-add-acct-label">PASSWORD</label>
+                        <div class="orion-add-acct-pass-wrap">
+                            <input type="password" id="orion-add-acct-password" class="orion-add-acct-input is-password" placeholder="Enter your password" required autocomplete="current-password">
+                            <button type="button" id="orion-add-acct-toggle-pass" class="orion-add-acct-eye-btn" aria-label="Show password" title="Show password">${eyeShowSvg}</button>
+                        </div>
                     </div>
-                    <div class="modal-actions" style="margin-top:6px;">
-                        <button type="button" id="orion-add-acct-cancel" class="glass-btn-secondary">Cancel</button>
-                        <button type="submit" id="orion-add-acct-submit" class="glass-btn-primary">Sign In &amp; Switch</button>
+                    <div id="orion-add-acct-error" class="orion-add-acct-error" style="display:none;" role="alert"></div>
+                    <div class="orion-add-acct-actions">
+                        <button type="button" id="orion-add-acct-cancel" class="orion-add-acct-btn-cancel">Cancel</button>
+                        <button type="submit" id="orion-add-acct-submit" class="orion-add-acct-btn-submit">Sign In</button>
                     </div>
                 </form>
             </div>
@@ -2787,8 +2795,19 @@ window.addEventListener("focus", () => {
         const form = modal.querySelector('#orion-add-acct-form');
         const emailEl = modal.querySelector('#orion-add-acct-email');
         const passEl = modal.querySelector('#orion-add-acct-password');
+        const togglePassBtn = modal.querySelector('#orion-add-acct-toggle-pass');
         const errEl = modal.querySelector('#orion-add-acct-error');
         const submitBtn = modal.querySelector('#orion-add-acct-submit');
+
+        if (togglePassBtn && passEl) {
+            togglePassBtn.onclick = () => {
+                const showing = passEl.type === 'text';
+                passEl.type = showing ? 'password' : 'text';
+                togglePassBtn.innerHTML = showing ? eyeShowSvg : eyeHideSvg;
+                togglePassBtn.setAttribute('aria-label', showing ? 'Show password' : 'Hide password');
+                togglePassBtn.title = showing ? 'Show password' : 'Hide password';
+            };
+        }
 
         const closeFn = () => closeAnimatedModal(modal);
         if (closeBtn) closeBtn.onclick = closeFn;
@@ -2862,7 +2881,7 @@ window.addEventListener("focus", () => {
                     }
                 } finally {
                     if (tempApp) { try { await deleteApp(tempApp); } catch (_) {} }
-                    if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Sign In & Switch'; }
+                    if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Sign In'; }
                 }
             };
         }
@@ -2878,9 +2897,18 @@ window.addEventListener("focus", () => {
         const modal = ensureAddAccountModal();
         const emailEl = modal.querySelector('#orion-add-acct-email');
         const passEl = modal.querySelector('#orion-add-acct-password');
+        const togglePassBtn = modal.querySelector('#orion-add-acct-toggle-pass');
         const errEl = modal.querySelector('#orion-add-acct-error');
         if (emailEl) emailEl.value = prefillEmail || '';
-        if (passEl) passEl.value = '';
+        if (passEl) {
+            passEl.value = '';
+            passEl.type = 'password';
+        }
+        if (togglePassBtn) {
+            togglePassBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>';
+            togglePassBtn.setAttribute('aria-label', 'Show password');
+            togglePassBtn.title = 'Show password';
+        }
         if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
         openAnimatedModal(modal);
         setTimeout(() => (prefillEmail ? passEl : emailEl)?.focus(), 60);

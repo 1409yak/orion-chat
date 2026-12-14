@@ -1,8 +1,8 @@
 {
-  "version": "2.0.67",
-  "notes": "Beta UNO: Show 'Em No Mercy multiplayer card game with 2-8 player lobbies, draw stacking, solo 0/7 rules, 25-card Mercy KO limit, and Wild Color Roulette (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.67/bundle.zip?v=2.0.67",
-  "checksum": "292543b3bb8fe1eee469844bf2aa61cbc82c1609a1834da212f9c5cda9896c2e",
+  "version": "2.0.68",
+  "notes": "UNO No Mercy double-tap-to-play on normal turns (single-tap combo selection preserved for stacking) and dark autofill-safe Add Account modal redesign (silent).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.68/bundle.zip?v=2.0.68",
+  "checksum": "96b990e998a231657fa17e4990c1ad42214991eb786fa440b33a47657de3b09a",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.11",

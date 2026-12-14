@@ -24,6 +24,7 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *UNO Double-Tap Play & Add Account Modal Redesign:* Changed normal UNO No Mercy card plays to tap-to-select / double-tap-to-play while preserving single-tap multi-select during draw stacking, and restyled the Add Account modal with dark autofill-safe inputs, a password visibility toggle, circular ghost close button, and aligned side-by-side action buttons.
 - *UNO No Mercy Beta Mini-Game:* Added a full 2–8 player Beta UNO: Show 'Em No Mercy game (`js/uno-no-mercy.js`) with authentic physical No Mercy card designs, 7-card starting hands, custom multi-card draw stacking (`+2/+4/+6/+10` + Wild Reverse +4), solo-only `0` optional rotation and `7` hand-swap rules, 25-card Mercy KO limit, Discard All, Skip Everyone, and Wild Color Roulette.
 - *UI/UX Overhaul Part 2:* Added Discord-style mini profile popovers with inline quick-DM, global Ctrl+K quick-switcher, synthesized Web Audio voice chimes with toggle, live voice occupancy pills on collapsed group cards, unified Escape-key overlay closing, and dark shimmer loading skeletons.
 - *UI/UX Overhaul Part 1:* Kept mobile keyboard open on message send, added mobile swipe-to-reply and left-edge sidebar gestures, added 3-minute consecutive message grouping with desktop floating hover quick-actions, and built a full-screen zoomable/swipeable image lightbox.

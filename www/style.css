@@ -20580,9 +20580,195 @@ body.orion-beta .voice-connected-desktop-bar {
 }
 
 .orion-add-account-card {
-    width: 400px;
-    max-width: 92vw;
-    padding: 20px;
+    width: 92vw;
+    max-width: 400px;
+    padding: 24px;
+    border-radius: 18px;
+    background: var(--surface-elevated, #121e1a) !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55) !important;
+    box-sizing: border-box;
+    text-align: left;
+}
+
+.orion-add-acct-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+.orion-add-acct-title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text-primary, #f4f6f8);
+}
+
+.orion-add-acct-subtitle {
+    margin: 4px 0 0;
+    font-size: 13px;
+    line-height: 1.4;
+    color: rgba(255, 255, 255, 0.62);
+}
+
+.orion-add-acct-close {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: var(--text-secondary, rgba(255, 255, 255, 0.72));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.orion-add-acct-close:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+}
+
+.orion-add-acct-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.orion-add-acct-label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: rgba(255, 255, 255, 0.7);
+    margin-bottom: 6px;
+}
+
+.orion-add-acct-pass-wrap {
+    position: relative;
+}
+
+.orion-add-acct-input {
+    width: 100%;
+    box-sizing: border-box;
+    height: 44px;
+    padding: 0 14px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: #f4f6f8;
+    font-size: 15px;
+    font-family: inherit;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.orion-add-acct-input.is-password {
+    padding-right: 42px;
+}
+
+.orion-add-acct-input:focus {
+    border-color: var(--accent, #e8455a) !important;
+    box-shadow: 0 0 0 3px rgba(232, 69, 90, 0.2) !important;
+    outline: none !important;
+}
+
+.orion-add-acct-input:-webkit-autofill,
+.orion-add-acct-input:-webkit-autofill:hover,
+.orion-add-acct-input:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 1000px #172621 inset !important;
+    -webkit-text-fill-color: #f4f6f8 !important;
+    caret-color: #f4f6f8;
+    transition: background-color 9999s ease-in-out 0s;
+}
+
+.orion-add-acct-eye-btn {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    border: none;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.58);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: color 0.15s ease, background 0.15s ease;
+}
+
+.orion-add-acct-eye-btn:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.orion-add-acct-error {
+    padding: 9px 12px;
+    border-radius: 10px;
+    background: rgba(239, 68, 68, 0.14);
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    color: #fca5a5;
+    font-size: 12.5px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.orion-add-acct-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 6px;
+}
+
+.orion-add-acct-btn-cancel {
+    flex: 1;
+    height: 44px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: var(--text-primary, #f4f6f8);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.orion-add-acct-btn-cancel:hover {
+    background: rgba(255, 255, 255, 0.11);
+}
+
+.orion-add-acct-btn-submit {
+    flex: 1.5;
+    height: 44px;
+    border-radius: 12px;
+    background: var(--accent, #e8455a);
+    border: none;
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: filter 0.15s ease, opacity 0.15s ease;
+}
+
+.orion-add-acct-btn-submit:hover {
+    filter: brightness(1.08);
+}
+
+.orion-add-acct-btn-submit:disabled {
+    opacity: 0.65;
+    cursor: wait;
+}
+
+@media (max-width: 768px) {
+    .orion-add-acct-input {
+        font-size: 16px;
+    }
 }
 
 /* ---------------- DISTINCT GROUP CARDS IN LEFT SIDEBAR ---------------- */
@@ -23103,6 +23289,20 @@ body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
 
 .uno-hand-fan .uno-card.is-dimmed {
     opacity: 0.48;
+}
+
+.uno-tap-again-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(245, 196, 0, 0.18);
+    border: 1px solid rgba(245, 196, 0, 0.5);
+    color: #fde047;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    animation: unoCriticalPulse 1.3s ease-in-out infinite;
 }
 
 .uno-card-select-order {
