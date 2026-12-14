@@ -1717,7 +1717,7 @@ body.theme-hacker .uv-type-badge { border: 1px solid var(--accent); background: 
 
 body.theme-hacker .uv-banner { background: linear-gradient(135deg, #001a00, #003300, #001a00); animation: uv-banner-flow 10s ease infinite; background-size: 300% 300%; }
 
-.glass-input-area { position: relative; min-width: 0; box-sizing: border-box; padding: 20px; background: var(--glass); backdrop-filter: blur(20px); border-top: 1px solid var(--glass-border); }
+.glass-input-area { position: relative; min-width: 0; box-sizing: border-box; padding: 20px; background: var(--glass); backdrop-filter: blur(20px); border-top: 1px solid var(--glass-border); z-index: 80; overflow: visible; }
 
 .section-header { 
     font-size: 10px; 
@@ -6823,6 +6823,8 @@ body.orion-beta .glass-input-area {
     margin: 0 20px 16px;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    z-index: 80;
+    overflow: visible;
 }
 
 /* Hide legacy clutter inside input-wrapper under Beta; show crisp inline SVG triggers */
@@ -7640,7 +7642,7 @@ body.liquid-glass.theme-hacker .sent .msg-bubble { color: #eaffea; text-shadow: 
     -webkit-backdrop-filter: blur(18px);
     border-bottom: 1px solid var(--glass-border);
     flex-shrink: 0;
-    z-index: 45;
+    z-index: 20;
     min-width: 0;
     overflow: hidden;
     cursor: pointer;
@@ -8783,10 +8785,11 @@ body.orion-beta .join-card-embed {
 .send-icon-btn { width: 40px; height: 40px; background: var(--accent); border: none; border-radius: 50%; color: white; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: 0.2s; }
 
 .emoji-picker-panel {
-    position: absolute;
+    position: fixed;
     bottom: 84px;
     right: 20px;
     left: auto;
+    top: auto;
     background: rgba(20, 20, 40, 0.92);
     backdrop-filter: blur(25px);
     border: 1px solid var(--glass-border);
@@ -8797,7 +8800,7 @@ body.orion-beta .join-card-embed {
     width: 340px;
     height: 360px;
     max-height: 360px;
-    z-index: 500;
+    z-index: 300;
     box-shadow: 0 10px 40px rgba(0,0,0,0.5);
     overflow: hidden;
 }
@@ -14601,7 +14604,7 @@ body.orion-beta .chat-input-bar.orion-xmas-footer {
     overflow: visible !important;
     padding-top: 14px !important;
     position: relative;
-    z-index: 20;
+    z-index: 80;
 }
 
 body.orion-beta.theme-christmas .input-wrapper {
@@ -15028,6 +15031,7 @@ body.orion-beta.theme-christmas .orion-quote-author {
         position: sticky !important;
         bottom: 0 !important;
         z-index: 92 !important;
+        overflow: visible !important;
         padding: 12px 14px !important;
         padding-bottom: max(12px, env(safe-area-inset-bottom, 12px)) !important;
         background: rgba(0, 0, 0, 0.45) !important;
@@ -15047,16 +15051,18 @@ body.orion-beta.theme-christmas .orion-quote-author {
         margin-bottom: 0 !important;
     }
     .emoji-picker-panel {
+        position: fixed !important;
         left: 0 !important;
         right: 0 !important;
         margin-left: auto !important;
         margin-right: auto !important;
         width: min(94vw, 380px) !important;
         max-width: 94vw !important;
-        bottom: calc(100% + 10px) !important;
+        bottom: 84px;
+        top: auto;
         height: min(390px, calc(var(--mobile-vvh, 100dvh) - 130px)) !important;
         max-height: min(390px, calc(var(--mobile-vvh, 100dvh) - 130px)) !important;
-        z-index: 500 !important;
+        z-index: 300 !important;
         overscroll-behavior: contain;
         box-sizing: border-box;
     }
@@ -18749,7 +18755,7 @@ body.orion-beta .voice-connected-desktop-bar {
 
 #pinned-message-banner {
     position: relative;
-    z-index: 40;
+    z-index: 20;
     flex-shrink: 0;
 }
 

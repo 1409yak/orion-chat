@@ -1214,7 +1214,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.58';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.59';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -12916,19 +12916,63 @@ const EMOJI_PICKER_POS_STORAGE_KEY = 'orion_emoji_sticker_picker_pos';
 
 let suppressEmojiPickerOutsideClick = false;
 
+function getEmojiPickerAnchorRect() {
+    const wrapper = document.getElementById('message-input-wrapper');
+    if (wrapper && wrapper.offsetParent !== null) {
+        const r = wrapper.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) return r;
+    }
+    const inputArea = document.querySelector('.glass-input-area, .chat-input-bar');
+    if (inputArea) {
+        const r = inputArea.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) return r;
+    }
+    return null;
+}
+
 function resetEmojiPickerInlinePosition(pickerEl = document.getElementById('emoji-picker')) {
     if (!pickerEl) return;
-    pickerEl.style.position = '';
-    pickerEl.style.left = '';
-    pickerEl.style.top = '';
-    pickerEl.style.right = '';
-    pickerEl.style.bottom = '';
+    const anchorRect = getEmojiPickerAnchorRect();
+
+    if (window.innerWidth <= 768) {
+        pickerEl.style.position = 'fixed';
+        pickerEl.style.left = '';
+        pickerEl.style.right = '';
+        pickerEl.style.top = 'auto';
+        const pickerH = pickerEl.offsetHeight > 0 ? pickerEl.offsetHeight : 390;
+        if (anchorRect) {
+            const rawBottom = Math.round(window.innerHeight - anchorRect.top + 10);
+            const maxBottom = Math.max(12, window.innerHeight - pickerH - 8);
+            pickerEl.style.bottom = `${Math.max(12, Math.min(rawBottom, maxBottom))}px`;
+        } else {
+            pickerEl.style.bottom = '';
+        }
+        return;
+    }
+
+    const isBeta = document.body.classList.contains('orion-beta');
+    const fallbackW = isBeta ? 440 : 340;
+    const fallbackH = isBeta ? 480 : 360;
+    const width = pickerEl.offsetWidth > 0 ? pickerEl.offsetWidth : fallbackW;
+    const height = pickerEl.offsetHeight > 0 ? pickerEl.offsetHeight : fallbackH;
+
+    pickerEl.style.position = 'fixed';
+    pickerEl.style.right = 'auto';
+    pickerEl.style.bottom = 'auto';
+
+    const rawX = anchorRect ? (anchorRect.right - width) : (window.innerWidth - width - 20);
+    const rawY = anchorRect ? (anchorRect.top - height - 10) : (window.innerHeight - height - 84);
+    const clamped = clampEmojiPickerCoordinates(pickerEl, rawX, rawY, fallbackW, fallbackH);
+    pickerEl.style.left = `${Math.round(clamped.x)}px`;
+    pickerEl.style.top = `${Math.round(clamped.y)}px`;
 }
 
 function clampEmojiPickerCoordinates(pickerEl, rawX, rawY, fallbackW = 440, fallbackH = 480) {
-    const rect = pickerEl ? pickerEl.getBoundingClientRect() : null;
-    const width = (rect && rect.width > 0) ? rect.width : fallbackW;
-    const height = (rect && rect.height > 0) ? rect.height : fallbackH;
+    const offsetW = pickerEl ? pickerEl.offsetWidth : 0;
+    const offsetH = pickerEl ? pickerEl.offsetHeight : 0;
+    const rect = (!offsetW || !offsetH) && pickerEl ? pickerEl.getBoundingClientRect() : null;
+    const width = offsetW > 0 ? offsetW : ((rect && rect.width > 0) ? rect.width : fallbackW);
+    const height = offsetH > 0 ? offsetH : ((rect && rect.height > 0) ? rect.height : fallbackH);
     const margin = 8;
     const maxX = Math.max(margin, window.innerWidth - width - margin);
     const maxY = Math.max(margin, window.innerHeight - height - margin);
@@ -13075,11 +13119,16 @@ if (emojiBtn && emojiPicker) {
         });
     }
 
-    window.addEventListener('resize', () => {
+    const repositionOpenEmojiPicker = () => {
         if (emojiPicker.style.display !== 'none' && window.getComputedStyle(emojiPicker).display !== 'none') {
             applySavedEmojiPickerPosition(emojiPicker);
         }
-    });
+    };
+
+    window.addEventListener('resize', repositionOpenEmojiPicker);
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', repositionOpenEmojiPicker);
+    }
 }
 
 const closePackPreviewBtn = document.getElementById('close-pack-preview-modal');

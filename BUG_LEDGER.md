@@ -24,6 +24,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Fixed Stickers Menu Stacking Under Pinned Banner:* Adjusted z-index hierarchy and stacking context so the Emoji/Stickers picker always renders cleanly above the Pinned Messages banner on desktop and mobile.
+
 - *Fixed Chat Opening Regression (`positionReplyPreview` `isBeta` ReferenceError):* Removed leftover `isBeta` references inside `window.positionReplyPreview()` in `js/chat-tools.js` after the legacy-UI cleanup removed `const isBeta`, which was throwing `ReferenceError: isBeta is not defined` during `initMainUiLayout()` and `openChat()` (`clearStagedAttachments()`), aborting chat entry on both PC and mobile; also added null-guards on `#chat-description-text` in `openChat()`.
 
 - *Mobile Members Panel Touch Scrolling Fix:* Configured `#chat-members-sidebar` on mobile (`<= 768px`) as a `100dvh` flex column (`overflow: hidden`) with `flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y;` on `#members-list-content` / `.members-list` / `.member-item` and backdrop isolated at `z-index: 900` below `z-index: 910`.

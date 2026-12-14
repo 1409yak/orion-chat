@@ -1,8 +1,8 @@
 {
-  "version": "2.0.58",
-  "notes": "Fixed chat opening regression on desktop and mobile (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.58/bundle.zip?v=2.0.58",
-  "checksum": "b9cb924a51d4ea6649fa713186a5c639e5f496b1b17aff7019d52da838a2f518",
+  "version": "2.0.59",
+  "notes": "Fixed Emoji/Stickers picker rendering underneath Pinned Messages banner (silent).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.59/bundle.zip?v=2.0.59",
+  "checksum": "d66816475a29c06bbb44b4d8f12eaa0fb1c90c0d959f05866f663a3e515bcaec",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.11",
