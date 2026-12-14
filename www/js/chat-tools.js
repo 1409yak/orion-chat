@@ -3474,12 +3474,12 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
         const pref = eligible ? getEffectiveChatNotificationPref(chatId) : { mode: 'all', mutedUntil: 0 };
 
         if (groupBtn) {
-            groupBtn.style.display = eligible ? '' : 'none';
-            const labelEl = groupBtn.querySelector('span:last-child');
-            if (labelEl) {
-                labelEl.textContent = pref.mode === 'muted'
+            groupBtn.style.display = eligible ? 'flex' : 'none';
+            const badgeEl = document.getElementById('group-info-notif-badge');
+            if (badgeEl) {
+                badgeEl.textContent = pref.mode === 'muted'
                     ? 'Muted'
-                    : (pref.mode === 'mentions' ? 'Mentions (@)' : 'Notifications');
+                    : (pref.mode === 'mentions' ? 'Mentions' : 'All');
             }
             groupBtn.classList.toggle('is-muted', pref.mode === 'muted');
             groupBtn.classList.toggle('is-mentions', pref.mode === 'mentions');

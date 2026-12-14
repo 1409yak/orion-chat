@@ -1,8 +1,8 @@
 {
-  "version": "2.0.63",
-  "notes": "Upgraded crystalline Christmas snowfall, message-box Christmas tree, Members nameplate fixes, Bugs & Suggestions rebrand, and single attachment menu (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.63/bundle.zip?v=2.0.63",
-  "checksum": "02d1fd47c725aea55fc21ecb14a40a91be83595af562ba1157e689060497c1cb",
+  "version": "2.0.64",
+  "notes": "Restored Christmas nameplates and redesigned Group Info modal with centered hero, 4-column quick tiles, and grouped navigation rows (silent).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.64/bundle.zip?v=2.0.64",
+  "checksum": "fccaf96dc04450ccae143de7beb8dd2b1a147c1b1e5729ab6405d3bee3fbe1d1",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.11",

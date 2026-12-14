@@ -1214,7 +1214,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.63';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.64';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -11555,7 +11555,7 @@ async function openGroupInfoModal(chatId, chatData) {
 
     const searchGroupBtn = document.getElementById('group-info-search-btn');
     if (searchGroupBtn) {
-        searchGroupBtn.style.display = 'inline-flex';
+        searchGroupBtn.style.display = 'flex';
         searchGroupBtn.onclick = () => {
             closeAnimatedModal(modal, () => {
                 if (typeof window.openInChatSearch === 'function') {
@@ -11565,14 +11565,20 @@ async function openGroupInfoModal(chatId, chatData) {
         };
     }
 
+    const mediaGroupBtn = document.getElementById('group-info-media-btn');
+    if (mediaGroupBtn) {
+        mediaGroupBtn.style.display = 'flex';
+    }
+
     const pinsGroupBtn = document.getElementById('group-info-pins-btn');
     if (pinsGroupBtn) {
         const pinCount = Array.isArray(orionState.activePinnedList) ? orionState.activePinnedList.length : 0;
-        const pinsLabel = pinsGroupBtn.querySelector('span:last-child');
-        if (pinsLabel) {
-            pinsLabel.textContent = pinCount > 0 ? `Pinned (${pinCount})` : 'Pinned';
+        const pinsBadge = document.getElementById('group-info-pins-badge');
+        if (pinsBadge) {
+            pinsBadge.textContent = String(pinCount);
+            pinsBadge.style.display = pinCount > 0 ? 'inline-flex' : 'none';
         }
-        pinsGroupBtn.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'inline-flex';
+        pinsGroupBtn.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'flex';
         pinsGroupBtn.onclick = () => {
             closeAnimatedModal(modal, () => {
                 const anchor = document.getElementById('chat-header-menu-btn');
@@ -11585,7 +11591,7 @@ async function openGroupInfoModal(chatId, chatData) {
 
     const quotesGroupBtn = document.getElementById('group-info-quotes-btn');
     if (quotesGroupBtn) {
-        quotesGroupBtn.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'inline-flex';
+        quotesGroupBtn.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'flex';
         quotesGroupBtn.onclick = () => {
             closeAnimatedModal(modal, () => {
                 if (typeof window.openChatMediaDrawer === 'function') {
@@ -11595,9 +11601,14 @@ async function openGroupInfoModal(chatId, chatData) {
         };
     }
 
+    const retentionPillEl = document.getElementById('group-info-retention-pill');
+    if (retentionPillEl) {
+        retentionPillEl.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'inline-flex';
+    }
+
     const notifGroupBtn = document.getElementById('group-info-notif-btn');
     if (notifGroupBtn) {
-        notifGroupBtn.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'inline-flex';
+        notifGroupBtn.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'flex';
         if (typeof window.syncChatHeaderNotifButton === 'function') {
             window.syncChatHeaderNotifButton(chatId);
         }
@@ -11609,11 +11620,16 @@ async function openGroupInfoModal(chatId, chatData) {
         };
     }
 
+    const navGroupEl = document.getElementById('group-info-nav-group');
+    const primaryRowEl = modal.querySelector('.group-info-primary-row');
+
     if (isDmMenu) {
         if (editBtn) editBtn.style.display = 'none';
         if (inviteBtn) inviteBtn.style.display = 'none';
+        if (primaryRowEl) primaryRowEl.style.display = 'none';
         const lbGroupBtn = document.getElementById('group-info-leaderboard-btn');
         if (lbGroupBtn) lbGroupBtn.style.display = 'none';
+        if (navGroupEl) navGroupEl.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'flex';
         const betaTestersDrawerSec = document.getElementById('group-info-beta-testers-section');
         const betaTestersDrawerCont = document.getElementById('group-info-beta-testers-container');
         if (betaTestersDrawerCont) cleanupBetaTestersManager(betaTestersDrawerCont);
@@ -11636,9 +11652,9 @@ async function openGroupInfoModal(chatId, chatData) {
                 titleEl.innerText = partnerName;
                 const partnerPic = uData.profilePic ? window.toDisplayableDriveImageUrl(uData.profilePic) : '';
                 if (partnerPic) {
-                    avatarEl.innerHTML = `<img src="${escapeHTML(partnerPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;" loading="lazy">`;
+                    avatarEl.innerHTML = `<img src="${escapeHTML(partnerPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; border-radius: inherit; object-fit: cover;" loading="lazy">`;
                 } else {
-                    avatarEl.innerHTML = window.getOrionSvg('user', 30);
+                    avatarEl.innerHTML = window.getOrionSvg('user', 32);
                 }
                 avatarEl.style.cursor = 'pointer';
                 avatarEl.onclick = () => {
@@ -11691,9 +11707,9 @@ async function openGroupInfoModal(chatId, chatData) {
     const groupPic = chatData.profilePic || (chatData.groupId ? groupProfilePics.get(chatData.groupId) : null);
     if (groupPic) {
         const safeGInfoPic = window.toDisplayableDriveImageUrl(groupPic);
-        avatarEl.innerHTML = `<img src="${escapeHTML(safeGInfoPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; border-radius: 50%; object-fit: cover;" loading="lazy">`;
+        avatarEl.innerHTML = `<img src="${escapeHTML(safeGInfoPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; border-radius: inherit; object-fit: cover;" loading="lazy">`;
     } else {
-        avatarEl.innerHTML = chatData.isChannel ? window.getOrionSvg('megaphone', 30) : window.getOrionSvg('users', 30);
+        avatarEl.innerHTML = chatData.isChannel ? window.getOrionSvg('megaphone', 32) : window.getOrionSvg('users', 32);
     }
 
     const isCreator = myUid && myUid === chatData.creatorId;
@@ -11713,7 +11729,7 @@ async function openGroupInfoModal(chatId, chatData) {
     const groupId = chatData.groupId || chatId;
     const lbGroupBtn = document.getElementById('group-info-leaderboard-btn');
     if (lbGroupBtn) {
-        lbGroupBtn.style.display = (isSavedMessagesChatId(chatId) || chatData.isChannel) ? 'none' : 'inline-flex';
+        lbGroupBtn.style.display = (isSavedMessagesChatId(chatId) || chatData.isChannel) ? 'none' : 'flex';
         lbGroupBtn.onclick = () => {
             closeAnimatedModal(modal, () => {
                 if (typeof window.openOrionLeaderboardModal === 'function') {
@@ -11723,12 +11739,21 @@ async function openGroupInfoModal(chatId, chatData) {
         };
     }
     if (inviteBtn) {
-        inviteBtn.style.display = (chatData.isChannel && !isAdmin) ? 'none' : 'inline-flex';
+        const showInvite = !(chatData.isChannel && !isAdmin);
+        inviteBtn.style.display = showInvite ? 'inline-flex' : 'none';
         inviteBtn.onclick = () => {
             closeAnimatedModal(modal, () => {
                 openGroupInviteModal(chatId, chatData);
             });
         };
+        if (primaryRowEl) {
+            primaryRowEl.style.display = (showInvite || isModOrAdmin) ? 'flex' : 'none';
+        }
+    } else if (primaryRowEl) {
+        primaryRowEl.style.display = isModOrAdmin ? 'flex' : 'none';
+    }
+    if (navGroupEl) {
+        navGroupEl.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'flex';
     }
 
     try {
