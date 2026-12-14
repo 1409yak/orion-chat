@@ -10,7 +10,7 @@ import { uploadMediaToDrive, downscaleImageDimensions, openImageLightbox, clearS
 
 import { formatChatPreviewText, cleanupLobbyCardListeners, cleanupPodiumLiveListener, isGameInProgressStatus, getGameDisplayTitle, setupGameLobby, normalizeGameTypeKey, openMatchPodiumView, findCachedUserByAuthorQuery, buildQuoteCardHtml, parseQuoteCommand, linkifyAndEmbed, populatePollMessageElement, populateStickerMessageElement, patchPollCardInPlace, createPollCardElement, resolveQuotePayload } from './js/commands.js';
 
-import { getLatestLoadedMessageTimestamp, saveChatLastReadTimestamp, clearUnreadMessagesDivider, getChatLastReadTimestamp, updateJumpToBottomButton, showChatEmptyState, findFirstUnreadMessageId, renderUnreadMessagesDividerBefore, renderChatSkeleton, updatePinnedMessageBanner, canCurrentUserPin, resetPinnedCycleToLatest, clearChatSkeleton, clearChatEmptyState, unpinMessage, pinMessage, attachTouchQuickActionsToggle, getChatDraft, setChatDraftImmediate, clearChatDraft, scheduleChatDraftSave, refreshSidebarChatPreview } from './js/chat-tools.js';
+import { getLatestLoadedMessageTimestamp, saveChatLastReadTimestamp, clearUnreadMessagesDivider, getChatLastReadTimestamp, updateJumpToBottomButton, showChatEmptyState, findFirstUnreadMessageId, renderUnreadMessagesDividerBefore, renderChatSkeleton, renderSidebarChatSkeleton, clearSidebarChatSkeleton, updatePinnedMessageBanner, canCurrentUserPin, resetPinnedCycleToLatest, clearChatSkeleton, clearChatEmptyState, unpinMessage, pinMessage, attachTouchQuickActionsToggle, getChatDraft, setChatDraftImmediate, clearChatDraft, scheduleChatDraftSave, refreshSidebarChatPreview } from './js/chat-tools.js';
 
 function createAuthorElement(msg, onClick) {
     const author = document.createElement('span');
@@ -1214,7 +1214,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.65';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.66';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -2256,6 +2256,7 @@ onAuthStateChanged(auth, (user) => {
         watchMySystemMute(null);
         window.clearChatCleanups();
         if (window._skeletonTimer) { clearTimeout(window._skeletonTimer); window._skeletonTimer = null; }
+        clearSidebarChatSkeleton(document.getElementById('chats-list'));
         if (typeof stickerPacksUnsub === 'function') { stickerPacksUnsub(); stickerPacksUnsub = null; }
         if (typeof userStickerPacksUnsub === 'function') { userStickerPacksUnsub(); userStickerPacksUnsub = null; }
         if (typeof stickersCacheUnsub === 'function') { stickersCacheUnsub(); stickersCacheUnsub = null; }
@@ -3058,62 +3059,24 @@ window.addEventListener('keydown', (e) => {
         return el.offsetParent !== null;
     };
 
+    if ((e.ctrlKey || e.metaKey) && e.key && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (typeof window.isOrionQuickSwitcherOpen === 'function' && window.isOrionQuickSwitcherOpen()) {
+            window.closeOrionQuickSwitcher?.();
+        } else if (typeof window.openOrionQuickSwitcher === 'function') {
+            window.openOrionQuickSwitcher();
+        }
+        return;
+    }
+
     if (e.key === 'Escape') {
-        // 1. Close any open dropdowns/popups first
-        let closedPopup = false;
+        const stopEsc = () => {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        };
 
-        const plusMenu = document.getElementById('plus-menu');
-        if (plusMenu && plusMenu.style.display !== 'none' && !plusMenu.classList.contains('hidden')) {
-            plusMenu.style.display = 'none';
-            plusMenu.classList.add('hidden');
-            closedPopup = true;
-        }
-
-        const attachMenu = document.getElementById('attachment-options-menu');
-        if (attachMenu && attachMenu.style.display !== 'none' && !attachMenu.classList.contains('hidden')) {
-            attachMenu.style.display = 'none';
-            attachMenu.classList.add('hidden');
-            closedPopup = true;
-        }
-
-        const openTouchActions = document.querySelectorAll('.msg-wrapper.msg-actions-open');
-        if (openTouchActions.length > 0) {
-            window.closeTouchMessageActions();
-            closedPopup = true;
-        }
-
-        const emojiPicker = document.getElementById('emoji-picker');
-        if (emojiPicker && emojiPicker.style.display !== 'none' && isElementVisible(emojiPicker)) {
-            emojiPicker.style.display = 'none';
-            orionState.activeReactionMessageId = null;
-            closedPopup = true;
-        }
-
-        const mentionDropdown = document.getElementById('mention-dropdown');
-        if (mentionDropdown && mentionDropdown.style.display !== 'none' && isElementVisible(mentionDropdown)) {
-            mentionDropdown.style.display = 'none';
-            closedPopup = true;
-        }
-
-        const countdownPopover = document.getElementById('countdown-picker-popover');
-        if (countdownPopover && countdownPopover.style.display !== 'none' && isElementVisible(countdownPopover)) {
-            if (typeof window.closeCountdownPickerPopover === 'function') {
-                window.closeCountdownPickerPopover();
-            } else {
-                countdownPopover.style.display = 'none';
-            }
-            closedPopup = true;
-        }
-
-        if (closedPopup) return;
-
-        // 2. Close any open standard modal (never close active in-progress game overlays)
-        const pcCameraModal = document.getElementById('pc-camera-modal');
-        if (pcCameraModal) {
-            document.getElementById('pc-camera-cancel')?.click();
-            return;
-        }
-
+        // 1. Image Lightbox
         const orionLb = document.getElementById('orion-image-lightbox');
         const isOrionLbOpen = Boolean(orionLb && orionLb.classList.contains('is-open'));
         const imageViewerModal = document.getElementById('image-viewer-modal');
@@ -3132,18 +3095,43 @@ window.addEventListener('keydown', (e) => {
                 if (modalImg) modalImg.src = '';
                 window.currentViewingImage = null;
             }
+            stopEsc();
+            return;
+        }
+
+        // 2. Quick-Switcher
+        if (typeof window.isOrionQuickSwitcherOpen === 'function' && window.isOrionQuickSwitcherOpen()) {
+            window.closeOrionQuickSwitcher?.();
+            stopEsc();
+            return;
+        }
+        const betaCmdOverlay = document.getElementById('beta-command-palette');
+        if (betaCmdOverlay && betaCmdOverlay.style.display === 'flex') {
+            betaCmdOverlay.style.display = 'none';
+            betaCmdOverlay.setAttribute('aria-hidden', 'true');
+            stopEsc();
+            return;
+        }
+
+        // 3. Active Modals (never close active in-progress game overlays)
+        const pcCameraModal = document.getElementById('pc-camera-modal');
+        if (pcCameraModal) {
+            document.getElementById('pc-camera-cancel')?.click();
+            stopEsc();
             return;
         }
 
         const gameLeaveModal = document.getElementById('game-leave-confirm-modal');
         if (gameLeaveModal && isElementVisible(gameLeaveModal)) {
             document.getElementById('game-leave-stay-btn')?.click();
+            stopEsc();
             return;
         }
 
         const confirmModal = document.getElementById('confirm-modal');
         if (confirmModal && isElementVisible(confirmModal)) {
             document.getElementById('confirm-cancel-btn')?.click();
+            stopEsc();
             return;
         }
 
@@ -3157,18 +3145,126 @@ window.addEventListener('keydown', (e) => {
             const topModal = openStandardModals[openStandardModals.length - 1];
             if (topModal.id === 'premium-panel-modal') {
                 closeSettings();
+            } else if (topModal.id === 'orion-create-vc-modal' || topModal.id === 'orion-rename-channel-modal') {
+                topModal.style.display = 'none';
             } else {
                 closeAnimatedModal(topModal);
             }
+            stopEsc();
             return;
         }
 
-        // 3. Cancel active reply if reply preview bar is open (and not behind an active game overlay)
+        const acctPopover = document.getElementById('orion-account-switcher-popover');
+        if (acctPopover && acctPopover.style.display !== 'none' && isElementVisible(acctPopover)) {
+            if (window.OrionSavedAccounts?.closeSwitcherPopover) {
+                window.OrionSavedAccounts.closeSwitcherPopover();
+            } else {
+                acctPopover.style.display = 'none';
+            }
+            stopEsc();
+            return;
+        }
+
+        // 4. Popovers & Pickers
+        if (typeof window.isMiniProfilePopoverOpen === 'function' && window.isMiniProfilePopoverOpen()) {
+            window.closeMiniProfilePopover?.();
+            stopEsc();
+            return;
+        }
+
+        const voiceSettingsPop = document.getElementById('voice-settings-popover');
+        if (voiceSettingsPop && voiceSettingsPop.style.display !== 'none' && isElementVisible(voiceSettingsPop)) {
+            window.closeVoiceSettingsPopover?.();
+            stopEsc();
+            return;
+        }
+
+        const voiceUserPop = document.getElementById('voice-user-popover');
+        if (voiceUserPop && voiceUserPop.style.display !== 'none' && isElementVisible(voiceUserPop)) {
+            window.closeVoiceUserPopover?.();
+            stopEsc();
+            return;
+        }
+
+        const emojiPicker = document.getElementById('emoji-picker');
+        if (emojiPicker && emojiPicker.style.display !== 'none' && isElementVisible(emojiPicker)) {
+            emojiPicker.style.display = 'none';
+            orionState.activeReactionMessageId = null;
+            stopEsc();
+            return;
+        }
+
+        const plusMenu = document.getElementById('plus-menu');
+        if (plusMenu && plusMenu.style.display !== 'none' && !plusMenu.classList.contains('hidden')) {
+            plusMenu.style.display = 'none';
+            plusMenu.classList.add('hidden');
+            stopEsc();
+            return;
+        }
+
+        const attachMenu = document.getElementById('attachment-options-menu');
+        if (attachMenu && attachMenu.style.display !== 'none' && !attachMenu.classList.contains('hidden')) {
+            attachMenu.style.display = 'none';
+            attachMenu.classList.add('hidden');
+            stopEsc();
+            return;
+        }
+
+        const mentionDropdown = document.getElementById('mention-dropdown');
+        if (mentionDropdown && mentionDropdown.style.display !== 'none' && isElementVisible(mentionDropdown)) {
+            mentionDropdown.style.display = 'none';
+            stopEsc();
+            return;
+        }
+
+        const countdownPopover = document.getElementById('countdown-picker-popover');
+        if (countdownPopover && countdownPopover.style.display !== 'none' && isElementVisible(countdownPopover)) {
+            if (typeof window.closeCountdownPickerPopover === 'function') {
+                window.closeCountdownPickerPopover();
+            } else {
+                countdownPopover.style.display = 'none';
+            }
+            stopEsc();
+            return;
+        }
+
+        const chatNotifMenu = document.getElementById('chat-notif-menu');
+        if (chatNotifMenu && chatNotifMenu.style.display !== 'none' && isElementVisible(chatNotifMenu)) {
+            window.closeChatNotifMenu?.();
+            stopEsc();
+            return;
+        }
+
+        const pinsPopover = document.getElementById('orion-pins-popover');
+        if (pinsPopover && pinsPopover.style.display !== 'none' && isElementVisible(pinsPopover)) {
+            pinsPopover.style.display = 'none';
+            stopEsc();
+            return;
+        }
+
+        const desktopCtxPill = document.getElementById('orion-context-actions-pill');
+        const openTouchActions = document.querySelectorAll('.msg-wrapper.msg-actions-open');
+        if (desktopCtxPill || openTouchActions.length > 0) {
+            window.closeDesktopContextQuickActions?.();
+            window.closeTouchMessageActions?.();
+            stopEsc();
+            return;
+        }
+
+        // 5. Active In-Chat Search bar or Reply draft bar
+        const chatSearchBar = document.getElementById('chat-search-bar');
+        if (chatSearchBar && chatSearchBar.style.display !== 'none' && isElementVisible(chatSearchBar)) {
+            window.closeInChatSearch?.();
+            stopEsc();
+            return;
+        }
+
         const isGameOverlayOpen = protectedGameOverlayIds.some(id => isElementVisible(document.getElementById(id)));
         if (!isGameOverlayOpen) {
             const replyBar = document.getElementById('reply-preview-bar');
             if (replyBar && isElementVisible(replyBar)) {
                 exitReplyMode();
+                stopEsc();
             }
         }
         return;
@@ -3190,8 +3286,11 @@ window.addEventListener('keydown', (e) => {
     }
 
     const isAnyModalOpen = Array.from(document.querySelectorAll('.modal')).some((m) => isElementVisible(m));
-    const isAnyOverlayOpen = ['#beta-command-palette', '#voice-settings-popover', '#orion-pins-popover', '#chat-notif-menu']
-        .some((sel) => isElementVisible(document.querySelector(sel)));
+    const isAnyOverlayOpen = ['#orion-quick-switcher', '#orion-profile-popover', '#beta-command-palette', '#voice-settings-popover', '#orion-pins-popover', '#chat-notif-menu']
+        .some((sel) => {
+            const node = document.querySelector(sel);
+            return node && (node.classList.contains('is-open') || isElementVisible(node));
+        });
     const isAnyGameOverlayOpen = protectedGameOverlayIds.some(id => isElementVisible(document.getElementById(id)));
     const isPcCameraOpen = isElementVisible(document.getElementById('pc-camera-modal'));
     const orionLbOpen = Boolean(document.getElementById('orion-image-lightbox')?.classList.contains('is-open'));
@@ -3200,7 +3299,9 @@ window.addEventListener('keydown', (e) => {
     const fallbackLb = document.getElementById('image-lightbox');
     const isFallbackLbOpen = isElementVisible(fallbackLb);
 
-    if (orionLbOpen) return;
+    if (orionLbOpen || (typeof window.isOrionQuickSwitcherOpen === 'function' && window.isOrionQuickSwitcherOpen()) || (typeof window.isMiniProfilePopoverOpen === 'function' && window.isMiniProfilePopoverOpen())) {
+        return;
+    }
 
     if (isViewerOpen || isFallbackLbOpen) {
         if ((e.key === '+' || e.key === '=') && typeof window.stepLightboxZoom === 'function') {
@@ -3222,7 +3323,7 @@ window.addEventListener('keydown', (e) => {
     if (input && !input.disabled && !input.readOnly && isElementVisible(input)) {
         input.focus({ preventScroll: true });
     }
-});
+}, true);
 
 const friendsHeader = document.getElementById('friends-header');
 
@@ -4237,6 +4338,7 @@ function initApp(myUid) {
     ensureSavedMessagesChat(myUid);
 
     applySavedSidebarStates();
+    renderSidebarChatSkeleton(document.getElementById('chats-list'));
     loadNotificationSettings();
     if (typeof window.startChatNotificationsListener === 'function') {
         window.startChatNotificationsListener(myUid);
@@ -4294,9 +4396,12 @@ function initApp(myUid) {
     const markInitialChatHydrated = (cid) => {
         if (initialChatListPending && initialChatListPending.has(cid)) {
             initialChatListPending.delete(cid);
-            if (initialChatListPending.size === 0 && !_bootChatsHydrated) {
-                _bootChatsHydrated = true;
-                maybeFinishBootHydration();
+            if (initialChatListPending.size === 0) {
+                clearSidebarChatSkeleton(document.getElementById('chats-list'));
+                if (!_bootChatsHydrated) {
+                    _bootChatsHydrated = true;
+                    maybeFinishBootHydration();
+                }
             }
         }
     };
@@ -4382,6 +4487,7 @@ function initApp(myUid) {
             initialChatListPending.add('channel_orion_updates');
             initialChatListPending.add('channel_bug_reports');
             setTimeout(() => {
+                clearSidebarChatSkeleton(document.getElementById('chats-list'));
                 if (!_bootChatsHydrated) {
                     _bootChatsHydrated = true;
                     maybeFinishBootHydration();
@@ -4950,6 +5056,7 @@ async function renderChatLink(chatId, data, myUid) {
         return;
     }
     const list = document.getElementById('chats-list');
+    clearSidebarChatSkeleton(list);
 
     let div = document.getElementById(`link-${chatId}`);
     const gid = data.groupId || 'standalone';
@@ -5417,6 +5524,7 @@ function setupGlider() {
     const tabs = document.querySelectorAll('.glider-tab');
     const thumb = document.querySelector('.glider-thumb');
     const list = document.getElementById('chats-list');
+    clearSidebarChatSkeleton(list);
     if (!thumb || !list) return;
 
     tabs.forEach((tab, index) => {
@@ -5799,11 +5907,7 @@ async function openChat(chatId, title) {
                 clearTimeout(window._skeletonTimer);
                 window._skeletonTimer = null;
             }
-            window._skeletonTimer = setTimeout(() => {
-                if (orionState.currentChatId === chatId && openToken === window._chatSwitchToken && !cont.querySelector('[data-msg-id], .chat-empty-state')) {
-                    renderChatSkeleton(cont);
-                }
-            }, 120);
+            renderChatSkeleton(cont);
         }
     }
 
@@ -7982,7 +8086,16 @@ function createMessageAvatarNode(senderUid, isSystem = false) {
         img.className = 'msg-avatar-img';
         img.onclick = (e) => {
             e.stopPropagation();
-            showUserProfile(senderUid, orionState.currentChatId, orionState.currentChatCreatorId);
+            if (typeof window.openMiniProfilePopover === 'function') {
+                window.openMiniProfilePopover({
+                    targetUid: senderUid,
+                    anchorEl: avatarWrap,
+                    chatId: orionState.currentChatId,
+                    groupCreatorId: orionState.currentChatCreatorId
+                });
+            } else {
+                showUserProfile(senderUid, orionState.currentChatId, orionState.currentChatCreatorId);
+            }
         };
         avatarWrap.appendChild(img);
     } else {
@@ -7991,7 +8104,16 @@ function createMessageAvatarNode(senderUid, isSystem = false) {
         fallback.innerHTML = window.getOrionSvg('user', 16);
         fallback.onclick = (e) => {
             e.stopPropagation();
-            showUserProfile(senderUid, orionState.currentChatId, orionState.currentChatCreatorId);
+            if (typeof window.openMiniProfilePopover === 'function') {
+                window.openMiniProfilePopover({
+                    targetUid: senderUid,
+                    anchorEl: avatarWrap,
+                    chatId: orionState.currentChatId,
+                    groupCreatorId: orionState.currentChatCreatorId
+                });
+            } else {
+                showUserProfile(senderUid, orionState.currentChatId, orionState.currentChatCreatorId);
+            }
         };
         avatarWrap.appendChild(fallback);
     }
@@ -8037,7 +8159,19 @@ function assembleMessageWrapper(wrap, { messageId, msg, senderUid, isMe, isSyste
     const header = document.createElement('div');
     header.className = 'msg-header';
 
-    const author = createAuthorElement(msg, () => showUserProfile(senderUid, orionState.currentChatId, orionState.currentChatCreatorId));
+    const author = createAuthorElement(msg, isSystem ? null : (e) => {
+        e?.stopPropagation?.();
+        if (typeof window.openMiniProfilePopover === 'function') {
+            window.openMiniProfilePopover({
+                targetUid: senderUid,
+                anchorEl: e?.currentTarget || author,
+                chatId: orionState.currentChatId,
+                groupCreatorId: orionState.currentChatCreatorId
+            });
+        } else {
+            showUserProfile(senderUid, orionState.currentChatId, orionState.currentChatCreatorId);
+        }
+    });
     const timestampElem = document.createElement('span');
     timestampElem.className = 'msg-timestamp';
     timestampElem.innerHTML = buildMessageTimestampHtml(msg);
@@ -8901,7 +9035,16 @@ async function renderMembersList(msnap, groupCreatorId) {
 
         div.onclick = (e) => {
             e.stopPropagation(); // Prevent the global "click outside" listener from closing the panel
-            showUserProfile(member.uid, orionState.currentChatId, groupCreatorId);
+            if (typeof window.openMiniProfilePopover === 'function') {
+                window.openMiniProfilePopover({
+                    targetUid: member.uid,
+                    anchorEl: div,
+                    chatId: orionState.currentChatId,
+                    groupCreatorId
+                });
+            } else {
+                showUserProfile(member.uid, orionState.currentChatId, groupCreatorId);
+            }
         };
         mList.appendChild(div);
     }
@@ -13579,6 +13722,14 @@ window.submitAdminRequest = async function() {
 
 (function () {
     const input = document.getElementById('sidebar-search-input');
+    const hintBtn = document.getElementById('sidebar-quick-switcher-hint');
+    if (hintBtn) {
+        hintBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            window.openOrionQuickSwitcher?.();
+        });
+    }
     if (!input) return;
     const apply = () => {
         const q = input.value.trim().toLowerCase();
@@ -13792,7 +13943,11 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         railSearch.onclick = (e) => {
             e.stopPropagation();
             if (typeof closeSidebarDrawer === 'function') closeSidebarDrawer();
-            openBetaCommandPalette();
+            if (typeof window.openOrionQuickSwitcher === 'function') {
+                window.openOrionQuickSwitcher();
+            } else {
+                openBetaCommandPalette();
+            }
         };
     }
     const railAdmin = document.getElementById('o2-rail-admin');
@@ -14058,7 +14213,11 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         quickSearchBtn.onclick = (e) => {
             e.stopPropagation();
             if (typeof closeSidebarDrawer === 'function') closeSidebarDrawer();
-            openBetaCommandPalette();
+            if (typeof window.openOrionQuickSwitcher === 'function') {
+                window.openOrionQuickSwitcher();
+            } else {
+                openBetaCommandPalette();
+            }
         };
     }
 
@@ -14105,24 +14264,6 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         });
     }
 
-    document.addEventListener('keydown', (e) => {
-        if ((e.ctrlKey || e.metaKey) && e.key && e.key.toLowerCase() === 'k') {
-            e.preventDefault();
-            const overlay = document.getElementById('beta-command-palette');
-            if (overlay && overlay.style.display === 'flex') {
-                closeBetaCommandPalette();
-            } else {
-                openBetaCommandPalette();
-            }
-        } else if (e.key === 'Escape') {
-            const overlay = document.getElementById('beta-command-palette');
-            if (overlay && overlay.style.display === 'flex') {
-                e.preventDefault();
-                closeBetaCommandPalette();
-            }
-        }
-    });
-
     initMainUiLayout();
 })();
 
@@ -14131,6 +14272,7 @@ Orion.fn.handleUrlJoin = handleUrlJoin;
 Orion.fn.dismissKeyboard = dismissKeyboard;
 Orion.fn.detachAdminRequestsListener = detachAdminRequestsListener;
 Orion.fn.openChat = openChat;
+Orion.fn.startChat = startChat;
 Orion.fn.closeSidebarDrawer = closeSidebarDrawer;
 Orion.fn.syncGroupMemberCount = syncGroupMemberCount;
 Orion.fn.sendPushNotification = sendPushNotification;

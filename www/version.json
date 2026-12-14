@@ -1,9 +1,9 @@
 {
-  "version": "2.0.65",
-  "notes": "UI/UX Overhaul Part 1: Keep mobile keyboard open on send, swipe-to-reply & left-edge sidebar gestures, 3-minute message grouping, desktop hover quick-actions, and zoomable/swipeable image lightbox (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.65/bundle.zip?v=2.0.65",
-  "checksum": "5f1cea78f66f43c19865e778b890e2fcf36567a61f17c94c55a519ca520b43b0",
-  "postToUpdates": false,
+  "version": "2.0.66",
+  "notes": "Major UI/UX upgrade: mobile swipe-to-reply & edge gestures, keyboard stays open when sending on mobile, cleaner grouped messages with hover quick-actions, zoomable full-screen image lightbox, mini user profile popovers, Ctrl+K quick-switcher, voice call chimes & live group voice indicators, and smooth loading skeletons.",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.66/bundle.zip?v=2.0.66",
+  "checksum": "8ab2150b1f033655707dd8b7b84e7c947a0f834a1ffc971bf3fb4ee892b27297",
+  "postToUpdates": true,
   "androidApk": {
     "version": "2.0.11",
     "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.55/Orion.apk",

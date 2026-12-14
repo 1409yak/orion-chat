@@ -24,6 +24,7 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *UI/UX Overhaul Part 2:* Added Discord-style mini profile popovers with inline quick-DM, global Ctrl+K quick-switcher, synthesized Web Audio voice chimes with toggle, live voice occupancy pills on collapsed group cards, unified Escape-key overlay closing, and dark shimmer loading skeletons.
 - *UI/UX Overhaul Part 1:* Kept mobile keyboard open on message send, added mobile swipe-to-reply and left-edge sidebar gestures, added 3-minute consecutive message grouping with desktop floating hover quick-actions, and built a full-screen zoomable/swipeable image lightbox.
 - *Restored Christmas Nameplates & Redesigned Group Info Menu:* Recovered the festive pine-to-crimson starlight Christmas nameplates without clipping right borders or Santa hats, and expanded Group Info into a wider, cleaner layout with a centered hero header, top-right close button, 4-column quick-action icon tiles, and grouped navigation rows.
 

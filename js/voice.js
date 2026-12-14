@@ -47,6 +47,7 @@ const DEFAULT_VOICE_SETTINGS = {
     echoCancellation: true,
     autoGainControl: true,
     noiseGateEnabled: true,
+    soundEffects: true,
     gateThresholdDb: -55,
     deviceId: ''
 };
@@ -63,11 +64,64 @@ function loadVoiceSettings() {
         echoCancellation: parsed?.echoCancellation !== undefined ? Boolean(parsed.echoCancellation) : DEFAULT_VOICE_SETTINGS.echoCancellation,
         autoGainControl: parsed?.autoGainControl !== undefined ? Boolean(parsed.autoGainControl) : DEFAULT_VOICE_SETTINGS.autoGainControl,
         noiseGateEnabled: parsed?.noiseGateEnabled !== undefined ? Boolean(parsed.noiseGateEnabled) : DEFAULT_VOICE_SETTINGS.noiseGateEnabled,
+        soundEffects: parsed?.soundEffects !== undefined ? Boolean(parsed.soundEffects) : DEFAULT_VOICE_SETTINGS.soundEffects,
         gateThresholdDb: Number.isFinite(thresh)
             ? Math.min(GATE_MAX_DB, Math.max(GATE_MIN_DB, Math.round(thresh)))
             : DEFAULT_VOICE_SETTINGS.gateThresholdDb,
         deviceId: typeof parsed?.deviceId === 'string' ? parsed.deviceId : ''
     };
+}
+
+let voiceCueCtx = null;
+
+function getVoiceCueAudioContext() {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!voiceCueCtx || voiceCueCtx.state === 'closed') {
+        voiceCueCtx = new AudioCtx();
+    }
+    if (voiceCueCtx.state === 'suspended') {
+        voiceCueCtx.resume().catch(() => {});
+    }
+    return voiceCueCtx;
+}
+
+function playVoiceChime(kind) {
+    if (!voiceState.settings?.soundEffects) return;
+    try {
+        const ctx = getVoiceCueAudioContext();
+        if (!ctx) return;
+        const now = ctx.currentTime;
+
+        const playTone = ({ startFreq, endFreq, startOffset = 0, duration = 0.11, peakGain = 0.045, type = 'triangle' }) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(startFreq, now + startOffset);
+            if (endFreq && endFreq !== startFreq) {
+                osc.frequency.exponentialRampToValueAtTime(endFreq, now + startOffset + duration);
+            }
+            gain.gain.setValueAtTime(0.0001, now + startOffset);
+            gain.gain.linearRampToValueAtTime(peakGain, now + startOffset + 0.012);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(now + startOffset);
+            osc.stop(now + startOffset + duration + 0.015);
+        };
+
+        if (kind === 'join') {
+            playTone({ startFreq: 523.25, endFreq: 554.37, startOffset: 0, duration: 0.095, peakGain: 0.04, type: 'sine' });
+            playTone({ startFreq: 698.46, endFreq: 783.99, startOffset: 0.075, duration: 0.145, peakGain: 0.048, type: 'triangle' });
+        } else if (kind === 'leave') {
+            playTone({ startFreq: 659.25, endFreq: 622.25, startOffset: 0, duration: 0.09, peakGain: 0.038, type: 'triangle' });
+            playTone({ startFreq: 493.88, endFreq: 440.0, startOffset: 0.07, duration: 0.14, peakGain: 0.036, type: 'sine' });
+        } else if (kind === 'mute') {
+            playTone({ startFreq: 390, endFreq: 270, startOffset: 0, duration: 0.07, peakGain: 0.038, type: 'sine' });
+        } else if (kind === 'unmute') {
+            playTone({ startFreq: 330, endFreq: 495, startOffset: 0, duration: 0.075, peakGain: 0.04, type: 'sine' });
+        }
+    } catch (_) {}
 }
 
 function saveVoiceSettings(nextSettings) {
@@ -994,6 +1048,10 @@ function openVoiceSettingsPopover(anchorEl) {
                 <span>Background Noise Gate</span>
                 <input type="checkbox" id="voice-set-gate">
             </label>
+            <label class="voice-settings-toggle-row">
+                <span>Voice Sound Effects</span>
+                <input type="checkbox" id="voice-set-sfx">
+            </label>
             <div class="voice-settings-sensitivity-block">
                 <div class="voice-settings-sens-head">
                     <span>Input Sensitivity</span>
@@ -1055,18 +1113,26 @@ function openVoiceSettingsPopover(anchorEl) {
             if (lbl) lbl.textContent = `${updated.gateThresholdDb} dB`;
             updateLiveSensitivityMeterDom();
         });
+
+        pop.querySelector('#voice-set-sfx')?.addEventListener('change', (e) => {
+            const enabled = Boolean(e.target.checked);
+            saveVoiceSettings({ soundEffects: enabled });
+            if (enabled) playVoiceChime('unmute');
+        });
     }
 
     const s = voiceState.settings || DEFAULT_VOICE_SETTINGS;
     const nsEl = pop.querySelector('#voice-set-ns');
     const ecEl = pop.querySelector('#voice-set-ec');
     const gateEl = pop.querySelector('#voice-set-gate');
+    const sfxEl = pop.querySelector('#voice-set-sfx');
     const sliderEl = pop.querySelector('#voice-gate-threshold-slider');
     const lblEl = pop.querySelector('#voice-gate-thresh-label');
 
     if (nsEl) nsEl.checked = Boolean(s.noiseSuppression);
     if (ecEl) ecEl.checked = Boolean(s.echoCancellation);
     if (gateEl) gateEl.checked = Boolean(s.noiseGateEnabled);
+    if (sfxEl) sfxEl.checked = s.soundEffects !== false;
     if (sliderEl) sliderEl.value = String(s.gateThresholdDb);
     if (lblEl) lblEl.textContent = `${s.gateThresholdDb} dB`;
 
@@ -1098,11 +1164,10 @@ document.addEventListener('click', (e) => {
     closeVoiceSettingsPopover();
 });
 
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-        closeVoiceSettingsPopover();
-    }
-});
+if (typeof window !== 'undefined') {
+    window.closeVoiceSettingsPopover = closeVoiceSettingsPopover;
+    window.closeVoiceUserPopover = closeVoiceUserPopover;
+}
 
 function renderVoiceConnectedBars() {
     const desktopBar = document.getElementById('voice-connected-bar');
@@ -1673,9 +1738,49 @@ function ensureVoiceCountdownTicker() {
     }, 1000);
 }
 
+function syncGroupVoiceHeaderIndicator(groupId) {
+    if (!groupId) return;
+    const groupContainer = document.getElementById(`group-container-${groupId}`);
+    const header = groupContainer?.querySelector('.group-header');
+    if (!header) return;
+
+    const watcher = voiceState.groupVcWatchers.get(groupId);
+    const channels = watcher ? Object.values(watcher.channelsMap || {}).filter((vc) => vc && vc.id) : [];
+    let totalConnected = 0;
+    channels.forEach((vc) => {
+        const roomId = `vc_${groupId}_${vc.id}`;
+        const pMap = voiceState.vcRoomWatchers.get(roomId)?.participants || {};
+        totalConnected += Object.values(pMap).filter((p) => p && p.uid).length;
+    });
+
+    let pill = header.querySelector('.group-voice-live-pill');
+    if (totalConnected <= 0) {
+        if (pill) pill.remove();
+        return;
+    }
+
+    if (!pill) {
+        pill = document.createElement('span');
+        pill.className = 'group-voice-live-pill';
+        const chevron = header.querySelector('.group-chevron');
+        if (chevron) {
+            header.insertBefore(pill, chevron);
+        } else {
+            header.appendChild(pill);
+        }
+    }
+    const ico = window.getOrionSvg ? window.getOrionSvg('volume2', 12) : '🔊';
+    pill.title = `${totalConnected} ${totalConnected === 1 ? 'person' : 'people'} in voice`;
+    pill.innerHTML = `<span class="group-voice-live-dot" aria-hidden="true"></span><span class="orion-ui-icon">${ico}</span><span>${totalConnected}</span>`;
+}
+
 function renderGroupVoiceChannels(groupId) {
     const watcher = voiceState.groupVcWatchers.get(groupId);
-    if (!watcher) return;
+    if (!watcher) {
+        syncGroupVoiceHeaderIndicator(groupId);
+        return;
+    }
+    syncGroupVoiceHeaderIndicator(groupId);
     const listEl = document.getElementById(`group-voice-list-${watcher.safeGid}`);
     if (!listEl) return;
 
@@ -2229,6 +2334,9 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
             }
         });
 
+        let participantsHydrated = false;
+        let knownPeerUids = new Set();
+
         voiceState.activeParticipantsUnsub = onValue(ref(db, `voiceRooms/${roomId}/participants`), (snap) => {
             if (voiceState.activeRoomId !== roomId) return;
             const val = snap.val() || {};
@@ -2238,6 +2346,14 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
             }
 
             const activePeerUids = new Set(Object.keys(val).filter((uid) => uid && uid !== myUid));
+            if (participantsHydrated) {
+                const someoneJoined = Array.from(activePeerUids).some((uid) => !knownPeerUids.has(uid));
+                const someoneLeft = Array.from(knownPeerUids).some((uid) => !activePeerUids.has(uid));
+                if (someoneJoined) playVoiceChime('join');
+                else if (someoneLeft) playVoiceChime('leave');
+            }
+            participantsHydrated = true;
+            knownPeerUids = activePeerUids;
 
             // Remove peers that left
             Array.from(voiceState.peers.keys()).forEach((existingUid) => {
@@ -2267,6 +2383,7 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
         });
 
         voiceState.joining = false;
+        playVoiceChime('join');
         renderChatVoiceButton();
         renderVoiceStage();
         renderVoiceConnectedBars();
@@ -2351,6 +2468,10 @@ export async function leaveVoiceRoom(options = {}) {
         renderGroupVoiceChannels(oldGroupId);
     }
 
+    if (roomId && !options.silent) {
+        playVoiceChime('leave');
+    }
+
     if (options.reason && !options.silent) {
         showNotification(options.reason, 'info');
     }
@@ -2397,6 +2518,7 @@ export function toggleVoiceMute() {
     } else {
         voiceState.muted = !voiceState.muted;
     }
+    playVoiceChime((voiceState.muted || voiceState.deafened) ? 'mute' : 'unmute');
     syncLocalMediaAndPresenceState();
 }
 
@@ -2410,6 +2532,7 @@ export function toggleVoiceDeafen() {
         voiceState.deafened = false;
         voiceState.muted = Boolean(voiceState.wasMutedBeforeDeafen);
     }
+    playVoiceChime((voiceState.muted || voiceState.deafened) ? 'mute' : 'unmute');
     syncLocalMediaAndPresenceState();
 }
 
@@ -2749,7 +2872,31 @@ const OrionVoice = {
     openCreateVoiceChannelModal,
     syncAccess,
     forceDisconnect: (reason) => leaveVoiceRoom({ reason: reason || 'Disconnected from voice.' }),
-    isConnected: () => Boolean(voiceState.activeRoomId)
+    isConnected: () => Boolean(voiceState.activeRoomId),
+    getAllVoiceChannelsForSwitcher: () => {
+        if (!isVoiceBetaAllowed()) return [];
+        const items = [];
+        voiceState.groupVcWatchers.forEach((watcher, groupId) => {
+            const groupTitle = watcher?.chatData?.groupTitle || watcher?.chatData?.title || 'Group';
+            const channels = Object.values(watcher?.channelsMap || {}).filter((vc) => vc && vc.id && vc.name);
+            channels.forEach((vc) => {
+                const roomId = `vc_${groupId}_${vc.id}`;
+                const pMap = voiceState.vcRoomWatchers.get(roomId)?.participants || {};
+                const count = Object.values(pMap).filter((p) => p && p.uid).length;
+                items.push({
+                    groupId,
+                    groupTitle,
+                    vcId: vc.id,
+                    roomId,
+                    name: vc.name,
+                    maxMembers: Math.max(0, Number(vc.maxMembers || 0)),
+                    count,
+                    isActive: voiceState.activeRoomId === roomId
+                });
+            });
+        });
+        return items;
+    }
 };
 
 if (typeof window !== 'undefined') {
