@@ -24,6 +24,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Spy Mini-Game Rework:* Removed 'Keep a straight face' from the Spy role card for stealth parity, added Lobby Admin controls for Total Rounds, Passes per Round, and Pre-Round Theme selection, prevented back-to-back Spy repeats, and replaced abstract words with popular theme-based word pools including Games (Minecraft, Brawl Stars, etc.).
+
 - *Spy Game Upgrade (Complex Words & 3 Rounds):* Replaced basic Spy words with a 60+ word nuanced pool (no repeats within a match) and upgraded Spy to a 3-round structure with live round tracking and leaderboard scoring.
 
 - *Fixed Word Rush Leaderboard Scoring & List Redesign:* Fixed the 0-point bug in Word Rush and unified positive point awards across mini-games with transactional RTDB updates, and redesigned the Games Leaderboard from tiles into a compact, scannable ranked list.

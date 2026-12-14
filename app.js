@@ -1214,7 +1214,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.61';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.62';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -7417,7 +7417,14 @@ function attachLobbyCardListener(chatId, messageId, gameId, countBadge, joinBtn,
             }
         } else {
             const playerCount = Object.keys(gameData.players || {}).length;
-            countBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('users', 13)}</span><span>${playerCount} in lobby</span>`;
+            let lobbyMetaText = `${playerCount} in lobby`;
+            if (inviteType === 'spy') {
+                const themeText = gameData.selectedTheme || 'Random (All Themes)';
+                const roundsVal = Number(gameData.totalRounds ?? gameData.totalMatchRounds) || 3;
+                const passesVal = Number(gameData.passesPerRound ?? gameData.cluePassesPerRound) || 2;
+                lobbyMetaText = `${playerCount} in lobby · ${escapeHTML(themeText)} · ${roundsVal}R · ${passesVal}P`;
+            }
+            countBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('users', 13)}</span><span>${lobbyMetaText}</span>`;
             countBadge.dataset.status = 'lobby';
             if (inviteText) inviteText.innerHTML = lobbyHeaderText;
             if (joinBtn) {

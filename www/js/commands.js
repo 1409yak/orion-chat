@@ -584,6 +584,11 @@ export async function setupGameLobby(gameType = 'flags', existingGameId = null) 
         if (initialDoodleSettings) {
             initialDoodleSettings.style.display = effectiveType === 'doodle' ? 'flex' : 'none';
         }
+        const initialSpySettings = document.getElementById('spy-lobby-settings');
+        if (initialSpySettings) {
+            initialSpySettings.style.display = effectiveType === 'spy' ? 'flex' : 'none';
+            if (effectiveType !== 'spy') initialSpySettings.innerHTML = '';
+        }
         const initialDurationGroup = document.getElementById('game-duration-slider')?.closest('.field-group');
         if (initialDurationGroup) {
             initialDurationGroup.style.display = (isCreator && effectiveType === 'flags') ? 'block' : 'none';
@@ -596,12 +601,13 @@ export async function setupGameLobby(gameType = 'flags', existingGameId = null) 
         const myAvatar = window.currentUserData?.profilePic || '';
         const myNameplate = window.currentUserData?.nameplate || null;
         if (isCreator) {
-            await set(gameRef, {
+            const initialGamePayload = {
                 gameId: gameId,
                 gameType: displayGameType,
                 type: effectiveType,
                 host: myUid,
                 hostId: myUid,
+                hostUid: myUid,
                 creator: myUid,
                 status: 'lobby',
                 rosterLocked: false,
@@ -620,7 +626,15 @@ export async function setupGameLobby(gameType = 'flags', existingGameId = null) 
                     }
                 },
                 createdAt: Date.now()
-            });
+            };
+            if (effectiveType === 'spy') {
+                initialGamePayload.selectedTheme = SPY_RANDOM_THEME;
+                initialGamePayload.totalRounds = SPY_DEFAULT_TOTAL_ROUNDS;
+                initialGamePayload.totalMatchRounds = SPY_DEFAULT_TOTAL_ROUNDS;
+                initialGamePayload.passesPerRound = SPY_DEFAULT_PASSES_PER_ROUND;
+                initialGamePayload.cluePassesPerRound = SPY_DEFAULT_PASSES_PER_ROUND;
+            }
+            await set(gameRef, initialGamePayload);
 
             // Send invite message containing gameId and gameType
             const msgRef = push(ref(db, `messages/${chatId}`));
@@ -718,23 +732,18 @@ export async function setupGameLobby(gameType = 'flags', existingGameId = null) 
 
             const players = data.players || {};
             const playerUids = Object.keys(players);
-            const currentHostUid = data.hostId || data.host;
+            const currentHostUid = getSpyHostUid(data);
 
-            // Host Transfer Logic: If host is missing, oldest player claims host
+            // Host Transfer Logic: If host is missing, oldest remaining player claims host
             if (playerUids.length > 0 && (!currentHostUid || !players[currentHostUid])) {
-                let oldestUid = playerUids[0];
-                let oldestTime = players[oldestUid]?.joinedAt || Date.now();
-                for (const uid of playerUids) {
-                    const pTime = players[uid]?.joinedAt || Date.now();
-                    if (pTime < oldestTime) {
-                        oldestUid = uid;
-                        oldestTime = pTime;
-                    }
-                }
-                if (oldestUid === myUid) {
-                    update(gameRef, { host: myUid, hostId: myUid });
+                const nextHostUid = pickNextLobbyHostUid(players);
+                if (nextHostUid && nextHostUid === myUid) {
+                    update(gameRef, { host: myUid, hostId: myUid, hostUid: myUid });
                 }
             }
+
+            const effectiveHostUid = (currentHostUid && players[currentHostUid]) ? currentHostUid : (pickNextLobbyHostUid(players) || currentHostUid);
+            const isHost = Boolean(myUid && effectiveHostUid && myUid === effectiveHostUid);
 
             const list = document.getElementById('lobby-players-list');
             if (list) {
@@ -742,15 +751,24 @@ export async function setupGameLobby(gameType = 'flags', existingGameId = null) 
                 playerUids.forEach(uid => {
                     const div = document.createElement('div');
                     div.className = 'selection-item';
-                    const isHost = uid === currentHostUid;
-                    div.innerText = `\u{1F3AE} ${getPlayerDisplayName(players[uid])} ${isHost ? '\u{1F451}' : ''}`;
+                    const isPlayerHost = uid === effectiveHostUid;
+                    div.innerText = `\u{1F3AE} ${getPlayerDisplayName(players[uid])} ${isPlayerHost ? '\u{1F451}' : ''}`;
                     list.appendChild(div);
                 });
             }
 
+            if (lobbyType === 'spy') {
+                renderSpyLobbySettings({ gameRef, data, players, isHost, hostUid: effectiveHostUid });
+            } else {
+                const spySettingsEl = document.getElementById('spy-lobby-settings');
+                if (spySettingsEl) {
+                    spySettingsEl.style.display = 'none';
+                    spySettingsEl.innerHTML = '';
+                }
+            }
+
             const startBtn = document.getElementById('start-game-btn');
             if (startBtn) {
-                const isHost = myUid === currentHostUid;
                 const durationGroup = document.getElementById('game-duration-slider')?.closest('.field-group');
                 if (durationGroup) durationGroup.style.display = (isHost && lobbyType === 'flags') ? 'block' : 'none';
                 const doodleSettings = document.getElementById('doodle-settings');
@@ -2604,84 +2622,60 @@ window.submitDoodleGuess = async () => {
     }
 };
 
-const SPY_TOTAL_ROUNDS = 3;
-const SPY_CLUE_PASSES_PER_ROUND = 2;
-
-const SPY_WORDS = [
-    // Locations & Places
-    { category: "Locations & Places", word: "Submarine" },
-    { category: "Locations & Places", word: "Observatory" },
-    { category: "Locations & Places", word: "Embassy" },
-    { category: "Locations & Places", word: "Greenhouse" },
-    { category: "Locations & Places", word: "Pawn Shop" },
-    { category: "Locations & Places", word: "Lighthouse" },
-    { category: "Locations & Places", word: "Auction House" },
-    { category: "Locations & Places", word: "Escape Room" },
-    { category: "Locations & Places", word: "Courtroom" },
-    { category: "Locations & Places", word: "Cruise Ship" },
-    { category: "Locations & Places", word: "Catacombs" },
-    { category: "Locations & Places", word: "Black Market" },
-    { category: "Locations & Places", word: "Space Station" },
-    { category: "Locations & Places", word: "Ski Resort" },
-    { category: "Locations & Places", word: "Drive-In Theater" },
-    { category: "Locations & Places", word: "Vineyard" },
-    { category: "Locations & Places", word: "Botanical Garden" },
-    { category: "Locations & Places", word: "Bunker" },
-    { category: "Locations & Places", word: "Penthouse" },
-    { category: "Locations & Places", word: "Opera House" },
-    { category: "Locations & Places", word: "Planetarium" },
-    { category: "Locations & Places", word: "Customs Checkpoint" },
-    { category: "Locations & Places", word: "Recording Studio" },
-    { category: "Locations & Places", word: "Antique Store" },
-    { category: "Locations & Places", word: "Monastery" },
-    { category: "Locations & Places", word: "Speakeasy" },
-    { category: "Locations & Places", word: "Clock Tower" },
-    // Events & Scenarios
-    { category: "Events & Scenarios", word: "Masquerade Ball" },
-    { category: "Events & Scenarios", word: "Hostage Negotiation" },
-    { category: "Events & Scenarios", word: "Film Premiere" },
-    { category: "Events & Scenarios", word: "Art Heist" },
-    { category: "Events & Scenarios", word: "Jury Deliberation" },
-    { category: "Events & Scenarios", word: "Press Conference" },
-    { category: "Events & Scenarios", word: "Secret Society" },
-    { category: "Events & Scenarios", word: "Blind Date" },
-    { category: "Events & Scenarios", word: "Border Crossing" },
-    { category: "Events & Scenarios", word: "Time Capsule" },
-    { category: "Events & Scenarios", word: "Red Carpet" },
-    { category: "Events & Scenarios", word: "Talent Audition" },
-    { category: "Events & Scenarios", word: "Speed Dating" },
-    { category: "Events & Scenarios", word: "Launch Countdown" },
-    { category: "Events & Scenarios", word: "Witness Protection" },
-    { category: "Events & Scenarios", word: "Silent Auction" },
-    { category: "Events & Scenarios", word: "Diplomatic Summit" },
-    { category: "Events & Scenarios", word: "Treasure Hunt" },
-    { category: "Events & Scenarios", word: "Undercover Sting" },
-    { category: "Events & Scenarios", word: "Chess Tournament" },
-    { category: "Events & Scenarios", word: "Midnight Curfew" },
-    // Concepts, Tech & Objects
-    { category: "Concepts, Tech & Objects", word: "Black Box" },
-    { category: "Concepts, Tech & Objects", word: "Alibi" },
-    { category: "Concepts, Tech & Objects", word: "Mirage" },
-    { category: "Concepts, Tech & Objects", word: "Counterfeit" },
-    { category: "Concepts, Tech & Objects", word: "Time Machine" },
-    { category: "Concepts, Tech & Objects", word: "Polygraph" },
-    { category: "Concepts, Tech & Objects", word: "Hologram" },
-    { category: "Concepts, Tech & Objects", word: "Ransom Note" },
-    { category: "Concepts, Tech & Objects", word: "Skeleton Key" },
-    { category: "Concepts, Tech & Objects", word: "Dopamine" },
-    { category: "Concepts, Tech & Objects", word: "Algorithm" },
-    { category: "Concepts, Tech & Objects", word: "Deja Vu" },
-    { category: "Concepts, Tech & Objects", word: "Placebo" },
-    { category: "Concepts, Tech & Objects", word: "Trojan Horse" },
-    { category: "Concepts, Tech & Objects", word: "Compass" },
-    { category: "Concepts, Tech & Objects", word: "Kryptonite" },
-    { category: "Concepts, Tech & Objects", word: "Pendulum" },
-    { category: "Concepts, Tech & Objects", word: "Telescope" },
-    { category: "Concepts, Tech & Objects", word: "Blueprint" },
-    { category: "Concepts, Tech & Objects", word: "Vault" },
-    { category: "Concepts, Tech & Objects", word: "Cipher" },
-    { category: "Concepts, Tech & Objects", word: "Dead Drop" }
+const SPY_RANDOM_THEME = 'Random (All Themes)';
+const SPY_THEME_OPTIONS = [
+    SPY_RANDOM_THEME,
+    'Games',
+    'Food & Drinks',
+    'Places',
+    'Movies & TV',
+    'Tech & Apps',
+    'Sports & Hobbies'
 ];
+const SPY_ROUND_OPTIONS = [1, 2, 3, 4, 5, 6, 8, 10];
+const SPY_PASS_OPTIONS = [1, 2, 3, 4, 5];
+const SPY_DEFAULT_TOTAL_ROUNDS = 3;
+const SPY_DEFAULT_PASSES_PER_ROUND = 2;
+
+const SPY_WORD_POOLS = {
+    'Games': [
+        'Minecraft', 'Brawl Stars', 'Fortnite', 'Roblox', 'Among Us',
+        'GTA V', 'Clash Royale', 'Clash of Clans', 'Valorant', 'Counter-Strike',
+        'FIFA', 'Rocket League', 'Tetris', 'Chess', 'Mario Kart',
+        'Pokemon', 'Call of Duty', 'League of Legends', 'Subway Surfers', 'Geometry Dash',
+        "Five Nights at Freddy's", 'Terraria', 'PUBG', 'Apex Legends', 'Genshin Impact'
+    ],
+    'Food & Drinks': [
+        'Pizza', 'Burger', 'Sushi', 'Tacos', 'Ice Cream',
+        'Ramen', 'Pancakes', 'Chocolate', 'Coca-Cola', 'Coffee',
+        'Bubble Tea', 'French Fries', 'Donut', 'Watermelon', 'Popcorn',
+        'Kebab', 'Pasta', 'Cheesecake', 'Energy Drink', 'Hot Dog'
+    ],
+    'Places': [
+        'School', 'Hospital', 'Airport', 'Beach', 'Cinema',
+        'Gym', 'Supermarket', "McDonald's", 'Zoo', 'Waterpark',
+        'Hotel', 'Library', 'Stadium', 'Police Station', 'Subway Station',
+        'Campground', 'Shopping Mall', 'Amusement Park', 'Museum', 'Skatepark'
+    ],
+    'Movies & TV': [
+        'Spider-Man', 'Batman', 'Harry Potter', 'Star Wars', 'Shrek',
+        'SpongeBob', 'Stranger Things', 'Squid Game', 'Avengers', 'Toy Story',
+        'Naruto', 'Dragon Ball', 'Wednesday', 'The Simpsons', 'Jurassic Park',
+        'Minions', 'Frozen', 'John Wick', 'Breaking Bad', 'Titanic'
+    ],
+    'Tech & Apps': [
+        'YouTube', 'TikTok', 'Discord', 'Instagram', 'Spotify',
+        'Netflix', 'PlayStation', 'iPhone', 'Nintendo Switch', 'ChatGPT',
+        'Snapchat', 'WhatsApp', 'Twitch', 'Google Maps', 'VR Headset',
+        'AirPods', 'Laptop', 'Smartwatch', 'Drone', 'Wi-Fi'
+    ],
+    'Sports & Hobbies': [
+        'Football', 'Basketball', 'Swimming', 'Skateboarding', 'Boxing',
+        'Tennis', 'Bowling', 'Fishing', 'Camping', 'Photography',
+        'Cooking', 'Drawing', 'Guitar', 'Cycling', 'Snowboarding',
+        'Golf', 'Karate', 'Chess', 'Gymnastics', 'Surfing'
+    ]
+};
 
 window.spyGameInterval = null;
 
@@ -2705,6 +2699,50 @@ let isSubmittingSpyAction = false;
 
 let spyInviteExpiredMarked = false;
 
+function getSpyHostUid(gameData) {
+    return gameData?.hostUid || gameData?.hostId || gameData?.host || gameData?.creator || null;
+}
+
+function pickNextLobbyHostUid(playersObj = {}) {
+    const uids = Object.keys(playersObj || {});
+    if (uids.length === 0) return null;
+    uids.sort((a, b) => {
+        const ta = Number(playersObj[a]?.joinedAt) || 0;
+        const tb = Number(playersObj[b]?.joinedAt) || 0;
+        if (ta !== tb) return ta - tb;
+        return a.localeCompare(b);
+    });
+    return uids[0];
+}
+
+function normalizeSpyThemeOption(rawTheme) {
+    const clean = String(rawTheme || '').trim();
+    const matched = SPY_THEME_OPTIONS.find(opt => opt.toLowerCase() === clean.toLowerCase());
+    return matched || SPY_RANDOM_THEME;
+}
+
+function sanitizeSpyTotalRounds(rawRounds) {
+    const num = Number(rawRounds);
+    return SPY_ROUND_OPTIONS.includes(num) ? num : SPY_DEFAULT_TOTAL_ROUNDS;
+}
+
+function sanitizeSpyPassesPerRound(rawPasses) {
+    const num = Number(rawPasses);
+    return SPY_PASS_OPTIONS.includes(num) ? num : SPY_DEFAULT_PASSES_PER_ROUND;
+}
+
+function getSpyTotalRounds(gameData) {
+    // Handle legacy matches where totalRounds stored cluePassesPerRound alongside totalMatchRounds
+    if (gameData && gameData.totalMatchRounds != null && gameData.cluePassesPerRound != null && gameData.passesPerRound == null) {
+        return Math.max(1, Number(gameData.totalMatchRounds) || SPY_DEFAULT_TOTAL_ROUNDS);
+    }
+    return Math.max(1, Number(gameData?.totalRounds ?? gameData?.totalMatchRounds) || SPY_DEFAULT_TOTAL_ROUNDS);
+}
+
+function getSpyPassesPerRound(gameData) {
+    return Math.max(1, Number(gameData?.passesPerRound ?? gameData?.cluePassesPerRound) || SPY_DEFAULT_PASSES_PER_ROUND);
+}
+
 function getSpyPlayerName(players, uid, lockedPlayers = null) {
     return String(getPlayerDisplayName(players?.[uid] || lockedPlayers?.[uid]) || 'Player').substring(0, 15);
 }
@@ -2724,15 +2762,138 @@ function shuffleSpyArray(list) {
     return copy;
 }
 
-function pickSpyWord(usedWords = []) {
+function pickNextSpyUid(activePlayersList = [], lastSpyUid = null) {
+    const normalized = normalizeSpyList(activePlayersList)
+        .map(p => (typeof p === 'string' ? p : p?.uid))
+        .filter(Boolean);
+    if (normalized.length === 0) return null;
+    const candidates = lastSpyUid
+        ? normalized.filter(uid => uid !== lastSpyUid)
+        : [...normalized];
+    const pool = candidates.length > 0 ? candidates : normalized;
+    return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function pickSpyWord(usedWords = [], selectedTheme = SPY_RANDOM_THEME) {
     const usedSet = new Set(
         normalizeSpyList(usedWords)
             .map(w => String(w || '').trim().toLowerCase())
             .filter(Boolean)
     );
-    const available = SPY_WORDS.filter(entry => !usedSet.has(entry.word.toLowerCase()));
-    const pool = available.length > 0 ? available : SPY_WORDS;
-    return pool[Math.floor(Math.random() * pool.length)];
+    const themeChoice = normalizeSpyThemeOption(selectedTheme);
+    const themeKeys = Object.keys(SPY_WORD_POOLS);
+
+    let chosenCategory = themeChoice;
+    if (themeChoice === SPY_RANDOM_THEME || !SPY_WORD_POOLS[themeChoice]) {
+        const themesWithUnused = themeKeys.filter(cat =>
+            SPY_WORD_POOLS[cat].some(w => !usedSet.has(w.toLowerCase()))
+        );
+        const themePool = themesWithUnused.length > 0 ? themesWithUnused : themeKeys;
+        chosenCategory = themePool[Math.floor(Math.random() * themePool.length)];
+    }
+
+    const wordsInTheme = SPY_WORD_POOLS[chosenCategory] || SPY_WORD_POOLS['Games'];
+    const unusedInTheme = wordsInTheme.filter(w => !usedSet.has(w.toLowerCase()));
+    const wordPool = unusedInTheme.length > 0 ? unusedInTheme : wordsInTheme;
+    const word = wordPool[Math.floor(Math.random() * wordPool.length)];
+    return { category: chosenCategory, word };
+}
+
+function renderSpyLobbySettings({ gameRef, data, players, isHost, hostUid }) {
+    let container = document.getElementById('spy-lobby-settings');
+    if (!container) {
+        const modalContent = document.querySelector('#flag-game-lobby-modal .modal-content');
+        const playersGroup = document.getElementById('lobby-players-list')?.closest('.field-group');
+        if (!modalContent) return;
+        container = document.createElement('div');
+        container.id = 'spy-lobby-settings';
+        container.className = 'spy-lobby-settings';
+        if (playersGroup) {
+            modalContent.insertBefore(container, playersGroup);
+        } else {
+            modalContent.appendChild(container);
+        }
+    }
+
+    container.style.display = 'flex';
+    const selectedTheme = normalizeSpyThemeOption(data?.selectedTheme);
+    const totalRounds = sanitizeSpyTotalRounds(data?.totalRounds ?? data?.totalMatchRounds);
+    const passesPerRound = sanitizeSpyPassesPerRound(data?.passesPerRound ?? data?.cluePassesPerRound);
+    const hostName = escapeHTML(getSpyPlayerName(players, hostUid));
+
+    if (!isHost) {
+        container.innerHTML = `
+            <div class="spy-setting-label-row">
+                <span class="spy-setting-label">Match Setup</span>
+                <span class="spy-setting-val">Host: ${hostName}</span>
+            </div>
+            <div class="spy-readonly-summary">
+                <span class="spy-readonly-chip">Theme: <strong>${escapeHTML(selectedTheme)}</strong></span>
+                <span class="spy-readonly-chip">Rounds: <strong>${totalRounds}</strong></span>
+                <span class="spy-readonly-chip">Passes: <strong>${passesPerRound}</strong></span>
+            </div>
+            <div class="spy-host-hint">Only the Lobby Admin can change match settings before starting.</div>
+        `;
+        return;
+    }
+
+    const themePillsHtml = SPY_THEME_OPTIONS.map(opt => {
+        const isActive = opt === selectedTheme;
+        return `<button type="button" class="spy-pill-btn ${isActive ? 'active' : ''}" data-spy-theme="${escapeHTML(opt)}">${escapeHTML(opt)}</button>`;
+    }).join('');
+
+    const roundPillsHtml = SPY_ROUND_OPTIONS.map(r => {
+        const isActive = r === totalRounds;
+        return `<button type="button" class="spy-pill-btn ${isActive ? 'active' : ''}" data-spy-rounds="${r}">${r}</button>`;
+    }).join('');
+
+    const passPillsHtml = SPY_PASS_OPTIONS.map(p => {
+        const isActive = p === passesPerRound;
+        return `<button type="button" class="spy-pill-btn ${isActive ? 'active' : ''}" data-spy-passes="${p}">${p}</button>`;
+    }).join('');
+
+    container.innerHTML = `
+        <div class="spy-setting-block">
+            <div class="spy-setting-label-row">
+                <span class="spy-setting-label">Theme</span>
+                <span class="spy-setting-val">${escapeHTML(selectedTheme)}</span>
+            </div>
+            <div class="spy-pill-group">${themePillsHtml}</div>
+        </div>
+        <div class="spy-setting-block">
+            <div class="spy-setting-label-row">
+                <span class="spy-setting-label">Rounds</span>
+                <span class="spy-setting-val">${totalRounds} ${totalRounds === 1 ? 'round' : 'rounds'}</span>
+            </div>
+            <div class="spy-pill-group">${roundPillsHtml}</div>
+        </div>
+        <div class="spy-setting-block">
+            <div class="spy-setting-label-row">
+                <span class="spy-setting-label">Passes per Round</span>
+                <span class="spy-setting-val">${passesPerRound} ${passesPerRound === 1 ? 'pass' : 'passes'}</span>
+            </div>
+            <div class="spy-pill-group">${passPillsHtml}</div>
+        </div>
+    `;
+
+    container.querySelectorAll('[data-spy-theme]').forEach(btn => {
+        btn.onclick = () => {
+            const val = normalizeSpyThemeOption(btn.dataset.spyTheme);
+            update(gameRef, { selectedTheme: val }).catch(() => {});
+        };
+    });
+    container.querySelectorAll('[data-spy-rounds]').forEach(btn => {
+        btn.onclick = () => {
+            const val = sanitizeSpyTotalRounds(btn.dataset.spyRounds);
+            update(gameRef, { totalRounds: val, totalMatchRounds: val }).catch(() => {});
+        };
+    });
+    container.querySelectorAll('[data-spy-passes]').forEach(btn => {
+        btn.onclick = () => {
+            const val = sanitizeSpyPassesPerRound(btn.dataset.spyPasses);
+            update(gameRef, { passesPerRound: val, cluePassesPerRound: val }).catch(() => {});
+        };
+    });
 }
 
 function getActiveSpyPlayerUids(gameData) {
@@ -2815,7 +2976,7 @@ function finalizeSpyRoundInTransaction(current, roundWinner, roundEndReason) {
     }
 
     const curRound = Number(current.currentRound) || 1;
-    const totalMatchRounds = Number(current.totalMatchRounds) || SPY_TOTAL_ROUNDS;
+    const totalMatchRounds = getSpyTotalRounds(current);
     const history = normalizeSpyList(current.roundHistory);
     history.push({
         round: curRound,
@@ -2839,7 +3000,7 @@ function finalizeSpyRoundInTransaction(current, roundWinner, roundEndReason) {
     const remainingActiveUids = getActiveSpyPlayerUids(current);
     if (curRound < totalMatchRounds && remainingActiveUids.length >= 3) {
         current.status = 'round_recap';
-        current.phaseExpiresAt = window.getServerTime() + 9000;
+        current.phaseExpiresAt = window.getServerTime() + 14000;
     } else {
         const topScore = Math.max(0, ...Object.values(nextScores).map(v => Number(v) || 0));
         const matchWinnerUids = Object.entries(nextScores)
@@ -2872,16 +3033,19 @@ function startNextSpyRoundInTransaction(current) {
     }
 
     const usedWords = normalizeSpyList(current.usedWords);
-    const picked = pickSpyWord(usedWords);
+    const selectedTheme = normalizeSpyThemeOption(current.selectedTheme);
+    const picked = pickSpyWord(usedWords, selectedTheme);
     usedWords.push(picked.word);
 
     const nextRound = (Number(current.currentRound) || 1) + 1;
-    const spyUid = activeUids[Math.floor(Math.random() * activeUids.length)];
+    const prevSpyUid = current.lastSpyUid || current.spyUid || null;
+    const spyUid = pickNextSpyUid(activeUids, prevSpyUid);
     const turnOrder = shuffleSpyArray(activeUids);
 
     current.status = 'reveal';
     current.currentRound = nextRound;
     current.spyUid = spyUid;
+    current.lastSpyUid = spyUid;
     current.secretCategory = picked.category;
     current.secretWord = picked.word;
     current.usedWords = usedWords;
@@ -2902,19 +3066,30 @@ function updateSpyRoundBadge(gameData) {
     const badge = document.getElementById('spy-round-badge');
     if (!badge) return;
     if (!gameData) {
-        badge.innerText = `Round 1 / ${SPY_TOTAL_ROUNDS}`;
+        badge.innerText = `Round 1/${SPY_DEFAULT_TOTAL_ROUNDS} · Pass 1/${SPY_DEFAULT_PASSES_PER_ROUND} · Spy`;
         return;
     }
-    const totalMatchRounds = Number(gameData.totalMatchRounds) || SPY_TOTAL_ROUNDS;
-    const curRound = Math.max(1, Math.min(totalMatchRounds, Number(gameData.currentRound) || 1));
-    badge.innerText = `Round ${curRound} / ${totalMatchRounds}`;
+    const totalRounds = getSpyTotalRounds(gameData);
+    const curRound = Math.max(1, Math.min(totalRounds, Number(gameData.currentRound) || 1));
+    const passesPerRound = getSpyPassesPerRound(gameData);
+    const orderLen = Math.max(1, normalizeSpyList(gameData.turnOrder).length);
+    const turnIdx = Number(gameData.currentTurnIndex) || 0;
+    let currentPass = 1;
+    if (gameData.status === 'clues') {
+        currentPass = Math.min(passesPerRound, Math.floor(turnIdx / orderLen) + 1);
+    } else if (['voting', 'spy_guess', 'round_recap', 'finished'].includes(gameData.status)) {
+        currentPass = passesPerRound;
+    }
+    const themeLabel = gameData.secretCategory || normalizeSpyThemeOption(gameData.selectedTheme);
+    badge.innerText = `Round ${curRound}/${totalRounds} · Pass ${currentPass}/${passesPerRound} · ${themeLabel}`;
 }
 
 window.startSpyGame = async function(chatId, gameId) {
     if (!chatId || !gameId) return;
     const gameRef = ref(db, `games/${chatId}/${gameId}`);
-    const playersSnap = await get(ref(db, `games/${chatId}/${gameId}/players`));
-    const players = playersSnap.val() || {};
+    const gameSnap = await get(gameRef);
+    const gameData = gameSnap.val() || {};
+    const players = gameData.players || {};
     const playerUids = Object.keys(players);
 
     if (playerUids.length < 3) {
@@ -2924,8 +3099,12 @@ window.startSpyGame = async function(chatId, gameId) {
         return;
     }
 
-    const spyUid = playerUids[Math.floor(Math.random() * playerUids.length)];
-    const picked = pickSpyWord([]);
+    const hostUid = getSpyHostUid(gameData) || pickNextLobbyHostUid(players);
+    const selectedTheme = normalizeSpyThemeOption(gameData.selectedTheme);
+    const totalRounds = sanitizeSpyTotalRounds(gameData.totalRounds ?? gameData.totalMatchRounds);
+    const passesPerRound = sanitizeSpyPassesPerRound(gameData.passesPerRound ?? gameData.cluePassesPerRound);
+    const spyUid = pickNextSpyUid(playerUids, gameData.lastSpyUid || null);
+    const picked = pickSpyWord([], selectedTheme);
     const turnOrder = shuffleSpyArray(playerUids);
     const lockedPlayers = buildLockedPlayersSnapshot(players);
     const initialScores = {};
@@ -2935,16 +3114,22 @@ window.startSpyGame = async function(chatId, gameId) {
         status: 'reveal',
         type: 'spy',
         gameType: 'Spy',
+        host: hostUid,
+        hostId: hostUid,
+        hostUid: hostUid,
         rosterLocked: true,
         lockedPlayers: lockedPlayers,
-        totalMatchRounds: SPY_TOTAL_ROUNDS,
+        selectedTheme: selectedTheme,
+        totalRounds: totalRounds,
+        totalMatchRounds: totalRounds,
         currentRound: 1,
-        cluePassesPerRound: SPY_CLUE_PASSES_PER_ROUND,
-        totalRounds: SPY_CLUE_PASSES_PER_ROUND,
+        passesPerRound: passesPerRound,
+        cluePassesPerRound: passesPerRound,
         usedWords: [picked.word],
         scores: initialScores,
         roundHistory: [],
         spyUid: spyUid,
+        lastSpyUid: spyUid,
         secretCategory: picked.category,
         secretWord: picked.word,
         turnOrder: turnOrder,
@@ -2982,29 +3167,24 @@ function renderSpyRoleCard(gameData) {
 
     const myUid = auth.currentUser.uid;
     const isSpy = myUid === gameData.spyUid;
-    const totalMatchRounds = Number(gameData.totalMatchRounds) || SPY_TOTAL_ROUNDS;
+    const totalMatchRounds = getSpyTotalRounds(gameData);
     const curRound = Math.max(1, Math.min(totalMatchRounds, Number(gameData.currentRound) || 1));
     roleCard.style.display = 'flex';
-    roleCard.className = `spy-role-card ${spyRoleHidden ? '' : (isSpy ? 'is-spy' : 'is-civilian')}`;
+    roleCard.className = 'spy-role-card';
 
     const toggleLabel = spyRoleHidden ? '👁️ Show' : '👁️ Hide';
+    const primaryLine = isSpy ? 'YOU ARE THE SPY' : escapeHTML(gameData.secretWord || '');
+    const themeLine = escapeHTML(gameData.secretCategory || '');
     const bodyHtml = spyRoleHidden
-        ? `<div style="font-size: 13px; opacity: 0.7;">Role hidden — tap Show to peek safely.</div>`
-        : (isSpy
-            ? `
-                <div style="font-size: 15px; font-weight: 800; color: #f87171;">🕵️ YOU ARE THE SPY</div>
-                <div style="font-size: 13px; opacity: 0.9;">Category: <strong>${escapeHTML(gameData.secretCategory || '')}</strong></div>
-                <div style="font-size: 12px; opacity: 0.78;">Blend in and figure out the secret word!</div>
-            `
-            : `
-                <div style="font-size: 15px; font-weight: 800; color: #4ade80;">🛡️ CIVILIAN</div>
-                <div style="font-size: 13px; opacity: 0.9;">Category: <strong>${escapeHTML(gameData.secretCategory || '')}</strong></div>
-                <div style="font-size: 14px; font-weight: 700; color: #ffd700;">Secret Word: ${escapeHTML(gameData.secretWord || '')}</div>
-            `);
+        ? `<div class="spy-role-hidden-msg">Role hidden — tap Show to view.</div>`
+        : `
+            <div class="spy-role-primary">${primaryLine}</div>
+            <div class="spy-role-theme">Theme: <strong>${themeLine}</strong></div>
+        `;
 
     roleCard.innerHTML = `
         <div class="spy-role-top">
-            <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; opacity: 0.7; font-weight: 700;">Your Secret Role • Round ${curRound}/${totalMatchRounds}</span>
+            <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; opacity: 0.7; font-weight: 700;">Your Secret Card • Round ${curRound}/${totalMatchRounds}</span>
             <button type="button" id="spy-role-toggle-btn" class="spy-toggle-btn" onclick="toggleSpyRoleVisibility()">${toggleLabel}</button>
         </div>
         ${bodyHtml}
@@ -3052,20 +3232,19 @@ function renderSpyStage(gameData) {
     const turnOrder = normalizeSpyList(gameData.turnOrder);
     const clues = normalizeSpyList(gameData.clues);
     const votes = gameData.votes || {};
-    const totalMatchRounds = Number(gameData.totalMatchRounds) || SPY_TOTAL_ROUNDS;
+    const totalMatchRounds = getSpyTotalRounds(gameData);
     const curRound = Math.max(1, Math.min(totalMatchRounds, Number(gameData.currentRound) || 1));
-    const cluePasses = Number(gameData.cluePassesPerRound || gameData.totalRounds) || SPY_CLUE_PASSES_PER_ROUND;
+    const cluePasses = getSpyPassesPerRound(gameData);
     const turnIdx = gameData.currentTurnIndex || 0;
     const status = gameData.status;
 
     if (status === 'reveal') {
         const secsLeft = Math.max(0, Math.ceil(((gameData.phaseExpiresAt || 0) - window.getServerTime()) / 1000));
-        const isSpy = myUid === gameData.spyUid;
         stage.innerHTML = `
             <div style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.12); border-radius: 16px; padding: 22px 16px; text-align: center; display: flex; flex-direction: column; gap: 10px;">
                 <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.7px; color: #ffd700;">Round ${curRound} / ${totalMatchRounds}</div>
-                <div style="font-size: 36px;">${isSpy ? '🕵️' : '🛡️'}</div>
-                <h4 style="margin: 0; font-size: 18px;">${isSpy ? 'Keep a straight face...' : 'Memorize the secret word!'}</h4>
+                <div style="font-size: 36px;">🎭</div>
+                <h4 style="margin: 0; font-size: 18px;">Memorize your card!</h4>
                 <p style="margin: 0; font-size: 13px; opacity: 0.8;">Clue turns start in <strong>${secsLeft}s</strong>.</p>
             </div>
         `;
@@ -3190,8 +3369,9 @@ function renderSpyStage(gameData) {
     } else if (status === 'round_recap') {
         const civiliansWon = (gameData.roundWinner || gameData.winner) === 'civilians';
         const spyName = escapeHTML(getSpyPlayerName(players, gameData.spyUid, lockedPlayers));
-        const hostUid = gameData.hostId || gameData.host;
+        const hostUid = getSpyHostUid(gameData);
         const isHost = myUid === hostUid;
+        const selectedNextTheme = normalizeSpyThemeOption(gameData.selectedTheme);
         const secsLeft = Math.max(0, Math.ceil(((gameData.phaseExpiresAt || 0) - window.getServerTime()) / 1000));
         const voteRows = Object.entries(votes).length > 0
             ? Object.entries(votes).map(([vUid, targetUid]) => `
@@ -3200,6 +3380,27 @@ function renderSpyStage(gameData) {
                 </div>
             `).join('')
             : '<div style="font-size: 12px; opacity: 0.6;">No votes cast.</div>';
+
+        const nextThemePickerHtml = isHost
+            ? `
+                <div class="spy-recap-theme-box">
+                    <div class="spy-setting-label-row">
+                        <span class="spy-setting-label">Next Round Theme</span>
+                        <span class="spy-setting-val">${escapeHTML(selectedNextTheme)}</span>
+                    </div>
+                    <div class="spy-pill-group">
+                        ${SPY_THEME_OPTIONS.map(opt => `<button type="button" class="spy-pill-btn ${opt === selectedNextTheme ? 'active' : ''}" data-recap-theme="${escapeHTML(opt)}">${escapeHTML(opt)}</button>`).join('')}
+                    </div>
+                </div>
+            `
+            : `
+                <div class="spy-recap-theme-box">
+                    <div class="spy-setting-label-row">
+                        <span class="spy-setting-label">Next Round Theme</span>
+                        <span class="spy-setting-val">${escapeHTML(selectedNextTheme)}</span>
+                    </div>
+                </div>
+            `;
 
         stage.innerHTML = `
             <div style="display: flex; flex-direction: column; gap: 12px; text-align: center;">
@@ -3213,9 +3414,11 @@ function renderSpyStage(gameData) {
 
                 <div style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; padding: 11px 12px; display: flex; flex-direction: column; gap: 4px; font-size: 13px;">
                     <div>The Spy was: <strong style="color: #f87171;">${spyName}</strong></div>
-                    <div>Category: <strong>${escapeHTML(gameData.secretCategory || '')}</strong> • Word: <strong style="color: #ffd700;">${escapeHTML(gameData.secretWord || '')}</strong></div>
+                    <div>Theme: <strong>${escapeHTML(gameData.secretCategory || '')}</strong> • Word: <strong style="color: #ffd700;">${escapeHTML(gameData.secretWord || '')}</strong></div>
                     ${gameData.spyGuess ? `<div>Spy's Final Guess: <strong>${escapeHTML(gameData.spyGuess)}</strong></div>` : ''}
                 </div>
+
+                ${nextThemePickerHtml}
 
                 ${renderSpyScoreboardMarkup(gameData, myUid, true)}
 
@@ -3230,8 +3433,19 @@ function renderSpyStage(gameData) {
                 </div>
             </div>
         `;
+
+        if (isHost) {
+            stage.querySelectorAll('[data-recap-theme]').forEach(btn => {
+                btn.onclick = () => {
+                    const nextTheme = normalizeSpyThemeOption(btn.dataset.recapTheme);
+                    if (typeof window.setSpyNextRoundTheme === 'function') {
+                        window.setSpyNextRoundTheme(nextTheme);
+                    }
+                };
+            });
+        }
     } else if (status === 'finished') {
-        const isMultiRound = Boolean(gameData.scores && (Number(gameData.totalMatchRounds) || 1) > 1);
+        const isMultiRound = Boolean(gameData.scores && getSpyTotalRounds(gameData) > 1);
         const scoreboardRows = buildSpyScoreboardRows(gameData);
         const topScore = scoreboardRows.length > 0 ? scoreboardRows[0].score : 0;
         const winners = scoreboardRows.filter(r => r.score === topScore && topScore > 0);
@@ -3309,7 +3523,7 @@ function renderSpyStage(gameData) {
 
                 <div style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 4px; font-size: 13px;">
                     <div>${isMultiRound ? `Round ${curRound} Spy` : 'The Spy'} was: <strong style="color: #f87171;">${spyName}</strong></div>
-                    <div>Category: <strong>${escapeHTML(gameData.secretCategory || '')}</strong> • Secret Word: <strong style="color: #ffd700;">${escapeHTML(gameData.secretWord || '')}</strong></div>
+                    <div>Theme: <strong>${escapeHTML(gameData.secretCategory || '')}</strong> • Secret Word: <strong style="color: #ffd700;">${escapeHTML(gameData.secretWord || '')}</strong></div>
                     ${gameData.spyGuess ? `<div>Spy's Final Guess: <strong>${escapeHTML(gameData.spyGuess)}</strong></div>` : ''}
                     ${isMultiRound ? `<div style="font-size: 12px; opacity: 0.8;">${escapeHTML(gameData.endReason || '')}</div>` : ''}
                 </div>
@@ -3346,7 +3560,7 @@ function renderSpyStage(gameData) {
                     const winnerNames = winners.map(w => w.name).join(' & ') || '—';
                     text = didWin
                         ? `🏆 **Spy Match Win!** Scored ${myScore} pts across ${roundHistory.length || curRound} rounds!`
-                        : `🕵️ Finished a 3-round **Spy** match (${myScore} pts · Winner: ${winnerNames})!`;
+                        : `🕵️ Finished a ${roundHistory.length || curRound}-round **Spy** match (${myScore} pts · Winner: ${winnerNames})!`;
                 } else {
                     const isSpy = myUid === gameData.spyUid;
                     const won = (civiliansWon && !isSpy) || (!civiliansWon && isSpy);
@@ -3408,11 +3622,32 @@ async function resolveSpyVotes(chatId, gameId) {
     });
 }
 
+window.setSpyNextRoundTheme = async function(rawTheme) {
+    if (!activeSpyChatId || !activeSpyGameId || !activeSpyGameData) return;
+    if (activeSpyGameData.status !== 'round_recap') return;
+    const myUid = auth.currentUser?.uid;
+    const hostUid = getSpyHostUid(activeSpyGameData);
+    if (!myUid || myUid !== hostUid) return;
+
+    const nextTheme = normalizeSpyThemeOption(rawTheme);
+    const now = window.getServerTime();
+    const minExpiry = now + 8000;
+    const updates = { selectedTheme: nextTheme };
+    if ((activeSpyGameData.phaseExpiresAt || 0) < minExpiry) {
+        updates.phaseExpiresAt = minExpiry;
+    }
+    try {
+        await update(ref(db, `games/${activeSpyChatId}/${activeSpyGameId}`), updates);
+    } catch (err) {
+        console.warn('[Spy] setSpyNextRoundTheme error:', err);
+    }
+};
+
 window.advanceSpyToNextRound = async function() {
     if (!activeSpyChatId || !activeSpyGameId || !activeSpyGameData || isSubmittingSpyAction) return;
     if (activeSpyGameData.status !== 'round_recap') return;
     const myUid = auth.currentUser?.uid;
-    const hostUid = activeSpyGameData.hostId || activeSpyGameData.host;
+    const hostUid = getSpyHostUid(activeSpyGameData);
     if (!myUid || myUid !== hostUid) return;
 
     isSubmittingSpyAction = true;
@@ -3469,7 +3704,7 @@ async function handleSpyPhaseTimeout(chatId, gameId, gameData) {
                 });
                 current.clues = clues;
 
-                const cluePasses = Number(current.cluePassesPerRound || current.totalRounds) || SPY_CLUE_PASSES_PER_ROUND;
+                const cluePasses = getSpyPassesPerRound(current);
                 const nextTurn = turnIdx + 1;
                 current.currentTurnIndex = nextTurn;
                 if (nextTurn >= orderLen * cluePasses) {
@@ -3531,7 +3766,7 @@ function updateSpyTimerDisplay() {
 
     const overdueMs = now - (g.phaseExpiresAt || now);
     const myUid = auth.currentUser?.uid;
-    const hostUid = g.hostId || g.host;
+    const hostUid = getSpyHostUid(g);
     const isHost = myUid && myUid === hostUid;
 
     let activeTurnLeftLobby = false;
@@ -3590,6 +3825,14 @@ window.openSpyGame = function(gameId = orionState.activeGameId, chatId = orionSt
         lastRenderedSpyRound = curRound;
 
         activeSpyGameData = gameData;
+        const activeUids = getActiveSpyPlayerUids(gameData);
+        const currentHostUid = getSpyHostUid(gameData);
+        if (gameData.status !== 'finished' && activeUids.length > 0 && (!currentHostUid || !activeUids.includes(currentHostUid))) {
+            const myUid = auth.currentUser?.uid;
+            if (myUid && activeUids[0] === myUid) {
+                update(gameRef, { host: myUid, hostId: myUid, hostUid: myUid }).catch(() => {});
+            }
+        }
         updateSpyRoundBadge(gameData);
         renderSpyRoleCard(gameData);
 
@@ -3609,7 +3852,7 @@ window.openSpyGame = function(gameId = orionState.activeGameId, chatId = orionSt
         const votes = gameData.votes || {};
         const roundHistory = normalizeSpyList(gameData.roundHistory);
         const myVote = auth.currentUser ? (votes[auth.currentUser.uid] || '') : '';
-        const stateKey = `${curRound}|${gameData.status}|${gameData.currentTurnIndex || 0}|${clues.length}|${Object.keys(votes).length}|${myVote}|${gameData.accusedUid || ''}|${gameData.winner || ''}|${gameData.spyGuess || ''}|${roundHistory.length}|${gameData.secretWord || ''}`;
+        const stateKey = `${curRound}|${gameData.status}|${gameData.currentTurnIndex || 0}|${clues.length}|${Object.keys(votes).length}|${myVote}|${gameData.accusedUid || ''}|${gameData.winner || ''}|${gameData.spyGuess || ''}|${roundHistory.length}|${gameData.secretWord || ''}|${gameData.selectedTheme || ''}|${currentHostUid || ''}`;
 
         if (stateKey !== lastRenderedSpyStateKey) {
             lastRenderedSpyStateKey = stateKey;
@@ -3624,11 +3867,14 @@ window.openSpyGame = function(gameId = orionState.activeGameId, chatId = orionSt
 };
 
 window.requestCloseSpyGame = function() {
-    const isActive = Boolean(activeSpyGameData && activeSpyGameData.status !== 'finished');
+    const snapshot = activeSpyGameData;
+    const isActive = Boolean(snapshot && snapshot.status !== 'finished');
     window.confirmCloseActiveGame(isActive, async () => {
         const chatId = activeSpyChatId;
         const gameId = activeSpyGameId;
         const myUid = auth.currentUser?.uid;
+        const remainingActive = snapshot ? getActiveSpyPlayerUids(snapshot).filter(u => u !== myUid) : [];
+        const wasHost = Boolean(myUid && snapshot && getSpyHostUid(snapshot) === myUid);
         window.closeSpyGame(true);
         if (isActive && chatId && gameId && myUid) {
             try {
@@ -3639,6 +3885,12 @@ window.requestCloseSpyGame = function() {
                 leaveUpdates[`games/${chatId}/${gameId}/players/${myUid}/active`] = false;
                 leaveUpdates[`games/${chatId}/${gameId}/lockedPlayers/${myUid}/leftLobby`] = true;
                 leaveUpdates[`games/${chatId}/${gameId}/lockedPlayers/${myUid}/active`] = false;
+                if (wasHost && remainingActive.length > 0) {
+                    const nextHost = remainingActive[0];
+                    leaveUpdates[`games/${chatId}/${gameId}/host`] = nextHost;
+                    leaveUpdates[`games/${chatId}/${gameId}/hostId`] = nextHost;
+                    leaveUpdates[`games/${chatId}/${gameId}/hostUid`] = nextHost;
+                }
                 await update(ref(db), leaveUpdates);
             } catch (_) {}
         }
@@ -3729,7 +3981,7 @@ window.submitSpyClue = async function() {
             });
             current.clues = clues;
 
-            const cluePasses = Number(current.cluePassesPerRound || current.totalRounds) || SPY_CLUE_PASSES_PER_ROUND;
+            const cluePasses = getSpyPassesPerRound(current);
             const nextTurn = curTurnIdx + 1;
             current.currentTurnIndex = nextTurn;
             if (nextTurn >= curLen * cluePasses) {
@@ -5461,10 +5713,20 @@ function setupInputAreaListeners() {
                 if (gVal && gVal.status === 'lobby' && !gVal.rosterLocked) {
                     await remove(pRef);
 
-                    // Track empty lobbies for 5-min closure
+                    // Track empty lobbies for 5-min closure or transfer host to next remaining player
                     const pSnap = await get(ref(db, `games/${targetChatId}/${targetGameId}/players`));
-                    if (!pSnap.exists() || Object.keys(pSnap.val()).length === 0) {
+                    const remainingPlayers = pSnap.exists() ? (pSnap.val() || {}) : {};
+                    if (Object.keys(remainingPlayers).length === 0) {
                         await update(ref(db, `games/${targetChatId}/${targetGameId}`), { emptySince: serverTimestamp() });
+                    } else if (getSpyHostUid(gVal) === myUid) {
+                        const nextHostUid = pickNextLobbyHostUid(remainingPlayers);
+                        if (nextHostUid) {
+                            await update(ref(db, `games/${targetChatId}/${targetGameId}`), {
+                                host: nextHostUid,
+                                hostId: nextHostUid,
+                                hostUid: nextHostUid
+                            });
+                        }
                     }
                 }
             }
@@ -5969,7 +6231,7 @@ setupComposerCountdownPicker();
             };
         }
         if (gType === 'spy') {
-            const isMultiRound = Boolean(gameData?.scores && (Number(gameData?.totalMatchRounds) || 1) > 1);
+            const isMultiRound = Boolean(gameData?.scores && getSpyTotalRounds(gameData) > 1);
             if (isMultiRound) {
                 const scoreMap = gameData.scores || {};
                 const myMatchScore = Math.max(0, Math.round(Number(scoreMap[myUid] || 0)));
