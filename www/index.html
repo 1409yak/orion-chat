@@ -1293,7 +1293,7 @@
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.59</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.60</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
@@ -2005,8 +2005,9 @@
 
             <div class="orion-lb-controls">
                 <div class="orion-lb-game-pills" id="orion-lb-game-pills" role="tablist" aria-label="Game selector">
-                    <button type="button" class="orion-lb-game-pill active" data-game="flags">World Flags</button>
+                    <button type="button" class="orion-lb-game-pill active" data-game="all">All Games</button>
                     <button type="button" class="orion-lb-game-pill" data-game="wordle">Word Rush</button>
+                    <button type="button" class="orion-lb-game-pill" data-game="flags">World Flags</button>
                     <button type="button" class="orion-lb-game-pill" data-game="doodle">Doodle Dash</button>
                     <button type="button" class="orion-lb-game-pill" data-game="spy">Spy</button>
                 </div>
@@ -2016,7 +2017,7 @@
                 </div>
             </div>
 
-            <div id="orion-lb-podium" class="orion-lb-podium"></div>
+            <div id="orion-lb-podium" class="orion-lb-podium" style="display: none;"></div>
             <div id="orion-lb-list" class="orion-lb-list"></div>
             <div id="orion-lb-my-rank" class="orion-lb-my-rank" style="display: none;"></div>
         </div>

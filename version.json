@@ -1,8 +1,8 @@
 {
-  "version": "2.0.59",
-  "notes": "Fixed Emoji/Stickers picker rendering underneath Pinned Messages banner (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.59/bundle.zip?v=2.0.59",
-  "checksum": "d66816475a29c06bbb44b4d8f12eaa0fb1c90c0d959f05866f663a3e515bcaec",
+  "version": "2.0.60",
+  "notes": "Fixed Word Rush leaderboard scoring and redesigned leaderboard as ranked list (silent).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.60/bundle.zip?v=2.0.60",
+  "checksum": "be464b51923d4c46baa7df26f3e2dd20f2b7a73d3ea6937b3e680fad88d6b253",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.11",

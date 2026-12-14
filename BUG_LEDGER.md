@@ -24,6 +24,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Fixed Word Rush Leaderboard Scoring & List Redesign:* Fixed the 0-point bug in Word Rush and unified positive point awards across mini-games with transactional RTDB updates, and redesigned the Games Leaderboard from tiles into a compact, scannable ranked list.
+
 - *Fixed Stickers Menu Stacking Under Pinned Banner:* Adjusted z-index hierarchy and stacking context so the Emoji/Stickers picker always renders cleanly above the Pinned Messages banner on desktop and mobile.
 
 - *Fixed Chat Opening Regression (`positionReplyPreview` `isBeta` ReferenceError):* Removed leftover `isBeta` references inside `window.positionReplyPreview()` in `js/chat-tools.js` after the legacy-UI cleanup removed `const isBeta`, which was throwing `ReferenceError: isBeta is not defined` during `initMainUiLayout()` and `openChat()` (`clearStagedAttachments()`), aborting chat entry on both PC and mobile; also added null-guards on `#chat-description-text` in `openChat()`.

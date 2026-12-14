@@ -1214,7 +1214,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.59';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.60';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -11548,7 +11548,7 @@ async function openGroupInfoModal(chatId, chatData) {
         lbGroupBtn.onclick = () => {
             closeAnimatedModal(modal, () => {
                 if (typeof window.openOrionLeaderboardModal === 'function') {
-                    window.openOrionLeaderboardModal('flags', { chatId, scope: 'group' });
+                    window.openOrionLeaderboardModal('all', { chatId, scope: 'group' });
                 }
             });
         };

@@ -284,6 +284,24 @@ function rankWordRushRoster(roster) {
     });
 }
 
+function computeWordRushSolvePoints(attempts, targetWord = '', startedAt = null, nowTs = Date.now()) {
+    const parsedAttempts = Number(attempts);
+    const safeAttempts = Number.isFinite(parsedAttempts)
+        ? Math.max(1, Math.min(6, Math.round(parsedAttempts)))
+        : 6;
+    const attemptBonus = (6 - safeAttempts) * 2; // 0..10 pts for fewer guesses
+    const parsedStart = Number(startedAt);
+    let speedBonus = 3; // Safe fallback when startedAt is unavailable
+    if (Number.isFinite(parsedStart) && parsedStart > 0) {
+        const elapsedSec = Math.max(0, Math.floor((nowTs - parsedStart) / 1000));
+        speedBonus = elapsedSec <= 120 ? Math.max(1, Math.min(5, Math.ceil((120 - elapsedSec) / 24))) : 0;
+    }
+    const wordLen = String(targetWord || '').trim().length;
+    const lengthBonus = wordLen > 5 ? Math.min(5, wordLen - 5) : 0;
+    const total = 10 + attemptBonus + speedBonus + lengthBonus;
+    return Number.isFinite(total) ? Math.max(10, Math.round(total)) : 10;
+}
+
 async function checkAndFinalizeWordleIfComplete(chatId, gameId, gameData) {
     if (!chatId || !gameId || !gameData) return false;
     if (gameData.status === 'finished') return true;
@@ -294,14 +312,40 @@ async function checkAndFinalizeWordleIfComplete(chatId, gameId, gameData) {
 
     const gameRef = ref(db, `games/${chatId}/${gameId}`);
     try {
-        await runTransaction(gameRef, (current) => {
-            if (!current || current.status === 'finished') return current;
+        const txRes = await runTransaction(gameRef, (current) => {
+            if (!current) return current;
+            if (current.status === 'finished') return;
             current.status = 'finished';
             current.finishedAt = window.getServerTime();
             return current;
         });
         if (gameData.inviteMsgId) {
             update(ref(db, `messages/${chatId}/${gameData.inviteMsgId}`), { expired: true }).catch(() => {});
+        }
+        if (txRes.committed && auth?.currentUser && !isSystemChannelId(chatId)) {
+            const finalData = txRes.snapshot?.val() || gameData;
+            const winners = rankWordRushRoster(getMergedGameRoster(finalData)).filter((p) => p.won);
+            const word = String(finalData.targetWord || '').trim().toUpperCase();
+            if (winners.length > 0 && word) {
+                const winLines = winners.map((w) => {
+                    const rawScore = Number(w.score);
+                    const pts = Math.max(10, (Number.isFinite(rawScore) && rawScore > 0)
+                        ? Math.round(rawScore)
+                        : computeWordRushSolvePoints(w.attempts, word, finalData.startedAt || finalData.startTime, w.finishedAt || finalData.finishedAt || Date.now()));
+                    return `🎉 ${getPlayerDisplayName(w)} got the word '${word}'! (+${pts} pts)`;
+                });
+                const winMsgRef = push(ref(db, `messages/${chatId}`));
+                const myUid = auth.currentUser.uid;
+                const myName = getPlayerDisplayName(window.currentUserData || { name: window.currentUsername });
+                update(winMsgRef, {
+                    sender: myUid,
+                    sender_id: myUid,
+                    sender_name: myName,
+                    text: winLines.join('\n'),
+                    timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now(),
+                    createdAt: serverTimestamp()
+                }).catch(() => {});
+            }
         }
         return true;
     } catch (_) {
@@ -1123,7 +1167,11 @@ function renderPodiumFromGameData(gameData, gameId, chatId) {
         let scoreHtml = '';
         if (gType === 'wordle') {
             if (p.won) {
-                scoreHtml = `${p.attempts || 0}/6 \u{2B50}`;
+                const rawScore = Number(p.score);
+                const pts = Math.max(10, (Number.isFinite(rawScore) && rawScore > 0)
+                    ? Math.round(rawScore)
+                    : computeWordRushSolvePoints(p.attempts, gameData?.targetWord, gameData?.startedAt || gameData?.startTime, p.finishedAt || gameData?.finishedAt || Date.now()));
+                scoreHtml = `${p.attempts || 0}/6 \u{2B50} (+${pts} pts)`;
             } else if (p.finished) {
                 scoreHtml = 'X/6';
             } else if (p.leftLobby) {
@@ -1490,10 +1538,14 @@ let wordleFinished = false;
 
 let isSubmittingWordle = false;
 
+let wordleStartedAt = 0;
+
 function startWordleGame(gameData, gameId = orionState.activeGameId, chatId = orionState.activeGameChatId || orionState.currentChatId) {
     orionState.activeGameId = gameId;
     orionState.activeGameChatId = chatId;
     wordleTarget = String(gameData.targetWord || '').toUpperCase();
+    wordleStartedAt = Number(gameData?.startedAt || gameData?.startTime || Date.now());
+    if (!Number.isFinite(wordleStartedAt) || wordleStartedAt <= 0) wordleStartedAt = Date.now();
     currentGuess = '';
     guessHistory = [];
     wordleFinished = false;
@@ -1675,10 +1727,10 @@ async function submitWordleGuess() {
 
         // Sync progress across players, lockedPlayers & results so leaving never erases match results
         const targetChatId = orionState.activeGameChatId || orionState.currentChatId;
+        const nowTs = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+        const scoreVal = won ? computeWordRushSolvePoints(guessHistory.length, wordleTarget, wordleStartedAt, nowTs) : 0;
         if (targetChatId && orionState.activeGameId && auth.currentUser) {
             const myUid = auth.currentUser.uid;
-            const nowTs = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
-            const scoreVal = won ? (7 - guessHistory.length) * 100 : 0;
             const syncUpdates = {};
             const basePath = `games/${targetChatId}/${orionState.activeGameId}`;
             const writeFields = {
@@ -1688,7 +1740,8 @@ async function submitWordleGuess() {
                 solved: won,
                 finished: finished,
                 finishedAt: finished ? nowTs : null,
-                score: scoreVal
+                score: scoreVal,
+                points: scoreVal
             };
             Object.entries(writeFields).forEach(([k, v]) => {
                 syncUpdates[`${basePath}/players/${myUid}/${k}`] = v;
@@ -1704,7 +1757,10 @@ async function submitWordleGuess() {
             await update(ref(db), syncUpdates);
         }
 
-        if (won) showNotification("You guessed it! Waiting for others...", "success");
+        if (won) {
+            const myDisplayName = getPlayerDisplayName(window.currentUserData || { name: window.currentUsername });
+            showNotification(`🎉 ${myDisplayName} got the word '${wordleTarget}'! (+${scoreVal} pts)`, "success");
+        }
         if (lost && !won) showNotification(`Game Over. The word was ${wordleTarget}`, "error");
     } finally {
         isSubmittingWordle = false;
@@ -5404,16 +5460,24 @@ setupComposerCountdownPicker();
 // === Games Leaderboard (Global & Per-Group) ===
 (function initOrionGamesLeaderboard() {
     const GAME_META = {
-        flags: { label: 'World Flags', formatScore: (s) => `$${formatMoney(Number(s || 0))}` },
-        wordle: { label: 'Word Rush', formatScore: (s) => `${Number(s || 0)} pts` },
-        doodle: { label: 'Doodle Dash', formatScore: (s) => `${Number(s || 0)} pts` },
-        spy: { label: 'Spy', formatScore: (s) => `${Number(s || 0)} win${Number(s || 0) === 1 ? '' : 's'}` }
+        all: { label: 'All Games', subKey: null, formatScore: (s) => `${Number(s || 0)} pts` },
+        wordle: { label: 'Word Rush', subKey: 'wordRush', formatScore: (s) => `${Number(s || 0)} pts` },
+        flags: { label: 'World Flags', subKey: 'flags', formatScore: (s) => `${Number(s || 0)} pts` },
+        doodle: { label: 'Doodle Dash', subKey: 'doodle', formatScore: (s) => `${Number(s || 0)} pts` },
+        spy: { label: 'Spy', subKey: 'spy', formatScore: (s) => `${Number(s || 0)} pts` }
+    };
+
+    const SUBKEY_LABELS = {
+        wordRush: 'Word Rush',
+        flags: 'Flags',
+        doodle: 'Doodle',
+        spy: 'Spy'
     };
 
     const recordedMatchKeys = new Set();
     let lastPlayerResult = null;
     let lbState = {
-        gameId: 'flags',
+        gameId: 'all',
         scope: 'global',
         groupId: null,
         groupTitle: ''
@@ -5447,71 +5511,130 @@ setupComposerCountdownPicker();
         if (!inPlayers) return null;
 
         if (gType === 'flags') {
-            const gold = Math.max(0, Math.round(Number(myRosterEntry?.gold ?? gameData?.scores?.[myUid] ?? 0)));
-            const topGold = Number(roster[0]?.gold ?? 0);
+            const gold = Math.max(0, Math.round(Number(myRosterEntry?.gold ?? gameData?.scores?.[myUid] ?? 0) || 0));
+            const topGold = Number(roster[0]?.gold ?? 0) || 0;
             const won = Boolean(gold > 0 && (roster[0]?.uid === myUid || gold === topGold));
-            return { score: gold, won, shareText: null };
-        }
-        if (gType === 'wordle') {
-            const won = Boolean(myRosterEntry?.won);
-            const attempts = Math.max(1, Math.min(6, Number(myRosterEntry?.attempts || 6)));
-            const score = won ? (7 - attempts) * 100 : 0;
+            const points = won
+                ? Math.max(15, Math.min(30, 15 + Math.floor(gold / 200)))
+                : (gold > 0 ? Math.max(5, Math.min(12, Math.floor(gold / 250))) : 0);
             return {
-                score,
+                points: Number.isFinite(points) ? Math.max(0, points) : 0,
+                rawScore: gold,
                 won,
                 shareText: won
-                    ? `🏆 **Word Rush Result:** ${score} pts (${attempts}/6 attempts)!`
+                    ? `🏆 **World Flags Win:** $${formatMoney(gold)} (+${points} pts)!`
+                    : (gold > 0 ? `🏁 **World Flags Result:** $${formatMoney(gold)} (+${points} pts)` : null)
+            };
+        }
+        if (gType === 'wordle') {
+            const won = Boolean(myRosterEntry?.won || myRosterEntry?.solved);
+            const rawAttempts = Number(myRosterEntry?.attempts);
+            const attempts = Number.isFinite(rawAttempts) ? Math.max(1, Math.min(6, Math.round(rawAttempts))) : 6;
+            const rawRecorded = Number(myRosterEntry?.score);
+            const points = won
+                ? Math.max(
+                    10,
+                    (Number.isFinite(rawRecorded) && rawRecorded > 0)
+                        ? Math.round(rawRecorded)
+                        : computeWordRushSolvePoints(
+                            attempts,
+                            gameData?.targetWord,
+                            gameData?.startedAt || gameData?.startTime,
+                            myRosterEntry?.finishedAt || gameData?.finishedAt || Date.now()
+                        )
+                )
+                : 0;
+            const targetWord = String(gameData?.targetWord || '').trim().toUpperCase();
+            const myName = getPlayerDisplayName(myRosterEntry || window.currentUserData || { name: window.currentUsername });
+            return {
+                points: Number.isFinite(points) ? Math.max(0, points) : 0,
+                rawScore: points,
+                won,
+                shareText: won
+                    ? (targetWord
+                        ? `🎉 ${myName} got the word '${targetWord}'! (+${points} pts · ${attempts}/6)`
+                        : `🎉 ${myName} solved **Word Rush**! (+${points} pts · ${attempts}/6)`)
                     : `📝 Played **Word Rush** (X/6)`
             };
         }
         if (gType === 'doodle') {
-            const score = Math.max(0, Math.round(Number(myRosterEntry?.score || 0)));
-            const topScore = Number(roster[0]?.score || 0);
-            const won = Boolean(score > 0 && (roster[0]?.uid === myUid || score === topScore));
+            const rawScore = Math.max(0, Math.round(Number(myRosterEntry?.score || 0) || 0));
+            const topScore = Number(roster[0]?.score || 0) || 0;
+            const won = Boolean(rawScore > 0 && (roster[0]?.uid === myUid || rawScore === topScore));
+            const points = won
+                ? Math.max(15, Math.min(30, 15 + Math.floor(rawScore / 100)))
+                : (rawScore > 0 ? Math.max(5, Math.min(12, Math.floor(rawScore / 100))) : 0);
             return {
-                score,
+                points: Number.isFinite(points) ? Math.max(0, points) : 0,
+                rawScore,
                 won,
-                shareText: null
+                shareText: points > 0 ? `🎨 **Doodle Dash Result:** ${rawScore} match score (+${points} pts)!` : null
             };
         }
         if (gType === 'spy') {
             const civiliansWon = gameData?.winner === 'civilians';
             const isSpy = myUid === gameData?.spyUid;
             const won = Boolean((civiliansWon && !isSpy) || (!civiliansWon && isSpy));
+            const points = won ? 15 : 0;
             return {
-                score: won ? 1 : 0,
+                points,
+                rawScore: points,
                 won,
-                shareText: null
+                shareText: won ? `🕵️ **Spy Win:** +${points} pts!` : null
             };
         }
         return null;
     }
 
-    async function updateLeaderboardNode(path, myUid, username, avatar, gType, score, won) {
+    async function updateLeaderboardNode(path, myUid, username, avatar, gType, pointsEarned, rawMatchScore, won) {
+        const safeEarned = Number.isFinite(Number(pointsEarned)) ? Math.max(0, Math.round(Number(pointsEarned))) : 0;
+        const safeRaw = Number.isFinite(Number(rawMatchScore)) ? Math.max(0, Math.round(Number(rawMatchScore))) : safeEarned;
+        const subKey = GAME_META[gType]?.subKey || 'flags';
+        let finalPoints = safeEarned;
         let isNewBest = false;
-        let finalBest = score;
-        await runTransaction(ref(db, path), (curr) => {
+
+        const txResult = await runTransaction(ref(db, path), (curr) => {
             const base = (curr && typeof curr === 'object') ? curr : {};
-            const prevBest = Number(base.bestScore || 0);
-            const prevPlayed = Number(base.gamesPlayed || 0);
-            const prevWins = Number(base.wins || 0);
+            const prevPoints = Number.isFinite(Number(base.points))
+                ? Math.max(0, Math.round(Number(base.points)))
+                : (Number.isFinite(Number(base.bestScore)) ? Math.max(0, Math.round(Number(base.bestScore))) : 0);
+            const prevBest = Number.isFinite(Number(base.bestScore)) ? Math.max(0, Math.round(Number(base.bestScore))) : 0;
+            const prevPlayed = Number.isFinite(Number(base.gamesPlayed)) ? Math.max(0, Math.round(Number(base.gamesPlayed))) : 0;
+            const prevWins = Number.isFinite(Number(base.wins)) ? Math.max(0, Math.round(Number(base.wins))) : 0;
             const nextWins = prevWins + (won ? 1 : 0);
-            const nextBest = gType === 'spy' ? nextWins : (score > prevBest ? score : prevBest);
-            if ((gType === 'spy' && won) || (gType !== 'spy' && score > prevBest)) {
-                isNewBest = true;
-            }
-            finalBest = nextBest;
+            const nextPoints = prevPoints + safeEarned;
+            const nextBest = Math.max(prevBest, safeRaw, nextPoints);
+
+            const prevGames = (base.games && typeof base.games === 'object') ? { ...base.games } : {};
+            const prevSub = (prevGames[subKey] && typeof prevGames[subKey] === 'object') ? prevGames[subKey] : {};
+            const prevSubWins = Number.isFinite(Number(prevSub.wins)) ? Math.max(0, Math.round(Number(prevSub.wins))) : 0;
+            const prevSubPoints = Number.isFinite(Number(prevSub.points)) ? Math.max(0, Math.round(Number(prevSub.points))) : 0;
+            prevGames[subKey] = {
+                wins: prevSubWins + (won ? 1 : 0),
+                points: prevSubPoints + safeEarned
+            };
+
+            isNewBest = safeEarned > 0 && nextPoints > prevPoints && prevPoints === 0 ? false : (safeRaw > prevBest && prevBest > 0);
+            finalPoints = nextPoints;
+
             return {
                 uid: myUid,
                 username: String(username || 'Player').slice(0, 32),
                 avatar: String(avatar || ''),
-                bestScore: Math.max(0, Number(nextBest || 0)),
+                points: nextPoints,
+                bestScore: nextBest,
+                wins: nextWins,
                 gamesPlayed: Math.max(1, prevPlayed + 1),
-                wins: Math.max(0, nextWins),
+                games: prevGames,
                 updatedAt: Date.now()
             };
         });
-        return { isNewBest, bestScore: finalBest };
+
+        const committedVal = txResult?.snapshot?.val();
+        if (committedVal && Number.isFinite(Number(committedVal.points))) {
+            finalPoints = Number(committedVal.points);
+        }
+        return { isNewBest, points: finalPoints };
     }
 
     async function recordOrionGameLeaderboardResult(matchGameId, chatId, gType, gameData, sortedRoster = null) {
@@ -5523,26 +5646,40 @@ setupComposerCountdownPicker();
 
         const outcome = computeMyMatchOutcome(normalizedType, gameData, sortedRoster, myUid);
         if (!outcome) return null;
-        recordedMatchKeys.add(dedupeKey);
 
         const username = getDisplayName(window.currentUserData || {}) || document.getElementById('current-user-name')?.innerText?.trim() || 'Player';
         const avatar = String(window.currentUserData?.profilePic || '');
 
         let isNewPersonalBest = false;
         try {
-            const globalRes = await updateLeaderboardNode(
-                `gameLeaderboards/${normalizedType}/global/${myUid}`,
-                myUid, username, avatar, normalizedType, outcome.score, outcome.won
-            );
-            isNewPersonalBest = Boolean(globalRes?.isNewBest);
+            const writes = [
+                updateLeaderboardNode(
+                    `gameLeaderboards/${normalizedType}/global/${myUid}`,
+                    myUid, username, avatar, normalizedType, outcome.points, outcome.rawScore, outcome.won
+                ),
+                updateLeaderboardNode(
+                    `gameLeaderboards/all/global/${myUid}`,
+                    myUid, username, avatar, normalizedType, outcome.points, outcome.rawScore, outcome.won
+                )
+            ];
 
             const groupCtx = resolveGroupContextForChat(chatId);
             if (groupCtx?.groupId) {
-                await updateLeaderboardNode(
-                    `gameLeaderboards/${normalizedType}/groups/${groupCtx.groupId}/${myUid}`,
-                    myUid, username, avatar, normalizedType, outcome.score, outcome.won
+                writes.push(
+                    updateLeaderboardNode(
+                        `gameLeaderboards/${normalizedType}/groups/${groupCtx.groupId}/${myUid}`,
+                        myUid, username, avatar, normalizedType, outcome.points, outcome.rawScore, outcome.won
+                    ),
+                    updateLeaderboardNode(
+                        `gameLeaderboards/all/groups/${groupCtx.groupId}/${myUid}`,
+                        myUid, username, avatar, normalizedType, outcome.points, outcome.rawScore, outcome.won
+                    )
                 );
             }
+
+            const results = await Promise.all(writes);
+            recordedMatchKeys.add(dedupeKey);
+            isNewPersonalBest = Boolean(results[0]?.isNewBest);
         } catch (err) {
             console.warn('[Leaderboard] Failed saving score:', err);
         }
@@ -5550,20 +5687,14 @@ setupComposerCountdownPicker();
         const meta = GAME_META[normalizedType] || GAME_META.flags;
         let shareMsg = outcome.shareText;
         if (!shareMsg) {
-            if (isNewPersonalBest && outcome.score > 0 && normalizedType !== 'spy') {
-                shareMsg = `🏆 **New Personal Best in ${meta.label}:** ${meta.formatScore(outcome.score)}!`;
-            } else {
-                shareMsg = `🏆 **${meta.label} Result:** ${meta.formatScore(outcome.score)}!`;
-            }
-        } else if (isNewPersonalBest && outcome.score > 0) {
-            shareMsg = `🏆 **New Personal Best in ${meta.label}:** ${meta.formatScore(outcome.score)}!`;
+            shareMsg = `🏆 **${meta.label} Result:** ${meta.formatScore(outcome.points)}!`;
         }
 
         lastPlayerResult = {
             gameId: matchGameId,
             gType: normalizedType,
             chatId,
-            score: outcome.score,
+            score: outcome.points,
             won: outcome.won,
             isNewPersonalBest,
             shareMsg
@@ -5602,12 +5733,102 @@ setupComposerCountdownPicker();
         return window.getOrionSvg ? window.getOrionSvg('user', 18) : '👤';
     }
 
+    function normalizeLeaderboardEntry(uid, entry) {
+        const rawPoints = entry?.points;
+        const points = Number.isFinite(Number(rawPoints))
+            ? Math.max(0, Math.round(Number(rawPoints)))
+            : Math.max(0, Math.round(Number(entry?.bestScore) || 0));
+        const wins = Math.max(0, Math.round(Number(entry?.wins) || 0));
+        const gamesPlayed = Math.max(0, Math.round(Number(entry?.gamesPlayed) || 0));
+        return {
+            uid,
+            username: String(entry?.username || 'Player'),
+            avatar: String(entry?.avatar || ''),
+            points,
+            wins,
+            gamesPlayed,
+            games: (entry?.games && typeof entry.games === 'object') ? entry.games : null,
+            updatedAt: Number(entry?.updatedAt) || 0
+        };
+    }
+
+    function formatRowBreakdown(row, gameId) {
+        const parts = [`${row.wins} win${row.wins === 1 ? '' : 's'}`];
+        if (gameId === 'all' && row.games && typeof row.games === 'object') {
+            const gameSummaries = Object.entries(SUBKEY_LABELS)
+                .map(([subKey, label]) => {
+                    const gObj = row.games[subKey];
+                    const gWins = Number(gObj?.wins) || 0;
+                    const gPts = Number(gObj?.points) || 0;
+                    if (gWins > 0) return `${label} ${gWins}`;
+                    if (gPts > 0) return `${label} ${gPts}p`;
+                    return null;
+                })
+                .filter(Boolean);
+            if (gameSummaries.length > 0) {
+                parts.push(...gameSummaries.slice(0, 2));
+                return parts.join(' · ');
+            }
+        }
+        if (row.gamesPlayed > 0) {
+            parts.push(`${row.gamesPlayed} played`);
+        }
+        return parts.join(' · ');
+    }
+
+    async function fetchAggregatedAllGamesRows(scope, groupId) {
+        const keys = ['wordle', 'flags', 'doodle', 'spy'];
+        const snaps = await Promise.all(keys.map((k) => {
+            const p = (scope === 'group' && groupId)
+                ? `gameLeaderboards/${k}/groups/${groupId}`
+                : `gameLeaderboards/${k}/global`;
+            return get(ref(db, p)).catch(() => null);
+        }));
+        const merged = new Map();
+        snaps.forEach((snap, idx) => {
+            const gKey = keys[idx];
+            const subKey = GAME_META[gKey]?.subKey || gKey;
+            const raw = snap && snap.val ? (snap.val() || {}) : {};
+            Object.entries(raw).forEach(([uid, entry]) => {
+                if (!entry || typeof entry !== 'object') return;
+                const norm = normalizeLeaderboardEntry(uid, entry);
+                const existing = merged.get(uid) || {
+                    uid,
+                    username: norm.username,
+                    avatar: norm.avatar,
+                    points: 0,
+                    wins: 0,
+                    gamesPlayed: 0,
+                    games: {},
+                    updatedAt: 0
+                };
+                if (norm.username && norm.username !== 'Player') existing.username = norm.username;
+                if (norm.avatar) existing.avatar = norm.avatar;
+                existing.points += norm.points;
+                existing.wins += norm.wins;
+                existing.gamesPlayed += norm.gamesPlayed;
+                existing.updatedAt = Math.max(existing.updatedAt, norm.updatedAt);
+                existing.games[subKey] = {
+                    wins: (Number(existing.games[subKey]?.wins) || 0) + norm.wins,
+                    points: (Number(existing.games[subKey]?.points) || 0) + norm.points
+                };
+                merged.set(uid, existing);
+            });
+        });
+        return Array.from(merged.values());
+    }
+
     async function loadAndRenderLeaderboard() {
         const podiumEl = document.getElementById('orion-lb-podium');
         const listEl = document.getElementById('orion-lb-list');
         const myRankEl = document.getElementById('orion-lb-my-rank');
         const subtitleEl = document.getElementById('orion-lb-subtitle');
-        if (!podiumEl || !listEl) return;
+        if (!listEl) return;
+
+        if (podiumEl) {
+            podiumEl.innerHTML = '';
+            podiumEl.style.display = 'none';
+        }
 
         document.querySelectorAll('#orion-lb-game-pills .orion-lb-game-pill').forEach((pill) => {
             pill.classList.toggle('active', pill.dataset.game === lbState.gameId);
@@ -5619,7 +5840,7 @@ setupComposerCountdownPicker();
             btn.classList.toggle('active', btn.dataset.scope === lbState.scope);
         });
 
-        const meta = GAME_META[lbState.gameId] || GAME_META.flags;
+        const meta = GAME_META[lbState.gameId] || GAME_META.all;
         if (subtitleEl) {
             subtitleEl.textContent = lbState.scope === 'group' && lbState.groupId
                 ? `${meta.label} · ${lbState.groupTitle || 'This Group'}`
@@ -5627,7 +5848,6 @@ setupComposerCountdownPicker();
         }
 
         const token = ++fetchNonce;
-        podiumEl.innerHTML = '';
         listEl.innerHTML = '<div class="orion-lb-empty">Loading leaderboard...</div>';
         if (myRankEl) myRankEl.style.display = 'none';
 
@@ -5639,68 +5859,47 @@ setupComposerCountdownPicker();
             const snap = await get(ref(db, path));
             if (token !== fetchNonce) return;
             const raw = snap.val() || {};
-            const allRows = Object.entries(raw)
-                .map(([uid, entry]) => ({
-                    uid,
-                    username: String(entry?.username || 'Player'),
-                    avatar: String(entry?.avatar || ''),
-                    bestScore: Number(entry?.bestScore || 0),
-                    gamesPlayed: Number(entry?.gamesPlayed || 0),
-                    wins: Number(entry?.wins || 0),
-                    updatedAt: Number(entry?.updatedAt || 0)
-                }))
-                .sort((a, b) => {
-                    if (b.bestScore !== a.bestScore) return b.bestScore - a.bestScore;
-                    if (b.wins !== a.wins) return b.wins - a.wins;
-                    return b.gamesPlayed - a.gamesPlayed;
-                });
+            let allRows = Object.entries(raw)
+                .filter(([, entry]) => entry && typeof entry === 'object')
+                .map(([uid, entry]) => normalizeLeaderboardEntry(uid, entry));
+
+            if (lbState.gameId === 'all' && allRows.length === 0) {
+                allRows = await fetchAggregatedAllGamesRows(lbState.scope, lbState.groupId);
+                if (token !== fetchNonce) return;
+            }
+
+            allRows.sort((a, b) => {
+                if (b.points !== a.points) return b.points - a.points;
+                if (b.wins !== a.wins) return b.wins - a.wins;
+                return b.gamesPlayed - a.gamesPlayed;
+            });
 
             if (allRows.length === 0) {
-                podiumEl.innerHTML = '';
                 listEl.innerHTML = `<div class="orion-lb-empty">No ${escapeHTML(meta.label)} matches recorded here yet. Play a game to claim #1!</div>`;
                 return;
             }
 
             const myUid = auth?.currentUser?.uid || '';
-            const top3 = allRows.slice(0, 3);
-            const podiumOrder = [top3[1], top3[0], top3[2]].filter(Boolean);
+            const top50 = allRows.slice(0, 50);
 
-            podiumEl.innerHTML = podiumOrder.map((row) => {
-                const rank = allRows.indexOf(row) + 1;
-                const placeCls = rank === 1 ? 'is-gold' : (rank === 2 ? 'is-silver' : 'is-bronze');
-                const medal = rank === 1 ? '🥇' : (rank === 2 ? '🥈' : '🥉');
+            listEl.innerHTML = top50.map((row, idx) => {
+                const rank = idx + 1;
+                const isMe = row.uid === myUid;
+                const rankBadge = rank === 1 ? '🥇' : (rank === 2 ? '🥈' : (rank === 3 ? '🥉' : `#${rank}`));
+                const rankCls = rank === 1 ? 'is-gold' : (rank === 2 ? 'is-silver' : (rank === 3 ? 'is-bronze' : ''));
+                const breakdown = formatRowBreakdown(row, lbState.gameId);
                 return `
-                    <div class="orion-lb-podium-card ${placeCls}${row.uid === myUid ? ' is-me' : ''}">
-                        <div class="orion-lb-podium-medal">${medal}</div>
-                        <div class="orion-lb-podium-avatar">${getAvatarMarkup(row)}</div>
-                        <div class="orion-lb-podium-name" title="${escapeHTML(row.username)}">${escapeHTML(row.username)}</div>
-                        <div class="orion-lb-podium-score">${escapeHTML(meta.formatScore(row.bestScore))}</div>
-                        <div class="orion-lb-podium-meta">${row.wins}W · ${row.gamesPlayed}G</div>
+                    <div class="orion-lb-row${isMe ? ' is-me' : ''}${rank <= 3 ? ' is-top3' : ''}">
+                        <span class="orion-lb-rank ${rankCls}">${rankBadge}</span>
+                        <div class="orion-lb-row-avatar">${getAvatarMarkup(row)}</div>
+                        <div class="orion-lb-row-info">
+                            <span class="orion-lb-row-name" title="${escapeHTML(row.username)}">${escapeHTML(row.username)}${isMe ? ' <small class="orion-lb-you-tag">You</small>' : ''}</span>
+                            <span class="orion-lb-row-sub">${escapeHTML(breakdown)}</span>
+                        </div>
+                        <span class="orion-lb-row-score">${escapeHTML(meta.formatScore(row.points))}</span>
                     </div>
                 `;
             }).join('');
-
-            const top50 = allRows.slice(0, 50);
-            const remainingRows = top50.slice(3);
-            if (remainingRows.length === 0) {
-                listEl.innerHTML = '';
-            } else {
-                listEl.innerHTML = remainingRows.map((row, idx) => {
-                    const rank = idx + 4;
-                    const isMe = row.uid === myUid;
-                    return `
-                        <div class="orion-lb-row${isMe ? ' is-me' : ''}">
-                            <span class="orion-lb-rank">#${rank}</span>
-                            <div class="orion-lb-row-avatar">${getAvatarMarkup(row)}</div>
-                            <div class="orion-lb-row-info">
-                                <span class="orion-lb-row-name">${escapeHTML(row.username)}${isMe ? ' <small>(You)</small>' : ''}</span>
-                                <span class="orion-lb-row-sub">${row.wins} win${row.wins === 1 ? '' : 's'} · ${row.gamesPlayed} played</span>
-                            </div>
-                            <span class="orion-lb-row-score">${escapeHTML(meta.formatScore(row.bestScore))}</span>
-                        </div>
-                    `;
-                }).join('');
-            }
 
             const myIndex = myUid ? allRows.findIndex((r) => r.uid === myUid) : -1;
             if (myRankEl) {
@@ -5708,7 +5907,7 @@ setupComposerCountdownPicker();
                     const me = allRows[myIndex];
                     myRankEl.innerHTML = `
                         <span>Your Rank: <strong>#${myIndex + 1}</strong> of ${allRows.length}</span>
-                        <span>Best: <strong>${escapeHTML(meta.formatScore(me.bestScore))}</strong> (${me.wins}W / ${me.gamesPlayed}G)</span>
+                        <span>Score: <strong>${escapeHTML(meta.formatScore(me.points))}</strong> (${me.wins}W / ${me.gamesPlayed}G)</span>
                     `;
                     myRankEl.style.display = 'flex';
                 } else {
@@ -5717,18 +5916,17 @@ setupComposerCountdownPicker();
             }
         } catch (err) {
             console.error('[Leaderboard] Fetch failed:', err);
-            podiumEl.innerHTML = '';
             listEl.innerHTML = '<div class="orion-lb-empty">Could not load leaderboard right now.</div>';
         }
     }
 
-    function openOrionLeaderboardModal(defaultGame = 'flags', opts = {}) {
+    function openOrionLeaderboardModal(defaultGame = 'all', opts = {}) {
         const modal = document.getElementById('orion-leaderboard-modal');
         if (!modal) return;
         const chatId = opts.chatId || orionState.currentChatId;
         const groupCtx = resolveGroupContextForChat(chatId);
 
-        lbState.gameId = GAME_META[defaultGame] ? defaultGame : 'flags';
+        lbState.gameId = GAME_META[defaultGame] ? defaultGame : 'all';
         lbState.groupId = groupCtx?.groupId || null;
         lbState.groupTitle = groupCtx?.title || '';
         lbState.scope = opts.scope
@@ -5764,7 +5962,7 @@ setupComposerCountdownPicker();
 
     document.getElementById('open-games-leaderboard-btn')?.addEventListener('click', () => {
         closeAnimatedModal(document.getElementById('games-library-modal'));
-        openOrionLeaderboardModal('flags');
+        openOrionLeaderboardModal('all');
     });
 
     window.recordOrionGameLeaderboardResult = recordOrionGameLeaderboardResult;

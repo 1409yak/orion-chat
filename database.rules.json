@@ -232,14 +232,14 @@
         "global": {
           "$uid": {
             ".write": "auth != null && auth.uid === $uid",
-            ".validate": "!newData.exists() || (newData.hasChildren(['uid', 'bestScore', 'gamesPlayed']) && newData.child('uid').val() === $uid && newData.child('bestScore').isNumber() && newData.child('bestScore').val() >= 0 && newData.child('gamesPlayed').isNumber() && newData.child('gamesPlayed').val() >= 0 && (!newData.child('wins').exists() || (newData.child('wins').isNumber() && newData.child('wins').val() >= 0)))"
+            ".validate": "!newData.exists() || (newData.hasChildren(['uid']) && newData.child('uid').val() === $uid && (!newData.child('points').exists() || (newData.child('points').isNumber() && newData.child('points').val() >= 0)) && (!newData.child('bestScore').exists() || (newData.child('bestScore').isNumber() && newData.child('bestScore').val() >= 0)) && (!newData.child('gamesPlayed').exists() || (newData.child('gamesPlayed').isNumber() && newData.child('gamesPlayed').val() >= 0)) && (!newData.child('wins').exists() || (newData.child('wins').isNumber() && newData.child('wins').val() >= 0)))"
           }
         },
         "groups": {
           "$groupId": {
             "$uid": {
               ".write": "auth != null && auth.uid === $uid",
-              ".validate": "!newData.exists() || (newData.hasChildren(['uid', 'bestScore', 'gamesPlayed']) && newData.child('uid').val() === $uid && newData.child('bestScore').isNumber() && newData.child('bestScore').val() >= 0 && newData.child('gamesPlayed').isNumber() && newData.child('gamesPlayed').val() >= 0 && (!newData.child('wins').exists() || (newData.child('wins').isNumber() && newData.child('wins').val() >= 0)))"
+              ".validate": "!newData.exists() || (newData.hasChildren(['uid']) && newData.child('uid').val() === $uid && (!newData.child('points').exists() || (newData.child('points').isNumber() && newData.child('points').val() >= 0)) && (!newData.child('bestScore').exists() || (newData.child('bestScore').isNumber() && newData.child('bestScore').val() >= 0)) && (!newData.child('gamesPlayed').exists() || (newData.child('gamesPlayed').isNumber() && newData.child('gamesPlayed').val() >= 0)) && (!newData.child('wins').exists() || (newData.child('wins').isNumber() && newData.child('wins').val() >= 0)))"
             }
           }
         }
