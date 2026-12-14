@@ -1,0 +1,1807 @@
+/* OrionWeb/js/uno-no-mercy.js — Beta "UNO: Show 'Em No Mercy" Multiplayer Game */
+
+import {
+    orionState,
+    Orion,
+    db,
+    auth,
+    showNotification,
+    escapeHTML,
+    getDisplayName,
+    getChatMessagesBasePath,
+    isSystemChannelId,
+    isSavedMessagesChatId,
+    ref,
+    get,
+    set,
+    update,
+    push,
+    remove,
+    onValue,
+    onDisconnect,
+    runTransaction,
+    serverTimestamp
+} from './config.js';
+
+const UNO_MAX_HAND = 25;
+const UNO_STARTING_HAND = 7;
+const UNO_MIN_PLAYERS = 2;
+const UNO_MAX_PLAYERS = 8;
+
+const COLOR_LIST = ['red', 'blue', 'green', 'yellow'];
+const COLOR_HEX = {
+    red: '#e52521',
+    blue: '#0066cc',
+    green: '#1ea83c',
+    yellow: '#f5c400',
+    wild: '#171923'
+};
+const COLOR_LABEL = {
+    red: 'Red',
+    blue: 'Blue',
+    green: 'Green',
+    yellow: 'Yellow',
+    wild: 'Wild'
+};
+
+const unoUiState = {
+    chatId: null,
+    gameId: null,
+    matchData: null,
+    matchUnsub: null,
+    playerDisconnectRef: null,
+    minimized: false,
+    selectedCardIds: [],
+    pendingWildChoice: null, // { cardIds: string[] }
+    lastLogHash: '',
+    koBannerTimer: null,
+    postedSummaryGameId: null,
+    recordedLbGameId: null
+};
+
+function isBetaAllowed() {
+    return Boolean(window.Orion?.isBetaUser?.());
+}
+
+function getMyUid() {
+    return auth.currentUser?.uid || '';
+}
+
+function getMyDisplayProfile() {
+    const myUid = getMyUid();
+    const uData = window.currentUserData || {};
+    const name = getDisplayName(uData) || document.getElementById('current-user-name')?.innerText?.trim() || auth.currentUser?.displayName || 'Player';
+    const avatar = String(uData.profilePic || '');
+    return { uid: myUid, name: String(name).slice(0, 24), avatar };
+}
+
+function cryptoShuffle(arr) {
+    const out = arr.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = out[i];
+        out[i] = out[j];
+        out[j] = tmp;
+    }
+    return out;
+}
+
+function createNoMercyDeck() {
+    const deck = [];
+    let uidCounter = 1;
+    const mkCard = (color, kind, value, drawValue = 0) => ({
+        id: `c_${uidCounter++}_${color}_${value}`,
+        color,
+        kind,
+        value: String(value),
+        drawValue
+    });
+
+    COLOR_LIST.forEach((color) => {
+        // Numbers 0-9: 2 of each per color
+        for (let num = 0; num <= 9; num++) {
+            deck.push(mkCard(color, 'number', String(num), 0));
+            deck.push(mkCard(color, 'number', String(num), 0));
+        }
+        // Colored Action Cards: 2 of each per color
+        for (let copy = 0; copy < 2; copy++) {
+            deck.push(mkCard(color, 'action', 'skip', 0));
+            deck.push(mkCard(color, 'action', 'reverse', 0));
+            deck.push(mkCard(color, 'action', 'skip_everyone', 0));
+            deck.push(mkCard(color, 'action', 'discard_all', 0));
+            deck.push(mkCard(color, 'draw', 'draw2', 2));
+            deck.push(mkCard(color, 'draw', 'draw4', 4));
+        }
+    });
+
+    // Wild Cards (4 copies each)
+    for (let copy = 0; copy < 4; copy++) {
+        deck.push(mkCard('wild', 'wild_draw', 'wild_reverse_4', 4));
+        deck.push(mkCard('wild', 'wild_draw', 'wild_draw6', 6));
+        deck.push(mkCard('wild', 'wild_draw', 'wild_draw10', 10));
+        deck.push(mkCard('wild', 'wild_action', 'wild_roulette', 0));
+    }
+
+    return cryptoShuffle(deck);
+}
+
+function getCardDrawAmount(card) {
+    if (!card) return 0;
+    if (Number(card.drawValue) > 0) return Number(card.drawValue);
+    if (card.value === 'draw2') return 2;
+    if (card.value === 'draw4' || card.value === 'wild_reverse_4') return 4;
+    if (card.value === 'wild_draw6') return 6;
+    if (card.value === 'wild_draw10') return 10;
+    return 0;
+}
+
+function isDrawCard(card) {
+    return getCardDrawAmount(card) > 0;
+}
+
+function isWildCard(card) {
+    return Boolean(card && card.color === 'wild');
+}
+
+function getOrderedSeats(match) {
+    const order = Array.isArray(match?.playerOrder) ? match.playerOrder : Object.keys(match?.players || {});
+    return order.filter((uid) => Boolean(match?.players?.[uid]));
+}
+
+function getActiveSeats(match) {
+    return getOrderedSeats(match).filter((uid) => !match?.players?.[uid]?.eliminated);
+}
+
+function stepSeatIndex(orderedSeats, playersMap, fromIndex, direction = 1, steps = 1) {
+    const len = orderedSeats.length;
+    if (len === 0) return 0;
+    const activeCount = orderedSeats.filter((u) => !playersMap?.[u]?.eliminated).length;
+    if (activeCount <= 0) return 0;
+
+    let idx = ((fromIndex % len) + len) % len;
+    let remaining = Math.max(1, steps);
+    let guard = 0;
+    while (remaining > 0 && guard < len * 16) {
+        idx = (idx + (direction >= 0 ? 1 : -1) + len) % len;
+        guard++;
+        const seatUid = orderedSeats[idx];
+        if (!playersMap?.[seatUid]?.eliminated) {
+            remaining--;
+        }
+    }
+    return idx;
+}
+
+function ensureDrawPileHasCards(match, neededCount = 1) {
+    if (!Array.isArray(match.drawPile)) match.drawPile = [];
+    if (!Array.isArray(match.discardPile)) match.discardPile = [];
+
+    if (match.drawPile.length >= neededCount) return;
+    if (match.discardPile.length <= 1) return;
+
+    const topDiscard = match.discardPile[match.discardPile.length - 1];
+    const recyclable = match.discardPile.slice(0, -1).map((c) => ({ ...c }));
+    match.discardPile = topDiscard ? [topDiscard] : [];
+    match.drawPile = match.drawPile.concat(cryptoShuffle(recyclable));
+}
+
+function drawCardsFromDeck(match, count) {
+    const drawn = [];
+    for (let i = 0; i < count; i++) {
+        ensureDrawPileHasCards(match, 1);
+        if (match.drawPile.length === 0) break;
+        drawn.push(match.drawPile.shift());
+    }
+    return drawn;
+}
+
+function isSingleLeadCardLegal(card, match) {
+    if (!card || !match) return false;
+    const pendingDraw = Number(match.pendingDraw || 0);
+    const reqStack = Number(match.requiredStackValue || 0);
+    if (pendingDraw > 0) {
+        return getCardDrawAmount(card) >= reqStack && isDrawCard(card);
+    }
+    if (isWildCard(card)) return true;
+    const topCard = Array.isArray(match.discardPile) && match.discardPile.length > 0
+        ? match.discardPile[match.discardPile.length - 1]
+        : null;
+    if (card.color === match.activeColor) return true;
+    if (topCard && card.value === topCard.value) return true;
+    return false;
+}
+
+function canPlaySelectedCards(selectedCards, match) {
+    if (!Array.isArray(selectedCards) || selectedCards.length === 0 || !match) {
+        return { valid: false, reason: 'Select a card' };
+    }
+    const pendingDraw = Number(match.pendingDraw || 0);
+    const reqStack = Number(match.requiredStackValue || 0);
+
+    if (pendingDraw > 0) {
+        if (!selectedCards.every((c) => isDrawCard(c))) {
+            return { valid: false, reason: 'Only draw cards (+2/+4/+6/+10) can stack' };
+        }
+        const sum = selectedCards.reduce((acc, c) => acc + getCardDrawAmount(c), 0);
+        if (sum < reqStack) {
+            return { valid: false, reason: `Need +${reqStack} or higher (selected +${sum})` };
+        }
+        return { valid: true, stackSum: sum, isStack: true };
+    }
+
+    const first = selectedCards[0];
+    if (!isSingleLeadCardLegal(first, match)) {
+        return { valid: false, reason: 'First card must match active color, symbol, or be Wild' };
+    }
+    const baseVal = first.value;
+    if (!selectedCards.every((c) => c.value === baseVal)) {
+        return { valid: false, reason: 'Multi-card plays must share the exact same value' };
+    }
+    return { valid: true, isStack: false };
+}
+
+function getCardBadgeLabel(card) {
+    if (!card) return '';
+    switch (card.value) {
+        case 'skip': return '⊘';
+        case 'reverse': return '⇄';
+        case 'skip_everyone': return '⊘⊘';
+        case 'discard_all': return 'ALL';
+        case 'draw2': return '+2';
+        case 'draw4': return '+4';
+        case 'wild_reverse_4': return '⇄+4';
+        case 'wild_draw6': return '+6';
+        case 'wild_draw10': return '+10';
+        case 'wild_roulette': return '⟳';
+        default: return String(card.value);
+    }
+}
+
+function getCardName(card) {
+    if (!card) return 'Card';
+    const cName = COLOR_LABEL[card.color] || '';
+    switch (card.value) {
+        case 'skip': return `${cName} Skip`;
+        case 'reverse': return `${cName} Reverse`;
+        case 'skip_everyone': return `${cName} Skip Everyone`;
+        case 'discard_all': return `${cName} Discard All`;
+        case 'draw2': return `${cName} +2`;
+        case 'draw4': return `${cName} +4`;
+        case 'wild_reverse_4': return 'Wild Reverse +4';
+        case 'wild_draw6': return 'Wild +6';
+        case 'wild_draw10': return 'Wild +10';
+        case 'wild_roulette': return 'Wild Color Roulette';
+        default: return `${cName} ${card.value}`;
+    }
+}
+
+function renderCardCenterArtwork(card) {
+    if (!card) return '';
+    if (card.kind === 'number') {
+        const powerHint = card.value === '0'
+            ? '<span class="uno-card-power-hint" title="Solo 0: Optional Rotate Hands">↻</span>'
+            : (card.value === '7' ? '<span class="uno-card-power-hint" title="Solo 7: Swap Hands">⇄</span>' : '');
+        return `<span class="uno-card-center-num">${escapeHTML(card.value)}</span>${powerHint}`;
+    }
+
+    if (card.value === 'draw2' || card.value === 'draw4' || card.value === 'wild_draw6' || card.value === 'wild_draw10') {
+        const amt = getCardDrawAmount(card);
+        const miniCount = amt >= 10 ? 4 : (amt >= 6 ? 3 : 2);
+        let cardsSvg = '';
+        for (let i = 0; i < miniCount; i++) {
+            const x = 14 + i * 7;
+            const y = 20 - i * 4;
+            const rot = -10 + i * 7;
+            cardsSvg += `<rect x="${x}" y="${y}" width="17" height="24" rx="3" fill="#ffffff" stroke="#111218" stroke-width="2.1" transform="rotate(${rot} ${x + 8} ${y + 12})"/>`;
+        }
+        return `
+            <div class="uno-card-art-stack">
+                <svg class="uno-art-svg" viewBox="0 0 60 48" aria-hidden="true">${cardsSvg}</svg>
+                <span class="uno-card-art-plus">+${amt}</span>
+            </div>
+        `;
+    }
+
+    if (card.value === 'wild_reverse_4') {
+        return `
+            <div class="uno-card-art-stack">
+                <svg class="uno-art-svg" viewBox="0 0 56 40" aria-hidden="true">
+                    <path d="M10 15h26l-5-5m5 5-5 5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M46 26H20l5-5m-5 5 5 5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span class="uno-card-art-plus">+4</span>
+            </div>
+        `;
+    }
+
+    if (card.value === 'wild_roulette') {
+        return `
+            <div class="uno-card-art-roulette">
+                <svg class="uno-art-svg uno-roulette-svg" viewBox="0 0 56 56" aria-hidden="true">
+                    <circle cx="28" cy="28" r="20" fill="#121216" stroke="#fff" stroke-width="2.5"/>
+                    <path d="M28 8 A20 20 0 0 1 48 28 L28 28 Z" fill="#e52521"/>
+                    <path d="M48 28 A20 20 0 0 1 28 48 L28 28 Z" fill="#0066cc"/>
+                    <path d="M28 48 A20 20 0 0 1 8 28 L28 28 Z" fill="#f5c400"/>
+                    <path d="M8 28 A20 20 0 0 1 28 8 L28 28 Z" fill="#1ea83c"/>
+                    <circle cx="28" cy="28" r="9" fill="#121216" stroke="#fff" stroke-width="2"/>
+                </svg>
+                <span class="uno-roulette-q">?</span>
+            </div>
+        `;
+    }
+
+    if (card.value === 'skip') {
+        return `
+            <svg class="uno-art-svg uno-art-lg" viewBox="0 0 56 56" aria-hidden="true">
+                <circle cx="28" cy="28" r="17" fill="none" stroke="#fff" stroke-width="5.5"/>
+                <line x1="16" y1="40" x2="40" y2="16" stroke="#fff" stroke-width="5.5" stroke-linecap="round"/>
+            </svg>
+        `;
+    }
+
+    if (card.value === 'skip_everyone') {
+        return `
+            <svg class="uno-art-svg uno-art-lg" viewBox="0 0 56 56" aria-hidden="true">
+                <circle cx="24" cy="30" r="13" fill="none" stroke="#fff" stroke-width="4.5" opacity="0.85"/>
+                <line x1="15" y1="39" x2="33" y2="21" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/>
+                <circle cx="33" cy="24" r="13" fill="rgba(0,0,0,0.28)" stroke="#fff" stroke-width="4.5"/>
+                <line x1="24" y1="33" x2="42" y2="15" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/>
+            </svg>
+        `;
+    }
+
+    if (card.value === 'reverse') {
+        return `
+            <svg class="uno-art-svg uno-art-lg" viewBox="0 0 56 56" aria-hidden="true">
+                <path d="M12 20h26l-7-7m7 7-7 7" fill="none" stroke="#fff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M44 36H18l7-7m-7 7 7 7" fill="none" stroke="#fff" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+        `;
+    }
+
+    if (card.value === 'discard_all') {
+        return `
+            <div class="uno-card-art-stack">
+                <svg class="uno-art-svg" viewBox="0 0 60 52" aria-hidden="true">
+                    <rect x="11" y="10" width="16" height="22" rx="3" fill="rgba(255,255,255,0.55)" stroke="#111218" stroke-width="2" transform="rotate(-14 19 21)"/>
+                    <rect x="20" y="8" width="16" height="22" rx="3" fill="rgba(255,255,255,0.8)" stroke="#111218" stroke-width="2" transform="rotate(-3 28 19)"/>
+                    <rect x="29" y="10" width="16" height="22" rx="3" fill="#fff" stroke="#111218" stroke-width="2" transform="rotate(10 37 21)"/>
+                    <path d="M30 33v13m-5-5 5 5 5-5" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span class="uno-card-art-sub">ALL</span>
+            </div>
+        `;
+    }
+
+    return `<span class="uno-card-center-num">${escapeHTML(getCardBadgeLabel(card))}</span>`;
+}
+
+function renderUnoCardHtml(card, { interactive = false, playable = false, selected = false, orderIndex = -1, small = false, disabledDim = false } = {}) {
+    const corner = escapeHTML(getCardBadgeLabel(card));
+    const isWild = isWildCard(card);
+    const classes = [
+        'uno-card',
+        `uno-color-${escapeHTML(card.color || 'wild')}`,
+        isWild ? 'is-wild' : '',
+        interactive ? 'is-interactive' : '',
+        playable ? 'is-playable' : '',
+        selected ? 'is-selected' : '',
+        disabledDim ? 'is-dimmed' : '',
+        small ? 'is-small' : ''
+    ].filter(Boolean).join(' ');
+
+    return `
+        <div class="${classes}" data-card-id="${escapeHTML(card.id)}" title="${escapeHTML(getCardName(card))}">
+            <div class="uno-card-inner">
+                <span class="uno-card-corner uno-corner-tl">${corner}</span>
+                <div class="uno-card-oval${isWild ? ' is-wild-oval' : ''}"></div>
+                <div class="uno-card-center">${renderCardCenterArtwork(card)}</div>
+                <span class="uno-card-corner uno-corner-br">${corner}</span>
+                ${orderIndex >= 0 ? `<span class="uno-card-select-order">${orderIndex + 1}</span>` : ''}
+            </div>
+        </div>
+    `;
+}
+
+function cloneMatchForMutation(match) {
+    return JSON.parse(JSON.stringify(match || {}));
+}
+
+function pushMatchLog(match, text) {
+    if (!Array.isArray(match.logs)) match.logs = [];
+    match.logs.push({ text: String(text), at: Date.now() });
+    if (match.logs.length > 14) {
+        match.logs = match.logs.slice(match.logs.length - 14);
+    }
+}
+
+function applyMercyCheck(match, victimUid, attackerUid = null) {
+    const player = match.players?.[victimUid];
+    if (!player || player.eliminated) return false;
+    const hand = Array.isArray(player.hand) ? player.hand : [];
+    if (hand.length <= UNO_MAX_HAND) return false;
+
+    player.eliminated = true;
+    player.eliminatedAt = Date.now();
+    player.eliminatedReason = 'NO MERCY (>25 cards)';
+    const returned = hand.splice(0, hand.length);
+    if (!Array.isArray(match.drawPile)) match.drawPile = [];
+    match.drawPile = cryptoShuffle(match.drawPile.concat(returned));
+
+    if (!match.koCounts || typeof match.koCounts !== 'object') match.koCounts = {};
+    if (attackerUid && attackerUid !== victimUid && match.players?.[attackerUid]) {
+        match.koCounts[attackerUid] = Number(match.koCounts[attackerUid] || 0) + 1;
+    }
+
+    match.lastKoBanner = {
+        uid: victimUid,
+        name: player.name || 'Player',
+        cardCount: returned.length,
+        at: Date.now()
+    };
+    pushMatchLog(match, `💀 NO MERCY! ${player.name || 'Player'} exceeded 25 cards (${returned.length}) and was knocked out!`);
+
+    if (match.unoVulnerableUid === victimUid) {
+        match.unoVulnerableUid = null;
+    }
+    return true;
+}
+
+function checkAndFinalizeWinner(match) {
+    const ordered = getOrderedSeats(match);
+    const active = ordered.filter((u) => !match.players?.[u]?.eliminated);
+
+    // 1. Anyone emptied hand?
+    const emptyWinner = active.find((u) => !Array.isArray(match.players[u].hand) || match.players[u].hand.length === 0);
+    if (emptyWinner) {
+        match.status = 'finished';
+        match.winnerUid = emptyWinner;
+        match.winReason = 'emptied_hand';
+        match.finishedAt = Date.now();
+        pushMatchLog(match, `🏆 ${match.players[emptyWinner].name} emptied their hand and won UNO No Mercy!`);
+        return true;
+    }
+
+    // 2. Last player standing?
+    if (active.length === 1) {
+        const survivor = active[0];
+        match.status = 'finished';
+        match.winnerUid = survivor;
+        match.winReason = 'last_standing';
+        match.finishedAt = Date.now();
+        pushMatchLog(match, `🏆 ${match.players[survivor].name} is the last player standing and won UNO No Mercy!`);
+        return true;
+    }
+    return false;
+}
+
+function finalizeTurnAdvance(match, { skipSteps = 1, reverseCount = 0, reverseActsAsSkipInTwo = true } = {}) {
+    const ordered = getOrderedSeats(match);
+    const active = ordered.filter((u) => !match.players?.[u]?.eliminated);
+    if (active.length <= 1) {
+        checkAndFinalizeWinner(match);
+        return;
+    }
+
+    let steps = skipSteps;
+    if (reverseCount > 0 && reverseCount % 2 === 1) {
+        if (active.length === 2 && reverseActsAsSkipInTwo) {
+            steps = skipSteps + 1;
+        } else {
+            match.direction = (match.direction || 1) * -1;
+        }
+    }
+
+    match.turnIndex = stepSeatIndex(ordered, match.players, match.turnIndex || 0, match.direction || 1, steps);
+}
+
+function executeCardPlayOnMatch(match, actorUid, cardIds, chosenWildColor = null) {
+    const ordered = getOrderedSeats(match);
+    const currentUid = ordered[match.turnIndex || 0];
+    if (actorUid !== currentUid || match.status !== 'playing' || match.phase !== 'turn') {
+        return { ok: false, error: 'Not your turn right now.' };
+    }
+
+    const player = match.players?.[actorUid];
+    if (!player || player.eliminated) return { ok: false, error: 'Player inactive.' };
+    const hand = Array.isArray(player.hand) ? [...player.hand] : [];
+
+    const playedCards = [];
+    for (const cid of cardIds) {
+        const idx = hand.findIndex((c) => c.id === cid);
+        if (idx === -1) return { ok: false, error: 'Card not found in hand.' };
+        playedCards.push(hand[idx]);
+    }
+
+    const legality = canPlaySelectedCards(playedCards, match);
+    if (!legality.valid) return { ok: false, error: legality.reason || 'Illegal play.' };
+
+    const includesWild = playedCards.some((c) => isWildCard(c));
+    if (includesWild && (!chosenWildColor || !COLOR_LIST.includes(chosenWildColor))) {
+        return { ok: false, needColor: true };
+    }
+
+    // Remove played cards from hand cleanly
+    const playedIdSet = new Set(cardIds);
+    player.hand = hand.filter((c) => !playedIdSet.has(c.id));
+
+    if (!Array.isArray(match.discardPile)) match.discardPile = [];
+    playedCards.forEach((c) => match.discardPile.push(c));
+
+    // Any previous vulnerable UNO window closes when the next play happens
+    if (match.unoVulnerableUid && match.unoVulnerableUid !== actorUid) {
+        match.unoVulnerableUid = null;
+    }
+
+    const lastPlayed = playedCards[playedCards.length - 1];
+    const isStackingContext = Number(match.pendingDraw || 0) > 0;
+
+    if (includesWild && COLOR_LIST.includes(chosenWildColor)) {
+        match.activeColor = chosenWildColor;
+    } else if (lastPlayed.color && COLOR_LIST.includes(lastPlayed.color)) {
+        match.activeColor = lastPlayed.color;
+    }
+
+    // Discard All removes all cards in player's hand matching the played Discard All color(s)
+    let extraDiscardedCount = 0;
+    if (!isStackingContext && lastPlayed.value === 'discard_all') {
+        const colorsToPurge = new Set(playedCards.map((c) => c.color).filter((c) => COLOR_LIST.includes(c)));
+        const matchingExtras = player.hand.filter((c) => colorsToPurge.has(c.color));
+        if (matchingExtras.length > 0) {
+            extraDiscardedCount = matchingExtras.length;
+            player.hand = player.hand.filter((c) => !colorsToPurge.has(c.color));
+            // Keep the Discard All card visually on top of discard pile
+            const topDiscardAll = match.discardPile.pop();
+            matchingExtras.forEach((c) => match.discardPile.push(c));
+            if (topDiscardAll) match.discardPile.push(topDiscardAll);
+        }
+    }
+
+    // Track UNO callout state
+    if (player.hand.length === 1) {
+        const hadCalled = Boolean(match.unoCalled?.[actorUid]);
+        match.unoVulnerableUid = hadCalled ? null : actorUid;
+    } else {
+        if (match.unoCalled && match.unoCalled[actorUid]) {
+            delete match.unoCalled[actorUid];
+        }
+        if (match.unoVulnerableUid === actorUid) {
+            match.unoVulnerableUid = null;
+        }
+    }
+
+    const actorName = player.name || 'Player';
+    const summaryLabel = playedCards.length > 1
+        ? `${playedCards.length}× ${getCardName(lastPlayed)}`
+        : getCardName(lastPlayed);
+
+    if (extraDiscardedCount > 0) {
+        pushMatchLog(match, `${actorName} played ${summaryLabel} and dumped ${extraDiscardedCount} matching card${extraDiscardedCount === 1 ? '' : 's'}!`);
+    } else if (includesWild) {
+        pushMatchLog(match, `${actorName} played ${summaryLabel} → Color: ${COLOR_LABEL[match.activeColor]}`);
+    } else {
+        pushMatchLog(match, `${actorName} played ${summaryLabel}`);
+    }
+
+    // Check immediate win (0 cards left)
+    if (player.hand.length === 0) {
+        checkAndFinalizeWinner(match);
+        return { ok: true };
+    }
+
+    // Draw stacking (+2, +4, +6, +10, Wild Reverse +4)
+    const comboDrawSum = playedCards.reduce((acc, c) => acc + getCardDrawAmount(c), 0);
+    if (isStackingContext || comboDrawSum > 0) {
+        const wildRev4Count = playedCards.filter((c) => c.value === 'wild_reverse_4').length;
+        match.pendingDraw = Number(match.pendingDraw || 0) + comboDrawSum;
+        match.requiredStackValue = comboDrawSum;
+        match.lastAttackUid = actorUid;
+        // Wild Reverse +4 flips direction cleanly in 2P AND still sends the stack to opponent!
+        finalizeTurnAdvance(match, {
+            skipSteps: 1,
+            reverseCount: wildRev4Count,
+            reverseActsAsSkipInTwo: false
+        });
+        return { ok: true };
+    }
+
+    // Wild Color Roulette -> Next player chooses a color & draws until revealed card matches
+    if (lastPlayed.value === 'wild_roulette') {
+        const nextIdx = stepSeatIndex(ordered, match.players, match.turnIndex || 0, match.direction || 1, 1);
+        match.turnIndex = nextIdx;
+        match.phase = 'roulette_choice';
+        match.pendingChoiceUid = ordered[nextIdx];
+        match.lastAttackUid = actorUid;
+        return { ok: true };
+    }
+
+    // Single '0' -> Optional Hand Rotation
+    if (lastPlayed.value === '0' && playedCards.length === 1) {
+        match.phase = 'zero_choice';
+        match.pendingChoiceUid = actorUid;
+        return { ok: true };
+    }
+
+    // Single '7' -> Hand Swap Picker
+    if (lastPlayed.value === '7' && playedCards.length === 1) {
+        const others = getActiveSeats(match).filter((u) => u !== actorUid);
+        if (others.length > 0) {
+            match.phase = 'seven_choice';
+            match.pendingChoiceUid = actorUid;
+            return { ok: true };
+        }
+    }
+
+    // Action turns (Skip, Skip Everyone, Reverse)
+    if (lastPlayed.value === 'skip') {
+        finalizeTurnAdvance(match, { skipSteps: 1 + playedCards.length });
+        return { ok: true };
+    }
+    if (lastPlayed.value === 'skip_everyone') {
+        pushMatchLog(match, `⚡ ${actorName} skipped everyone and goes again!`);
+        return { ok: true };
+    }
+    if (lastPlayed.value === 'reverse') {
+        finalizeTurnAdvance(match, {
+            skipSteps: 1,
+            reverseCount: playedCards.length,
+            reverseActsAsSkipInTwo: true
+        });
+        return { ok: true };
+    }
+
+    finalizeTurnAdvance(match, { skipSteps: 1 });
+    return { ok: true };
+}
+
+function getGameRef(chatId, gameId) {
+    return ref(db, `unoGames/${chatId}/${gameId}`);
+}
+
+async function runAtomicMatchUpdate(mutatorFn) {
+    const { chatId, gameId } = unoUiState;
+    if (!chatId || !gameId) return null;
+    const gRef = getGameRef(chatId, gameId);
+    let outcomeMeta = null;
+    const res = await runTransaction(gRef, (curr) => {
+        if (!curr || typeof curr !== 'object') return curr;
+        const next = cloneMatchForMutation(curr);
+        const result = mutatorFn(next);
+        if (result === false) return; // abort
+        outcomeMeta = result;
+        next.updatedAt = Date.now();
+        return next;
+    });
+    return { committed: res.committed, val: res.snapshot?.val(), meta: outcomeMeta };
+}
+
+function ensureUnoModalDom() {
+    let modal = document.getElementById('orion-uno-modal');
+    if (modal) return modal;
+
+    modal = document.createElement('div');
+    modal.id = 'orion-uno-modal';
+    modal.className = 'orion-uno-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-label', 'UNO: Show Em No Mercy');
+    modal.style.display = 'none';
+    modal.innerHTML = `<div class="uno-shell" id="orion-uno-shell"></div>`;
+    document.body.appendChild(modal);
+
+    let pill = document.getElementById('orion-uno-minimized-pill');
+    if (!pill) {
+        pill = document.createElement('button');
+        pill.type = 'button';
+        pill.id = 'orion-uno-minimized-pill';
+        pill.className = 'uno-minimized-pill';
+        pill.style.display = 'none';
+        pill.innerHTML = `<span class="uno-pill-dot"></span><span class="uno-pill-label">UNO No Mercy — Return to Table</span>`;
+        pill.addEventListener('click', () => {
+            unoUiState.minimized = false;
+            syncModalVisibility();
+            renderUnoOverlay();
+        });
+        document.body.appendChild(pill);
+    }
+
+    return modal;
+}
+
+function syncModalVisibility() {
+    const modal = document.getElementById('orion-uno-modal');
+    const pill = document.getElementById('orion-uno-minimized-pill');
+    const hasMatch = Boolean(unoUiState.chatId && unoUiState.gameId && unoUiState.matchData);
+
+    if (modal) {
+        modal.style.display = (hasMatch && !unoUiState.minimized) ? 'flex' : 'none';
+    }
+    if (pill) {
+        if (hasMatch && unoUiState.minimized) {
+            const match = unoUiState.matchData;
+            const ordered = getOrderedSeats(match);
+            const curUid = ordered[match.turnIndex || 0];
+            const isMyTurn = match.status === 'playing' && curUid === getMyUid();
+            pill.classList.toggle('is-your-turn', isMyTurn);
+            const labelEl = pill.querySelector('.uno-pill-label');
+            if (labelEl) {
+                labelEl.textContent = match.status === 'lobby'
+                    ? `UNO No Mercy Lobby (${ordered.length} players)`
+                    : (isMyTurn ? 'UNO No Mercy — YOUR TURN!' : 'UNO No Mercy — Return to Match');
+            }
+            pill.style.display = 'inline-flex';
+        } else {
+            pill.style.display = 'none';
+        }
+    }
+}
+
+function detachUnoMatchListener() {
+    if (typeof unoUiState.matchUnsub === 'function') {
+        try { unoUiState.matchUnsub(); } catch (_) {}
+        unoUiState.matchUnsub = null;
+    }
+    if (unoUiState.playerDisconnectRef) {
+        try { onDisconnect(unoUiState.playerDisconnectRef).cancel(); } catch (_) {}
+        unoUiState.playerDisconnectRef = null;
+    }
+    unoUiState.chatId = null;
+    unoUiState.gameId = null;
+    unoUiState.matchData = null;
+    unoUiState.selectedCardIds = [];
+    unoUiState.pendingWildChoice = null;
+    unoUiState.minimized = false;
+    syncModalVisibility();
+}
+
+async function createLobbyInChat(chatId) {
+    if (!isBetaAllowed()) {
+        showNotification('UNO No Mercy is currently a Beta feature for invited testers and Admins.', 'info');
+        return;
+    }
+    if (!chatId || isSystemChannelId(chatId) || isSavedMessagesChatId(chatId)) {
+        showNotification('Play UNO No Mercy inside a DM or group chat.', 'info');
+        return;
+    }
+    if (!auth.currentUser) return;
+
+    const myProfile = getMyDisplayProfile();
+    const gameRef = push(ref(db, `unoGames/${chatId}`));
+    const gameId = gameRef.key;
+
+    const initialLobby = {
+        id: gameId,
+        chatId,
+        type: 'uno',
+        gameType: 'UNO No Mercy',
+        status: 'lobby',
+        phase: 'lobby',
+        hostUid: myProfile.uid,
+        hostName: myProfile.name,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        playerOrder: [myProfile.uid],
+        players: {
+            [myProfile.uid]: {
+                uid: myProfile.uid,
+                name: myProfile.name,
+                avatar: myProfile.avatar,
+                joinedAt: Date.now(),
+                eliminated: false,
+                hand: []
+            }
+        }
+    };
+
+    await set(gameRef, initialLobby);
+
+    const msgBase = getChatMessagesBasePath(chatId, myProfile.uid);
+    if (msgBase) {
+        const msgRef = push(ref(db, msgBase));
+        await set(msgRef, {
+            sender_id: myProfile.uid,
+            sender_name: myProfile.name,
+            text: `🃏 ${myProfile.name} started a **UNO: Show 'Em No Mercy** lobby!`,
+            gameInvite: true,
+            isGameInvite: true,
+            gameType: 'uno',
+            gameId,
+            createdAt: serverTimestamp(),
+            timestamp: Date.now()
+        });
+        await update(ref(db, `unoGames/${chatId}/${gameId}`), { inviteMsgId: msgRef.key }).catch(() => {});
+        if (typeof window.scrollToBottom === 'function') {
+            window.scrollToBottom();
+        }
+    }
+
+    await openLobby(chatId, gameId);
+}
+
+async function openLobby(chatId, gameId) {
+    if (!isBetaAllowed()) {
+        showNotification('UNO No Mercy is currently a Beta feature for invited testers and Admins.', 'info');
+        return;
+    }
+    if (!chatId || !gameId || !auth.currentUser) return;
+
+    ensureUnoModalDom();
+    detachUnoMatchListener();
+
+    const gRef = getGameRef(chatId, gameId);
+    const snap = await get(gRef);
+    if (!snap.exists()) {
+        showNotification('This UNO No Mercy lobby has closed or expired.', 'info');
+        return;
+    }
+
+    const initialVal = snap.val();
+    const myProfile = getMyDisplayProfile();
+
+    if (initialVal.status === 'lobby' && !initialVal.players?.[myProfile.uid]) {
+        const currentCount = Object.keys(initialVal.players || {}).length;
+        if (currentCount >= UNO_MAX_PLAYERS) {
+            showNotification(`UNO No Mercy lobby is full (${UNO_MAX_PLAYERS} players max).`, 'error');
+            return;
+        }
+        await runTransaction(gRef, (curr) => {
+            if (!curr || curr.status !== 'lobby') return curr;
+            const next = cloneMatchForMutation(curr);
+            if (!next.players) next.players = {};
+            if (!Array.isArray(next.playerOrder)) next.playerOrder = Object.keys(next.players);
+            if (!next.players[myProfile.uid] && next.playerOrder.length < UNO_MAX_PLAYERS) {
+                next.players[myProfile.uid] = {
+                    uid: myProfile.uid,
+                    name: myProfile.name,
+                    avatar: myProfile.avatar,
+                    joinedAt: Date.now(),
+                    eliminated: false,
+                    hand: []
+                };
+                if (!next.playerOrder.includes(myProfile.uid)) {
+                    next.playerOrder.push(myProfile.uid);
+                }
+                next.updatedAt = Date.now();
+            }
+            return next;
+        });
+    } else if (initialVal.status === 'playing' && !initialVal.players?.[myProfile.uid]) {
+        showNotification('This UNO match has already started.', 'info');
+        return;
+    }
+
+    unoUiState.chatId = chatId;
+    unoUiState.gameId = gameId;
+    unoUiState.minimized = false;
+
+    unoUiState.matchUnsub = onValue(gRef, (mSnap) => {
+        const val = mSnap.val();
+        if (!val) {
+            detachUnoMatchListener();
+            showNotification('UNO lobby was closed.', 'info');
+            return;
+        }
+        unoUiState.matchData = val;
+        handlePostMatchEffects(val);
+        syncModalVisibility();
+        renderUnoOverlay();
+    });
+
+    if (window.registerChatCleanup) {
+        window.registerChatCleanup(() => {
+            if (unoUiState.chatId === chatId && unoUiState.gameId === gameId) {
+                detachUnoMatchListener();
+            }
+        });
+    }
+}
+
+async function handlePostMatchEffects(match) {
+    if (!match || match.status !== 'finished') return;
+    const { chatId, gameId } = unoUiState;
+    if (!chatId || !gameId) return;
+    const myUid = getMyUid();
+
+    // Update invite message as finished cleanly
+    if (match.hostUid === myUid && match.inviteMsgId && !match.summaryPosted) {
+        const marked = await runAtomicMatchUpdate((next) => {
+            if (next.summaryPosted) return false;
+            next.summaryPosted = true;
+            return true;
+        });
+        if (marked?.committed) {
+            const winName = match.players?.[match.winnerUid]?.name || 'Winner';
+            const reasonTxt = match.winReason === 'last_standing'
+                ? 'Last Player Standing (NO MERCY KO!)'
+                : 'Emptied their hand!';
+            const msgBase = getChatMessagesBasePath(chatId, myUid);
+            if (msgBase) {
+                push(ref(db, msgBase)).then((r) => set(r, {
+                    sender_id: 'system',
+                    sender_name: 'UNO No Mercy',
+                    text: `🃏 **UNO No Mercy Winner:** 🏆 **${winName}** — ${reasonTxt}`,
+                    createdAt: serverTimestamp(),
+                    timestamp: Date.now()
+                })).catch(() => {});
+            }
+            update(ref(db, `messages/${chatId}/${match.inviteMsgId}`), { expired: true }).catch(() => {});
+        }
+    }
+
+    // Record Games Leaderboard points cleanly once per match per client
+    if (unoUiState.recordedLbGameId !== gameId && match.players?.[myUid]) {
+        unoUiState.recordedLbGameId = gameId;
+        if (typeof window.recordOrionGameLeaderboardResult === 'function') {
+            const koBonus = Number(match.koCounts?.[myUid] || 0) * 5;
+            const winBonus = match.winnerUid === myUid ? 25 : 0;
+            if (winBonus + koBonus > 0) {
+                window.recordOrionGameLeaderboardResult(gameId, chatId, 'uno', match);
+            }
+        }
+    }
+}
+
+async function toggleJoinLobby() {
+    const match = unoUiState.matchData;
+    const myProfile = getMyDisplayProfile();
+    if (!match || match.status !== 'lobby') return;
+    const inLobby = Boolean(match.players?.[myProfile.uid]);
+
+    if (inLobby && match.hostUid === myProfile.uid) {
+        await closeOrDeleteLobby();
+        return;
+    }
+
+    await runAtomicMatchUpdate((next) => {
+        if (next.status !== 'lobby') return false;
+        if (!next.players) next.players = {};
+        if (!Array.isArray(next.playerOrder)) next.playerOrder = Object.keys(next.players);
+
+        if (inLobby) {
+            delete next.players[myProfile.uid];
+            next.playerOrder = next.playerOrder.filter((u) => u !== myProfile.uid);
+        } else {
+            if (next.playerOrder.length >= UNO_MAX_PLAYERS) return false;
+            next.players[myProfile.uid] = {
+                uid: myProfile.uid,
+                name: myProfile.name,
+                avatar: myProfile.avatar,
+                joinedAt: Date.now(),
+                eliminated: false,
+                hand: []
+            };
+            if (!next.playerOrder.includes(myProfile.uid)) {
+                next.playerOrder.push(myProfile.uid);
+            }
+        }
+        return true;
+    });
+}
+
+async function closeOrDeleteLobby() {
+    const { chatId, gameId, matchData } = unoUiState;
+    if (!chatId || !gameId) return;
+    const myUid = getMyUid();
+    if (matchData?.inviteMsgId && matchData?.hostUid === myUid) {
+        update(ref(db, `messages/${chatId}/${matchData.inviteMsgId}`), { expired: true }).catch(() => {});
+    }
+    if (matchData?.hostUid === myUid || matchData?.status === 'lobby') {
+        await remove(getGameRef(chatId, gameId)).catch(() => {});
+    }
+    detachUnoMatchListener();
+}
+
+async function startMatchFromLobby() {
+    const myUid = getMyUid();
+    const res = await runAtomicMatchUpdate((next) => {
+        if (next.status !== 'lobby' || next.hostUid !== myUid) return false;
+        const seats = getOrderedSeats(next);
+        if (seats.length < UNO_MIN_PLAYERS) return false;
+
+        const deck = createNoMercyDeck();
+        seats.forEach((uid) => {
+            const p = next.players[uid];
+            p.eliminated = false;
+            p.eliminatedAt = null;
+            p.eliminatedReason = null;
+            p.hand = deck.splice(0, UNO_STARTING_HAND);
+        });
+
+        // Pick a clean non-wild number card as starting discard card
+        let startIdx = deck.findIndex((c) => c.kind === 'number' && COLOR_LIST.includes(c.color));
+        if (startIdx === -1) startIdx = 0;
+        const [startCard] = deck.splice(startIdx, 1);
+
+        next.status = 'playing';
+        next.phase = 'turn';
+        next.direction = 1;
+        next.turnIndex = 0;
+        next.drawPile = deck;
+        next.discardPile = startCard ? [startCard] : [];
+        next.activeColor = startCard?.color && COLOR_LIST.includes(startCard.color) ? startCard.color : 'red';
+        next.pendingDraw = 0;
+        next.requiredStackValue = 0;
+        next.pendingChoiceUid = null;
+        next.unoCalled = {};
+        next.unoVulnerableUid = null;
+        next.koCounts = {};
+        next.lastAttackUid = null;
+        next.lastKoBanner = null;
+        next.rouletteReveal = null;
+        next.startedAt = Date.now();
+        next.logs = [{ text: `🃏 Match started! Opening card: ${getCardName(startCard)}.`, at: Date.now() }];
+        return true;
+    });
+    if (!res?.committed) {
+        showNotification('Need at least 2 players to start!', 'info');
+    }
+}
+
+async function restartNewRoundInSameLobby() {
+    const myUid = getMyUid();
+    await runAtomicMatchUpdate((next) => {
+        if (next.hostUid !== myUid) return false;
+        const seats = getOrderedSeats(next);
+        if (seats.length < UNO_MIN_PLAYERS) return false;
+
+        const deck = createNoMercyDeck();
+        seats.forEach((uid) => {
+            const p = next.players[uid];
+            p.eliminated = false;
+            p.eliminatedAt = null;
+            p.eliminatedReason = null;
+            p.hand = deck.splice(0, UNO_STARTING_HAND);
+        });
+
+        let startIdx = deck.findIndex((c) => c.kind === 'number' && COLOR_LIST.includes(c.color));
+        if (startIdx === -1) startIdx = 0;
+        const [startCard] = deck.splice(startIdx, 1);
+
+        next.status = 'playing';
+        next.phase = 'turn';
+        next.direction = 1;
+        next.turnIndex = 0;
+        next.drawPile = deck;
+        next.discardPile = startCard ? [startCard] : [];
+        next.activeColor = startCard?.color && COLOR_LIST.includes(startCard.color) ? startCard.color : 'red';
+        next.pendingDraw = 0;
+        next.requiredStackValue = 0;
+        next.pendingChoiceUid = null;
+        next.unoCalled = {};
+        next.unoVulnerableUid = null;
+        next.koCounts = {};
+        next.winnerUid = null;
+        next.winReason = null;
+        next.summaryPosted = false;
+        next.lastAttackUid = null;
+        next.lastKoBanner = null;
+        next.rouletteReveal = null;
+        next.logs = [{ text: `🔄 Rematch started! Opening card: ${getCardName(startCard)}.`, at: Date.now() }];
+        return true;
+    });
+    unoUiState.recordedLbGameId = null;
+    unoUiState.selectedCardIds = [];
+}
+
+async function submitSelectedCardsPlay(chosenWildColor = null) {
+    const myUid = getMyUid();
+    const match = unoUiState.matchData;
+    if (!match || unoUiState.selectedCardIds.length === 0) return;
+
+    const hand = match.players?.[myUid]?.hand || [];
+    const selectedCards = unoUiState.selectedCardIds
+        .map((id) => hand.find((c) => c.id === id))
+        .filter(Boolean);
+
+    const legality = canPlaySelectedCards(selectedCards, match);
+    if (!legality.valid) {
+        showNotification(legality.reason || 'Cannot play selected cards.', 'error');
+        return;
+    }
+
+    const needsWild = selectedCards.some((c) => isWildCard(c));
+    if (needsWild && !chosenWildColor) {
+        unoUiState.pendingWildChoice = { cardIds: [...unoUiState.selectedCardIds] };
+        renderUnoOverlay();
+        return;
+    }
+
+    const cardIdsToPlay = [...unoUiState.selectedCardIds];
+    unoUiState.pendingWildChoice = null;
+    unoUiState.selectedCardIds = [];
+
+    const res = await runAtomicMatchUpdate((next) => {
+        const result = executeCardPlayOnMatch(next, myUid, cardIdsToPlay, chosenWildColor);
+        if (!result.ok) return false;
+        return result;
+    });
+
+    if (!res?.committed) {
+        showNotification('Move could not be completed (table state changed).', 'info');
+    }
+}
+
+async function handleDeckDrawClick() {
+    const myUid = getMyUid();
+    const match = unoUiState.matchData;
+    if (!match || match.status !== 'playing' || match.phase !== 'turn') return;
+    const ordered = getOrderedSeats(match);
+    if (ordered[match.turnIndex || 0] !== myUid) return;
+
+    unoUiState.selectedCardIds = [];
+    unoUiState.pendingWildChoice = null;
+
+    await runAtomicMatchUpdate((next) => {
+        const seats = getOrderedSeats(next);
+        if (seats[next.turnIndex || 0] !== myUid || next.status !== 'playing' || next.phase !== 'turn') return false;
+        const player = next.players[myUid];
+        if (!player || player.eliminated) return false;
+        if (!Array.isArray(player.hand)) player.hand = [];
+
+        const pendingDraw = Number(next.pendingDraw || 0);
+        if (pendingDraw > 0) {
+            const drawn = drawCardsFromDeck(next, pendingDraw);
+            player.hand.push(...drawn);
+            pushMatchLog(next, `💥 ${player.name} took the stack and drew +${drawn.length} cards!`);
+            next.pendingDraw = 0;
+            next.requiredStackValue = 0;
+            if (next.unoCalled && next.unoCalled[myUid]) delete next.unoCalled[myUid];
+            if (next.unoVulnerableUid === myUid) next.unoVulnerableUid = null;
+
+            applyMercyCheck(next, myUid, next.lastAttackUid || null);
+            next.lastAttackUid = null;
+            if (!checkAndFinalizeWinner(next)) {
+                finalizeTurnAdvance(next, { skipSteps: 1 });
+            }
+            return true;
+        }
+
+        // Normal turn (pendingDraw === 0)
+        const hasAnyPlayable = player.hand.some((c) => isSingleLeadCardLegal(c, next));
+        if (hasAnyPlayable) {
+            // Optional single-card draw if player still taps Draw
+            const drawn = drawCardsFromDeck(next, 1);
+            if (drawn.length > 0) {
+                player.hand.push(...drawn);
+                pushMatchLog(next, `${player.name} drew 1 card.`);
+                if (next.unoCalled && next.unoCalled[myUid]) delete next.unoCalled[myUid];
+                if (next.unoVulnerableUid === myUid) next.unoVulnerableUid = null;
+                applyMercyCheck(next, myUid, null);
+                if (!checkAndFinalizeWinner(next)) {
+                    finalizeTurnAdvance(next, { skipSteps: 1 });
+                }
+            }
+            return true;
+        }
+
+        // Draw Until Playable (auto-stops immediately on Mercy KO > 25)
+        let drawnTotal = 0;
+        let foundPlayable = false;
+        while (true) {
+            const one = drawCardsFromDeck(next, 1);
+            if (one.length === 0) break;
+            const drawnCard = one[0];
+            player.hand.push(drawnCard);
+            drawnTotal++;
+
+            if (player.hand.length > UNO_MAX_HAND) {
+                pushMatchLog(next, `${player.name} drew ${drawnTotal} card${drawnTotal === 1 ? '' : 's'}...`);
+                applyMercyCheck(next, myUid, null);
+                if (!checkAndFinalizeWinner(next)) {
+                    finalizeTurnAdvance(next, { skipSteps: 1 });
+                }
+                return true;
+            }
+
+            if (isSingleLeadCardLegal(drawnCard, next)) {
+                foundPlayable = true;
+                break;
+            }
+        }
+
+        if (next.unoCalled && next.unoCalled[myUid]) delete next.unoCalled[myUid];
+        if (next.unoVulnerableUid === myUid) next.unoVulnerableUid = null;
+
+        if (foundPlayable) {
+            pushMatchLog(next, `${player.name} drew ${drawnTotal} card${drawnTotal === 1 ? '' : 's'} and found a playable card!`);
+        } else {
+            pushMatchLog(next, `${player.name} drew ${drawnTotal} card${drawnTotal === 1 ? '' : 's'} (deck exhausted) and passed.`);
+            finalizeTurnAdvance(next, { skipSteps: 1 });
+        }
+        return true;
+    });
+}
+
+async function resolveZeroRotationChoice(shouldRotate) {
+    const myUid = getMyUid();
+    await runAtomicMatchUpdate((next) => {
+        if (next.status !== 'playing' || next.phase !== 'zero_choice' || next.pendingChoiceUid !== myUid) return false;
+        const active = getActiveSeats(next);
+        if (shouldRotate && active.length >= 2) {
+            const dir = (next.direction || 1) >= 0 ? 1 : -1;
+            const snapshotHands = active.map((uid) => [...(next.players[uid].hand || [])]);
+            for (let i = 0; i < active.length; i++) {
+                const receiverIdx = (i + dir + active.length) % active.length;
+                const receiverUid = active[receiverIdx];
+                next.players[receiverUid].hand = snapshotHands[i];
+                if (next.players[receiverUid].hand.length === 1) {
+                    next.unoCalled = next.unoCalled || {};
+                    next.unoCalled[receiverUid] = true;
+                }
+            }
+            pushMatchLog(next, `🔄 ${next.players[myUid]?.name || 'Player'} rotated everyone's hands!`);
+        } else {
+            pushMatchLog(next, `${next.players[myUid]?.name || 'Player'} played 0 and kept hands as-is.`);
+        }
+        next.phase = 'turn';
+        next.pendingChoiceUid = null;
+        if (!checkAndFinalizeWinner(next)) {
+            finalizeTurnAdvance(next, { skipSteps: 1 });
+        }
+        return true;
+    });
+}
+
+async function resolveSevenSwapTarget(targetUid) {
+    const myUid = getMyUid();
+    if (!targetUid || targetUid === myUid) return;
+    await runAtomicMatchUpdate((next) => {
+        if (next.status !== 'playing' || next.phase !== 'seven_choice' || next.pendingChoiceUid !== myUid) return false;
+        const me = next.players[myUid];
+        const target = next.players[targetUid];
+        if (!me || !target || target.eliminated) return false;
+        const myHand = [...(me.hand || [])];
+        const targetHand = [...(target.hand || [])];
+        me.hand = targetHand;
+        target.hand = myHand;
+        if (me.hand.length === 1) {
+            next.unoCalled = next.unoCalled || {};
+            next.unoCalled[myUid] = true;
+        }
+        if (target.hand.length === 1) {
+            next.unoCalled = next.unoCalled || {};
+            next.unoCalled[targetUid] = true;
+        }
+        pushMatchLog(next, `🤝 ${me.name} swapped hands with ${target.name} (${targetHand.length} ↔ ${myHand.length} cards)!`);
+        next.phase = 'turn';
+        next.pendingChoiceUid = null;
+        if (!checkAndFinalizeWinner(next)) {
+            finalizeTurnAdvance(next, { skipSteps: 1 });
+        }
+        return true;
+    });
+}
+
+async function resolveRouletteColorChoice(chosenColor) {
+    const myUid = getMyUid();
+    if (!COLOR_LIST.includes(chosenColor)) return;
+    await runAtomicMatchUpdate((next) => {
+        if (next.status !== 'playing' || next.phase !== 'roulette_choice' || next.pendingChoiceUid !== myUid) return false;
+        const victim = next.players[myUid];
+        if (!victim || victim.eliminated) return false;
+        if (!Array.isArray(victim.hand)) victim.hand = [];
+
+        const revealed = [];
+        let matched = false;
+        while (true) {
+            const one = drawCardsFromDeck(next, 1);
+            if (one.length === 0) break;
+            const c = one[0];
+            revealed.push(c);
+            victim.hand.push(c);
+            if (victim.hand.length > UNO_MAX_HAND) break;
+            if (!isWildCard(c) && c.color === chosenColor) {
+                matched = true;
+                break;
+            }
+        }
+
+        next.activeColor = chosenColor;
+        next.rouletteReveal = {
+            uid: myUid,
+            name: victim.name || 'Player',
+            color: chosenColor,
+            cards: revealed.slice(-8),
+            totalDrawn: revealed.length,
+            matched,
+            at: Date.now()
+        };
+
+        pushMatchLog(
+            next,
+            `🎡 Color Roulette (${COLOR_LABEL[chosenColor]}): ${victim.name} drew ${revealed.length} card${revealed.length === 1 ? '' : 's'} and lost their turn!`
+        );
+
+        if (next.unoCalled && next.unoCalled[myUid]) delete next.unoCalled[myUid];
+        if (next.unoVulnerableUid === myUid) next.unoVulnerableUid = null;
+
+        applyMercyCheck(next, myUid, next.lastAttackUid || null);
+        next.lastAttackUid = null;
+        next.phase = 'turn';
+        next.pendingChoiceUid = null;
+
+        if (!checkAndFinalizeWinner(next)) {
+            finalizeTurnAdvance(next, { skipSteps: 1 });
+        }
+        return true;
+    });
+}
+
+async function callUnoButton() {
+    const myUid = getMyUid();
+    await runAtomicMatchUpdate((next) => {
+        if (next.status !== 'playing' || !next.players?.[myUid] || next.players[myUid].eliminated) return false;
+        const handLen = (next.players[myUid].hand || []).length;
+        if (handLen > 2 || handLen === 0) return false;
+        if (!next.unoCalled) next.unoCalled = {};
+        next.unoCalled[myUid] = true;
+        if (next.unoVulnerableUid === myUid) next.unoVulnerableUid = null;
+        pushMatchLog(next, `📣 ${next.players[myUid].name} shouted UNO!`);
+        return true;
+    });
+}
+
+async function catchUnprotectedUno() {
+    const myUid = getMyUid();
+    await runAtomicMatchUpdate((next) => {
+        const targetUid = next.unoVulnerableUid;
+        if (!targetUid || targetUid === myUid || next.status !== 'playing') return false;
+        const target = next.players?.[targetUid];
+        if (!target || target.eliminated) return false;
+        const drawn = drawCardsFromDeck(next, 2);
+        if (!Array.isArray(target.hand)) target.hand = [];
+        target.hand.push(...drawn);
+        next.unoVulnerableUid = null;
+        if (next.unoCalled && next.unoCalled[targetUid]) delete next.unoCalled[targetUid];
+        pushMatchLog(next, `🚨 ${next.players?.[myUid]?.name || 'Player'} caught ${target.name} not calling UNO! (+2 penalty cards)`);
+        applyMercyCheck(next, targetUid, myUid);
+        checkAndFinalizeWinner(next);
+        return true;
+    });
+}
+
+function renderUnoOverlay() {
+    const shell = document.getElementById('orion-uno-shell');
+    const match = unoUiState.matchData;
+    if (!shell || !match) return;
+
+    const myUid = getMyUid();
+    const orderedSeats = getOrderedSeats(match);
+
+    if (match.status === 'lobby') {
+        const isHost = match.hostUid === myUid;
+        const inLobby = Boolean(match.players?.[myUid]);
+        const canStart = isHost && orderedSeats.length >= UNO_MIN_PLAYERS;
+
+        const rosterHtml = orderedSeats.map((uid) => {
+            const p = match.players[uid];
+            const pic = p.avatar ? window.toDisplayableDriveImageUrl(p.avatar) : '';
+            const isSeatHost = uid === match.hostUid;
+            return `
+                <div class="uno-lobby-player">
+                    <div class="uno-lobby-avatar">
+                        ${pic ? `<img src="${escapeHTML(pic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">` : `<span>${escapeHTML((p.name || 'P').slice(0, 2).toUpperCase())}</span>`}
+                    </div>
+                    <span class="uno-lobby-name">${escapeHTML(p.name || 'Player')}</span>
+                    ${isSeatHost ? '<span class="uno-host-badge">HOST</span>' : ''}
+                </div>
+            `;
+        }).join('');
+
+        shell.innerHTML = `
+            <div class="uno-topbar">
+                <div class="uno-brand">
+                    <span class="uno-brand-badge">NO MERCY</span>
+                    <span class="orion-beta-pill">BETA</span>
+                    <span class="uno-brand-sub">2–8 Players · 25-Card KO</span>
+                </div>
+                <div class="uno-topbar-actions">
+                    <button type="button" class="uno-icon-btn" id="uno-minimize-btn" title="Minimize to chat">Minimize</button>
+                    <button type="button" class="uno-icon-btn is-danger" id="uno-leave-close-btn">${isHost ? 'Cancel Lobby' : 'Close'}</button>
+                </div>
+            </div>
+            <div class="uno-lobby-body">
+                <div class="uno-lobby-hero">
+                    <div class="uno-lobby-cards-fan" aria-hidden="true">
+                        ${renderUnoCardHtml({ id: 'p1', color: 'red', kind: 'draw', value: 'draw4', drawValue: 4 }, { small: true })}
+                        ${renderUnoCardHtml({ id: 'p2', color: 'wild', kind: 'wild_draw', value: 'wild_draw10', drawValue: 10 }, { small: true })}
+                        ${renderUnoCardHtml({ id: 'p3', color: 'yellow', kind: 'action', value: 'skip_everyone', drawValue: 0 }, { small: true })}
+                    </div>
+                    <h2>UNO: Show 'Em No Mercy</h2>
+                    <p>Stack +2/+4/+6/+10 combos, swap hands on solo 7, rotate on solo 0, and survive the 25-card Mercy KO limit.</p>
+                </div>
+                <div class="uno-lobby-roster-box">
+                    <div class="uno-lobby-roster-head">
+                        <span>Players (${orderedSeats.length} / ${UNO_MAX_PLAYERS})</span>
+                        <span>${orderedSeats.length < UNO_MIN_PLAYERS ? 'Need at least 2 players' : 'Ready to deal!'}</span>
+                    </div>
+                    <div class="uno-lobby-roster-list">${rosterHtml}</div>
+                </div>
+                <div class="uno-lobby-footer">
+                    <button type="button" id="uno-toggle-join-btn" class="glass-btn-secondary">${inLobby ? (isHost ? 'Cancel Lobby' : 'Leave Lobby') : 'Join Lobby'}</button>
+                    ${isHost ? `<button type="button" id="uno-start-match-btn" class="glass-btn-primary" ${canStart ? '' : 'disabled'}>Start Match (${orderedSeats.length} Players)</button>` : `<span class="uno-wait-host">Waiting for ${escapeHTML(match.hostName || 'host')} to start...</span>`}
+                </div>
+            </div>
+        `;
+
+        shell.querySelector('#uno-minimize-btn')?.addEventListener('click', () => {
+            unoUiState.minimized = true;
+            syncModalVisibility();
+        });
+        shell.querySelector('#uno-leave-close-btn')?.addEventListener('click', closeOrDeleteLobby);
+        shell.querySelector('#uno-toggle-join-btn')?.addEventListener('click', toggleJoinLobby);
+        shell.querySelector('#uno-start-match-btn')?.addEventListener('click', startMatchFromLobby);
+        return;
+    }
+
+    // Active / Finished Match View
+    const currentTurnUid = orderedSeats[match.turnIndex || 0];
+    const isMyTurn = match.status === 'playing' && match.phase === 'turn' && currentTurnUid === myUid;
+    const myPlayer = match.players?.[myUid] || { hand: [], eliminated: true };
+    const myHand = Array.isArray(myPlayer.hand) ? myPlayer.hand : [];
+    const activeColor = COLOR_LIST.includes(match.activeColor) ? match.activeColor : 'red';
+    const pendingDraw = Number(match.pendingDraw || 0);
+    const reqStack = Number(match.requiredStackValue || 0);
+    const dir = (match.direction || 1) >= 0 ? 1 : -1;
+
+    // Opponents & player strip
+    const seatsHtml = orderedSeats.map((uid) => {
+        const p = match.players[uid];
+        const count = Array.isArray(p.hand) ? p.hand.length : 0;
+        const isCurrent = match.status === 'playing' && uid === currentTurnUid && !p.eliminated;
+        const isElim = Boolean(p.eliminated);
+        const dangerCls = !isElim && count >= 23 ? 'is-critical' : (!isElim && count >= 18 ? 'is-warning' : '');
+        const pic = p.avatar ? window.toDisplayableDriveImageUrl(p.avatar) : '';
+        const calledUno = Boolean(!isElim && count === 1 && match.unoCalled?.[uid]);
+
+        return `
+            <div class="uno-seat-chip${isCurrent ? ' is-turn' : ''}${isElim ? ' is-ko' : ''}${uid === myUid ? ' is-me' : ''}">
+                <div class="uno-seat-avatar">
+                    ${pic ? `<img src="${escapeHTML(pic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">` : `<span>${escapeHTML((p.name || 'P').slice(0, 2).toUpperCase())}</span>`}
+                </div>
+                <div class="uno-seat-meta">
+                    <span class="uno-seat-name">${escapeHTML(uid === myUid ? 'You' : (p.name || 'Player'))}</span>
+                    <span class="uno-seat-count ${dangerCls}">${isElim ? '💀 NO MERCY' : `${count}/25`}</span>
+                </div>
+                ${calledUno ? '<span class="uno-seat-uno-tag">UNO!</span>' : ''}
+            </div>
+        `;
+    }).join('');
+
+    // Discard pile stack (top 3 cards)
+    const discardPile = Array.isArray(match.discardPile) ? match.discardPile : [];
+    const visibleDiscards = discardPile.slice(-3);
+    const discardHtml = visibleDiscards.map((card, i) => {
+        const rot = i === visibleDiscards.length - 1 ? 0 : (i === 0 ? -9 : 7);
+        return `<div class="uno-discard-layer" style="transform: rotate(${rot}deg);">${renderUnoCardHtml(card)}</div>`;
+    }).join('');
+
+    const drawCount = Array.isArray(match.drawPile) ? match.drawPile.length : 0;
+    const hasAnyLegalSingle = isMyTurn && myHand.some((c) => isSingleLeadCardLegal(c, match));
+
+    // Selection summary
+    const selectedSet = new Set(unoUiState.selectedCardIds);
+    unoUiState.selectedCardIds = unoUiState.selectedCardIds.filter((id) => myHand.some((c) => c.id === id));
+    const selectedCards = unoUiState.selectedCardIds.map((id) => myHand.find((c) => c.id === id)).filter(Boolean);
+    const playValidation = selectedCards.length > 0 ? canPlaySelectedCards(selectedCards, match) : null;
+
+    // Hand cards
+    const handHtml = myHand.map((card) => {
+        const orderIndex = unoUiState.selectedCardIds.indexOf(card.id);
+        const isSelected = orderIndex >= 0;
+        let playable = false;
+        let dimmed = !isMyTurn || Boolean(myPlayer.eliminated);
+
+        if (isMyTurn && !myPlayer.eliminated) {
+            if (selectedCards.length === 0) {
+                playable = isSingleLeadCardLegal(card, match);
+                dimmed = !playable;
+            } else if (pendingDraw > 0) {
+                playable = isDrawCard(card);
+                dimmed = !playable && !isSelected;
+            } else {
+                const leadVal = selectedCards[0].value;
+                playable = card.value === leadVal;
+                dimmed = !playable && !isSelected;
+            }
+        }
+
+        return renderUnoCardHtml(card, {
+            interactive: isMyTurn && !myPlayer.eliminated,
+            playable,
+            selected: isSelected,
+            orderIndex,
+            disabledDim: dimmed
+        });
+    }).join('');
+
+    // Action bar controls
+    const selectedStackSum = selectedCards.reduce((acc, c) => acc + getCardDrawAmount(c), 0);
+    let actionBarHtml = '';
+    if (myPlayer.eliminated) {
+        actionBarHtml = `<div class="uno-status-pill is-ko">💀 You were eliminated by the 25-card Mercy Rule</div>`;
+    } else if (match.status === 'playing' && isMyTurn) {
+        if (pendingDraw > 0) {
+            const stackReady = Boolean(playValidation?.valid);
+            actionBarHtml = `
+                <div class="uno-action-group">
+                    <span class="uno-stack-calc${stackReady ? ' is-ready' : ''}">
+                        Stacking: +${selectedStackSum} / Need +${reqStack} ${stackReady ? '✓' : ''}
+                    </span>
+                    <button type="button" id="uno-play-selected-btn" class="uno-play-btn${stackReady ? ' is-stack-hot' : ''}" ${stackReady ? '' : 'disabled'}>
+                        Play Stack (+${selectedStackSum})
+                    </button>
+                    <button type="button" id="uno-draw-btn" class="uno-draw-cta is-penalty">Draw +${pendingDraw}</button>
+                </div>
+            `;
+        } else {
+            const canPlay = Boolean(playValidation?.valid);
+            actionBarHtml = `
+                <div class="uno-action-group">
+                    <button type="button" id="uno-play-selected-btn" class="uno-play-btn" ${canPlay ? '' : 'disabled'}>
+                        ${selectedCards.length > 1 ? `Play ${selectedCards.length} Cards` : 'Play Card'}
+                    </button>
+                    <button type="button" id="uno-draw-btn" class="uno-draw-cta${!hasAnyLegalSingle ? ' is-needed' : ''}">
+                        ${!hasAnyLegalSingle ? 'Draw Until Playable' : 'Draw 1 Card'}
+                    </button>
+                </div>
+            `;
+        }
+    } else if (match.status === 'playing') {
+        const turnName = match.players?.[currentTurnUid]?.name || 'Opponent';
+        const phaseNote = match.phase === 'zero_choice'
+            ? `${match.players?.[match.pendingChoiceUid]?.name || 'Player'} is deciding 0 hand rotation...`
+            : (match.phase === 'seven_choice'
+                ? `${match.players?.[match.pendingChoiceUid]?.name || 'Player'} is choosing a 7 hand swap...`
+                : (match.phase === 'roulette_choice'
+                    ? `${match.players?.[match.pendingChoiceUid]?.name || 'Player'} is spinning Color Roulette...`
+                    : `Waiting on ${turnName}'s turn...`));
+        actionBarHtml = `<div class="uno-status-pill">${escapeHTML(phaseNote)}</div>`;
+    }
+
+    // UNO shout & Catch! buttons
+    const showUnoBtn = match.status === 'playing' && !myPlayer.eliminated && myHand.length >= 1 && myHand.length <= 2 && !match.unoCalled?.[myUid];
+    const showCatchBtn = match.status === 'playing' && match.unoVulnerableUid && match.unoVulnerableUid !== myUid && !myPlayer.eliminated;
+    const catchTargetName = showCatchBtn ? (match.players?.[match.unoVulnerableUid]?.name || 'Player') : '';
+
+    // Recent KO or Roulette banner
+    const now = Date.now();
+    const showKoBanner = match.lastKoBanner && (now - Number(match.lastKoBanner.at || 0) < 6000);
+    const showRouletteBanner = match.rouletteReveal && (now - Number(match.rouletteReveal.at || 0) < 6500);
+
+    // Modals inside table (Wild Color Picker, 0 Rotate, 7 Swap, Roulette, Victory)
+    let subModalHtml = '';
+    if (unoUiState.pendingWildChoice && isMyTurn) {
+        subModalHtml = `
+            <div class="uno-submodal-backdrop">
+                <div class="uno-submodal-card">
+                    <h3>Choose Active Color</h3>
+                    <div class="uno-color-picker-grid">
+                        ${COLOR_LIST.map((col) => `<button type="button" class="uno-color-choice uno-cc-${col}" data-wild-color="${col}">${COLOR_LABEL[col]}</button>`).join('')}
+                    </div>
+                    <button type="button" id="uno-cancel-wild-btn" class="glass-btn-secondary" style="margin-top:10px;">Cancel</button>
+                </div>
+            </div>
+        `;
+    } else if (match.status === 'playing' && match.phase === 'zero_choice' && match.pendingChoiceUid === myUid) {
+        subModalHtml = `
+            <div class="uno-submodal-backdrop">
+                <div class="uno-submodal-card">
+                    <h3>0 Played — Hand Rotation</h3>
+                    <p>Rotate everyone's hands in the current play direction (${dir >= 0 ? 'Clockwise ↻' : 'Counter-Clockwise ↺'})?</p>
+                    <div class="uno-submodal-actions">
+                        <button type="button" id="uno-zero-yes-btn" class="glass-btn-primary">Yes, Rotate Hands</button>
+                        <button type="button" id="uno-zero-no-btn" class="glass-btn-secondary">No, Keep Hands</button>
+                    </div>
+                </div>
+            </div>
+        `;
+    } else if (match.status === 'playing' && match.phase === 'seven_choice' && match.pendingChoiceUid === myUid) {
+        const targets = getActiveSeats(match).filter((u) => u !== myUid);
+        subModalHtml = `
+            <div class="uno-submodal-backdrop">
+                <div class="uno-submodal-card">
+                    <h3>7 Played — Swap Hands</h3>
+                    <p>Pick an active player to trade hands with:</p>
+                    <div class="uno-swap-target-list">
+                        ${targets.map((u) => {
+                            const tp = match.players[u];
+                            const cnt = (tp.hand || []).length;
+                            return `<button type="button" class="uno-swap-target-btn" data-swap-uid="${escapeHTML(u)}"><span>${escapeHTML(tp.name || 'Player')}</span><span class="uno-swap-count">${cnt} cards</span></button>`;
+                        }).join('')}
+                    </div>
+                </div>
+            </div>
+        `;
+    } else if (match.status === 'playing' && match.phase === 'roulette_choice' && match.pendingChoiceUid === myUid) {
+        subModalHtml = `
+            <div class="uno-submodal-backdrop">
+                <div class="uno-submodal-card">
+                    <h3>Wild Color Roulette!</h3>
+                    <p>Pick a color — you'll draw & reveal cards until hitting that color (wilds don't count), then skip your turn!</p>
+                    <div class="uno-color-picker-grid">
+                        ${COLOR_LIST.map((col) => `<button type="button" class="uno-color-choice uno-cc-${col}" data-roulette-color="${col}">${COLOR_LABEL[col]}</button>`).join('')}
+                    </div>
+                </div>
+            </div>
+        `;
+    } else if (match.status === 'finished') {
+        const winPlayer = match.players?.[match.winnerUid] || { name: 'Winner' };
+        const isHost = match.hostUid === myUid;
+        const winReasonLabel = match.winReason === 'last_standing' ? 'Last Player Standing (NO MERCY KO!)' : 'First to 0 Cards!';
+        subModalHtml = `
+            <div class="uno-submodal-backdrop">
+                <div class="uno-submodal-card uno-victory-card">
+                    <div class="uno-victory-trophy">🏆</div>
+                    <h2>${escapeHTML(winPlayer.name || 'Winner')} Wins!</h2>
+                    <p>${escapeHTML(winReasonLabel)}</p>
+                    <div class="uno-submodal-actions">
+                        ${isHost ? '<button type="button" id="uno-rematch-btn" class="glass-btn-primary">Play Again</button>' : ''}
+                        <button type="button" id="uno-finish-close-btn" class="glass-btn-secondary">Close Table</button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    const latestLogs = Array.isArray(match.logs) ? match.logs.slice(-4).reverse() : [];
+    const logsHtml = latestLogs.map((l) => `<div class="uno-log-line">${escapeHTML(l.text)}</div>`).join('');
+
+    shell.innerHTML = `
+        <div class="uno-topbar">
+            <div class="uno-brand">
+                <span class="uno-brand-badge">NO MERCY</span>
+                <span class="uno-dir-pill" title="Turn Direction">${dir >= 0 ? '↻ Clockwise' : '↺ Counter-CW'}</span>
+                <span class="uno-active-color-pill uno-cc-${activeColor}">${COLOR_LABEL[activeColor]}</span>
+            </div>
+            <div class="uno-topbar-actions">
+                <button type="button" class="uno-icon-btn" id="uno-minimize-btn">Minimize</button>
+                <button type="button" class="uno-icon-btn is-danger" id="uno-leave-close-btn">Close</button>
+            </div>
+        </div>
+
+        <div class="uno-opponents-strip">${seatsHtml}</div>
+
+        ${showKoBanner ? `<div class="uno-dramatic-banner is-ko">💀 NO MERCY KNOCKOUT! ${escapeHTML(match.lastKoBanner.name)} busted ${match.lastKoBanner.cardCount} cards!</div>` : ''}
+        ${showRouletteBanner ? `<div class="uno-dramatic-banner is-roulette">🎡 ${escapeHTML(match.rouletteReveal.name)} spun ${COLOR_LABEL[match.rouletteReveal.color]} and drew ${match.rouletteReveal.totalDrawn} card(s)!</div>` : ''}
+
+        <div class="uno-center-table uno-table-glow-${activeColor}">
+            <div class="uno-piles-row">
+                <button type="button" id="uno-deck-pile-btn" class="uno-deck-pile${isMyTurn ? ' is-clickable' : ''}" ${isMyTurn ? '' : 'disabled'} title="${pendingDraw > 0 ? `Draw +${pendingDraw}` : 'Draw Card'}">
+                    <div class="uno-card uno-card-back">
+                        <div class="uno-card-inner">
+                            <div class="uno-card-oval is-back-oval"></div>
+                            <span class="uno-back-logo">UNO</span>
+                            <span class="uno-back-sub">NO MERCY</span>
+                        </div>
+                    </div>
+                    <span class="uno-deck-count">${drawCount} left</span>
+                </button>
+
+                <div class="uno-discard-pile">${discardHtml}</div>
+            </div>
+
+            ${pendingDraw > 0 ? `
+                <div class="uno-stack-alert">
+                    🔥 STACK: <strong>+${pendingDraw}</strong> <span>(Play draw cards totaling ≥ +${reqStack})</span>
+                </div>
+            ` : ''}
+
+            <div class="uno-feed-log">${logsHtml}</div>
+        </div>
+
+        <div class="uno-bottom-area">
+            <div class="uno-controls-row">
+                ${actionBarHtml}
+                <div class="uno-shout-controls">
+                    ${showUnoBtn ? '<button type="button" id="uno-shout-btn" class="uno-shout-btn">UNO!</button>' : ''}
+                    ${showCatchBtn ? `<button type="button" id="uno-catch-btn" class="uno-catch-btn">Catch ${escapeHTML(catchTargetName)}! (+2)</button>` : ''}
+                </div>
+            </div>
+            <div class="uno-hand-scroll">
+                <div class="uno-hand-fan${isMyTurn ? ' is-my-turn' : ''}">${handHtml || '<div class="uno-hand-empty">No cards in hand</div>'}</div>
+            </div>
+        </div>
+
+        ${subModalHtml}
+    `;
+
+    // Wire UI events cleanly
+    shell.querySelector('#uno-minimize-btn')?.addEventListener('click', () => {
+        unoUiState.minimized = true;
+        syncModalVisibility();
+    });
+    shell.querySelector('#uno-leave-close-btn')?.addEventListener('click', () => {
+        if (match.status === 'finished') {
+            detachUnoMatchListener();
+        } else {
+            unoUiState.minimized = true;
+            syncModalVisibility();
+        }
+    });
+
+    shell.querySelector('#uno-deck-pile-btn')?.addEventListener('click', handleDeckDrawClick);
+    shell.querySelector('#uno-draw-btn')?.addEventListener('click', handleDeckDrawClick);
+    shell.querySelector('#uno-play-selected-btn')?.addEventListener('click', () => submitSelectedCardsPlay(null));
+    shell.querySelector('#uno-shout-btn')?.addEventListener('click', callUnoButton);
+    shell.querySelector('#uno-catch-btn')?.addEventListener('click', catchUnprotectedUno);
+
+    shell.querySelectorAll('.uno-hand-fan .uno-card.is-interactive').forEach((cardEl) => {
+        cardEl.addEventListener('click', () => {
+            const cid = cardEl.dataset.cardId;
+            if (!cid) return;
+            const clickedCard = myHand.find((c) => c.id === cid);
+            if (!clickedCard) return;
+
+            const existingIdx = unoUiState.selectedCardIds.indexOf(cid);
+            if (existingIdx >= 0) {
+                unoUiState.selectedCardIds.splice(existingIdx, 1);
+                renderUnoOverlay();
+                return;
+            }
+
+            if (pendingDraw > 0) {
+                if (!isDrawCard(clickedCard)) {
+                    showNotification('Only draw cards (+2, +4, +6, +10) can stack!', 'info');
+                    return;
+                }
+                unoUiState.selectedCardIds.push(cid);
+                renderUnoOverlay();
+                return;
+            }
+
+            if (unoUiState.selectedCardIds.length === 0) {
+                if (!isSingleLeadCardLegal(clickedCard, match)) {
+                    showNotification('That card does not match the active color or symbol.', 'info');
+                    return;
+                }
+                unoUiState.selectedCardIds.push(cid);
+            } else {
+                const leadCard = myHand.find((c) => c.id === unoUiState.selectedCardIds[0]);
+                if (leadCard && clickedCard.value === leadCard.value) {
+                    unoUiState.selectedCardIds.push(cid);
+                } else if (isSingleLeadCardLegal(clickedCard, match)) {
+                    unoUiState.selectedCardIds = [cid];
+                } else {
+                    showNotification('Multi-card plays must have the exact same value.', 'info');
+                    return;
+                }
+            }
+            renderUnoOverlay();
+        });
+    });
+
+    shell.querySelectorAll('[data-wild-color]').forEach((btn) => {
+        btn.addEventListener('click', () => submitSelectedCardsPlay(btn.dataset.wildColor));
+    });
+    shell.querySelector('#uno-cancel-wild-btn')?.addEventListener('click', () => {
+        unoUiState.pendingWildChoice = null;
+        renderUnoOverlay();
+    });
+    shell.querySelector('#uno-zero-yes-btn')?.addEventListener('click', () => resolveZeroRotationChoice(true));
+    shell.querySelector('#uno-zero-no-btn')?.addEventListener('click', () => resolveZeroRotationChoice(false));
+    shell.querySelectorAll('[data-swap-uid]').forEach((btn) => {
+        btn.addEventListener('click', () => resolveSevenSwapTarget(btn.dataset.swapUid));
+    });
+    shell.querySelectorAll('[data-roulette-color]').forEach((btn) => {
+        btn.addEventListener('click', () => resolveRouletteColorChoice(btn.dataset.rouletteColor));
+    });
+    shell.querySelector('#uno-rematch-btn')?.addEventListener('click', restartNewRoundInSameLobby);
+    shell.querySelector('#uno-finish-close-btn')?.addEventListener('click', detachUnoMatchListener);
+}
+
+const OrionUno = {
+    createOrOpenLobby: createLobbyInChat,
+    openLobby,
+    closeOverlay: detachUnoMatchListener,
+    isOpen: () => Boolean(unoUiState.chatId && unoUiState.gameId && !unoUiState.minimized)
+};
+
+if (typeof window !== 'undefined') {
+    window.OrionUno = OrionUno;
+}
+if (Orion) {
+    Orion.uno = OrionUno;
+}
+
+export default OrionUno;

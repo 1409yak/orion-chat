@@ -159,6 +159,7 @@ export function cleanupLobbyCardListeners() {
 
 export function normalizeGameTypeKey(rawType) {
     const t = String(rawType || '').toLowerCase().trim();
+    if (t === 'uno' || t.includes('uno')) return 'uno';
     if (t === 'wordle' || t === 'word rush') return 'wordle';
     if (t === 'doodle' || t === 'doodle dash') return 'doodle';
     if (t === 'spy' || t.includes('spy')) return 'spy';
@@ -167,6 +168,7 @@ export function normalizeGameTypeKey(rawType) {
 
 export function getGameDisplayTitle(rawType) {
     const key = normalizeGameTypeKey(rawType);
+    if (key === 'uno') return 'UNO No Mercy';
     if (key === 'wordle') return 'Word Rush';
     if (key === 'doodle') return 'Doodle Dash';
     if (key === 'spy') return 'Spy';
@@ -466,6 +468,19 @@ export async function setupGameLobby(gameType = 'flags', existingGameId = null) 
     }
     if (!auth.currentUser) {
         showNotification("Please sign in to play games.", "error");
+        return;
+    }
+
+    if (normalizeGameTypeKey(gameType) === 'uno') {
+        if (!window.Orion?.isBetaUser?.()) {
+            showNotification("UNO No Mercy is currently in Beta for invited testers and Admins.", "info");
+            return;
+        }
+        if (existingGameId) {
+            await window.OrionUno?.openLobby?.(orionState.currentChatId, existingGameId);
+        } else {
+            await window.OrionUno?.createOrOpenLobby?.(orionState.currentChatId);
+        }
         return;
     }
 
@@ -5686,6 +5701,32 @@ function setupInputAreaListeners() {
         };
     }
 
+    const syncUnoBetaCardVisibility = () => {
+        const unoCard = document.getElementById('select-uno-game');
+        if (unoCard) {
+            unoCard.style.display = window.Orion?.isBetaUser?.() ? 'flex' : 'none';
+        }
+        const unoLbPill = document.getElementById('orion-lb-uno-pill');
+        if (unoLbPill) {
+            unoLbPill.style.display = window.Orion?.isBetaUser?.() ? '' : 'none';
+        }
+    };
+    window.syncUnoBetaCardVisibility = syncUnoBetaCardVisibility;
+    Orion.onBetaStatusChange?.(syncUnoBetaCardVisibility);
+    syncUnoBetaCardVisibility();
+
+    const selectUnoGame = document.getElementById('select-uno-game');
+    if (selectUnoGame) {
+        selectUnoGame.onclick = () => {
+            if (!window.Orion?.isBetaUser?.()) {
+                showNotification("UNO No Mercy is currently in Beta for invited testers and Admins.", "info");
+                return;
+            }
+            closeAnimatedModal(document.getElementById('games-library-modal'));
+            setupGameLobby('uno');
+        };
+    }
+
     const cancelGameBtn = document.getElementById('cancel-game-btn');
     if (cancelGameBtn) {
         cancelGameBtn.onclick = async () => {
@@ -5925,6 +5966,7 @@ document.addEventListener('click', (e) => {
             showNotification("Games are available in DMs and group chats.", "info");
             return;
         }
+        window.syncUnoBetaCardVisibility?.();
         const gamesModal = document.getElementById('games-library-modal');
         if (gamesModal) gamesModal.style.display = 'flex';
         return;
@@ -6123,14 +6165,16 @@ setupComposerCountdownPicker();
         wordle: { label: 'Word Rush', subKey: 'wordRush', formatScore: (s) => `${Number(s || 0)} pts` },
         flags: { label: 'World Flags', subKey: 'flags', formatScore: (s) => `${Number(s || 0)} pts` },
         doodle: { label: 'Doodle Dash', subKey: 'doodle', formatScore: (s) => `${Number(s || 0)} pts` },
-        spy: { label: 'Spy', subKey: 'spy', formatScore: (s) => `${Number(s || 0)} pts` }
+        spy: { label: 'Spy', subKey: 'spy', formatScore: (s) => `${Number(s || 0)} pts` },
+        uno: { label: 'UNO No Mercy', subKey: 'uno', formatScore: (s) => `${Number(s || 0)} pts` }
     };
 
     const SUBKEY_LABELS = {
         wordRush: 'Word Rush',
         flags: 'Flags',
         doodle: 'Doodle',
-        spy: 'Spy'
+        spy: 'Spy',
+        uno: 'UNO'
     };
 
     const recordedMatchKeys = new Set();
@@ -6258,6 +6302,19 @@ setupComposerCountdownPicker();
                 rawScore: points,
                 won,
                 shareText: won ? `🕵️ **Spy Win:** +${points} pts!` : null
+            };
+        }
+        if (gType === 'uno') {
+            const won = Boolean(gameData?.winnerUid && gameData.winnerUid === myUid);
+            const kos = Math.max(0, Math.round(Number(gameData?.koCounts?.[myUid] || 0)));
+            const points = (won ? 25 : 0) + (kos * 5);
+            return {
+                points,
+                rawScore: points,
+                won,
+                shareText: won
+                    ? `🃏 **UNO No Mercy Win:** +${points} pts${kos > 0 ? ` (${kos} KO${kos === 1 ? '' : 's'})` : ''}!`
+                    : (points > 0 ? `🃏 **UNO No Mercy:** ${kos} KO${kos === 1 ? '' : 's'} (+${points} pts)` : null)
             };
         }
         return null;
@@ -6610,6 +6667,7 @@ setupComposerCountdownPicker();
             ? (opts.scope === 'group' && lbState.groupId ? 'group' : 'global')
             : (lbState.groupId ? 'group' : 'global');
 
+        window.syncUnoBetaCardVisibility?.();
         openAnimatedModal(modal);
         loadAndRenderLeaderboard();
     }

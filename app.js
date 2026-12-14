@@ -1214,7 +1214,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.66';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.67';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -3047,7 +3047,7 @@ window.addEventListener("focus", () => {
 })();
 
 window.addEventListener('keydown', (e) => {
-    const protectedGameOverlayIds = ['flag-game-screen', 'wordle-game-screen', 'doodle-game-screen', 'spy-game-ui'];
+    const protectedGameOverlayIds = ['flag-game-screen', 'wordle-game-screen', 'doodle-game-screen', 'spy-game-ui', 'orion-uno-modal'];
     const isElementVisible = (el) => {
         if (!el || !el.isConnected) return false;
         const cs = getComputedStyle(el);
@@ -7474,12 +7474,13 @@ document.getElementById('chat-pic-input').onchange = async (e) => {
     reader.readAsDataURL(file);
 };
 
-function attachLobbyCardListener(chatId, messageId, gameId, countBadge, joinBtn, inviteText, lobbyHeaderText) {
+function attachLobbyCardListener(chatId, messageId, gameId, countBadge, joinBtn, inviteText, lobbyHeaderText, initialInviteType = null) {
     if (!chatId || !gameId || !countBadge) return;
     const prevUnsub = activeLobbyCardUnsubs.get(messageId);
     if (typeof prevUnsub === 'function') prevUnsub();
 
-    const unsub = onValue(ref(db, `games/${chatId}/${gameId}`), (snap) => {
+    const targetRoot = initialInviteType === 'uno' ? 'unoGames' : 'games';
+    const unsub = onValue(ref(db, `${targetRoot}/${chatId}/${gameId}`), (snap) => {
         if (!countBadge.isConnected || orionState.currentChatId !== chatId) return;
         const gameData = snap.val();
 
@@ -7500,20 +7501,28 @@ function attachLobbyCardListener(chatId, messageId, gameId, countBadge, joinBtn,
         countBadge.dataset.hasGameNode = '1';
         const status = gameData.status || 'lobby';
         const myUid = auth.currentUser?.uid;
-        const inviteType = normalizeGameTypeKey(gameData.type || gameData.gameType);
+        const inviteType = initialInviteType || normalizeGameTypeKey(gameData.type || gameData.gameType);
 
         if (status === 'finished') {
             countBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('check', 13)}</span><span>Finished</span>`;
             countBadge.dataset.status = 'finished';
             if (inviteText) inviteText.innerHTML = lobbyHeaderText;
             if (joinBtn) {
-                joinBtn.disabled = false;
-                joinBtn.innerText = 'View Podium';
-                joinBtn.className = 'glass-btn-secondary';
-                joinBtn.onclick = (e) => {
-                    e.stopPropagation();
-                    openMatchPodiumView(gameId, chatId, gameData);
-                };
+                if (inviteType === 'uno') {
+                    const winName = gameData.players?.[gameData.winnerUid]?.name || 'Winner';
+                    joinBtn.disabled = true;
+                    joinBtn.innerText = `Winner: ${winName}`;
+                    joinBtn.className = 'glass-btn-secondary';
+                    joinBtn.onclick = null;
+                } else {
+                    joinBtn.disabled = false;
+                    joinBtn.innerText = 'View Podium';
+                    joinBtn.className = 'glass-btn-secondary';
+                    joinBtn.onclick = (e) => {
+                        e.stopPropagation();
+                        openMatchPodiumView(gameId, chatId, gameData);
+                    };
+                }
             }
         } else if (isGameInProgressStatus(status)) {
             const lockedMap = gameData.lockedPlayers || gameData.players || {};
@@ -7523,7 +7532,15 @@ function attachLobbyCardListener(chatId, messageId, gameId, countBadge, joinBtn,
             countBadge.dataset.status = 'playing';
             if (inviteText) inviteText.innerHTML = lobbyHeaderText;
             if (joinBtn) {
-                if (isInLocked && myFinished) {
+                if (inviteType === 'uno' && isInLocked && window.Orion?.isBetaUser?.()) {
+                    joinBtn.disabled = false;
+                    joinBtn.innerText = 'Rejoin Table';
+                    joinBtn.className = 'glass-btn-primary';
+                    joinBtn.onclick = (e) => {
+                        e.stopPropagation();
+                        setupGameLobby('uno', gameId);
+                    };
+                } else if (isInLocked && myFinished && inviteType !== 'uno') {
                     joinBtn.disabled = false;
                     joinBtn.innerText = 'View Live Podium';
                     joinBtn.className = 'glass-btn-primary';
@@ -8244,13 +8261,15 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         bubble.classList.add('game-invite-bubble');
         const inviteType = normalizeGameTypeKey(msg.gameType || msg.type);
         const msgGameId = msg.gameId || null;
-        const lobbyHeaderText = inviteType === 'wordle'
-            ? `<span class="orion-ui-icon">${window.getOrionSvg('fileText', 14)}</span><span>WORD RUSH LOBBY</span>`
-            : (inviteType === 'doodle'
-                ? `<span class="orion-ui-icon">${window.getOrionSvg('palette', 14)}</span><span>DOODLE DASH LOBBY</span>`
-                : (inviteType === 'spy'
-                    ? `<span class="orion-ui-icon">${window.getOrionSvg('search', 14)}</span><span>SPY LOBBY</span>`
-                    : `<span class="orion-ui-icon">${window.getOrionSvg('flag', 14)}</span><span>WORLD FLAGS LOBBY</span>`));
+        const lobbyHeaderText = inviteType === 'uno'
+            ? `<span class="orion-ui-icon">${window.getOrionSvg('gamepad', 14)}</span><span>UNO NO MERCY LOBBY</span> <span class="orion-beta-pill">BETA</span>`
+            : (inviteType === 'wordle'
+                ? `<span class="orion-ui-icon">${window.getOrionSvg('fileText', 14)}</span><span>WORD RUSH LOBBY</span>`
+                : (inviteType === 'doodle'
+                    ? `<span class="orion-ui-icon">${window.getOrionSvg('palette', 14)}</span><span>DOODLE DASH LOBBY</span>`
+                    : (inviteType === 'spy'
+                        ? `<span class="orion-ui-icon">${window.getOrionSvg('search', 14)}</span><span>SPY LOBBY</span>`
+                        : `<span class="orion-ui-icon">${window.getOrionSvg('flag', 14)}</span><span>WORLD FLAGS LOBBY</span>`)));
 
         const inviteText = document.createElement('div');
         inviteText.className = 'lobby-invite-title';
@@ -8289,7 +8308,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         bubble.appendChild(joinBtn);
 
         if (msgGameId && orionState.currentChatId && !isSystemChannelId(orionState.currentChatId) && countBadge) {
-            attachLobbyCardListener(orionState.currentChatId, messageId, msgGameId, countBadge, joinBtn, inviteText, lobbyHeaderText);
+            attachLobbyCardListener(orionState.currentChatId, messageId, msgGameId, countBadge, joinBtn, inviteText, lobbyHeaderText, inviteType);
             bubble.style.cursor = 'pointer';
             bubble.onclick = (e) => {
                 if (e.target && e.target.closest && e.target.closest('button')) return;
@@ -9173,6 +9192,27 @@ async function sendMessage(eventOrUnused = null, options = null) {
 
     let txt = hasOverrideText ? options.overrideText.trim() : (input ? input.value.trim() : '');
     const hasStaged = !hasOverrideText && Array.isArray(orionState.stagedAttachments) && orionState.stagedAttachments.length > 0;
+
+    if (!stickerToSend && !hasStaged && txt && /^\/uno(?:\s+([\s\S]*))?$/i.test(txt)) {
+        if (!hasOverrideText && input) {
+            input.value = '';
+            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+            clearChatDraft(orionState.currentChatId);
+            updateInputButtons();
+            if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('send');
+        }
+        restoreComposerFocusAndScroll(null, shouldKeepInputFocus);
+        if (!Orion.isBetaUser?.()) {
+            showNotification('UNO No Mercy is currently a Beta game for invited testers and Admins.', 'info');
+            return;
+        }
+        if (!orionState.currentChatId || isSystemChannelId(orionState.currentChatId) || isSavedMessagesChatId(orionState.currentChatId)) {
+            showNotification('Start UNO No Mercy inside a DM or group chat.', 'info');
+            return;
+        }
+        await window.OrionUno?.createOrOpenLobby?.(orionState.currentChatId);
+        return;
+    }
 
     let resolvedQuotePayload = null;
     if (!stickerToSend && !hasStaged && txt) {
