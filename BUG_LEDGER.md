@@ -24,6 +24,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Spy Game Upgrade (Complex Words & 3 Rounds):* Replaced basic Spy words with a 60+ word nuanced pool (no repeats within a match) and upgraded Spy to a 3-round structure with live round tracking and leaderboard scoring.
+
 - *Fixed Word Rush Leaderboard Scoring & List Redesign:* Fixed the 0-point bug in Word Rush and unified positive point awards across mini-games with transactional RTDB updates, and redesigned the Games Leaderboard from tiles into a compact, scannable ranked list.
 
 - *Fixed Stickers Menu Stacking Under Pinned Banner:* Adjusted z-index hierarchy and stacking context so the Emoji/Stickers picker always renders cleanly above the Pinned Messages banner on desktop and mobile.

@@ -1,8 +1,8 @@
 {
-  "version": "2.0.60",
-  "notes": "Fixed Word Rush leaderboard scoring and redesigned leaderboard as ranked list (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.60/bundle.zip?v=2.0.60",
-  "checksum": "be464b51923d4c46baa7df26f3e2dd20f2b7a73d3ea6937b3e680fad88d6b253",
+  "version": "2.0.61",
+  "notes": "Upgraded Spy mini-game with a 70-word nuanced pool and 3-round match structure (silent).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.61/bundle.zip?v=2.0.61",
+  "checksum": "14b83227dc7817a116d24f1d6c9ae46750675d5f930e863671f8c9370c0323b3",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.11",

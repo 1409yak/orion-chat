@@ -204,7 +204,7 @@ export function cleanupPodiumLiveListener() {
 }
 
 export function isGameInProgressStatus(status) {
-    return ['playing', 'active', 'choosing', 'reveal', 'clues', 'voting', 'spy_guess'].includes(status);
+    return ['playing', 'active', 'choosing', 'reveal', 'clues', 'voting', 'spy_guess', 'round_recap'].includes(status);
 }
 
 function buildLockedPlayersSnapshot(playersObj = {}) {
@@ -676,7 +676,7 @@ export async function setupGameLobby(gameType = 'flags', existingGameId = null) 
                 return;
             }
 
-            if ((data.status === 'playing' || data.status === 'active' || data.status === 'choosing' || data.status === 'reveal' || data.status === 'clues' || data.status === 'voting' || data.status === 'spy_guess') && !orionState.gameStartedLocally) {
+            if ((data.status === 'playing' || data.status === 'active' || data.status === 'choosing' || data.status === 'reveal' || data.status === 'clues' || data.status === 'voting' || data.status === 'spy_guess' || data.status === 'round_recap') && !orionState.gameStartedLocally) {
                 orionState.gameStartedLocally = true;
                 orionState.activeGameId = gameId;
                 orionState.activeGameChatId = chatId;
@@ -2604,72 +2604,83 @@ window.submitDoodleGuess = async () => {
     }
 };
 
+const SPY_TOTAL_ROUNDS = 3;
+const SPY_CLUE_PASSES_PER_ROUND = 2;
+
 const SPY_WORDS = [
-    // Places
-    { category: "Places", word: "Hospital" }, { category: "Places", word: "Airport" },
-    { category: "Places", word: "Prison" }, { category: "Places", word: "Cinema" },
-    { category: "Places", word: "Library" }, { category: "Places", word: "Casino" },
-    { category: "Places", word: "Submarine" }, { category: "Places", word: "Beach" },
-    { category: "Places", word: "Museum" }, { category: "Places", word: "School" },
-    { category: "Places", word: "Gym" }, { category: "Places", word: "Restaurant" },
-    { category: "Places", word: "Bank" }, { category: "Places", word: "Supermarket" },
-    { category: "Places", word: "Zoo" }, { category: "Places", word: "Space Station" },
-    { category: "Places", word: "Hotel" }, { category: "Places", word: "Circus" },
-    { category: "Places", word: "Stadium" }, { category: "Places", word: "Graveyard" },
-    { category: "Places", word: "Bakery" }, { category: "Places", word: "Castle" },
-    { category: "Places", word: "Amusement Park" }, { category: "Places", word: "Aquarium" },
-    { category: "Places", word: "Desert" }, { category: "Places", word: "Jungle" },
-    // Food & Drink
-    { category: "Food & Drink", word: "Pizza" }, { category: "Food & Drink", word: "Sushi" },
-    { category: "Food & Drink", word: "Burger" }, { category: "Food & Drink", word: "Coffee" },
-    { category: "Food & Drink", word: "Ice Cream" }, { category: "Food & Drink", word: "Taco" },
-    { category: "Food & Drink", word: "Pasta" }, { category: "Food & Drink", word: "Pancake" },
-    { category: "Food & Drink", word: "Chocolate" }, { category: "Food & Drink", word: "Popcorn" },
-    { category: "Food & Drink", word: "Steak" }, { category: "Food & Drink", word: "Donut" },
-    { category: "Food & Drink", word: "Ramen" }, { category: "Food & Drink", word: "Lemonade" },
-    { category: "Food & Drink", word: "Watermelon" }, { category: "Food & Drink", word: "Sandwich" },
-    { category: "Food & Drink", word: "Cheese" }, { category: "Food & Drink", word: "Bacon" },
-    { category: "Food & Drink", word: "Milkshake" }, { category: "Food & Drink", word: "Avocado" },
-    // Animals
-    { category: "Animals", word: "Shark" }, { category: "Animals", word: "Penguin" },
-    { category: "Animals", word: "Elephant" }, { category: "Animals", word: "Octopus" },
-    { category: "Animals", word: "Eagle" }, { category: "Animals", word: "Kangaroo" },
-    { category: "Animals", word: "Spider" }, { category: "Animals", word: "Dolphin" },
-    { category: "Animals", word: "Tiger" }, { category: "Animals", word: "Snake" },
-    { category: "Animals", word: "Giraffe" }, { category: "Animals", word: "Crocodile" },
-    { category: "Animals", word: "Wolf" }, { category: "Animals", word: "Butterfly" },
-    { category: "Animals", word: "Gorilla" }, { category: "Animals", word: "Flamingo" },
-    { category: "Animals", word: "Owl" }, { category: "Animals", word: "Chameleon" },
-    // Objects
-    { category: "Objects", word: "Smartphone" }, { category: "Objects", word: "Umbrella" },
-    { category: "Objects", word: "Guitar" }, { category: "Objects", word: "Telescope" },
-    { category: "Objects", word: "Compass" }, { category: "Objects", word: "Headphones" },
-    { category: "Objects", word: "Mirror" }, { category: "Objects", word: "Flashlight" },
-    { category: "Objects", word: "Backpack" }, { category: "Objects", word: "Suitcase" },
-    { category: "Objects", word: "Keyboard" }, { category: "Objects", word: "Microwave" },
-    { category: "Objects", word: "Toothbrush" }, { category: "Objects", word: "Sunglasses" },
-    { category: "Objects", word: "Parachute" }, { category: "Objects", word: "Candle" },
-    { category: "Objects", word: "Alarm Clock" }, { category: "Objects", word: "Camera" },
-    // Jobs
-    { category: "Jobs", word: "Astronaut" }, { category: "Jobs", word: "Firefighter" },
-    { category: "Jobs", word: "Chef" }, { category: "Jobs", word: "Detective" },
-    { category: "Jobs", word: "Pilot" }, { category: "Jobs", word: "Doctor" },
-    { category: "Jobs", word: "Lawyer" }, { category: "Jobs", word: "Magician" },
-    { category: "Jobs", word: "Pirate" }, { category: "Jobs", word: "DJ" },
-    { category: "Jobs", word: "Mechanic" }, { category: "Jobs", word: "Teacher" },
-    { category: "Jobs", word: "Lifeguard" }, { category: "Jobs", word: "Architect" },
-    // Sports & Activities
-    { category: "Sports", word: "Football" }, { category: "Sports", word: "Basketball" },
-    { category: "Sports", word: "Boxing" }, { category: "Sports", word: "Chess" },
-    { category: "Sports", word: "Surfing" }, { category: "Sports", word: "Bowling" },
-    { category: "Sports", word: "Skiing" }, { category: "Sports", word: "Tennis" },
-    { category: "Sports", word: "Archery" }, { category: "Sports", word: "Golf" },
-    { category: "Sports", word: "Skateboarding" }, { category: "Sports", word: "Swimming" },
-    // Transport
-    { category: "Transport", word: "Helicopter" }, { category: "Transport", word: "Rocket" },
-    { category: "Transport", word: "Motorcycle" }, { category: "Transport", word: "Train" },
-    { category: "Transport", word: "Cruise Ship" }, { category: "Transport", word: "Hot Air Balloon" },
-    { category: "Transport", word: "Ambulance" }, { category: "Transport", word: "Tractor" }
+    // Locations & Places
+    { category: "Locations & Places", word: "Submarine" },
+    { category: "Locations & Places", word: "Observatory" },
+    { category: "Locations & Places", word: "Embassy" },
+    { category: "Locations & Places", word: "Greenhouse" },
+    { category: "Locations & Places", word: "Pawn Shop" },
+    { category: "Locations & Places", word: "Lighthouse" },
+    { category: "Locations & Places", word: "Auction House" },
+    { category: "Locations & Places", word: "Escape Room" },
+    { category: "Locations & Places", word: "Courtroom" },
+    { category: "Locations & Places", word: "Cruise Ship" },
+    { category: "Locations & Places", word: "Catacombs" },
+    { category: "Locations & Places", word: "Black Market" },
+    { category: "Locations & Places", word: "Space Station" },
+    { category: "Locations & Places", word: "Ski Resort" },
+    { category: "Locations & Places", word: "Drive-In Theater" },
+    { category: "Locations & Places", word: "Vineyard" },
+    { category: "Locations & Places", word: "Botanical Garden" },
+    { category: "Locations & Places", word: "Bunker" },
+    { category: "Locations & Places", word: "Penthouse" },
+    { category: "Locations & Places", word: "Opera House" },
+    { category: "Locations & Places", word: "Planetarium" },
+    { category: "Locations & Places", word: "Customs Checkpoint" },
+    { category: "Locations & Places", word: "Recording Studio" },
+    { category: "Locations & Places", word: "Antique Store" },
+    { category: "Locations & Places", word: "Monastery" },
+    { category: "Locations & Places", word: "Speakeasy" },
+    { category: "Locations & Places", word: "Clock Tower" },
+    // Events & Scenarios
+    { category: "Events & Scenarios", word: "Masquerade Ball" },
+    { category: "Events & Scenarios", word: "Hostage Negotiation" },
+    { category: "Events & Scenarios", word: "Film Premiere" },
+    { category: "Events & Scenarios", word: "Art Heist" },
+    { category: "Events & Scenarios", word: "Jury Deliberation" },
+    { category: "Events & Scenarios", word: "Press Conference" },
+    { category: "Events & Scenarios", word: "Secret Society" },
+    { category: "Events & Scenarios", word: "Blind Date" },
+    { category: "Events & Scenarios", word: "Border Crossing" },
+    { category: "Events & Scenarios", word: "Time Capsule" },
+    { category: "Events & Scenarios", word: "Red Carpet" },
+    { category: "Events & Scenarios", word: "Talent Audition" },
+    { category: "Events & Scenarios", word: "Speed Dating" },
+    { category: "Events & Scenarios", word: "Launch Countdown" },
+    { category: "Events & Scenarios", word: "Witness Protection" },
+    { category: "Events & Scenarios", word: "Silent Auction" },
+    { category: "Events & Scenarios", word: "Diplomatic Summit" },
+    { category: "Events & Scenarios", word: "Treasure Hunt" },
+    { category: "Events & Scenarios", word: "Undercover Sting" },
+    { category: "Events & Scenarios", word: "Chess Tournament" },
+    { category: "Events & Scenarios", word: "Midnight Curfew" },
+    // Concepts, Tech & Objects
+    { category: "Concepts, Tech & Objects", word: "Black Box" },
+    { category: "Concepts, Tech & Objects", word: "Alibi" },
+    { category: "Concepts, Tech & Objects", word: "Mirage" },
+    { category: "Concepts, Tech & Objects", word: "Counterfeit" },
+    { category: "Concepts, Tech & Objects", word: "Time Machine" },
+    { category: "Concepts, Tech & Objects", word: "Polygraph" },
+    { category: "Concepts, Tech & Objects", word: "Hologram" },
+    { category: "Concepts, Tech & Objects", word: "Ransom Note" },
+    { category: "Concepts, Tech & Objects", word: "Skeleton Key" },
+    { category: "Concepts, Tech & Objects", word: "Dopamine" },
+    { category: "Concepts, Tech & Objects", word: "Algorithm" },
+    { category: "Concepts, Tech & Objects", word: "Deja Vu" },
+    { category: "Concepts, Tech & Objects", word: "Placebo" },
+    { category: "Concepts, Tech & Objects", word: "Trojan Horse" },
+    { category: "Concepts, Tech & Objects", word: "Compass" },
+    { category: "Concepts, Tech & Objects", word: "Kryptonite" },
+    { category: "Concepts, Tech & Objects", word: "Pendulum" },
+    { category: "Concepts, Tech & Objects", word: "Telescope" },
+    { category: "Concepts, Tech & Objects", word: "Blueprint" },
+    { category: "Concepts, Tech & Objects", word: "Vault" },
+    { category: "Concepts, Tech & Objects", word: "Cipher" },
+    { category: "Concepts, Tech & Objects", word: "Dead Drop" }
 ];
 
 window.spyGameInterval = null;
@@ -2688,12 +2699,14 @@ let spyTimeoutInFlightKey = null;
 
 let lastRenderedSpyStateKey = null;
 
+let lastRenderedSpyRound = null;
+
 let isSubmittingSpyAction = false;
 
 let spyInviteExpiredMarked = false;
 
-function getSpyPlayerName(players, uid) {
-    return String(getPlayerDisplayName(players?.[uid]) || 'Player').substring(0, 15);
+function getSpyPlayerName(players, uid, lockedPlayers = null) {
+    return String(getPlayerDisplayName(players?.[uid] || lockedPlayers?.[uid]) || 'Player').substring(0, 15);
 }
 
 function normalizeSpyList(raw) {
@@ -2711,6 +2724,192 @@ function shuffleSpyArray(list) {
     return copy;
 }
 
+function pickSpyWord(usedWords = []) {
+    const usedSet = new Set(
+        normalizeSpyList(usedWords)
+            .map(w => String(w || '').trim().toLowerCase())
+            .filter(Boolean)
+    );
+    const available = SPY_WORDS.filter(entry => !usedSet.has(entry.word.toLowerCase()));
+    const pool = available.length > 0 ? available : SPY_WORDS;
+    return pool[Math.floor(Math.random() * pool.length)];
+}
+
+function getActiveSpyPlayerUids(gameData) {
+    const players = gameData?.players || {};
+    const locked = gameData?.lockedPlayers || {};
+    const turnOrder = normalizeSpyList(gameData?.turnOrder);
+    const baseUids = turnOrder.length > 0
+        ? turnOrder
+        : Array.from(new Set([...Object.keys(locked), ...Object.keys(players)]));
+    return baseUids.filter(uid => {
+        const p = players[uid];
+        const l = locked[uid];
+        return Boolean((p || l) && !p?.leftLobby && !l?.leftLobby);
+    });
+}
+
+function buildSpyScoreboardRows(gameData) {
+    const players = gameData?.players || {};
+    const locked = gameData?.lockedPlayers || {};
+    const scores = gameData?.scores || {};
+    const roundPts = gameData?.roundPointsAwarded || {};
+    const uidSet = new Set([
+        ...Object.keys(locked),
+        ...Object.keys(players),
+        ...Object.keys(scores)
+    ]);
+    return Array.from(uidSet)
+        .map(uid => {
+            const p = players[uid];
+            const l = locked[uid];
+            return {
+                uid,
+                name: getSpyPlayerName(players, uid, locked),
+                score: Math.max(0, Math.round(Number(scores[uid] || 0))),
+                roundDelta: Math.max(0, Math.round(Number(roundPts[uid] || 0))),
+                leftLobby: Boolean(p?.leftLobby || l?.leftLobby)
+            };
+        })
+        .sort((a, b) => {
+            if (b.score !== a.score) return b.score - a.score;
+            if (a.leftLobby !== b.leftLobby) return a.leftLobby ? 1 : -1;
+            return a.name.localeCompare(b.name);
+        });
+}
+
+function finalizeSpyRoundInTransaction(current, roundWinner, roundEndReason) {
+    const players = current.players || {};
+    const locked = current.lockedPlayers || {};
+    const votes = current.votes || {};
+    const turnOrder = normalizeSpyList(current.turnOrder);
+    const participantUids = Array.from(new Set([
+        ...turnOrder,
+        ...Object.keys(locked),
+        ...Object.keys(players)
+    ]));
+    const activeUids = getActiveSpyPlayerUids(current);
+    const scoringUids = activeUids.length > 0 ? activeUids : participantUids;
+
+    const nextScores = { ...(current.scores || {}) };
+    participantUids.forEach(uid => {
+        if (!Number.isFinite(Number(nextScores[uid]))) nextScores[uid] = 0;
+    });
+
+    const roundPoints = {};
+    scoringUids.forEach(uid => {
+        roundPoints[uid] = 0;
+    });
+
+    if (roundWinner === 'civilians') {
+        scoringUids.forEach(uid => {
+            if (uid === current.spyUid) return;
+            const votedRight = votes[uid] === current.spyUid;
+            const pts = 10 + (votedRight ? 5 : 0);
+            roundPoints[uid] = pts;
+            nextScores[uid] = Math.max(0, Math.round(Number(nextScores[uid] || 0))) + pts;
+        });
+    } else if (roundWinner === 'spy' && current.spyUid) {
+        roundPoints[current.spyUid] = 15;
+        nextScores[current.spyUid] = Math.max(0, Math.round(Number(nextScores[current.spyUid] || 0))) + 15;
+    }
+
+    const curRound = Number(current.currentRound) || 1;
+    const totalMatchRounds = Number(current.totalMatchRounds) || SPY_TOTAL_ROUNDS;
+    const history = normalizeSpyList(current.roundHistory);
+    history.push({
+        round: curRound,
+        category: current.secretCategory || '',
+        word: current.secretWord || '',
+        spyUid: current.spyUid || '',
+        winner: roundWinner,
+        endReason: roundEndReason,
+        spyGuess: current.spyGuess || null,
+        roundPoints
+    });
+
+    current.scores = nextScores;
+    current.roundHistory = history;
+    current.roundWinner = roundWinner;
+    current.roundEndReason = roundEndReason;
+    current.roundPointsAwarded = roundPoints;
+    current.winner = roundWinner;
+    current.endReason = roundEndReason;
+
+    const remainingActiveUids = getActiveSpyPlayerUids(current);
+    if (curRound < totalMatchRounds && remainingActiveUids.length >= 3) {
+        current.status = 'round_recap';
+        current.phaseExpiresAt = window.getServerTime() + 9000;
+    } else {
+        const topScore = Math.max(0, ...Object.values(nextScores).map(v => Number(v) || 0));
+        const matchWinnerUids = Object.entries(nextScores)
+            .filter(([, sc]) => (Number(sc) || 0) === topScore && topScore > 0)
+            .map(([uid]) => uid);
+        current.status = 'finished';
+        current.finishedAt = window.getServerTime();
+        current.matchWinnerUids = matchWinnerUids;
+        if (curRound < totalMatchRounds && remainingActiveUids.length < 3) {
+            current.endReason = `${roundEndReason} Match ended early — fewer than 3 active players remain.`;
+        }
+    }
+    return current;
+}
+
+function startNextSpyRoundInTransaction(current) {
+    if (!current || current.status !== 'round_recap') return;
+    const activeUids = getActiveSpyPlayerUids(current);
+    if (activeUids.length < 3) {
+        const nextScores = { ...(current.scores || {}) };
+        const topScore = Math.max(0, ...Object.values(nextScores).map(v => Number(v) || 0));
+        const matchWinnerUids = Object.entries(nextScores)
+            .filter(([, sc]) => (Number(sc) || 0) === topScore && topScore > 0)
+            .map(([uid]) => uid);
+        current.status = 'finished';
+        current.finishedAt = window.getServerTime();
+        current.matchWinnerUids = matchWinnerUids;
+        current.endReason = 'Match ended early — fewer than 3 active players remain.';
+        return current;
+    }
+
+    const usedWords = normalizeSpyList(current.usedWords);
+    const picked = pickSpyWord(usedWords);
+    usedWords.push(picked.word);
+
+    const nextRound = (Number(current.currentRound) || 1) + 1;
+    const spyUid = activeUids[Math.floor(Math.random() * activeUids.length)];
+    const turnOrder = shuffleSpyArray(activeUids);
+
+    current.status = 'reveal';
+    current.currentRound = nextRound;
+    current.spyUid = spyUid;
+    current.secretCategory = picked.category;
+    current.secretWord = picked.word;
+    current.usedWords = usedWords;
+    current.turnOrder = turnOrder;
+    current.currentTurnIndex = 0;
+    current.clues = null;
+    current.votes = null;
+    current.accusedUid = null;
+    current.spyGuess = null;
+    current.roundWinner = null;
+    current.roundEndReason = null;
+    current.roundPointsAwarded = null;
+    current.phaseExpiresAt = window.getServerTime() + 6000;
+    return current;
+}
+
+function updateSpyRoundBadge(gameData) {
+    const badge = document.getElementById('spy-round-badge');
+    if (!badge) return;
+    if (!gameData) {
+        badge.innerText = `Round 1 / ${SPY_TOTAL_ROUNDS}`;
+        return;
+    }
+    const totalMatchRounds = Number(gameData.totalMatchRounds) || SPY_TOTAL_ROUNDS;
+    const curRound = Math.max(1, Math.min(totalMatchRounds, Number(gameData.currentRound) || 1));
+    badge.innerText = `Round ${curRound} / ${totalMatchRounds}`;
+}
+
 window.startSpyGame = async function(chatId, gameId) {
     if (!chatId || !gameId) return;
     const gameRef = ref(db, `games/${chatId}/${gameId}`);
@@ -2726,9 +2925,11 @@ window.startSpyGame = async function(chatId, gameId) {
     }
 
     const spyUid = playerUids[Math.floor(Math.random() * playerUids.length)];
-    const picked = SPY_WORDS[Math.floor(Math.random() * SPY_WORDS.length)];
+    const picked = pickSpyWord([]);
     const turnOrder = shuffleSpyArray(playerUids);
     const lockedPlayers = buildLockedPlayersSnapshot(players);
+    const initialScores = {};
+    playerUids.forEach(uid => { initialScores[uid] = 0; });
 
     await update(gameRef, {
         status: 'reveal',
@@ -2736,16 +2937,26 @@ window.startSpyGame = async function(chatId, gameId) {
         gameType: 'Spy',
         rosterLocked: true,
         lockedPlayers: lockedPlayers,
+        totalMatchRounds: SPY_TOTAL_ROUNDS,
+        currentRound: 1,
+        cluePassesPerRound: SPY_CLUE_PASSES_PER_ROUND,
+        totalRounds: SPY_CLUE_PASSES_PER_ROUND,
+        usedWords: [picked.word],
+        scores: initialScores,
+        roundHistory: [],
         spyUid: spyUid,
         secretCategory: picked.category,
         secretWord: picked.word,
         turnOrder: turnOrder,
-        totalRounds: 2,
         currentTurnIndex: 0,
         clues: null,
         votes: null,
         accusedUid: null,
         spyGuess: null,
+        roundWinner: null,
+        roundEndReason: null,
+        roundPointsAwarded: null,
+        matchWinnerUids: null,
         winner: null,
         endReason: null,
         phaseExpiresAt: window.getServerTime() + 6000
@@ -2763,7 +2974,7 @@ function renderSpyRoleCard(gameData) {
     const roleCard = document.getElementById('spy-role-card');
     if (!roleCard) return;
 
-    if (!gameData || gameData.status === 'finished' || !auth.currentUser) {
+    if (!gameData || gameData.status === 'finished' || gameData.status === 'round_recap' || !auth.currentUser) {
         roleCard.style.display = 'none';
         roleCard.innerHTML = '';
         return;
@@ -2771,6 +2982,8 @@ function renderSpyRoleCard(gameData) {
 
     const myUid = auth.currentUser.uid;
     const isSpy = myUid === gameData.spyUid;
+    const totalMatchRounds = Number(gameData.totalMatchRounds) || SPY_TOTAL_ROUNDS;
+    const curRound = Math.max(1, Math.min(totalMatchRounds, Number(gameData.currentRound) || 1));
     roleCard.style.display = 'flex';
     roleCard.className = `spy-role-card ${spyRoleHidden ? '' : (isSpy ? 'is-spy' : 'is-civilian')}`;
 
@@ -2791,7 +3004,7 @@ function renderSpyRoleCard(gameData) {
 
     roleCard.innerHTML = `
         <div class="spy-role-top">
-            <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; opacity: 0.7; font-weight: 700;">Your Secret Role</span>
+            <span style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; opacity: 0.7; font-weight: 700;">Your Secret Role • Round ${curRound}/${totalMatchRounds}</span>
             <button type="button" id="spy-role-toggle-btn" class="spy-toggle-btn" onclick="toggleSpyRoleVisibility()">${toggleLabel}</button>
         </div>
         ${bodyHtml}
@@ -2800,16 +3013,48 @@ function renderSpyRoleCard(gameData) {
     if (window.twemoji) twemoji.parse(roleCard);
 }
 
+function renderSpyScoreboardMarkup(gameData, myUid, showRoundDelta = false) {
+    const rows = buildSpyScoreboardRows(gameData);
+    if (rows.length === 0) return '';
+    return `
+        <div class="spy-scoreboard">
+            <div class="spy-scoreboard-title">Match Scoreboard</div>
+            ${rows.map((row, idx) => {
+                const rankBadge = idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : `${idx + 1}.`));
+                const isMe = row.uid === myUid;
+                const deltaHtml = (showRoundDelta && row.roundDelta > 0)
+                    ? `<span class="spy-score-delta">+${row.roundDelta}</span>`
+                    : '';
+                return `
+                    <div class="spy-scoreboard-row ${isMe ? 'is-me' : ''} ${row.leftLobby ? 'is-left' : ''}">
+                        <div class="spy-scoreboard-player">
+                            <span class="spy-scoreboard-rank">${rankBadge}</span>
+                            <span class="spy-scoreboard-name">${escapeHTML(row.name)}${isMe ? ' (You)' : ''}${row.leftLobby ? ' · Left' : ''}</span>
+                        </div>
+                        <div class="spy-scoreboard-pts">
+                            ${deltaHtml}
+                            <strong>${row.score} pts</strong>
+                        </div>
+                    </div>
+                `;
+            }).join('')}
+        </div>
+    `;
+}
+
 function renderSpyStage(gameData) {
     const stage = document.getElementById('spy-stage-content');
     if (!stage || !gameData || !auth.currentUser) return;
 
     const myUid = auth.currentUser.uid;
     const players = gameData.players || {};
+    const lockedPlayers = gameData.lockedPlayers || {};
     const turnOrder = normalizeSpyList(gameData.turnOrder);
     const clues = normalizeSpyList(gameData.clues);
     const votes = gameData.votes || {};
-    const totalRounds = gameData.totalRounds || 2;
+    const totalMatchRounds = Number(gameData.totalMatchRounds) || SPY_TOTAL_ROUNDS;
+    const curRound = Math.max(1, Math.min(totalMatchRounds, Number(gameData.currentRound) || 1));
+    const cluePasses = Number(gameData.cluePassesPerRound || gameData.totalRounds) || SPY_CLUE_PASSES_PER_ROUND;
     const turnIdx = gameData.currentTurnIndex || 0;
     const status = gameData.status;
 
@@ -2818,30 +3063,31 @@ function renderSpyStage(gameData) {
         const isSpy = myUid === gameData.spyUid;
         stage.innerHTML = `
             <div style="background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.12); border-radius: 16px; padding: 22px 16px; text-align: center; display: flex; flex-direction: column; gap: 10px;">
+                <div style="font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.7px; color: #ffd700;">Round ${curRound} / ${totalMatchRounds}</div>
                 <div style="font-size: 36px;">${isSpy ? '🕵️' : '🛡️'}</div>
                 <h4 style="margin: 0; font-size: 18px;">${isSpy ? 'Keep a straight face...' : 'Memorize the secret word!'}</h4>
-                <p style="margin: 0; font-size: 13px; opacity: 0.8;">Clue rounds start in <strong>${secsLeft}s</strong>.</p>
+                <p style="margin: 0; font-size: 13px; opacity: 0.8;">Clue turns start in <strong>${secsLeft}s</strong>.</p>
             </div>
         `;
     } else if (status === 'clues') {
         const orderLen = Math.max(1, turnOrder.length);
-        const currentRound = Math.min(totalRounds, Math.floor(turnIdx / orderLen) + 1);
+        const currentPass = Math.min(cluePasses, Math.floor(turnIdx / orderLen) + 1);
         const activeUid = turnOrder[turnIdx % orderLen];
-        const activeName = getSpyPlayerName(players, activeUid);
+        const activeName = getSpyPlayerName(players, activeUid, lockedPlayers);
         const isMyTurn = myUid === activeUid;
 
         const clueRows = clues.length > 0
             ? clues.map(c => {
-                const cName = escapeHTML(String(c.name || getSpyPlayerName(players, c.uid)).substring(0, 15));
+                const cName = escapeHTML(String(c.name || getSpyPlayerName(players, c.uid, lockedPlayers)).substring(0, 15));
                 const cText = escapeHTML(String(c.text || ''));
-                const rBadge = c.round ? `R${c.round}` : '';
+                const pBadge = c.pass ? `P${c.pass}` : (c.round ? `P${c.round}` : '');
                 return `
                     <div class="spy-clue-item">
                         <div style="min-width: 0; flex: 1;">
                             <strong style="color: var(--accent);">${cName}:</strong>
                             <span style="word-break: break-word;"> ${cText}</span>
                         </div>
-                        <small style="opacity: 0.55; flex-shrink: 0;">${escapeHTML(rBadge)}</small>
+                        <small style="opacity: 0.55; flex-shrink: 0;">${escapeHTML(pBadge)}</small>
                     </div>
                 `;
             }).join('')
@@ -2849,16 +3095,16 @@ function renderSpyStage(gameData) {
 
         stage.innerHTML = `
             <div style="display: flex; flex-direction: column; gap: 12px;">
-                <div style="display: flex; align-items: center; justify-content: space-between; font-size: 13px;">
-                    <span style="font-weight: 700; opacity: 0.85;">Round ${currentRound} of ${totalRounds}</span>
+                <div class="spy-stage-meta-row">
+                    <span style="font-weight: 700; opacity: 0.85;">Round ${curRound}/${totalMatchRounds} • Pass ${currentPass}/${cluePasses}</span>
                     <span style="font-weight: 700; color: ${isMyTurn ? '#4ade80' : '#ffd700'};">
                         ${isMyTurn ? 'YOUR TURN!' : `Waiting for ${escapeHTML(activeName)}...`}
                     </span>
                 </div>
                 <div id="spy-clue-board" class="spy-clue-board">${clueRows}</div>
-                <div style="display: flex; gap: 8px; align-items: center;">
-                    <input type="text" id="spy-clue-input" maxlength="30" placeholder="${isMyTurn ? 'Enter a 1-2 word clue...' : `Waiting for ${escapeHTML(activeName)}...`}" ${isMyTurn ? '' : 'disabled'} autocomplete="off" style="flex: 1; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.16); background: rgba(0,0,0,0.3); color: #fff; outline: none; font-size: 14px;">
-                    <button type="button" id="spy-clue-submit" class="glass-btn-primary" onclick="submitSpyClue()" ${isMyTurn ? '' : 'disabled'} style="width: auto; padding: 10px 16px; min-height: 40px;">Send</button>
+                <div class="spy-clue-input-row">
+                    <input type="text" id="spy-clue-input" maxlength="30" placeholder="${isMyTurn ? 'Enter a subtle 1-2 word clue...' : `Waiting for ${escapeHTML(activeName)}...`}" ${isMyTurn ? '' : 'disabled'} autocomplete="off">
+                    <button type="button" id="spy-clue-submit" class="glass-btn-primary" onclick="submitSpyClue()" ${isMyTurn ? '' : 'disabled'} style="width: auto; padding: 10px 16px; min-height: 40px; flex-shrink: 0;">Send</button>
                 </div>
             </div>
         `;
@@ -2878,12 +3124,12 @@ function renderSpyStage(gameData) {
         }
     } else if (status === 'voting') {
         const myVote = votes[myUid] || null;
-        const activePlayers = turnOrder.filter(uid => Boolean(players[uid] && !players[uid].leftLobby && !gameData.lockedPlayers?.[uid]?.leftLobby));
+        const activePlayers = getActiveSpyPlayerUids(gameData);
         const voterCount = activePlayers.filter(uid => Boolean(votes[uid])).length;
         const totalVoters = activePlayers.length || turnOrder.length;
 
         const cardsHtml = (activePlayers.length ? activePlayers : turnOrder).map(uid => {
-            const pName = escapeHTML(getSpyPlayerName(players, uid));
+            const pName = escapeHTML(getSpyPlayerName(players, uid, lockedPlayers));
             const isSelf = uid === myUid;
             const isSelected = myVote === uid;
             const disabledAttr = (isSelf || Boolean(myVote)) ? 'disabled' : '';
@@ -2891,7 +3137,7 @@ function renderSpyStage(gameData) {
             return `
                 <button type="button" class="spy-vote-card ${isSelected ? 'selected' : ''}" data-target-uid="${escapeHTML(uid)}" ${disabledAttr}>
                     <span style="font-size: 22px;">${isSelected ? '🎯' : '👤'}</span>
-                    <span>${pName}${isSelf ? ' (You)' : ''}</span>
+                    <span class="spy-vote-name">${pName}${isSelf ? ' (You)' : ''}</span>
                     <small style="opacity: 0.7;">${voteTally} vote${voteTally === 1 ? '' : 's'}</small>
                 </button>
             `;
@@ -2899,11 +3145,11 @@ function renderSpyStage(gameData) {
 
         stage.innerHTML = `
             <div style="display: flex; flex-direction: column; gap: 12px;">
-                <div style="display: flex; align-items: center; justify-content: space-between; font-size: 13px;">
-                    <strong>Who is the Spy?</strong>
+                <div class="spy-stage-meta-row">
+                    <strong>Round ${curRound}/${totalMatchRounds} • Who is the Spy?</strong>
                     <span style="opacity: 0.8;">${voterCount}/${totalVoters} voted</span>
                 </div>
-                ${myVote ? `<div style="padding: 8px 12px; border-radius: 10px; background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.4); font-size: 13px; text-align: center;">Vote locked in for <strong>${escapeHTML(getSpyPlayerName(players, myVote))}</strong></div>` : ''}
+                ${myVote ? `<div style="padding: 8px 12px; border-radius: 10px; background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.4); font-size: 13px; text-align: center;">Vote locked in for <strong>${escapeHTML(getSpyPlayerName(players, myVote, lockedPlayers))}</strong></div>` : ''}
                 <div class="spy-vote-grid">${cardsHtml}</div>
             </div>
         `;
@@ -2916,14 +3162,14 @@ function renderSpyStage(gameData) {
         });
     } else if (status === 'spy_guess') {
         const isSpy = myUid === gameData.spyUid;
-        const spyName = escapeHTML(getSpyPlayerName(players, gameData.spyUid));
+        const spyName = escapeHTML(getSpyPlayerName(players, gameData.spyUid, lockedPlayers));
         stage.innerHTML = `
             <div style="background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 12px; text-align: center;">
                 <div style="font-size: 15px; font-weight: 700; color: #fca5a5;">🚨 ${spyName} was caught! Last chance to guess the secret word...</div>
                 ${isSpy ? `
-                    <div style="display: flex; gap: 8px; align-items: center;">
-                        <input type="text" id="spy-final-guess-input" maxlength="40" placeholder="Enter secret word..." autocomplete="off" style="flex: 1; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.35); color: #fff; outline: none; font-size: 14px;">
-                        <button type="button" id="spy-final-guess-btn" class="glass-btn-primary" onclick="submitSpyFinalGuess()" style="width: auto; padding: 10px 16px; min-height: 40px;">Guess Word</button>
+                    <div class="spy-clue-input-row">
+                        <input type="text" id="spy-final-guess-input" maxlength="40" placeholder="Enter secret word..." autocomplete="off">
+                        <button type="button" id="spy-final-guess-btn" class="glass-btn-primary" onclick="submitSpyFinalGuess()" style="width: auto; padding: 10px 16px; min-height: 40px; flex-shrink: 0;">Guess Word</button>
                     </div>
                 ` : `
                     <div style="font-size: 13px; opacity: 0.8;">Waiting for ${spyName} to take their final guess...</div>
@@ -2941,13 +3187,87 @@ function renderSpyStage(gameData) {
             };
             guessInput.focus();
         }
-    } else if (status === 'finished') {
-        const civiliansWon = gameData.winner === 'civilians';
-        const spyName = escapeHTML(getSpyPlayerName(players, gameData.spyUid));
+    } else if (status === 'round_recap') {
+        const civiliansWon = (gameData.roundWinner || gameData.winner) === 'civilians';
+        const spyName = escapeHTML(getSpyPlayerName(players, gameData.spyUid, lockedPlayers));
+        const hostUid = gameData.hostId || gameData.host;
+        const isHost = myUid === hostUid;
+        const secsLeft = Math.max(0, Math.ceil(((gameData.phaseExpiresAt || 0) - window.getServerTime()) / 1000));
         const voteRows = Object.entries(votes).length > 0
             ? Object.entries(votes).map(([vUid, targetUid]) => `
                 <div style="font-size: 12px; opacity: 0.85;">
-                    <strong>${escapeHTML(getSpyPlayerName(players, vUid))}</strong> voted for <strong>${escapeHTML(getSpyPlayerName(players, targetUid))}</strong>
+                    <strong>${escapeHTML(getSpyPlayerName(players, vUid, lockedPlayers))}</strong> voted for <strong>${escapeHTML(getSpyPlayerName(players, targetUid, lockedPlayers))}</strong>
+                </div>
+            `).join('')
+            : '<div style="font-size: 12px; opacity: 0.6;">No votes cast.</div>';
+
+        stage.innerHTML = `
+            <div style="display: flex; flex-direction: column; gap: 12px; text-align: center;">
+                <div style="padding: 14px; border-radius: 16px; background: ${civiliansWon ? 'rgba(34, 197, 94, 0.14)' : 'rgba(239, 68, 68, 0.14)'}; border: 1px solid ${civiliansWon ? 'rgba(34, 197, 94, 0.4)' : 'rgba(239, 68, 68, 0.4)'};">
+                    <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; opacity: 0.85; margin-bottom: 4px;">Round ${curRound} / ${totalMatchRounds} Complete</div>
+                    <h3 style="margin: 0 0 4px 0; font-size: 20px; color: ${civiliansWon ? '#4ade80' : '#f87171'};">
+                        ${civiliansWon ? '🛡️ CIVILIANS WIN ROUND!' : '🕵️ SPY WINS ROUND!'}
+                    </h3>
+                    <div style="font-size: 13px; opacity: 0.9;">${escapeHTML(gameData.roundEndReason || gameData.endReason || 'Round Over')}</div>
+                </div>
+
+                <div style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; padding: 11px 12px; display: flex; flex-direction: column; gap: 4px; font-size: 13px;">
+                    <div>The Spy was: <strong style="color: #f87171;">${spyName}</strong></div>
+                    <div>Category: <strong>${escapeHTML(gameData.secretCategory || '')}</strong> • Word: <strong style="color: #ffd700;">${escapeHTML(gameData.secretWord || '')}</strong></div>
+                    ${gameData.spyGuess ? `<div>Spy's Final Guess: <strong>${escapeHTML(gameData.spyGuess)}</strong></div>` : ''}
+                </div>
+
+                ${renderSpyScoreboardMarkup(gameData, myUid, true)}
+
+                <div style="text-align: left; background: rgba(0,0,0,0.25); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px;">
+                    <strong style="font-size: 11px; opacity: 0.7; text-transform: uppercase;">Round ${curRound} Votes</strong>
+                    ${voteRows}
+                </div>
+
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 2px;">
+                    <span id="spy-recap-countdown" style="font-size: 13px; opacity: 0.85;">Next round in <strong>${secsLeft}s</strong>...</span>
+                    ${isHost ? `<button type="button" id="spy-next-round-btn" class="glass-btn-primary" onclick="advanceSpyToNextRound()" style="width: auto; padding: 8px 16px; min-height: 36px;">Start Round ${curRound + 1}</button>` : ''}
+                </div>
+            </div>
+        `;
+    } else if (status === 'finished') {
+        const isMultiRound = Boolean(gameData.scores && (Number(gameData.totalMatchRounds) || 1) > 1);
+        const scoreboardRows = buildSpyScoreboardRows(gameData);
+        const topScore = scoreboardRows.length > 0 ? scoreboardRows[0].score : 0;
+        const winners = scoreboardRows.filter(r => r.score === topScore && topScore > 0);
+        const civiliansWon = gameData.winner === 'civilians';
+        const spyName = escapeHTML(getSpyPlayerName(players, gameData.spyUid, lockedPlayers));
+        const roundHistory = normalizeSpyList(gameData.roundHistory);
+
+        let headlineTitle = civiliansWon ? '🏆 CIVILIANS WIN!' : '🕵️ SPY WINS!';
+        let headlineSub = gameData.endReason || 'Game Over';
+        let headlineAccent = civiliansWon ? '#4ade80' : '#f87171';
+        let headlineBg = civiliansWon ? 'rgba(34, 197, 94, 0.14)' : 'rgba(239, 68, 68, 0.14)';
+        let headlineBorder = civiliansWon ? 'rgba(34, 197, 94, 0.4)' : 'rgba(239, 68, 68, 0.4)';
+
+        if (isMultiRound) {
+            if (winners.length === 1) {
+                headlineTitle = `🏆 ${escapeHTML(winners[0].name)} Wins!`;
+                headlineSub = `Match Champion with ${topScore} pts across ${roundHistory.length || curRound} rounds`;
+                headlineAccent = '#ffd700';
+                headlineBg = 'rgba(255, 215, 0, 0.13)';
+                headlineBorder = 'rgba(255, 215, 0, 0.42)';
+            } else if (winners.length > 1) {
+                headlineTitle = `🏆 Co-Champions!`;
+                headlineSub = `${winners.map(w => escapeHTML(w.name)).join(' & ')} tied at ${topScore} pts!`;
+                headlineAccent = '#ffd700';
+                headlineBg = 'rgba(255, 215, 0, 0.13)';
+                headlineBorder = 'rgba(255, 215, 0, 0.42)';
+            } else {
+                headlineTitle = '🕵️ Match Complete';
+                headlineSub = gameData.endReason || 'All rounds complete!';
+            }
+        }
+
+        const voteRows = Object.entries(votes).length > 0
+            ? Object.entries(votes).map(([vUid, targetUid]) => `
+                <div style="font-size: 12px; opacity: 0.85;">
+                    <strong>${escapeHTML(getSpyPlayerName(players, vUid, lockedPlayers))}</strong> voted for <strong>${escapeHTML(getSpyPlayerName(players, targetUid, lockedPlayers))}</strong>
                 </div>
             `).join('')
             : '<div style="font-size: 12px; opacity: 0.6;">No votes cast.</div>';
@@ -2955,33 +3275,54 @@ function renderSpyStage(gameData) {
         const clueRows = clues.length > 0
             ? clues.map(c => `
                 <div style="font-size: 12px; opacity: 0.85;">
-                    <strong>${escapeHTML(String(c.name || getSpyPlayerName(players, c.uid)).substring(0, 15))}:</strong> ${escapeHTML(String(c.text || ''))}
+                    <strong>${escapeHTML(String(c.name || getSpyPlayerName(players, c.uid, lockedPlayers)).substring(0, 15))}:</strong> ${escapeHTML(String(c.text || ''))}
                 </div>
             `).join('')
             : '<div style="font-size: 12px; opacity: 0.6;">No clues recorded.</div>';
 
+        const roundSummaryHtml = roundHistory.length > 0
+            ? `
+                <div class="spy-round-history">
+                    <strong style="font-size: 11px; opacity: 0.7; text-transform: uppercase;">Round-by-Round Recap</strong>
+                    ${roundHistory.map(rh => {
+                        const rSpyName = escapeHTML(getSpyPlayerName(players, rh.spyUid, lockedPlayers));
+                        const rWinnerLabel = rh.winner === 'civilians' ? '🛡️ Civilians' : '🕵️ Spy';
+                        return `
+                            <div class="spy-round-history-row">
+                                <span><strong>R${rh.round}:</strong> ${escapeHTML(rh.word || '—')}</span>
+                                <span style="opacity: 0.8;">Spy: ${rSpyName} • ${rWinnerLabel}</span>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            `
+            : '';
+
         stage.innerHTML = `
             <div style="display: flex; flex-direction: column; gap: 12px; text-align: center;">
-                <div style="padding: 16px; border-radius: 16px; background: ${civiliansWon ? 'rgba(34, 197, 94, 0.14)' : 'rgba(239, 68, 68, 0.14)'}; border: 1px solid ${civiliansWon ? 'rgba(34, 197, 94, 0.4)' : 'rgba(239, 68, 68, 0.4)'};">
-                    <h3 style="margin: 0 0 6px 0; font-size: 22px; color: ${civiliansWon ? '#4ade80' : '#f87171'};">
-                        ${civiliansWon ? '🏆 CIVILIANS WIN!' : '🕵️ SPY WINS!'}
-                    </h3>
-                    <div style="font-size: 13px; opacity: 0.9;">${escapeHTML(gameData.endReason || 'Game Over')}</div>
+                <div style="padding: 16px; border-radius: 16px; background: ${headlineBg}; border: 1px solid ${headlineBorder};">
+                    <h3 style="margin: 0 0 6px 0; font-size: 21px; color: ${headlineAccent};">${headlineTitle}</h3>
+                    <div style="font-size: 13px; opacity: 0.9;">${escapeHTML(headlineSub)}</div>
                 </div>
+
+                ${isMultiRound ? renderSpyScoreboardMarkup(gameData, myUid, true) : ''}
 
                 <div style="background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 4px; font-size: 13px;">
-                    <div>The Spy was: <strong style="color: #f87171;">${spyName}</strong></div>
+                    <div>${isMultiRound ? `Round ${curRound} Spy` : 'The Spy'} was: <strong style="color: #f87171;">${spyName}</strong></div>
                     <div>Category: <strong>${escapeHTML(gameData.secretCategory || '')}</strong> • Secret Word: <strong style="color: #ffd700;">${escapeHTML(gameData.secretWord || '')}</strong></div>
                     ${gameData.spyGuess ? `<div>Spy's Final Guess: <strong>${escapeHTML(gameData.spyGuess)}</strong></div>` : ''}
+                    ${isMultiRound ? `<div style="font-size: 12px; opacity: 0.8;">${escapeHTML(gameData.endReason || '')}</div>` : ''}
                 </div>
 
+                ${roundSummaryHtml}
+
                 <div style="text-align: left; background: rgba(0,0,0,0.25); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px;">
-                    <strong style="font-size: 12px; opacity: 0.7; text-transform: uppercase;">Vote Breakdown</strong>
+                    <strong style="font-size: 12px; opacity: 0.7; text-transform: uppercase;">${isMultiRound ? `Round ${curRound} Votes` : 'Vote Breakdown'}</strong>
                     ${voteRows}
                 </div>
 
-                <div style="text-align: left; background: rgba(0,0,0,0.25); border-radius: 12px; padding: 10px 12px; max-height: 130px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;">
-                    <strong style="font-size: 12px; opacity: 0.7; text-transform: uppercase;">Clue History</strong>
+                <div style="text-align: left; background: rgba(0,0,0,0.25); border-radius: 12px; padding: 10px 12px; max-height: 120px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;">
+                    <strong style="font-size: 12px; opacity: 0.7; text-transform: uppercase;">${isMultiRound ? `Round ${curRound} Clues` : 'Clue History'}</strong>
                     ${clueRows}
                 </div>
 
@@ -2998,12 +3339,22 @@ function renderSpyStage(gameData) {
         const spyShareBtn = document.getElementById('spy-share-score-btn');
         if (spyShareBtn) {
             spyShareBtn.onclick = async () => {
-                const isSpy = myUid === gameData.spyUid;
-                const won = (civiliansWon && !isSpy) || (!civiliansWon && isSpy);
-                const roleLabel = isSpy ? 'the Spy' : 'a Civilian';
-                const text = won
-                    ? `🏆 **Spy Match Win!** Won as ${roleLabel} (Secret word: ${gameData.secretWord || '—'})`
-                    : `🕵️ Finished a **Spy** match (${civiliansWon ? 'Civilians won' : 'Spy escaped'})!`;
+                let text = '';
+                if (isMultiRound) {
+                    const myScore = Math.max(0, Math.round(Number(gameData.scores?.[myUid] || 0)));
+                    const didWin = winners.some(w => w.uid === myUid);
+                    const winnerNames = winners.map(w => w.name).join(' & ') || '—';
+                    text = didWin
+                        ? `🏆 **Spy Match Win!** Scored ${myScore} pts across ${roundHistory.length || curRound} rounds!`
+                        : `🕵️ Finished a 3-round **Spy** match (${myScore} pts · Winner: ${winnerNames})!`;
+                } else {
+                    const isSpy = myUid === gameData.spyUid;
+                    const won = (civiliansWon && !isSpy) || (!civiliansWon && isSpy);
+                    const roleLabel = isSpy ? 'the Spy' : 'a Civilian';
+                    text = won
+                        ? `🏆 **Spy Match Win!** Won as ${roleLabel} (Secret word: ${gameData.secretWord || '—'})`
+                        : `🕵️ Finished a **Spy** match (${civiliansWon ? 'Civilians won' : 'Spy escaped'})!`;
+                }
                 await sendMessage(null, { overrideText: text });
                 showNotification('Shared result to chat!', 'success');
             };
@@ -3043,10 +3394,7 @@ async function resolveSpyVotes(chatId, gameId) {
         });
 
         if (maxVotes === 0 || topUids.length !== 1) {
-            current.status = 'finished';
-            current.winner = 'spy';
-            current.endReason = 'Vote ended in a tie — the Spy escaped!';
-            return current;
+            return finalizeSpyRoundInTransaction(current, 'spy', 'Vote ended in a tie — the Spy escaped!');
         }
 
         const accusedUid = topUids[0];
@@ -3054,22 +3402,42 @@ async function resolveSpyVotes(chatId, gameId) {
         if (accusedUid === current.spyUid) {
             current.status = 'spy_guess';
             current.phaseExpiresAt = window.getServerTime() + 15000;
-        } else {
-            current.status = 'finished';
-            current.winner = 'spy';
-            current.endReason = 'Civilians voted out an innocent player!';
+            return current;
         }
-        return current;
+        return finalizeSpyRoundInTransaction(current, 'spy', 'Civilians voted out an innocent player!');
     });
 }
+
+window.advanceSpyToNextRound = async function() {
+    if (!activeSpyChatId || !activeSpyGameId || !activeSpyGameData || isSubmittingSpyAction) return;
+    if (activeSpyGameData.status !== 'round_recap') return;
+    const myUid = auth.currentUser?.uid;
+    const hostUid = activeSpyGameData.hostId || activeSpyGameData.host;
+    if (!myUid || myUid !== hostUid) return;
+
+    isSubmittingSpyAction = true;
+    const btn = document.getElementById('spy-next-round-btn');
+    if (btn) btn.disabled = true;
+    try {
+        await runTransaction(ref(db, `games/${activeSpyChatId}/${activeSpyGameId}`), (current) => {
+            return startNextSpyRoundInTransaction(current);
+        });
+    } catch (err) {
+        console.warn('[Spy] advanceSpyToNextRound error:', err);
+        if (btn) btn.disabled = false;
+    } finally {
+        isSubmittingSpyAction = false;
+    }
+};
 
 async function handleSpyPhaseTimeout(chatId, gameId, gameData) {
     if (!chatId || !gameId || !gameData) return;
     const status = gameData.status;
     if (status === 'finished') return;
 
+    const curRound = Number(gameData.currentRound) || 1;
     const turnIdx = gameData.currentTurnIndex || 0;
-    const lockKey = `${status}_${turnIdx}`;
+    const lockKey = `${curRound}_${status}_${turnIdx}`;
     if (spyTimeoutInFlightKey === lockKey) return;
     spyTimeoutInFlightKey = lockKey;
 
@@ -3094,15 +3462,17 @@ async function handleSpyPhaseTimeout(chatId, gameId, gameData) {
                 const clues = normalizeSpyList(current.clues);
                 clues.push({
                     uid: activeUid,
-                    name: getSpyPlayerName(current.players, activeUid),
-                    round: Math.floor(turnIdx / orderLen) + 1,
+                    name: getSpyPlayerName(current.players, activeUid, current.lockedPlayers),
+                    round: Number(current.currentRound) || 1,
+                    pass: Math.floor(turnIdx / orderLen) + 1,
                     text: '(Skipped)'
                 });
                 current.clues = clues;
 
+                const cluePasses = Number(current.cluePassesPerRound || current.totalRounds) || SPY_CLUE_PASSES_PER_ROUND;
                 const nextTurn = turnIdx + 1;
                 current.currentTurnIndex = nextTurn;
-                if (nextTurn >= orderLen * (current.totalRounds || 2)) {
+                if (nextTurn >= orderLen * cluePasses) {
                     current.status = 'voting';
                     current.phaseExpiresAt = window.getServerTime() + 30000;
                 } else {
@@ -3115,10 +3485,11 @@ async function handleSpyPhaseTimeout(chatId, gameId, gameData) {
         } else if (status === 'spy_guess') {
             await runTransaction(gameRef, (current) => {
                 if (!current || current.status !== 'spy_guess') return;
-                current.status = 'finished';
-                current.winner = 'civilians';
-                current.endReason = 'The Spy ran out of time to guess the word!';
-                return current;
+                return finalizeSpyRoundInTransaction(current, 'civilians', 'The Spy ran out of time to guess the word!');
+            });
+        } else if (status === 'round_recap') {
+            await runTransaction(gameRef, (current) => {
+                return startNextSpyRoundInTransaction(current);
             });
         }
     } catch (err) {
@@ -3132,11 +3503,14 @@ function updateSpyTimerDisplay() {
     const g = activeSpyGameData;
     if (!timerEl || !g) return;
 
+    updateSpyRoundBadge(g);
+
     const labels = {
         reveal: 'Reveal',
         clues: 'Clues',
         voting: 'Voting',
         spy_guess: 'Spy Guess',
+        round_recap: 'Recap',
         finished: 'Finished'
     };
     const label = labels[g.status] || 'Spy';
@@ -3150,11 +3524,27 @@ function updateSpyTimerDisplay() {
     const secsLeft = Math.max(0, Math.ceil(((g.phaseExpiresAt || now) - now) / 1000));
     timerEl.innerText = `${label} • ${secsLeft}s`;
 
+    const recapEl = document.getElementById('spy-recap-countdown');
+    if (recapEl && g.status === 'round_recap') {
+        recapEl.innerHTML = `Next round in <strong>${secsLeft}s</strong>...`;
+    }
+
     const overdueMs = now - (g.phaseExpiresAt || now);
     const myUid = auth.currentUser?.uid;
     const hostUid = g.hostId || g.host;
     const isHost = myUid && myUid === hostUid;
-    if (myUid && ((isHost && overdueMs >= 0) || (!isHost && overdueMs >= 3000))) {
+
+    let activeTurnLeftLobby = false;
+    if (g.status === 'clues' && isHost) {
+        const order = normalizeSpyList(g.turnOrder);
+        const orderLen = Math.max(1, order.length);
+        const activeUid = order[(g.currentTurnIndex || 0) % orderLen];
+        if (activeUid && (g.players?.[activeUid]?.leftLobby || g.lockedPlayers?.[activeUid]?.leftLobby)) {
+            activeTurnLeftLobby = true;
+        }
+    }
+
+    if (myUid && (activeTurnLeftLobby || (isHost && overdueMs >= 0) || (!isHost && overdueMs >= 3000))) {
         handleSpyPhaseTimeout(activeSpyChatId, activeSpyGameId, g);
     }
 }
@@ -3179,6 +3569,7 @@ window.openSpyGame = function(gameId = orionState.activeGameId, chatId = orionSt
     spyRoleHidden = false;
     spyTimeoutInFlightKey = null;
     lastRenderedSpyStateKey = null;
+    lastRenderedSpyRound = null;
     spyInviteExpiredMarked = false;
 
     const ui = document.getElementById('spy-game-ui');
@@ -3192,7 +3583,14 @@ window.openSpyGame = function(gameId = orionState.activeGameId, chatId = orionSt
             return;
         }
 
+        const curRound = Number(gameData.currentRound) || 1;
+        if (lastRenderedSpyRound !== null && curRound !== lastRenderedSpyRound) {
+            spyRoleHidden = false;
+        }
+        lastRenderedSpyRound = curRound;
+
         activeSpyGameData = gameData;
+        updateSpyRoundBadge(gameData);
         renderSpyRoleCard(gameData);
 
         if (gameData.status === 'finished') {
@@ -3209,8 +3607,9 @@ window.openSpyGame = function(gameId = orionState.activeGameId, chatId = orionSt
 
         const clues = normalizeSpyList(gameData.clues);
         const votes = gameData.votes || {};
+        const roundHistory = normalizeSpyList(gameData.roundHistory);
         const myVote = auth.currentUser ? (votes[auth.currentUser.uid] || '') : '';
-        const stateKey = `${gameData.status}|${gameData.currentTurnIndex || 0}|${clues.length}|${Object.keys(votes).length}|${myVote}|${gameData.accusedUid || ''}|${gameData.winner || ''}|${gameData.spyGuess || ''}`;
+        const stateKey = `${curRound}|${gameData.status}|${gameData.currentTurnIndex || 0}|${clues.length}|${Object.keys(votes).length}|${myVote}|${gameData.accusedUid || ''}|${gameData.winner || ''}|${gameData.spyGuess || ''}|${roundHistory.length}|${gameData.secretWord || ''}`;
 
         if (stateKey !== lastRenderedSpyStateKey) {
             lastRenderedSpyStateKey = stateKey;
@@ -3272,6 +3671,7 @@ window.closeSpyGame = function(resetLobbyFlag = true) {
     activeSpyGameData = null;
     spyTimeoutInFlightKey = null;
     lastRenderedSpyStateKey = null;
+    lastRenderedSpyRound = null;
     if (resetLobbyFlag) {
         orionState.gameStartedLocally = false;
     }
@@ -3310,7 +3710,7 @@ window.submitSpyClue = async function() {
     if (submitBtn) submitBtn.disabled = true;
 
     try {
-        const displayUsername = getSpyPlayerName(g.players, myUid);
+        const displayUsername = getSpyPlayerName(g.players, myUid, g.lockedPlayers);
         const gameRef = ref(db, `games/${chatId}/${gameId}`);
         await runTransaction(gameRef, (current) => {
             if (!current || current.status !== 'clues') return;
@@ -3323,14 +3723,16 @@ window.submitSpyClue = async function() {
             clues.push({
                 uid: myUid,
                 name: displayUsername,
-                round: Math.floor(curTurnIdx / curLen) + 1,
+                round: Number(current.currentRound) || 1,
+                pass: Math.floor(curTurnIdx / curLen) + 1,
                 text: clue
             });
             current.clues = clues;
 
+            const cluePasses = Number(current.cluePassesPerRound || current.totalRounds) || SPY_CLUE_PASSES_PER_ROUND;
             const nextTurn = curTurnIdx + 1;
             current.currentTurnIndex = nextTurn;
-            if (nextTurn >= curLen * (current.totalRounds || 2)) {
+            if (nextTurn >= curLen * cluePasses) {
                 current.status = 'voting';
                 current.phaseExpiresAt = window.getServerTime() + 30000;
             } else {
@@ -3408,16 +3810,11 @@ window.submitSpyFinalGuess = async function() {
         await runTransaction(gameRef, (current) => {
             if (!current || current.status !== 'spy_guess') return;
             const normalizedSecret = normalizeWord(current.secretWord);
-            current.status = 'finished';
             current.spyGuess = rawGuess;
             if (normalizedGuess && normalizedGuess === normalizedSecret) {
-                current.winner = 'spy';
-                current.endReason = 'The Spy was caught, but guessed the secret word!';
-            } else {
-                current.winner = 'civilians';
-                current.endReason = 'The Spy was caught and guessed wrong!';
+                return finalizeSpyRoundInTransaction(current, 'spy', 'The Spy was caught, but guessed the secret word!');
             }
-            return current;
+            return finalizeSpyRoundInTransaction(current, 'civilians', 'The Spy was caught and guessed wrong!');
         });
     } catch (err) {
         console.error('[Spy] submitSpyFinalGuess error:', err);
@@ -5572,6 +5969,24 @@ setupComposerCountdownPicker();
             };
         }
         if (gType === 'spy') {
+            const isMultiRound = Boolean(gameData?.scores && (Number(gameData?.totalMatchRounds) || 1) > 1);
+            if (isMultiRound) {
+                const scoreMap = gameData.scores || {};
+                const myMatchScore = Math.max(0, Math.round(Number(scoreMap[myUid] || 0)));
+                const topScore = Math.max(0, ...Object.values(scoreMap).map(v => Number(v) || 0));
+                const won = Boolean(myMatchScore > 0 && myMatchScore === topScore);
+                const points = won
+                    ? Math.max(20, Math.min(45, myMatchScore + 5))
+                    : (myMatchScore > 0 ? Math.max(5, Math.min(18, Math.round(myMatchScore * 0.6))) : 0);
+                return {
+                    points,
+                    rawScore: myMatchScore,
+                    won,
+                    shareText: won
+                        ? `🏆 **Spy Match Win:** ${myMatchScore} match pts (+${points} pts)!`
+                        : (points > 0 ? `🕵️ **Spy Result:** ${myMatchScore} match pts (+${points} pts)` : null)
+                };
+            }
             const civiliansWon = gameData?.winner === 'civilians';
             const isSpy = myUid === gameData?.spyUid;
             const won = Boolean((civiliansWon && !isSpy) || (!civiliansWon && isSpy));
