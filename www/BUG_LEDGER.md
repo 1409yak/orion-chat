@@ -24,6 +24,32 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Spy Game Upgrade (Complex Words & 3 Rounds):* Replaced basic Spy words with a 60+ word nuanced pool (no repeats within a match) and upgraded Spy to a 3-round structure with live round tracking and leaderboard scoring.
+
+- *Fixed Word Rush Leaderboard Scoring & List Redesign:* Fixed the 0-point bug in Word Rush and unified positive point awards across mini-games with transactional RTDB updates, and redesigned the Games Leaderboard from tiles into a compact, scannable ranked list.
+
+- *Fixed Stickers Menu Stacking Under Pinned Banner:* Adjusted z-index hierarchy and stacking context so the Emoji/Stickers picker always renders cleanly above the Pinned Messages banner on desktop and mobile.
+
+- *Fixed Chat Opening Regression (`positionReplyPreview` `isBeta` ReferenceError):* Removed leftover `isBeta` references inside `window.positionReplyPreview()` in `js/chat-tools.js` after the legacy-UI cleanup removed `const isBeta`, which was throwing `ReferenceError: isBeta is not defined` during `initMainUiLayout()` and `openChat()` (`clearStagedAttachments()`), aborting chat entry on both PC and mobile; also added null-guards on `#chat-description-text` in `openChat()`.
+
+- *Mobile Members Panel Touch Scrolling Fix:* Configured `#chat-members-sidebar` on mobile (`<= 768px`) as a `100dvh` flex column (`overflow: hidden`) with `flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y;` on `#members-list-content` / `.members-list` / `.member-item` and backdrop isolated at `z-index: 900` below `z-index: 910`.
+
+- *Legacy UI/CSS Purge & UI Polish Pass:* Removed all old-version code and unused legacy CSS, redesigned the bottom-left profile card with avatar presence dot and non-overflowing status, switched group header to show Group Name as primary title and removed the header Pinned Messages button, fixed clipped sticker pack names, restricted broadcast channel creation to system/Admin only, added live friend search to the Invite modal, and fixed the mobile Members panel backdrop z-index overlap.
+
+- *Permanent Android APK Download Banner in Updates Channel:* Added a `version.json`-driven Orion for Android APK download card pinned at the top of the Updates channel (and Settings) while keeping `.apk` binaries excluded from `bundle.zip`.
+
+- *Voice Calls Public Launch, Saved Account Switcher, Group Sidebar Cards & Mobile Admin Redesign:* Graduated Discord-style Voice Channels and DM voice calls from Beta to Main for all users (updating RTDB rules), added local multi-account switching via named Firebase App sessions, wrapped sidebar groups in distinct cards with uniform monogram/avatar headers and nested channel guides, removed duplicate Members from Group Info, and rebuilt the Admin Panel as a full-screen touch-friendly mobile sheet.
+
+- *Fixed Browser Mic Silence & Global Type-to-Focus:* Unlocked `AudioContext` synchronously inside user click with direct-track fallback when gate is bypassed/suspended, verified upstream `AnalyserNode` wiring before the noise-gate `GainNode`, added a Microphone input selector in Voice Settings, and fixed modal-visibility checks blocking global keydown auto-focus on `#message-input`.
+
+- *Unified Group Header Navigation & Edit Group Rename:* Removed the direct edit menu from clicking the chat header title so tapping the group name opens Group Info on desktop and mobile, and consolidated Rename into the Edit Group menu inside Group Info while keeping group and text channel names decoupled.
+
+- *Discord-Style Voice Channels & Independent Text Channel Naming:* Added a collapsible `VOICE CHANNELS` sidebar category with `+` create modal (name + max members cap), auto-join on creation, live sidebar participant rosters, 60-second empty auto-delete with server-time sync, and decoupled text channel names from parent group names.
+
+- *Voice Call Background Noise Clearing:* Enabled explicit WebRTC `noiseSuppression`/`echoCancellation`/`autoGainControl` constraints, added a Web Audio 95 Hz high-pass filter + smooth hold-window noise gate + vocal compressor, and added a Voice Settings popover with a live mic sensitivity meter.
+
+- *Mobile Group Header Redesign, Group Info Members Fix & Native Android Mic Bridge:* Removed redundant header Notifications button, added Pinned Messages header button, compacted mobile header controls so chat titles never truncate away, fixed mobile Group Info scrolling/members visibility, and added `RECORD_AUDIO` + `WebChromeClient.onPermissionRequest` runtime bridge in Android for WebRTC voice.
+
 - *Permanent Mobile OTA `downloadFailed` Fix, POSIX Packager & Release Guard (v2.0.47):* Identified and fixed the `release-ota.yml` GitHub Action race that overwrote `bundle.zip` on release tags (causing a live SHA-256 mismatch despite HTTP 200), replaced ZIP packaging with deterministic POSIX Node script `scripts/package-bundle.js`, added ZIP magic-byte checks on `/download-ota/`, and added `?v=&t=` cache-busting plus concrete HTTP/SHA-256/unzip diagnostics in `downloadAndApplyUpdate()`.
 
 - *Admin Beta Testers Program & Phase 1 Beta Voice Calls:* Added a reusable `betaProgram/testers` system with an Admin-managed private 'Beta Tests' group (`group_beta_tests`) and `isBetaUser()` feature gate. Implemented Phase 1 Discord-style WebRTC voice rooms (RTDB signaling, live presence with `onDisconnect`, green speaking rings, per-user volume sliders, persistent Voice Connected bar, and Beta DM ringing) gated strictly to Admin + invited Beta Testers.
