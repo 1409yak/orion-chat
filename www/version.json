@@ -1,8 +1,8 @@
 {
-  "version": "2.0.64",
-  "notes": "Restored Christmas nameplates and redesigned Group Info modal with centered hero, 4-column quick tiles, and grouped navigation rows (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.64/bundle.zip?v=2.0.64",
-  "checksum": "fccaf96dc04450ccae143de7beb8dd2b1a147c1b1e5729ab6405d3bee3fbe1d1",
+  "version": "2.0.65",
+  "notes": "UI/UX Overhaul Part 1: Keep mobile keyboard open on send, swipe-to-reply & left-edge sidebar gestures, 3-minute message grouping, desktop hover quick-actions, and zoomable/swipeable image lightbox (silent).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.65/bundle.zip?v=2.0.65",
+  "checksum": "5f1cea78f66f43c19865e778b890e2fcf36567a61f17c94c55a519ca520b43b0",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.11",
