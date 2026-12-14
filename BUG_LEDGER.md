@@ -24,6 +24,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Detailed Christmas Snowfall, Message-Box Tree, Nameplate Fixes, Bugs & Suggestions & Single Attachment Menu:* Upgraded Christmas theme with 6-pointed crystalline parallax snowflakes and a snow-nestled Christmas tree on the right of the message box, fixed right-edge clipping and alignment on Members panel nameplates, expanded Bug Reports into Bugs & Suggestions with category pills, and removed duplicate File/Media and Camera buttons from the composer bar.
+
 - *Spy Mini-Game Rework:* Removed 'Keep a straight face' from the Spy role card for stealth parity, added Lobby Admin controls for Total Rounds, Passes per Round, and Pre-Round Theme selection, prevented back-to-back Spy repeats, and replaced abstract words with popular theme-based word pools including Games (Minecraft, Brawl Stars, etc.).
 
 - *Spy Game Upgrade (Complex Words & 3 Rounds):* Replaced basic Spy words with a 60+ word nuanced pool (no repeats within a match) and upgraded Spy to a 3-round structure with live round tracking and leaderboard scoring.

@@ -4,7 +4,7 @@
  * - OTA Bundle Proxy & Drive Media Download/Streaming Proxy
  * - Zero-Dependency Web Crypto Firebase ID Token Verification & RTDB Tier Lookup
  * - Server-Side Tiered File Upload Enforcement (Admin: 200 MB, Premium: 100 MB, Basic: 25 MB)
- * - Rate-Limited #bug-reports Proxy (60s per UID)
+ * - Rate-Limited #bugs-suggestions Proxy (60s per UID)
  */
 
 // Cache Google OAuth2 access token to avoid signing and fetching on every request
@@ -749,7 +749,7 @@ async function handleProtectedBugReportRequest(request, env) {
   if (retryAfter > 0) {
     return jsonResponse(
       {
-        error: `Please wait ${retryAfter}s before submitting another bug report.`,
+        error: `Please wait ${retryAfter}s before submitting another bug report or suggestion.`,
         retryAfter,
       },
       429,
@@ -769,7 +769,7 @@ async function handleProtectedBugReportRequest(request, env) {
     .trim()
     .slice(0, MAX_BUG_REPORT_CHARS);
   if (!cleanMessage) {
-    return jsonResponse({ error: "Bug report message cannot be empty" }, 400);
+    return jsonResponse({ error: "Submission message cannot be empty" }, 400);
   }
 
   let verifiedUsername = authResult.claims?.name || (authResult.email ? authResult.email.split("@")[0] : "User");
@@ -805,7 +805,7 @@ async function handleProtectedBugReportRequest(request, env) {
 
   if (!upstream.ok || (upstream.json && upstream.json.ok === false)) {
     return jsonResponse(
-      { error: upstream.json?.error || `Failed to log bug report (${upstream.status})` },
+      { error: upstream.json?.error || `Failed to log submission (${upstream.status})` },
       502
     );
   }

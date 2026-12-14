@@ -276,7 +276,7 @@ window.removeComposerChristmasSnow = function() {
         clearTimeout(composerSnowResizeTimer);
         composerSnowResizeTimer = null;
     }
-    document.querySelectorAll('#orion-composer-snow-cap, #orion-composer-frost, .christmas-composer-microsnow, .christmas-snow-puff-layer').forEach(el => el.remove());
+    document.querySelectorAll('#orion-composer-snow-cap, #orion-composer-frost, #orion-composer-christmas-tree, .christmas-composer-microsnow, .christmas-snow-puff-layer').forEach(el => el.remove());
     document.querySelectorAll('.orion-xmas-pill, #message-input-wrapper').forEach(pill => {
         pill.classList.remove('orion-xmas-pill');
         pill.style.removeProperty('overflow');
@@ -312,9 +312,75 @@ window.mountComposerChristmasSnow = function() {
         }
     }
 
-    document.querySelectorAll('#orion-composer-snow-cap, #orion-composer-frost').forEach(el => {
+    document.querySelectorAll('#orion-composer-snow-cap, #orion-composer-frost, #orion-composer-christmas-tree').forEach(el => {
         if (el.parentNode !== pill) el.remove();
     });
+
+    let treeEl = pill.querySelector('#orion-composer-christmas-tree');
+    if (!treeEl) {
+        treeEl = document.createElement('div');
+        treeEl.id = 'orion-composer-christmas-tree';
+        treeEl.setAttribute('aria-hidden', 'true');
+        treeEl.innerHTML = `<svg class="orion-xmas-tree-svg" viewBox="0 0 84 88" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+                <radialGradient id="xmasStarHalo" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stop-color="#fef08a" stop-opacity="0.9"/>
+                    <stop offset="45%" stop-color="#fbbf24" stop-opacity="0.38"/>
+                    <stop offset="100%" stop-color="#fbbf24" stop-opacity="0"/>
+                </radialGradient>
+                <linearGradient id="xmasPineTop" x1="42" y1="14" x2="42" y2="38" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#227355"/>
+                    <stop offset="100%" stop-color="#114632"/>
+                </linearGradient>
+                <linearGradient id="xmasPineMid" x1="42" y1="28" x2="42" y2="56" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#1d684c"/>
+                    <stop offset="100%" stop-color="#0d3b29"/>
+                </linearGradient>
+                <linearGradient id="xmasPineBot" x1="42" y1="45" x2="42" y2="76" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#185c42"/>
+                    <stop offset="100%" stop-color="#0a2e20"/>
+                </linearGradient>
+                <linearGradient id="xmasSnowDriftGrad" x1="42" y1="70" x2="42" y2="86" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#ffffff"/>
+                    <stop offset="58%" stop-color="#edf6ff"/>
+                    <stop offset="100%" stop-color="#c6dff6"/>
+                </linearGradient>
+            </defs>
+            <!-- Star Glow & Topper -->
+            <circle cx="42" cy="11" r="10.5" fill="url(#xmasStarHalo)" class="xmas-tree-star-glow"/>
+            <path d="M42 3.2L44.2 8.2L49.6 8.7L45.5 12.2L46.8 17.5L42 14.7L37.2 17.5L38.5 12.2L34.4 8.7L39.8 8.2L42 3.2Z" fill="#fde047" stroke="#fef9c3" stroke-width="0.7" stroke-linejoin="round"/>
+            <!-- Trunk -->
+            <rect x="38" y="69" width="8" height="9" rx="1.5" fill="#5c3a21"/>
+            <!-- Bottom Pine Tier -->
+            <path d="M42 44L68 72C61.5 74.8 52 76 42 76C32 76 22.5 74.8 16 72L42 44Z" fill="url(#xmasPineBot)"/>
+            <path d="M22.5 64.5C27 66.5 32.5 64 36.5 66.5C40.5 69 44.5 66 49.5 67.5C54 68.8 58 65.8 61.8 65.2L67.6 71.6C64.5 72.8 61.5 72.5 59.5 70.6C56.8 73.2 52.8 72.2 50 70C46.5 73 41 72.8 37.8 69.8C34 73 29 72.5 25.5 70.2C22.2 72.4 18.8 72.6 16.2 71.7L22.5 64.5Z" fill="#f2f8ff" opacity="0.92"/>
+            <!-- Middle Pine Tier -->
+            <path d="M42 27L62 54C56.2 56.4 49 57.5 42 57.5C35 57.5 27.8 56.4 22 54L42 27Z" fill="url(#xmasPineMid)"/>
+            <path d="M28.8 44.8C32.5 46.8 36 44.5 40 46.8C44 49 48.5 45.8 54.8 45L61.6 53.7C58.8 55 55.2 54.4 53.2 52.4C50 55 45.6 54.5 42.6 51.8C39.2 54.6 34.4 54.5 31.4 52C28.4 54.5 24.8 54.8 22.3 53.6L28.8 44.8Z" fill="#f5faff" opacity="0.95"/>
+            <!-- Top Pine Tier -->
+            <path d="M42 14L55.5 36.5C51.2 38.4 46.6 39.2 42 39.2C37.4 39.2 32.8 38.4 28.5 36.5L42 14Z" fill="url(#xmasPineTop)"/>
+            <path d="M42 14L48.6 25C46.4 27 44 25.4 42 26.8C39.8 28.2 37.6 25.8 35.4 25.2L42 14Z" fill="#ffffff" opacity="0.96"/>
+            <path d="M32.4 29.8C35.2 31.6 38.2 30 41.8 31.8C45.2 33.4 48.8 30.8 51.4 30L55.2 36.2C52.6 37.4 49.8 36.8 48.2 35.2C45.8 37.5 42.2 37.2 39.6 35C36.8 37.4 31.8 37.5 28.7 36.1L32.4 29.8Z" fill="#f7fbff" opacity="0.95"/>
+            <!-- Subtle Pine Snow Dusting -->
+            <circle cx="38" cy="40" r="1.1" fill="#ffffff" opacity="0.85"/>
+            <circle cx="48" cy="56" r="1.2" fill="#ffffff" opacity="0.8"/>
+            <circle cx="31" cy="58" r="1.1" fill="#e0f2fe" opacity="0.85"/>
+            <!-- Twinkling Ornaments (Red, Gold, Ice-Blue, Warm White) -->
+            <circle cx="36" cy="31" r="2.2" fill="#ef4444" class="xmas-tree-ornament orb-1"/>
+            <circle cx="47.5" cy="33" r="2.0" fill="#fbbf24" class="xmas-tree-ornament orb-2"/>
+            <circle cx="32.5" cy="48.5" r="2.4" fill="#7dd3fc" class="xmas-tree-ornament orb-3"/>
+            <circle cx="43.5" cy="45.5" r="2.2" fill="#fef3c7" class="xmas-tree-ornament orb-4"/>
+            <circle cx="51.5" cy="49.5" r="2.3" fill="#ef4444" class="xmas-tree-ornament orb-2"/>
+            <circle cx="27" cy="64" r="2.5" fill="#fbbf24" class="xmas-tree-ornament orb-1"/>
+            <circle cx="39" cy="61.5" r="2.3" fill="#ef4444" class="xmas-tree-ornament orb-3"/>
+            <circle cx="49" cy="64" r="2.4" fill="#7dd3fc" class="xmas-tree-ornament orb-4"/>
+            <circle cx="57.5" cy="65.5" r="2.2" fill="#fef3c7" class="xmas-tree-ornament orb-1"/>
+            <!-- Snow Mound Base Blending into Composer Snowdrift -->
+            <path d="M5 82C11 76.5 18.5 74.5 26 75.5C32 73 37.5 72.5 42.5 73.8C48.5 72.2 54.5 73 60 75.4C67.5 74.2 74.5 76.8 80 82C77 85 71 86 64 86H20C13 86 7.5 84.8 5 82Z" fill="url(#xmasSnowDriftGrad)"/>
+            <path d="M10 80.2C18 76.2 26.5 76 34 77C41.5 74.6 49.5 75.2 57.5 77.2C64.5 76.2 71 77.4 76.5 80.5" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round" opacity="0.9"/>
+        </svg>`;
+        pill.prepend(treeEl);
+    }
 
     let frost = pill.querySelector('#orion-composer-frost');
     let needsFrostDraw = false;
@@ -424,6 +490,8 @@ window.mountComposerChristmasSnow = function() {
     let snowCanvas = null;
     let snowCtx = null;
     let snowParticles = [];
+    let crystalSprites = null;
+    let bokehSprite = null;
     let snowWidth = 0;
     let snowHeight = 0;
     let snowDpr = 1;
@@ -438,6 +506,180 @@ window.mountComposerChristmasSnow = function() {
     let isBackgroundPaused = Boolean(typeof document !== 'undefined' && document.hidden);
     let motionMql = null;
     let motionListener = null;
+
+    function buildCrystalSprite(variant) {
+        const size = 64;
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const g = c.getContext('2d');
+        if (!g) return c;
+
+        const cx = size / 2;
+        const cy = size / 2;
+        const armLen = 23;
+
+        g.translate(cx, cy);
+        g.lineCap = 'round';
+        g.lineJoin = 'round';
+        g.shadowColor = 'rgba(186, 230, 253, 0.78)';
+        g.shadowBlur = 4;
+
+        // Soft icy center aura
+        const halo = g.createRadialGradient(0, 0, 1, 0, 0, 11);
+        halo.addColorStop(0, 'rgba(255, 255, 255, 0.45)');
+        halo.addColorStop(1, 'rgba(219, 234, 254, 0)');
+        g.fillStyle = halo;
+        g.beginPath();
+        g.arc(0, 0, 11, 0, Math.PI * 2);
+        g.fill();
+
+        const drawSymmetricArm = (armIdx) => {
+            g.save();
+            g.rotate((armIdx * Math.PI) / 3);
+            g.strokeStyle = 'rgba(248, 252, 255, 0.96)';
+            g.fillStyle = 'rgba(235, 248, 255, 0.92)';
+
+            // Primary crystalline rib
+            g.lineWidth = variant === 3 ? 1.5 : 1.75;
+            g.beginPath();
+            g.moveTo(0, 0);
+            g.lineTo(0, -armLen);
+            g.stroke();
+
+            if (variant === 0) {
+                // Classic 6-pointed fern dendrite with 3 angled side-branch pairs
+                const branches = [
+                    { y: -7.5, len: 5.5, w: 1.3 },
+                    { y: -13.2, len: 7.4, w: 1.25 },
+                    { y: -18.4, len: 4.4, w: 1.05 }
+                ];
+                branches.forEach(b => {
+                    g.lineWidth = b.w;
+                    g.beginPath();
+                    g.moveTo(0, b.y);
+                    g.lineTo(-b.len * 0.82, b.y - b.len * 0.62);
+                    g.moveTo(0, b.y);
+                    g.lineTo(b.len * 0.82, b.y - b.len * 0.62);
+                    g.stroke();
+                });
+            } else if (variant === 1) {
+                // Starburst plate crystal with mid chevron + forked diamond tip
+                g.lineWidth = 1.35;
+                g.beginPath();
+                g.moveTo(0, -9);
+                g.lineTo(-5.8, -13.5);
+                g.moveTo(0, -9);
+                g.lineTo(5.8, -13.5);
+                g.moveTo(0, -16.5);
+                g.lineTo(-4.2, -20.5);
+                g.moveTo(0, -16.5);
+                g.lineTo(4.2, -20.5);
+                g.stroke();
+
+                // Tiny diamond tip crystal
+                g.beginPath();
+                g.moveTo(0, -armLen - 1.5);
+                g.lineTo(2.1, -armLen + 1.5);
+                g.lineTo(0, -armLen + 4.2);
+                g.lineTo(-2.1, -armLen + 1.5);
+                g.closePath();
+                g.fill();
+            } else if (variant === 2) {
+                // Delicate frost rosette with double chevrons & side-spurs
+                g.lineWidth = 1.25;
+                [ -6.8, -12.5, -17.5 ].forEach((yPos, idx) => {
+                    const span = idx === 1 ? 6.6 : (idx === 0 ? 4.4 : 3.6);
+                    g.beginPath();
+                    g.moveTo(0, yPos);
+                    g.lineTo(-span, yPos - span * 0.72);
+                    g.moveTo(0, yPos);
+                    g.lineTo(span, yPos - span * 0.72);
+                    g.stroke();
+                });
+                // Short inter-arm crystal needle
+                g.save();
+                g.rotate(Math.PI / 6);
+                g.lineWidth = 1.1;
+                g.beginPath();
+                g.moveTo(0, -3.5);
+                g.lineTo(0, -11.5);
+                g.moveTo(0, -7.8);
+                g.lineTo(-2.4, -10.2);
+                g.moveTo(0, -7.8);
+                g.lineTo(2.4, -10.2);
+                g.stroke();
+                g.restore();
+            } else {
+                // Slender needle crystal with broad side plates & faceted tip
+                g.lineWidth = 1.25;
+                g.beginPath();
+                g.moveTo(0, -8.5);
+                g.lineTo(-5.2, -11.2);
+                g.moveTo(0, -8.5);
+                g.lineTo(5.2, -11.2);
+                g.moveTo(0, -15);
+                g.lineTo(-6.6, -18.6);
+                g.moveTo(0, -15);
+                g.lineTo(6.6, -18.6);
+                g.stroke();
+
+                g.beginPath();
+                g.arc(0, -armLen, 1.5, 0, Math.PI * 2);
+                g.fill();
+            }
+            g.restore();
+        };
+
+        for (let i = 0; i < 6; i++) {
+            drawSymmetricArm(i);
+        }
+
+        // Crisp inner hexagonal core
+        g.strokeStyle = 'rgba(224, 242, 254, 0.92)';
+        g.lineWidth = 1.15;
+        g.beginPath();
+        const hexR = variant === 1 ? 5.2 : 4.1;
+        for (let i = 0; i < 6; i++) {
+            const a = (i * Math.PI) / 3 - Math.PI / 2;
+            const hx = Math.cos(a) * hexR;
+            const hy = Math.sin(a) * hexR;
+            if (i === 0) g.moveTo(hx, hy);
+            else g.lineTo(hx, hy);
+        }
+        g.closePath();
+        g.stroke();
+
+        return c;
+    }
+
+    function buildBokehSnowballSprite() {
+        const size = 48;
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const g = c.getContext('2d');
+        if (!g) return c;
+        const grad = g.createRadialGradient(24, 24, 2, 24, 24, 23);
+        grad.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+        grad.addColorStop(0.38, 'rgba(232, 245, 255, 0.52)');
+        grad.addColorStop(0.75, 'rgba(205, 232, 255, 0.16)');
+        grad.addColorStop(1, 'rgba(205, 232, 255, 0)');
+        g.fillStyle = grad;
+        g.beginPath();
+        g.arc(24, 24, 23, 0, Math.PI * 2);
+        g.fill();
+        return c;
+    }
+
+    function ensureSnowSprites() {
+        if (!crystalSprites) {
+            crystalSprites = [0, 1, 2, 3].map(buildCrystalSprite);
+        }
+        if (!bokehSprite) {
+            bokehSprite = buildBokehSnowballSprite();
+        }
+    }
 
     function isReducedMotion() {
         return Boolean(window.isChristmasReducedMotion && window.isChristmasReducedMotion());
@@ -467,46 +709,78 @@ window.mountComposerChristmasSnow = function() {
     }
 
     function createSnowParticles(width, height) {
+        ensureSnowSprites();
         const area = Math.max(320 * 480, width * height);
-        const targetCount = Math.min(90, Math.max(65, Math.round(area / 18000)));
+        const targetCount = Math.min(115, Math.max(72, Math.round(area / 14500)));
         const list = [];
         for (let i = 0; i < targetCount; i++) {
             const layerRoll = Math.random();
-            // 0 = far, 1 = mid, 2 = near
-            const depth = layerRoll < 0.4 ? 0 : (layerRoll < 0.8 ? 1 : 2);
-            const radius = depth === 0
-                ? (1.2 + Math.random() * 0.55)       // 1.2px - 1.75px
-                : (depth === 1
-                    ? (1.75 + Math.random() * 0.75)  // 1.75px - 2.5px
-                    : (2.5 + Math.random() * 0.9));  // 2.5px - 3.4px
-            const baseOpacity = depth === 0
-                ? (0.45 + Math.random() * 0.14)
-                : (depth === 1
-                    ? (0.58 + Math.random() * 0.16)
-                    : (0.7 + Math.random() * 0.15));
-            const speedY = depth === 0
-                ? (18 + Math.random() * 14)
-                : (depth === 1
-                    ? (30 + Math.random() * 18)
-                    : (44 + Math.random() * 22));
-            const driftAmp = depth === 0 ? (8 + Math.random() * 8) : (depth === 1 ? (12 + Math.random() * 12) : (16 + Math.random() * 16));
-            const driftFreq = 0.35 + Math.random() * 0.65;
-            const phase = Math.random() * Math.PI * 2;
-            const twinklePhase = Math.random() * Math.PI * 2;
-            list.push({
-                x: Math.random() * width,
-                y: Math.random() * height,
-                radius,
-                baseOpacity,
-                speedY,
-                driftAmp,
-                driftFreq,
-                phase,
-                twinklePhase,
-                color: '235, 246, 255',
-                depth
-            });
+            // 0 = background specks & ice glints, 1 = midground rotating crystals, 2 = foreground bokeh & hero crystals
+            const depth = layerRoll < 0.42 ? 0 : (layerRoll < 0.80 ? 1 : 2);
+
+            if (depth === 0) {
+                const isGlint = Math.random() < 0.24;
+                const radius = isGlint ? (1.2 + Math.random() * 0.7) : (0.95 + Math.random() * 0.85);
+                list.push({
+                    depth: 0,
+                    kind: isGlint ? 'glint' : 'speck',
+                    x: Math.random() * width,
+                    y: Math.random() * height,
+                    radius,
+                    size: radius * 2,
+                    baseOpacity: isGlint ? (0.42 + Math.random() * 0.26) : (0.32 + Math.random() * 0.22),
+                    speedY: 14 + Math.random() * 12,
+                    driftAmp: 5 + Math.random() * 7,
+                    driftFreq: 0.28 + Math.random() * 0.45,
+                    phase: Math.random() * Math.PI * 2,
+                    twinklePhase: Math.random() * Math.PI * 2,
+                    rot: 0,
+                    rotSpeed: 0,
+                    spriteIdx: 0
+                });
+            } else if (depth === 1) {
+                const size = 11 + Math.random() * 8.5; // 11px - 19.5px crystal snowflakes
+                list.push({
+                    depth: 1,
+                    kind: 'crystal',
+                    x: Math.random() * width,
+                    y: Math.random() * height,
+                    radius: size * 0.5,
+                    size,
+                    baseOpacity: 0.58 + Math.random() * 0.24,
+                    speedY: 26 + Math.random() * 17,
+                    driftAmp: 11 + Math.random() * 12,
+                    driftFreq: 0.38 + Math.random() * 0.55,
+                    phase: Math.random() * Math.PI * 2,
+                    twinklePhase: Math.random() * Math.PI * 2,
+                    rot: Math.random() * Math.PI * 2,
+                    rotSpeed: (Math.random() < 0.5 ? -1 : 1) * (0.28 + Math.random() * 0.68),
+                    spriteIdx: Math.floor(Math.random() * 4)
+                });
+            } else {
+                const isBokeh = Math.random() < 0.55;
+                const size = isBokeh ? (16 + Math.random() * 13) : (20 + Math.random() * 10);
+                list.push({
+                    depth: 2,
+                    kind: isBokeh ? 'bokeh' : 'crystal',
+                    x: Math.random() * width,
+                    y: Math.random() * height,
+                    radius: size * 0.5,
+                    size,
+                    baseOpacity: isBokeh ? (0.22 + Math.random() * 0.16) : (0.74 + Math.random() * 0.20),
+                    speedY: isBokeh ? (42 + Math.random() * 24) : (48 + Math.random() * 24),
+                    driftAmp: 17 + Math.random() * 16,
+                    driftFreq: 0.45 + Math.random() * 0.6,
+                    phase: Math.random() * Math.PI * 2,
+                    twinklePhase: Math.random() * Math.PI * 2,
+                    rot: Math.random() * Math.PI * 2,
+                    rotSpeed: isBokeh ? 0 : (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.85),
+                    spriteIdx: Math.floor(Math.random() * 4)
+                });
+            }
         }
+        // Sort back-to-front once for proper parallax depth overlap
+        list.sort((a, b) => a.depth - b.depth);
         return list;
     }
 
@@ -526,29 +800,71 @@ window.mountComposerChristmasSnow = function() {
     function drawSnowFrame(nowSec, dtSec, isStatic) {
         if (!snowCtx || !snowCanvas) return;
         if (!snowWidth || !snowHeight) sizeCanvas();
+        ensureSnowSprites();
         snowCtx.clearRect(0, 0, snowWidth, snowHeight);
         const count = snowParticles.length;
         for (let i = 0; i < count; i++) {
             const p = snowParticles[i];
             if (!isStatic) {
                 p.y += p.speedY * dtSec;
-                const swayVx = Math.cos(nowSec * p.driftFreq + p.phase) * p.driftAmp * 0.45;
+                const swayVx = Math.cos(nowSec * p.driftFreq + p.phase) * p.driftAmp * 0.52;
                 p.x += swayVx * dtSec;
+                if (p.rotSpeed) {
+                    p.rot += p.rotSpeed * dtSec;
+                }
+                const margin = p.radius + 8;
                 if (p.y - p.radius > snowHeight + 6) {
-                    p.y = -p.radius - 4 - Math.random() * 16;
+                    p.y = -margin - Math.random() * 18;
                     p.x = Math.random() * snowWidth;
                 }
-                if (p.x < -12) p.x = snowWidth + 10;
-                else if (p.x > snowWidth + 12) p.x = -10;
+                if (p.x < -margin - 6) p.x = snowWidth + margin;
+                else if (p.x > snowWidth + margin + 6) p.x = -margin;
             }
             const twinkle = isStatic
                 ? 0.85
-                : (0.86 + 0.14 * Math.sin(nowSec * 1.4 + p.twinklePhase));
-            const alpha = Math.min(0.85, Math.max(0.45, p.baseOpacity * twinkle * (isStatic ? 0.72 : 1)));
-            snowCtx.beginPath();
-            snowCtx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-            snowCtx.fillStyle = `rgba(${p.color}, ${alpha.toFixed(3)})`;
-            snowCtx.fill();
+                : (p.kind === 'glint'
+                    ? (0.55 + 0.45 * Math.sin(nowSec * 2.6 + p.twinklePhase))
+                    : (0.86 + 0.14 * Math.sin(nowSec * 1.4 + p.twinklePhase)));
+            const alpha = Math.min(0.96, Math.max(0.14, p.baseOpacity * twinkle * (isStatic ? 0.72 : 1)));
+
+            if (p.kind === 'speck') {
+                snowCtx.beginPath();
+                snowCtx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                snowCtx.fillStyle = `rgba(232, 245, 255, ${alpha.toFixed(3)})`;
+                snowCtx.fill();
+            } else if (p.kind === 'glint') {
+                const arm = p.radius * (1.8 + 0.6 * twinkle);
+                snowCtx.save();
+                snowCtx.globalAlpha = alpha;
+                snowCtx.strokeStyle = '#eaf6ff';
+                snowCtx.lineWidth = 0.85;
+                snowCtx.beginPath();
+                snowCtx.moveTo(p.x - arm, p.y);
+                snowCtx.lineTo(p.x + arm, p.y);
+                snowCtx.moveTo(p.x, p.y - arm);
+                snowCtx.lineTo(p.x, p.y + arm);
+                snowCtx.stroke();
+                snowCtx.beginPath();
+                snowCtx.arc(p.x, p.y, p.radius * 0.55, 0, Math.PI * 2);
+                snowCtx.fillStyle = '#ffffff';
+                snowCtx.fill();
+                snowCtx.restore();
+            } else if (p.kind === 'bokeh') {
+                const half = p.size * 0.5;
+                snowCtx.save();
+                snowCtx.globalAlpha = alpha;
+                snowCtx.drawImage(bokehSprite, p.x - half, p.y - half, p.size, p.size);
+                snowCtx.restore();
+            } else {
+                const sprite = crystalSprites[p.spriteIdx] || crystalSprites[0];
+                const half = p.size * 0.5;
+                snowCtx.save();
+                snowCtx.globalAlpha = alpha;
+                snowCtx.translate(p.x, p.y);
+                snowCtx.rotate(p.rot);
+                snowCtx.drawImage(sprite, -half, -half, p.size, p.size);
+                snowCtx.restore();
+            }
         }
     }
 
@@ -1020,6 +1336,22 @@ export function applyNameplateToElement(el, rawId, isEligible = true) {
         el.setAttribute('data-nameplate', plateId);
         el.classList.add('has-nameplate', `nameplate-${plateId}`);
     }
+
+    if (el.classList.contains('member-item') || el.classList.contains('member-row')) {
+        let clipEl = el.querySelector(':scope > .orion-nameplate-clip');
+        if (plateId) {
+            if (!clipEl) {
+                clipEl = document.createElement('span');
+                clipEl.className = 'orion-nameplate-clip';
+                clipEl.setAttribute('aria-hidden', 'true');
+                el.prepend(clipEl);
+            }
+            clipEl.className = `orion-nameplate-clip has-nameplate nameplate-${plateId}`;
+        } else if (clipEl) {
+            clipEl.className = 'orion-nameplate-clip';
+        }
+    }
+
     return plateId;
 }
 
@@ -1468,6 +1800,7 @@ async function renderSeasonalCustomizationSection(containerEl, targetBodyEl) {
                                 <span class="seasonal-item-badge">Includes Santa Hat on Avatar</span>
                             </div>
                             <div class="member-row has-nameplate nameplate-seasonal-christmas nameplate-live-preview" style="margin-top: 8px !important;">
+                                <span class="orion-nameplate-clip has-nameplate nameplate-seasonal-christmas" aria-hidden="true"></span>
                                 <div class="member-item-content">
                                     <div class="member-avatar-container">
                                         <div class="avatar-wrap">
@@ -1697,6 +2030,7 @@ async function renderNameplateOptions() {
                     ${lockHtml}
                     ${checkHtml}
                     <div class="member-row has-nameplate nameplate-${plate.id} ${showHatPreview ? 'has-santa-hat' : ''} nameplate-live-preview" data-nameplate="${plate.id}">
+                        <span class="orion-nameplate-clip has-nameplate nameplate-${plate.id}" aria-hidden="true"></span>
                         <div class="member-item-content">
                             <div class="member-avatar-container">
                                 <div class="avatar-wrap">

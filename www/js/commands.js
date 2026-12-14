@@ -5957,7 +5957,7 @@ document.addEventListener('click', (e) => {
             plusMenu.classList.add('hidden');
         }
     }
-    if (!e.target.closest('#camera-mode-popover') && !e.target.closest('#o2-action-camera') && !e.target.closest('#camera-option-btn') && !e.target.closest('#camera-btn')) {
+    if (!e.target.closest('#camera-mode-popover') && !e.target.closest('#camera-option-btn')) {
         closeCameraModePopover();
     }
 });

@@ -4,7 +4,7 @@ import { orionState, Orion, currentChatMemberBadges, showConfirm, getChatMessage
 
 import { notifyIncomingMessage, applyUiPrefs, applyTheme, resolveNameplateId, applyNameplateToElement, loadNotificationSettings, notificationPrefs, renderNotificationSettingsTab, syncUiPrefToggles } from './js/themes-effects.js';
 
-import { getGroupRoleInfo, formatRoleBadgeHtml, checkMuteStatus, applyCustomBadge, openGroupRoleModal, removeMemberFromGroup, ensureBugReportsChannel, ensureBetaTestsGroup, renderBetaTestersManager, cleanupBetaTestersManager, updateGroupMuteUI, updateMessageBadgesForUser, applyMute, BUG_REPORT_MAX_CHARS, getRemainingBugReportCooldownSeconds, markBugReportSentNow, dispatchBugReportToAppsScript } from './js/moderation.js';
+import { getGroupRoleInfo, formatRoleBadgeHtml, checkMuteStatus, applyCustomBadge, openGroupRoleModal, removeMemberFromGroup, ensureBugReportsChannel, ensureBetaTestsGroup, renderBetaTestersManager, cleanupBetaTestersManager, updateGroupMuteUI, updateMessageBadgesForUser, applyMute, BUG_REPORT_MAX_CHARS, getRemainingBugReportCooldownSeconds, markBugReportSentNow, dispatchBugReportToAppsScript, getBugsSuggestionsPlaceholder, formatTaggedBugSuggestionMessage } from './js/moderation.js';
 
 import { uploadMediaToDrive, downscaleImageDimensions, openImageLightbox, clearStagedAttachments, sendStagedAttachmentMessage, triggerCameraCapture } from './js/uploads.js';
 
@@ -1214,7 +1214,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.62';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.63';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -4960,9 +4960,11 @@ async function renderChatLink(chatId, data, myUid) {
     const isSubChannel = !isSavedMessages && !!data.groupId;
     let displayTitle = isSavedMessages
         ? 'Saved Messages'
-        : (isSubChannel
-            ? resolveTextChannelName(chatId, data)
-            : (data.title || data.name || (chatId === 'channel_orion_updates' ? 'Orion Updates' : (chatId === 'channel_bug_reports' ? 'Bug Reports' : 'Chat'))));
+        : (chatId === 'channel_bug_reports'
+            ? 'Bugs & Suggestions'
+            : (isSubChannel
+                ? resolveTextChannelName(chatId, data)
+                : (data.title || data.name || (chatId === 'channel_orion_updates' ? 'Orion Updates' : 'Chat'))));
     let chatPic = isSavedMessages ? '' : window.toDisplayableDriveImageUrl(data.profilePic);
 
     const isDmChat = !isSavedMessages && !(data.isGroup || data.isChannel || data.type === 'channel' || data.groupId || isSystemChannelId(chatId));
@@ -4978,7 +4980,7 @@ async function renderChatLink(chatId, data, myUid) {
     }
 
     const isPrivateBugReports = chatId === BUG_REPORTS_CHANNEL_ID;
-    let privateBugLastMessage = "🔒 Private bug reports — only you and The Admin can see your messages here.";
+    let privateBugLastMessage = "🔒 Private bugs & suggestions — only you and The Admin can see your messages here.";
     let privateBugTimestamp = 0;
     let savedMessagesLastMessage = "Private notes, links & files — only you can see this";
     let savedMessagesTimestamp = 0;
@@ -5155,7 +5157,7 @@ async function renderChatLink(chatId, data, myUid) {
                 privateBugLastMessage = rawPreview.length > 100 ? rawPreview.slice(0, 97) + '...' : rawPreview;
                 privateBugTimestamp = Number(latestMsg.timestamp || latestMsg.createdAt || 0);
             } else {
-                privateBugLastMessage = "🔒 Private bug reports — only you and The Admin can see your messages here.";
+                privateBugLastMessage = "🔒 Private bugs & suggestions — only you and The Admin can see your messages here.";
                 privateBugTimestamp = latestMsg ? Number(latestMsg.timestamp || latestMsg.createdAt || 0) : 0;
             }
             const existing = allChatsStore.get(chatId) || { id: chatId, ...data };
@@ -5607,6 +5609,11 @@ async function openChat(chatId, title) {
         retentionBadgeEl.style.display = isSavedMessages ? 'none' : '';
     }
 
+    const bugComposerBar = document.getElementById('bugs-suggestions-composer-bar');
+    if (bugComposerBar) bugComposerBar.style.display = chatId === 'channel_bug_reports' ? 'flex' : 'none';
+    const bugHeaderBtn = document.getElementById('open-bug-suggestion-modal-btn');
+    if (bugHeaderBtn) bugHeaderBtn.style.display = chatId === 'channel_bug_reports' ? 'inline-flex' : 'none';
+
     if (chatId === 'channel_orion_updates') {
         syncAndroidApkDownloadUi();
         ensureOtaManifestForApk();
@@ -5627,7 +5634,7 @@ async function openChat(chatId, title) {
             input.disabled = false;
             sendBtn.disabled = false;
             input.value = getChatDraft(chatId);
-            input.placeholder = "Report a bug or glitch (include device & steps)...";
+            input.placeholder = getBugsSuggestionsPlaceholder();
             if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
         }
     } else if (isSavedMessages) {
@@ -5933,9 +5940,11 @@ async function openChat(chatId, title) {
         const isChannelOrGroup = chatData.isGroup || chatData.isChannel || chatData.type === 'channel' || chatData.isSystem || isSystemChannelId(chatId);
         if (isChannelOrGroup) {
             const isSysChannel = isSystemChannelId(chatId);
-            const resolvedPrimaryTitle = (isGroup && !isSysChannel)
-                ? (chatData.groupTitle || chatData.title || chatData.name || title || 'Group')
-                : (chatData.title || chatData.name || title || '');
+            const resolvedPrimaryTitle = chatId === BUG_REPORTS_CHANNEL_ID
+                ? 'Bugs & Suggestions'
+                : ((isGroup && !isSysChannel)
+                    ? (chatData.groupTitle || chatData.title || chatData.name || title || 'Group')
+                    : (chatData.title || chatData.name || title || ''));
             if (chatTitleElem) {
                 if (chatTitleElem.innerText !== resolvedPrimaryTitle) {
                     chatTitleElem.innerText = resolvedPrimaryTitle;
@@ -5952,14 +5961,16 @@ async function openChat(chatId, title) {
             }
 
             const defaultSysDesc = chatId === 'channel_bug_reports'
-                ? "Private bug reports — only you and The Admin can see your messages here."
+                ? "Private bugs & suggestions — only you and The Admin can see your messages here."
                 : "Official system updates and announcements";
             const defaultGroupDesc = (isGroup && chatData.groupId)
                 ? `# ${resolveTextChannelName(chatId, chatData)}`
                 : (chatData.description || '');
-            const nextDesc = isSysChannel
-                ? (chatData.description || defaultSysDesc)
-                : (isGroup && chatData.groupId ? defaultGroupDesc : (chatData.description || defaultSysDesc));
+            const nextDesc = chatId === 'channel_bug_reports'
+                ? defaultSysDesc
+                : (isSysChannel
+                    ? (chatData.description || defaultSysDesc)
+                    : (isGroup && chatData.groupId ? defaultGroupDesc : (chatData.description || defaultSysDesc)));
             if (chatDescriptionElem) {
                 if (chatDescriptionElem.innerText !== nextDesc) {
                     chatDescriptionElem.innerText = nextDesc;
@@ -8790,7 +8801,6 @@ async function renderMembersList(msnap, groupCreatorId) {
             const isPremium = isAdmin || uData.type === "Premium";
             const resolvedPlate = resolveNameplateId(uData.nameplate);
             userNameplateCache.set(member.uid, resolvedPlate);
-            applyNameplateToElement(div, uData.nameplate, isPremium);
             const hasHat = window.userHasSantaHat(member.uid, resolvedPlate);
             div.classList.toggle('has-santa-hat', hasHat);
             const memberRole = membersMap[member.uid]?.role || member.role || 'member';
@@ -8817,6 +8827,7 @@ async function renderMembersList(msnap, groupCreatorId) {
                 : '';
 
             div.innerHTML = `
+                <span class="orion-nameplate-clip" aria-hidden="true"></span>
                 <div class="member-item-content">
                     <div class="member-avatar-container">
                         <div class="avatar-wrap">
@@ -8834,6 +8845,7 @@ async function renderMembersList(msnap, groupCreatorId) {
                     </div>
                 </div>
             `;
+            applyNameplateToElement(div, uData.nameplate, isPremium);
             twemoji.parse(div);
             
             // Update cache for tooltips
@@ -8949,7 +8961,7 @@ async function sendMessage(eventOrUnused = null, options = null) {
         orionState.currentStickerPickerUrl = null;
     }
 
-    const txt = hasOverrideText ? options.overrideText.trim() : (input ? input.value.trim() : '');
+    let txt = hasOverrideText ? options.overrideText.trim() : (input ? input.value.trim() : '');
     const hasStaged = !hasOverrideText && Array.isArray(orionState.stagedAttachments) && orionState.stagedAttachments.length > 0;
 
     let resolvedQuotePayload = null;
@@ -9033,21 +9045,25 @@ async function sendMessage(eventOrUnused = null, options = null) {
     }
 
     const isBugReportsChannel = orionState.currentChatId === BUG_REPORTS_CHANNEL_ID;
+    const bugSuggestionCategory = orionState.bugSuggestionCategory === 'suggestion' ? 'suggestion' : 'bug';
     if (isBugReportsChannel) {
         if (stickerToSend && !txt && !hasStaged) {
-            showNotification("Please describe the bug you're reporting.", "info");
+            showNotification("Please describe your bug report or suggestion.", "info");
             return;
         }
         if (txt.length > BUG_REPORT_MAX_CHARS) {
-            showNotification(`Bug reports are limited to ${BUG_REPORT_MAX_CHARS} characters (${txt.length}/${BUG_REPORT_MAX_CHARS}).`, "error");
+            showNotification(`Submissions are limited to ${BUG_REPORT_MAX_CHARS} characters (${txt.length}/${BUG_REPORT_MAX_CHARS}).`, "error");
             return;
         }
         if (!orionState.currentEditingMessage) {
             const remainingSec = getRemainingBugReportCooldownSeconds(myUid);
             if (remainingSec > 0) {
-                showNotification(`Please wait ${remainingSec}s before submitting another bug report.`, "info");
+                showNotification(`Please wait ${remainingSec}s before sending another bug report or suggestion.`, "info");
                 return;
             }
+        }
+        if (txt && !hasStaged && !stickerToSend) {
+            txt = formatTaggedBugSuggestionMessage(txt, bugSuggestionCategory);
         }
     }
 
@@ -9102,12 +9118,16 @@ async function sendMessage(eventOrUnused = null, options = null) {
 
         if (destChatId === BUG_REPORTS_CHANNEL_ID) {
             const reporterName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User';
+            const rawAttachmentMsg = captionText || `[Attachment: ${attachmentsToSend.map(a => a.name || 'file').join(', ')}]`;
+            const taggedMsg = formatTaggedBugSuggestionMessage(rawAttachmentMsg, bugSuggestionCategory);
+            const isSuggestion = bugSuggestionCategory === 'suggestion' || /^\[Suggestion\]/i.test(taggedMsg);
             markBugReportSentNow(myUid);
             dispatchBugReportToAppsScript({
                 username: reporterName,
-                message: captionText || `[Attachment: ${attachmentsToSend.map(a => a.name || 'file').join(', ')}]`
+                message: taggedMsg,
+                category: isSuggestion ? 'suggestion' : 'bug'
             });
-            showNotification("Bug report logged for review!", "success");
+            showNotification(isSuggestion ? "Suggestion logged for review!" : "Bug report logged for review!", "success");
         }
 
         if (captionText) {
@@ -9281,12 +9301,14 @@ async function sendMessage(eventOrUnused = null, options = null) {
         }
 
         if (destChatId === BUG_REPORTS_CHANNEL_ID) {
+            const isSuggestion = bugSuggestionCategory === 'suggestion' || /^\[Suggestion\]/i.test(txt);
             markBugReportSentNow(myUid);
             dispatchBugReportToAppsScript({
                 username: identityName,
-                message: txt
+                message: txt,
+                category: isSuggestion ? 'suggestion' : 'bug'
             });
-            showNotification("Bug report logged for review!", "success");
+            showNotification(isSuggestion ? "Suggestion logged for review!" : "Bug report logged for review!", "success");
         }
 
         if (stickerToSend) {
@@ -10135,6 +10157,146 @@ if (settingsLogoutBtn) {
             document.getElementById('logout-btn')?.click();
         };
     }
+
+function syncBugsSuggestionsCategoryUI(category = 'bug') {
+        const cleanCat = category === 'suggestion' ? 'suggestion' : 'bug';
+        orionState.bugSuggestionCategory = cleanCat;
+
+        document.querySelectorAll('.bug-cat-pill[data-bug-category]').forEach(btn => {
+            const isActive = btn.dataset.bugCategory === cleanCat;
+            btn.classList.toggle('active', isActive);
+            btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+        });
+
+        const modalInput = document.getElementById('bug-suggestion-input');
+        if (modalInput) {
+            modalInput.placeholder = getBugsSuggestionsPlaceholder(cleanCat);
+        }
+        const tagHint = document.getElementById('bug-suggestion-tag-hint');
+        if (tagHint) {
+            tagHint.innerHTML = cleanCat === 'suggestion'
+                ? 'Will be tagged as <strong>[Suggestion]</strong>'
+                : 'Will be tagged as <strong>[Bug]</strong>';
+        }
+        if (orionState.currentChatId === BUG_REPORTS_CHANNEL_ID) {
+            const chatInput = document.getElementById('message-input');
+            if (chatInput && !chatInput.disabled) {
+                chatInput.placeholder = getBugsSuggestionsPlaceholder(cleanCat);
+            }
+        }
+    }
+
+window.openBugSuggestionModal = function(defaultCategory = orionState.bugSuggestionCategory || 'bug') {
+        const modal = document.getElementById('bug-suggestion-modal');
+        if (!modal) return;
+        syncBugsSuggestionsCategoryUI(defaultCategory);
+        const modalInput = document.getElementById('bug-suggestion-input');
+        const charCount = document.getElementById('bug-suggestion-char-count');
+        if (modalInput) modalInput.value = '';
+        if (charCount) charCount.textContent = `0 / ${BUG_REPORT_MAX_CHARS}`;
+        openAnimatedModal(modal);
+        requestAnimationFrame(() => modalInput?.focus());
+    };
+
+(function initBugsAndSuggestionsUI() {
+        orionState.bugSuggestionCategory = orionState.bugSuggestionCategory || 'bug';
+
+        document.querySelectorAll('.bug-cat-pill[data-bug-category]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                syncBugsSuggestionsCategoryUI(btn.dataset.bugCategory);
+            });
+        });
+
+        const modal = document.getElementById('bug-suggestion-modal');
+        const modalInput = document.getElementById('bug-suggestion-input');
+        const charCount = document.getElementById('bug-suggestion-char-count');
+        const submitBtn = document.getElementById('submit-bug-suggestion-btn');
+
+        if (modalInput && charCount) {
+            modalInput.addEventListener('input', () => {
+                charCount.textContent = `${modalInput.value.length} / ${BUG_REPORT_MAX_CHARS}`;
+            });
+        }
+
+        document.getElementById('close-bug-suggestion-modal')?.addEventListener('click', () => {
+            if (modal) closeAnimatedModal(modal);
+        });
+        document.getElementById('cancel-bug-suggestion-btn')?.addEventListener('click', () => {
+            if (modal) closeAnimatedModal(modal);
+        });
+
+        document.getElementById('open-bug-suggestion-modal-btn')?.addEventListener('click', () => {
+            window.openBugSuggestionModal();
+        });
+        document.getElementById('composer-open-bug-modal-btn')?.addEventListener('click', () => {
+            window.openBugSuggestionModal();
+        });
+
+        document.getElementById('account-bugs-suggestions-btn')?.addEventListener('click', () => {
+            closeAnimatedModal(document.getElementById('premium-panel-modal'));
+            window.openBugSuggestionModal();
+        });
+        document.getElementById('appinfo-bugs-suggestions-btn')?.addEventListener('click', () => {
+            closeAnimatedModal(document.getElementById('premium-panel-modal'));
+            window.openBugSuggestionModal();
+        });
+
+        if (submitBtn) {
+            submitBtn.addEventListener('click', async () => {
+                const myUid = auth.currentUser?.uid;
+                if (!myUid) return;
+                const rawText = (modalInput?.value || '').trim();
+                if (!rawText) {
+                    showNotification("Please enter your bug report or suggestion.", "info");
+                    modalInput?.focus();
+                    return;
+                }
+                if (rawText.length > BUG_REPORT_MAX_CHARS) {
+                    showNotification(`Submissions are limited to ${BUG_REPORT_MAX_CHARS} characters (${rawText.length}/${BUG_REPORT_MAX_CHARS}).`, "error");
+                    return;
+                }
+                const remainingSec = getRemainingBugReportCooldownSeconds(myUid);
+                if (remainingSec > 0) {
+                    showNotification(`Please wait ${remainingSec}s before sending another bug report or suggestion.`, "info");
+                    return;
+                }
+
+                const category = orionState.bugSuggestionCategory === 'suggestion' ? 'suggestion' : 'bug';
+                const taggedText = formatTaggedBugSuggestionMessage(rawText, category);
+                const senderName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User';
+                const basePath = getChatMessagesBasePath(BUG_REPORTS_CHANNEL_ID, myUid);
+                if (!basePath) return;
+
+                submitBtn.disabled = true;
+                try {
+                    const localTimestamp = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+                    const newMsgRef = push(ref(db, basePath));
+                    await set(newMsgRef, {
+                        sender_id: myUid,
+                        sender_name: senderName,
+                        text: taggedText,
+                        createdAt: serverTimestamp(),
+                        timestamp: localTimestamp
+                    });
+                    markBugReportSentNow(myUid);
+                    dispatchBugReportToAppsScript({
+                        username: senderName,
+                        message: taggedText,
+                        category
+                    });
+                    if (modalInput) modalInput.value = '';
+                    if (charCount) charCount.textContent = `0 / ${BUG_REPORT_MAX_CHARS}`;
+                    if (modal) closeAnimatedModal(modal);
+                    showNotification(category === 'suggestion' ? "Suggestion logged for review!" : "Bug report logged for review!", "success");
+                } catch (err) {
+                    console.error('[Bugs & Suggestions] Failed to submit:', err);
+                    showNotification("Failed to submit. Please try again.", "error");
+                } finally {
+                    submitBtn.disabled = false;
+                }
+            });
+        }
+    })();
 
 const btnApplyUpdate = document.getElementById('btn-apply-update');
 
@@ -12233,6 +12395,10 @@ function exitChat() {
     if (typeof window.closeInChatSearch === 'function') window.closeInChatSearch();
     if (typeof window.closeChatMediaDrawer === 'function') window.closeChatMediaDrawer();
     if (typeof window.syncChatHeaderToolButtons === 'function') window.syncChatHeaderToolButtons(null);
+    const bugComposerBar = document.getElementById('bugs-suggestions-composer-bar');
+    if (bugComposerBar) bugComposerBar.style.display = 'none';
+    const bugHeaderBtn = document.getElementById('open-bug-suggestion-modal-btn');
+    if (bugHeaderBtn) bugHeaderBtn.style.display = 'none';
     window._activeChatJumpHelper = null;
     document.body.classList.remove('chat-open');
     if (window.innerWidth <= 768) {
@@ -13527,20 +13693,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         inlineQrBtn.onclick = () => openAnimatedModal(document.getElementById('add-friend-modal'));
     }
 
-    // Inline Composer Action Buttons
-    document.getElementById('o2-action-files')?.addEventListener('click', () => {
-        const pm = document.getElementById('plus-menu');
-        if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
-        if (typeof window.closeCameraModePopover === 'function') window.closeCameraModePopover();
-        if (typeof window.syncFileUploadAcceptAttribute === 'function') {
-            window.syncFileUploadAcceptAttribute();
-        }
-        document.getElementById('file-upload-input')?.click();
-    });
-    document.getElementById('o2-action-camera')?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        if (typeof triggerCameraCapture === 'function') triggerCameraCapture();
-    });
+    // Inline Composer Action Buttons (File/Media & Camera live solely in the + menu)
     // setupComposerCountdownPicker moved to js/commands.js
     document.getElementById('o2-action-emoji')?.addEventListener('click', async (e) => {
         e.stopPropagation();
@@ -13601,7 +13754,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         const domTitle = linkEl ? linkEl.querySelector('.chat-info strong')?.textContent?.trim() : '';
         if (domTitle) return domTitle;
         if (chatId === 'channel_orion_updates') return 'Orion Updates';
-        if (chatId === 'channel_bug_reports') return 'Bug Reports';
+        if (chatId === 'channel_bug_reports') return 'Bugs & Suggestions';
         return chat?.title || chat?.name || 'Chat';
     }
 
@@ -13657,6 +13810,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             { section: 'Actions', title: 'Open Friends Hub', meta: 'Social', icon: window.getOrionSvg('users', 15), run: () => openO2FriendsView('online') },
             { section: 'Actions', title: 'Open Stickers', meta: 'Packs & Explore', icon: window.getOrionSvg('sparkles', 15), run: () => { if (typeof window.openStickersHub === 'function') window.openStickersHub('library'); } },
             { section: 'Actions', title: 'Open Customization', meta: 'Themes & Nameplates', icon: window.getOrionSvg('palette', 15), run: () => { if (typeof window.openCustomizationHub === 'function') window.openCustomizationHub('appearance'); } },
+            { section: 'Actions', title: 'Submit Bug or Suggestion', meta: 'Bugs & Suggestions', icon: window.getOrionSvg('bug', 15), run: () => { if (typeof window.openBugSuggestionModal === 'function') window.openBugSuggestionModal(); } },
             { section: 'Actions', title: 'Open Settings', meta: 'Preferences', icon: window.getOrionSvg('gear', 15), run: () => openPremiumPanelModal('account') }
         );
 

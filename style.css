@@ -810,7 +810,7 @@ body.orion-logged-out {
 
 .avatar-sm-img { width: 24px; height: 24px; aspect-ratio: 1 / 1; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
 
-.member-avatar-container { position: relative; margin-right: 12px; flex-shrink: 0; }
+.member-avatar-container { position: relative; margin-right: 11px; flex-shrink: 0; overflow: visible !important; z-index: 4; }
 
 .member-avatar-img { width: 32px; height: 32px; aspect-ratio: 1 / 1; border-radius: 50%; object-fit: cover; border: 1px solid var(--glass-border); }
 
@@ -967,7 +967,7 @@ body.orion-logged-out {
     box-shadow: 0 0 8px #00ff88;
 }
 
-.member-item-content { display: flex; align-items: center; width: 100%; }
+.member-item-content { display: flex; align-items: center; width: 100%; min-width: 0; position: relative; z-index: 3; }
 
 .chat-body-wrapper { 
     display: flex; 
@@ -1001,11 +1001,13 @@ body.orion-logged-out {
 #members-list-content {
     flex: 1;
     min-height: 0;
+    box-sizing: border-box;
+    width: 100%;
     overflow-y: auto;
     overflow-x: hidden;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-y: contain;
-    padding: 4px 0;
+    padding: 10px 10px 24px 10px;
 }
 
 .members-list::-webkit-scrollbar,
@@ -1022,11 +1024,18 @@ body.orion-logged-out {
 }
 
 .member-item {
-    margin: 2px 8px;
-    padding: 10px 12px;
-    border-radius: 12px;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    display: flex;
+    align-items: center;
+    min-height: 52px;
+    margin: 3px 0;
+    padding: 8px 10px;
+    border-radius: 10px;
     font-size: 14px;
     cursor: pointer;
+    position: relative;
     transition: background 0.15s ease, transform 0.15s ease;
     border-bottom: none;
 }
@@ -8604,8 +8613,8 @@ body.orion-beta .join-card-embed {
 }
 
 #plus-menu, .plus-popup {
-    right: 20px !important;
-    left: auto !important;
+    left: 20px !important;
+    right: auto !important;
     bottom: 85px !important;
     top: auto !important;
     margin-left: 0 !important;
@@ -8655,7 +8664,8 @@ body.orion-beta .join-card-embed {
 
 #camera-mode-popover {
     position: absolute;
-    right: 20px;
+    left: 20px;
+    right: auto;
     bottom: 85px;
     width: 205px;
     max-width: calc(100vw - 24px);
@@ -9275,6 +9285,11 @@ body.orion-beta .glass-main.o2-has-docked-preview .input-wrapper {
     border-top-left-radius: 0;
     border-top-right-radius: 0;
     border-top: none;
+}
+
+body.orion-beta .o2-composer-plus-btn {
+    display: inline-flex !important;
+    flex-shrink: 0;
 }
 
 body.orion-beta #o2-composer-actions {
@@ -11201,13 +11216,57 @@ body.theme-retro .modal-content {
 .member-item.has-nameplate,
 .member-row.has-nameplate {
     position: relative;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    display: flex;
+    align-items: center;
+    min-height: 52px;
     overflow: hidden;
     border-radius: 10px;
-    padding: 6px 10px;
-    margin: 3px 6px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    padding: 8px 10px;
+    margin: 3px 0;
+    border: 1px solid rgba(255, 255, 255, 0.14);
     isolation: isolate;
     transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+.member-item.has-nameplate:has(> .orion-nameplate-clip),
+.member-row.has-nameplate:has(> .orion-nameplate-clip) {
+    overflow: visible !important;
+    background: transparent !important;
+    animation: none !important;
+}
+
+.member-item.has-nameplate:has(> .orion-nameplate-clip)::before,
+.member-item.has-nameplate:has(> .orion-nameplate-clip)::after,
+.member-row.has-nameplate:has(> .orion-nameplate-clip)::before,
+.member-row.has-nameplate:has(> .orion-nameplate-clip)::after {
+    content: none !important;
+    display: none !important;
+}
+
+.orion-nameplate-clip {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+    display: block;
+}
+
+.orion-nameplate-clip:not(.has-nameplate) {
+    display: none;
+}
+
+.orion-nameplate-clip.has-nameplate::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: linear-gradient(90deg, rgba(12, 13, 19, 0.78) 0%, rgba(12, 13, 19, 0.44) 55%, rgba(12, 13, 19, 0.14) 100%);
+    pointer-events: none;
 }
 
 .group-info-member-row {
@@ -11573,7 +11632,7 @@ body.liquid-glass .user-profile-btn.has-nameplate {
 
 .member-item.has-nameplate.nameplate-seasonal-christmas,
 .member-row.has-nameplate.nameplate-seasonal-christmas {
-    padding-top: 18px;
+    padding-top: 8px;
 }
 
 .user-profile-btn.has-nameplate.nameplate-seasonal-christmas {
@@ -12161,6 +12220,7 @@ body.theme-liquid-glass .ota-update-banner {
 .o2-stickers-view,
 .o2-header-icon-btn:not(.chat-header-tool-btn),
 .o2-composer-actions,
+.o2-composer-plus-btn,
 .o2-settings-gear-btn,
 .o2-members-toggle-pill,
 .o2-command-overlay {
@@ -13720,18 +13780,26 @@ body.orion-beta .msg-quick-actions.msg-quick-actions--context {
 }
 
 body.orion-beta .member-item:not(.has-nameplate) {
-    margin: 1px 8px;
-    padding: 7px 10px;
-    border-radius: 9px;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    margin: 2px 0;
+    padding: 8px 10px;
+    min-height: 52px;
+    border-radius: 10px;
     border-bottom: none;
 }
 
 body.orion-beta .member-item.has-nameplate,
 body.orion-beta .member-row.has-nameplate {
-    margin: 3px 6px;
-    padding: 6px 10px;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    margin: 3px 0;
+    padding: 8px 10px;
+    min-height: 52px;
     border-radius: 10px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 body.orion-beta .member-item:not(.has-nameplate):hover {
@@ -13844,7 +13912,7 @@ body.orion-beta .wallpaper-preview-btn {
 
 body.orion-beta .member-item.has-nameplate.nameplate-seasonal-christmas,
 body.orion-beta .member-row.has-nameplate.nameplate-seasonal-christmas {
-    padding-top: 18px;
+    padding-top: 8px;
 }
 
 body.orion-beta .sidebar-top-bar .user-profile-btn.has-nameplate.nameplate-seasonal-christmas {
@@ -13956,9 +14024,64 @@ body.theme-christmas #theme-overlay::before {
     overflow: visible !important;
 }
 
-.orion-xmas-pill > :not(#orion-composer-snow-cap):not(#orion-composer-frost):not(.christmas-composer-microsnow):not(.christmas-snow-puff-layer) {
+.orion-xmas-pill > :not(#orion-composer-snow-cap):not(#orion-composer-frost):not(#orion-composer-christmas-tree):not(.christmas-composer-microsnow):not(.christmas-snow-puff-layer) {
     position: relative;
     z-index: 2;
+}
+
+#orion-composer-christmas-tree {
+    position: absolute;
+    right: 14px;
+    top: -50px;
+    width: 58px;
+    height: 60px;
+    pointer-events: none;
+    z-index: 32;
+    transform-origin: bottom center;
+    filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.36));
+}
+
+.orion-xmas-tree-svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    overflow: visible;
+}
+
+@keyframes xmasTreeOrnamentTwinkle {
+    0%, 100% { opacity: 0.78; transform: scale(0.95); }
+    50% { opacity: 1; transform: scale(1.14); }
+}
+
+@keyframes xmasTreeStarPulse {
+    0%, 100% { opacity: 0.72; transform: scale(0.94); }
+    50% { opacity: 1; transform: scale(1.1); }
+}
+
+.xmas-tree-ornament {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: xmasTreeOrnamentTwinkle 2.6s ease-in-out infinite;
+}
+
+.xmas-tree-ornament.orb-2 { animation-delay: 0.65s; animation-duration: 3.1s; }
+.xmas-tree-ornament.orb-3 { animation-delay: 1.3s; animation-duration: 2.3s; }
+.xmas-tree-ornament.orb-4 { animation-delay: 1.95s; animation-duration: 2.9s; }
+
+.xmas-tree-star-glow {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: xmasTreeStarPulse 3.2s ease-in-out infinite;
+}
+
+@media (max-width: 768px) {
+    #orion-composer-christmas-tree {
+        right: 10px;
+        top: -42px;
+        width: 48px;
+        height: 50px;
+    }
 }
 
 body.theme-christmas .input-wrapper {
@@ -14125,6 +14248,8 @@ body.theme-christmas #theme-overlay .particle.christmas-snow-flake.depth-near {
     #orion-composer-snow-cap,
     #orion-composer-snow-shimmer,
     #orion-composer-frost,
+    #orion-composer-christmas-tree .xmas-tree-ornament,
+    #orion-composer-christmas-tree .xmas-tree-star-glow,
     .christmas-composer-microsnow,
     .christmas-micro-flake,
     .christmas-puff-flake {
@@ -15098,13 +15223,14 @@ body.orion-beta.theme-christmas .orion-quote-author {
     #chat-members-sidebar .members-list {
         flex: 1 1 auto !important;
         min-height: 0 !important;
+        box-sizing: border-box !important;
+        width: 100% !important;
         overflow-y: auto !important;
         overflow-x: hidden !important;
         -webkit-overflow-scrolling: touch !important;
         overscroll-behavior: contain !important;
         touch-action: pan-y !important;
-        padding-top: 12px !important;
-        padding-bottom: 32px !important;
+        padding: 12px 10px 32px 10px !important;
     }
 
     body.members-open #chat-members-sidebar.glass-members-sidebar {
@@ -15400,8 +15526,8 @@ body.orion-beta.theme-christmas .orion-quote-author {
     #plus-menu,
     #camera-mode-popover {
         bottom: calc(100% + 10px) !important;
-        right: 8px !important;
-        left: auto !important;
+        left: 8px !important;
+        right: auto !important;
         z-index: 503 !important;
     }
     body.liquid-glass .chat-input-bar,
@@ -16430,15 +16556,20 @@ body.orion-beta.theme-christmas .orion-quote-author {
 
     body.orion-beta .input-wrapper {
         display: flex;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
         align-items: center;
-        row-gap: 6px;
-        column-gap: 8px;
-        padding: 8px 10px 6px 12px;
+        gap: 6px;
+        padding: 6px 8px;
     }
 
     body.orion-beta #message-input-wrapper .composer-expand-tools-btn {
+        display: none !important;
+    }
+
+    body.orion-beta #message-input-wrapper .o2-composer-plus-btn {
         order: 0;
+        flex-shrink: 0;
+        display: inline-flex !important;
     }
 
     body.orion-beta #message-input {
@@ -16449,25 +16580,28 @@ body.orion-beta.theme-christmas .orion-quote-author {
         padding: 6px 4px;
     }
 
-    body.orion-beta #send-btn {
-        order: 2;
-        flex-shrink: 0;
-    }
-
     body.orion-beta .o2-composer-actions,
-    body.orion-beta #o2-composer-actions {
-        order: 3;
-        flex: 0 0 100%;
-        width: 100%;
-        max-width: none !important;
-        display: flex !important;
+    body.orion-beta .o2-composer-plus-btn {
+    display: inline-flex !important;
+    flex-shrink: 0;
+}
+
+body.orion-beta #o2-composer-actions {
+        order: 2;
+        flex: 0 0 auto;
+        width: auto;
+        display: inline-flex !important;
         align-items: center;
-        justify-content: space-around;
-        gap: 4px;
-        padding-top: 6px;
-        border-top: 1px solid rgba(255, 255, 255, 0.06);
+        gap: 2px;
+        padding-top: 0;
+        border-top: none;
         opacity: 1;
         overflow: visible;
+    }
+
+    body.orion-beta #send-btn {
+        order: 3;
+        flex-shrink: 0;
     }
 
     body.orion-beta.theme-christmas #reply-preview-bar,
@@ -16483,7 +16617,7 @@ body.orion-beta.theme-christmas .orion-quote-author {
 
     body.orion-beta .o2-composer-ico-btn {
         width: 34px;
-        height: 30px;
+        height: 34px;
     }
 
     body.orion-beta #message-input-wrapper.is-typing {
@@ -16492,11 +16626,11 @@ body.orion-beta.theme-christmas .orion-quote-author {
     }
 
     body.orion-beta #message-input-wrapper.is-typing #o2-composer-actions {
-        display: none !important;
+        display: inline-flex !important;
     }
 
     body.orion-beta #message-input-wrapper.is-typing .composer-expand-tools-btn {
-        display: inline-flex;
+        display: none !important;
     }
 
     body.orion-beta #chat-members-sidebar.glass-members-sidebar {
@@ -16523,12 +16657,14 @@ body.orion-beta.theme-christmas .orion-quote-author {
     body.orion-beta #chat-members-sidebar .members-list {
         flex: 1 1 auto !important;
         min-height: 0 !important;
+        box-sizing: border-box !important;
+        width: 100% !important;
         overflow-y: auto !important;
         overflow-x: hidden !important;
         -webkit-overflow-scrolling: touch !important;
         overscroll-behavior: contain !important;
         touch-action: pan-y !important;
-        padding-bottom: 32px !important;
+        padding: 12px 10px 32px 10px !important;
     }
 
     body.orion-beta #chat-members-sidebar .member-item {
@@ -20172,17 +20308,36 @@ body.orion-beta .voice-connected-desktop-bar {
 /* ---------------- MEMBERS SIDEBAR SUBTITLE FIX ---------------- */
 #chat-members-sidebar .member-item,
 .members-list .member-item {
+    box-sizing: border-box !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 3px 0 !important;
+    display: flex !important;
+    align-items: center !important;
     height: auto !important;
-    min-height: 48px !important;
+    min-height: 52px !important;
     padding: 8px 10px !important;
     overflow: visible !important;
+}
+
+#chat-members-sidebar .member-item.has-santa-hat,
+.members-list .member-item.has-santa-hat {
+    margin-top: 7px !important;
+}
+
+#chat-members-sidebar .member-item .avatar-santa-hat,
+.members-list .member-item .avatar-santa-hat {
+    top: -40%;
+    width: 106%;
 }
 
 .member-text-stack {
     flex: 1;
     min-width: 0;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
+    justify-content: center;
     gap: 2px;
 }
 
@@ -20668,4 +20823,143 @@ body.orion-beta .profile-dock-actions {
 
 body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
     display: inline-flex !important;
+}
+
+/* =====================================================================
+   BUGS & SUGGESTIONS MODAL & COMPOSER CATEGORY TOGGLE
+   ===================================================================== */
+.bug-suggestion-header-btn {
+    width: auto !important;
+    padding: 0 10px !important;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.bugs-suggestions-composer-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 0 8px;
+    padding: 6px 10px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid var(--o2-border, rgba(255, 255, 255, 0.1));
+}
+
+.bug-category-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.28);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.bug-cat-pill {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--o2-text-muted, rgba(255, 255, 255, 0.65));
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    white-space: nowrap;
+}
+
+.bug-cat-pill:hover {
+    color: #ffffff;
+}
+
+.bug-cat-pill.active {
+    background: color-mix(in srgb, var(--o2-accent, var(--accent, #7000ff)) 28%, rgba(255, 255, 255, 0.12));
+    border-color: color-mix(in srgb, var(--o2-accent, var(--accent, #7000ff)) 65%, transparent);
+    color: #ffffff;
+}
+
+.bug-composer-form-btn {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--o2-text, #e2e8f0);
+    padding: 5px 10px;
+    border-radius: 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    font-family: inherit;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.bug-composer-form-btn:hover {
+    background: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 255, 255, 0.25);
+}
+
+.bug-suggestion-modal-card {
+    width: 480px;
+    max-width: 94vw;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    text-align: left;
+}
+
+.bug-modal-category-toggle {
+    align-self: flex-start;
+}
+
+.bug-suggestion-textarea {
+    width: 100%;
+    min-height: 120px;
+    box-sizing: border-box;
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--o2-border-strong, rgba(255, 255, 255, 0.14));
+    background: var(--o2-bg-elevated, rgba(15, 17, 26, 0.85));
+    color: var(--o2-text, #ffffff);
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.45;
+    resize: vertical;
+}
+
+.bug-suggestion-textarea:focus {
+    outline: none;
+    border-color: var(--o2-accent, var(--accent, #7000ff));
+}
+
+.bug-suggestion-footer-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    opacity: 0.72;
+}
+
+.bug-suggestion-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 2px;
+}
+
+@media (max-width: 768px) {
+    .bug-suggestion-header-btn .bug-header-btn-label {
+        display: none;
+    }
+    .bugs-suggestions-composer-bar {
+        padding: 5px 8px;
+    }
+    .bug-cat-pill {
+        padding: 4px 9px;
+        font-size: 11.5px;
+    }
 }

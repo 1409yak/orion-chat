@@ -1,4 +1,4 @@
-/* OrionWeb/js/moderation.js — Admin/Mod Permissions, Role Modals, Mute Guards & Bug Reports */
+/* OrionWeb/js/moderation.js — Admin/Mod Permissions, Role Modals, Mute Guards & Bugs & Suggestions */
 
 import { orionState, Orion, auth, allChatsStore, escapeHTML, BUG_REPORT_COOLDOWN_MS, fetchWorkerWithAuth, CLOUDFLARE_FCM_WORKER_URL, CURRENT_APP_VERSION, showNotification, BUG_REPORTS_CHANNEL_ID, BETA_TESTS_GROUP_ID, isSavedMessagesChatId, db, getChatMessagesBasePath, getDisplayName, closeAnimatedModal, ref, get, set, serverTimestamp, update, query, limitToLast, push, orderByChild, equalTo, onValue } from './config.js';
 
@@ -214,8 +214,28 @@ export function markBugReportSentNow(uid) {
     } catch (_) {}
 }
 
-export async function dispatchBugReportToAppsScript({ username, message }) {
-    const cleanMessage = String(message || '').trim().slice(0, BUG_REPORT_MAX_CHARS);
+export function getBugsSuggestionsCategoryTag(category) {
+    return category === 'suggestion' ? '[Suggestion]' : '[Bug]';
+}
+
+export function getBugsSuggestionsPlaceholder(category = orionState.bugSuggestionCategory || 'bug') {
+    return category === 'suggestion'
+        ? "Share a feature idea or suggestion..."
+        : "Report a bug or glitch (include device & steps)...";
+}
+
+export function formatTaggedBugSuggestionMessage(rawText, category = orionState.bugSuggestionCategory || 'bug') {
+    const clean = String(rawText || '').trim();
+    if (!clean) return '';
+    if (/^\[(Bug|Suggestion)\]/i.test(clean)) return clean;
+    return `${getBugsSuggestionsCategoryTag(category)} ${clean}`;
+}
+
+window.getBugsSuggestionsPlaceholder = getBugsSuggestionsPlaceholder;
+
+export async function dispatchBugReportToAppsScript({ username, message, category = 'bug' }) {
+    const taggedMessage = formatTaggedBugSuggestionMessage(message, category);
+    const cleanMessage = taggedMessage.slice(0, BUG_REPORT_MAX_CHARS);
     if (!cleanMessage) return;
     try {
         const res = await fetchWorkerWithAuth(`${CLOUDFLARE_FCM_WORKER_URL}/api/bug-report`, {
@@ -225,6 +245,7 @@ export async function dispatchBugReportToAppsScript({ username, message }) {
                 username: username || 'User',
                 appVersion: CURRENT_APP_VERSION,
                 platform: getBugReportPlatformLabel(),
+                category: category === 'suggestion' ? 'suggestion' : 'bug',
                 message: cleanMessage
             })
         });
@@ -236,7 +257,7 @@ export async function dispatchBugReportToAppsScript({ username, message }) {
                 if (errJson?.retryAfter) retryAfter = Number(errJson.retryAfter) || retryAfter;
                 if (errJson?.error) msgText = errJson.error;
             } catch (_) {}
-            showNotification(msgText || `Please wait ${retryAfter}s before sending another bug report.`, 'error');
+            showNotification(msgText || `Please wait ${retryAfter}s before sending another bug report or suggestion.`, 'error');
             return;
         }
         if (!res.ok) {
@@ -245,26 +266,27 @@ export async function dispatchBugReportToAppsScript({ username, message }) {
                 const errJson = await res.json();
                 errText = errJson?.error || '';
             } catch (_) {}
-            console.warn('[BugReports] Worker bug report log failed:', res.status, errText);
+            console.warn('[Bugs & Suggestions] Worker submission log failed:', res.status, errText);
         }
     } catch (err) {
-        console.warn('[BugReports] Background Worker bug report log failed:', err);
+        console.warn('[Bugs & Suggestions] Background Worker submission log failed:', err);
     }
 }
 
 export async function ensureBugReportsChannel(myUid) {
     if (!myUid) return;
     const channelId = BUG_REPORTS_CHANNEL_ID;
-    const subtitle = "Private bug reports — only you and The Admin can see your messages here.";
-    const genericPreview = "🔒 Private bug reports — only you and The Admin can see your messages here.";
+    const channelTitle = "Bugs & Suggestions";
+    const subtitle = "Private bugs & suggestions — only you and The Admin can see your messages here.";
+    const genericPreview = "🔒 Private bugs & suggestions — only you and The Admin can see your messages here.";
     try {
         const chatRef = ref(db, `chats/${channelId}`);
         const chatSnap = await get(chatRef);
         if (!chatSnap.exists()) {
             await set(chatRef, {
                 id: channelId,
-                name: "Bug Reports",
-                title: "Bug Reports",
+                name: channelTitle,
+                title: channelTitle,
                 type: "channel",
                 isGroup: true,
                 isChannel: true,
@@ -277,10 +299,10 @@ export async function ensureBugReportsChannel(myUid) {
             }).catch(() => {});
         } else {
             const existing = chatSnap.val() || {};
-            if (existing.description !== subtitle || existing.title !== "Bug Reports" || existing.last_message !== genericPreview) {
+            if (existing.description !== subtitle || existing.title !== channelTitle || existing.name !== channelTitle || existing.last_message !== genericPreview) {
                 await update(chatRef, {
-                    title: "Bug Reports",
-                    name: "Bug Reports",
+                    title: channelTitle,
+                    name: channelTitle,
                     description: subtitle,
                     last_message: genericPreview,
                     readOnly: false
@@ -297,13 +319,13 @@ export async function ensureBugReportsChannel(myUid) {
             await set(ref(db, `${userBugBasePath}/${welcomeKey}`), {
                 sender_id: "system",
                 sender_name: "Orion System",
-                text: `🐞 Welcome to #bug-reports! ${subtitle}`,
+                text: `🐞 Welcome to #bugs-suggestions! ${subtitle}`,
                 timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now(),
                 createdAt: Date.now()
             }).catch(() => {});
         }
     } catch (err) {
-        console.warn("[Bug Reports] Error subscribing to channel:", err);
+        console.warn("[Bugs & Suggestions] Error subscribing to channel:", err);
     }
 }
 
@@ -580,7 +602,7 @@ export function checkMuteStatus() {
         if (orionState.currentChatId === 'channel_bug_reports') {
             input.disabled = false;
             sendBtn.disabled = false;
-            input.placeholder = "Report a bug or glitch (include device & steps)...";
+            input.placeholder = getBugsSuggestionsPlaceholder();
         } else if (isChannel && !isAdmin) {
             input.disabled = true;
             sendBtn.disabled = true;

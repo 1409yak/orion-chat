@@ -1520,12 +1520,14 @@ window.addEventListener('click', (e) => {
             const stickerPackIdToSend = entry.stickerPackIdToSend || entry.payload?.packId || null;
 
             if (destChatId === BUG_REPORTS_CHANNEL_ID) {
+                const isSuggestion = /^\[Suggestion\]/i.test(txt);
                 markBugReportSentNow(myUid);
                 dispatchBugReportToAppsScript({
                     username: identityName,
-                    message: txt
+                    message: txt,
+                    category: isSuggestion ? 'suggestion' : 'bug'
                 });
-                showNotification("Bug report logged for review!", "success");
+                showNotification(isSuggestion ? "Suggestion logged for review!" : "Bug report logged for review!", "success");
             }
 
             if (stickerToSend) {

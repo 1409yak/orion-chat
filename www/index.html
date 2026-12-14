@@ -550,6 +550,10 @@
                     </div>
                 </div>
                 <div class="chat-header-actions">
+                    <button type="button" id="open-bug-suggestion-modal-btn" class="o2-header-icon-btn chat-header-tool-btn bug-suggestion-header-btn" title="Submit Bug or Suggestion" aria-label="Submit Bug or Suggestion" style="display: none;">
+                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 2 1.88 1.88"></path><path d="M14.12 3.88 16 2"></path><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"></path><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"></path><path d="M12 20v-9"></path></svg>
+                        <span class="bug-header-btn-label">Submit Form</span>
+                    </button>
                     <button type="button" id="chat-voice-btn" class="o2-header-icon-btn chat-header-tool-btn chat-voice-header-btn" title="Join Voice" aria-label="Join Voice" style="display: none;">
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18v-6a9 9 0 0 1 18 0v6"></path><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path></svg>
                         <span class="voice-btn-label">Join Voice</span>
@@ -743,6 +747,14 @@
                     </div>
                 </div>
 
+                <div id="bugs-suggestions-composer-bar" class="bugs-suggestions-composer-bar" style="display: none;" role="group" aria-label="Submission category">
+                    <div class="bug-category-toggle" id="composer-bug-category-toggle">
+                        <button type="button" class="bug-cat-pill active" data-bug-category="bug" aria-pressed="true">🐛 Bug Report</button>
+                        <button type="button" class="bug-cat-pill" data-bug-category="suggestion" aria-pressed="false">💡 Suggestion</button>
+                    </div>
+                    <button type="button" id="composer-open-bug-modal-btn" class="bug-composer-form-btn">Open Form</button>
+                </div>
+
                 <div id="composer-attachment-tray" class="composer-attachment-tray" style="display: none;" aria-label="Staged attachments"></div>
 
                 <div id="group-muted-banner" class="group-muted-banner" style="display: none; width: 100%; text-align: center; padding: 10px 14px; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 12px; color: #f87171; font-weight: 600; font-size: 13px; margin-bottom: 6px;">
@@ -753,33 +765,25 @@
                     <button type="button" id="composer-expand-tools-btn" class="composer-expand-tools-btn" title="Show composer tools" aria-label="Show composer tools">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
                     </button>
+                    <button type="button" id="o2-action-plus" class="o2-composer-ico-btn o2-composer-plus-btn" title="Attachments &amp; Special Commands" aria-label="Open composer menu">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                    </button>
                     <button id="emoji-btn" class="emoji-trigger-btn" title="Add Emoji" aria-label="Add Emoji"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><line x1="9" y1="9" x2="9.01" y2="9"></line><line x1="15" y1="9" x2="15.01" y2="9"></line></svg></button>
                     <textarea id="message-input" rows="1" placeholder="Type a message" autocomplete="off" autocorrect="on" name="orion_chat_composer_field" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-autocomplete="none"></textarea>
                     
                     <div id="o2-composer-actions" class="o2-composer-actions" style="display: none;">
-                        <button type="button" id="o2-action-files" class="o2-composer-ico-btn" title="File / Media" aria-label="Attach files">
-                            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
-                        </button>
-                        <button type="button" id="o2-action-camera" class="o2-composer-ico-btn" title="Camera" aria-label="Open camera">
-                            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
-                        </button>
-                        <button type="button" id="o2-action-emoji" class="o2-composer-ico-btn" title="Emoji" aria-label="Pick emoji">
-                            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><line x1="9" y1="9" x2="9.01" y2="9"></line><line x1="15" y1="9" x2="15.01" y2="9"></line></svg>
-                        </button>
-                        <button type="button" id="o2-action-plus" class="o2-composer-ico-btn" title="More & Special Commands" aria-label="Open composer menu">
-                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                        <button type="button" id="o2-action-emoji" class="o2-composer-ico-btn" title="Emoji &amp; Stickers" aria-label="Pick emoji or sticker">
+                            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M8 14s1.5 2 4 2 4-2 4-2"></path><line x1="9" y1="9" x2="9.01" y2="9"></line><line x1="15" y1="9" x2="15.01" y2="9"></line></svg>
                         </button>
                     </div>
 
-                    <!-- Re-integrated paperclip using the stable #plus-btn ID -->
-                    <button id="plus-btn" class="emoji-trigger-btn" title="Attachments & Special Commands" style="display: inline-flex; align-items: center; justify-content: center;">
+                    <button id="plus-btn" class="emoji-trigger-btn" title="Attachments &amp; Special Commands" style="display: inline-flex; align-items: center; justify-content: center;">
                         <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
                     </button>
                     
                     <input type="file" id="file-upload-input" accept="image/*,video/*" multiple style="display: none;">
                     <input type="file" id="camera-photo-input" accept="image/*" capture="environment" style="display: none;">
                     <input type="file" id="camera-video-input" accept="video/*" capture="environment" style="display: none;">
-                    <button id="camera-btn" class="camera-icon-btn" title="Take Photo" aria-label="Take Photo" style="display: none;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg></button>
                     <button id="send-btn" class="send-icon-btn" style="display: none;">
                         <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
                     </button>
@@ -1293,11 +1297,12 @@
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.62</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.63</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
                                 <button type="button" id="account-check-update-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 16px;">Check for Updates</button>
+                                <button type="button" id="account-bugs-suggestions-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 16px;">Bugs &amp; Suggestions</button>
                                 <button type="button" id="settings-logout-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 16px; color: #f87171;">Log Out</button>
                             </div>
                         </div>
@@ -1416,6 +1421,9 @@
                             <div class="appinfo-actions-row">
                                 <button type="button" id="btn-check-updates" class="settings-action-btn glass-btn-primary with-svg-icon" style="display: inline-flex; align-items: center; gap: 8px; width: auto; padding: 10px 20px;">
                                     <span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg></span><span>Check for Updates</span>
+                                </button>
+                                <button type="button" id="appinfo-bugs-suggestions-btn" class="glass-btn-secondary with-svg-icon" style="display: inline-flex; align-items: center; gap: 8px; width: auto; padding: 10px 18px;">
+                                    <span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 2 1.88 1.88"></path><path d="M14.12 3.88 16 2"></path><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"></path><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"></path><path d="M12 20v-9"></path></svg></span><span>Bugs &amp; Suggestions</span>
                                 </button>
                                 <a id="settings-download-apk-btn" class="glass-btn-secondary with-svg-icon settings-download-apk-btn" href="#" download target="_blank" rel="noopener noreferrer" style="display: none;">
                                     <span class="orion-ui-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg></span>
@@ -2049,6 +2057,37 @@
         <label class="voice-popover-slider-label" for="voice-popover-volume-slider">User Volume</label>
         <input type="range" id="voice-popover-volume-slider" class="voice-popover-slider" min="0" max="200" step="5" value="100">
         <button type="button" id="voice-popover-mute-btn" class="voice-popover-mute-btn">Mute User</button>
+    </div>
+
+    <!-- Submit Bug or Suggestion Modal -->
+    <div id="bug-suggestion-modal" class="modal" style="display: none;">
+        <div class="glass-card modal-content bug-suggestion-modal-card">
+            <div class="orion-modal-header-row">
+                <div>
+                    <h3 id="bug-suggestion-modal-title" style="margin: 0;">Submit Bug or Suggestion</h3>
+                    <p class="orion-modal-subtitle">Sent privately to #bugs-suggestions for review by The Admin</p>
+                </div>
+                <button type="button" id="close-bug-suggestion-modal" class="cancel-edit-btn" style="margin: 0;" aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+            </div>
+
+            <div class="bug-category-toggle bug-modal-category-toggle" id="modal-bug-category-toggle" role="group" aria-label="Submission type">
+                <button type="button" class="bug-cat-pill active" data-bug-category="bug" aria-pressed="true">🐛 Bug Report</button>
+                <button type="button" class="bug-cat-pill" data-bug-category="suggestion" aria-pressed="false">💡 Suggestion</button>
+            </div>
+
+            <textarea id="bug-suggestion-input" class="bug-suggestion-textarea" rows="5" maxlength="1500" placeholder="Report a bug or glitch (include device &amp; steps)..."></textarea>
+            <div class="bug-suggestion-footer-meta">
+                <span id="bug-suggestion-tag-hint" class="bug-suggestion-tag-hint">Will be tagged as <strong>[Bug]</strong></span>
+                <span id="bug-suggestion-char-count" class="bug-suggestion-char-count">0 / 1500</span>
+            </div>
+
+            <div class="modal-actions bug-suggestion-actions">
+                <button type="button" id="cancel-bug-suggestion-btn" class="glass-btn-secondary">Cancel</button>
+                <button type="button" id="submit-bug-suggestion-btn" class="glass-btn-primary">Submit</button>
+            </div>
+        </div>
     </div>
 
     <script type="module" src="js/config.js"></script>

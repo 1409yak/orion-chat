@@ -1,8 +1,8 @@
 {
-  "version": "2.0.62",
-  "notes": "Reworked Spy mini-game with stealth role cards, Lobby Admin controls, back-to-back Spy prevention, and themed word pools (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.62/bundle.zip?v=2.0.62",
-  "checksum": "e71c869fcebc33e2974b1e45f83b365ffdb7248b1e18dbd48263e28e928d6349",
+  "version": "2.0.63",
+  "notes": "Upgraded crystalline Christmas snowfall, message-box Christmas tree, Members nameplate fixes, Bugs & Suggestions rebrand, and single attachment menu (silent).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.63/bundle.zip?v=2.0.63",
+  "checksum": "02d1fd47c725aea55fc21ecb14a40a91be83595af562ba1157e689060497c1cb",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.11",
