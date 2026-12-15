@@ -4720,7 +4720,7 @@ export function buildQuoteCardHtml(quoteInput, fallbackContext = null) {
         ? `<div class="orion-quote-handle">${safeHandle}</div>`
         : '';
 
-    return `<div class="orion-quote-card"><div class="orion-quote-avatar-pane" aria-hidden="true">${avatarMediaHtml}<div class="orion-quote-avatar-mask"></div></div><div class="orion-quote-body"><div class="orion-quote-text ${lenClass}">${safeQuote}</div>${authorHtml}${handleHtml}</div><div class="orion-quote-watermark" aria-hidden="true">Orion Quote</div></div>`;
+    return `<div class="orion-quote-card orion-embed-card is-quote"><div class="orion-quote-avatar-pane" aria-hidden="true">${avatarMediaHtml}<div class="orion-quote-avatar-mask"></div></div><div class="orion-quote-body"><div class="orion-quote-text ${lenClass}">${safeQuote}</div>${authorHtml}${handleHtml}</div><div class="orion-quote-watermark" aria-hidden="true">Orion Quote</div></div>`;
 }
 
 export function parseCountdownToken(dateStr, timeStr, rawTitle) {
@@ -4808,23 +4808,33 @@ function buildCountdownCardHtml(parsed) {
             const pad = (n) => String(n).padStart(2, '0');
             bodyHtml = `<div class="orion-countdown-segments"><div class="orion-countdown-seg"><span class="orion-countdown-val" data-unit="days">${pad(days)}</span><span class="orion-countdown-lbl">Days</span></div><div class="orion-countdown-seg"><span class="orion-countdown-val" data-unit="hrs">${pad(hrs)}</span><span class="orion-countdown-lbl">Hrs</span></div><div class="orion-countdown-seg"><span class="orion-countdown-val" data-unit="min">${pad(min)}</span><span class="orion-countdown-lbl">Min</span></div><div class="orion-countdown-seg"><span class="orion-countdown-val" data-unit="sec">${pad(sec)}</span><span class="orion-countdown-lbl">Sec</span></div></div>`;
         }
-        return `<div class="orion-countdown-card${isFinished ? ' is-finished' : ''}" data-countdown-mode="datetime" data-countdown-target="${parsed.targetMs}"${isFinished ? ' data-countdown-done="1"' : ''}><div class="orion-countdown-top"><span class="orion-countdown-icon" aria-hidden="true">${iconSvg}</span><div class="orion-countdown-meta"><div class="orion-countdown-title">${displayTitle}</div><div class="orion-countdown-target-badge">${badgeText}</div></div></div><div class="orion-countdown-body">${bodyHtml}</div></div>`;
+        const statusBadge = isFinished ? 'Finished' : 'Active';
+        const statusCls = isFinished ? 'is-ended' : 'is-open';
+        return `<div class="orion-countdown-card orion-embed-card is-countdown${isFinished ? ' is-finished is-ended' : ''}" data-countdown-mode="datetime" data-countdown-target="${parsed.targetMs}"${isFinished ? ' data-countdown-done="1"' : ''}><div class="orion-countdown-top"><span class="orion-countdown-icon" aria-hidden="true">${iconSvg}</span><div class="orion-countdown-meta"><div class="orion-countdown-title">${displayTitle}</div><div class="orion-countdown-target-badge">${badgeText}</div></div><span class="orion-embed-status-pill ${statusCls}">${statusBadge}</span></div><div class="orion-countdown-body">${bodyHtml}</div></div>`;
     }
 
     const diffDays = computeCountdownDateDiffDays(parsed.year, parsed.month, parsed.day);
     let statusText = 'Passed';
-    let extraClass = ' is-finished';
+    let extraClass = ' is-finished is-ended';
+    let pillLabel = 'Finished';
+    let pillCls = 'is-ended';
     if (diffDays > 1) {
         statusText = `${diffDays} days left`;
         extraClass = '';
+        pillLabel = 'Active';
+        pillCls = 'is-open';
     } else if (diffDays === 1) {
         statusText = 'Tomorrow';
         extraClass = '';
+        pillLabel = 'Soon';
+        pillCls = 'is-open';
     } else if (diffDays === 0) {
         statusText = 'Today!';
         extraClass = ' is-today';
+        pillLabel = 'Today';
+        pillCls = 'is-active';
     }
-    return `<div class="orion-countdown-card${extraClass}" data-countdown-mode="date" data-countdown-target="${parsed.dateStr}"><div class="orion-countdown-top"><span class="orion-countdown-icon" aria-hidden="true">${iconSvg}</span><div class="orion-countdown-meta"><div class="orion-countdown-title">${displayTitle}</div><div class="orion-countdown-target-badge">${badgeText}</div></div></div><div class="orion-countdown-body"><div class="orion-countdown-status">${statusText}</div></div></div>`;
+    return `<div class="orion-countdown-card orion-embed-card is-countdown${extraClass}" data-countdown-mode="date" data-countdown-target="${parsed.dateStr}"><div class="orion-countdown-top"><span class="orion-countdown-icon" aria-hidden="true">${iconSvg}</span><div class="orion-countdown-meta"><div class="orion-countdown-title">${displayTitle}</div><div class="orion-countdown-target-badge">${badgeText}</div></div><span class="orion-embed-status-pill ${pillCls}">${pillLabel}</span></div><div class="orion-countdown-body"><div class="orion-countdown-status">${statusText}</div></div></div>`;
 }
 
 export function formatChatPreviewText(rawText) {
@@ -5197,13 +5207,14 @@ function buildPollOptionInnerHtml(opt, percent, hasVoted) {
 export function createPollCardElement(messageId, pollData) {
     const totalVotes = getPollTotalVotes(pollData);
     const card = document.createElement('div');
-    card.className = 'orion-poll-card';
+    card.className = 'orion-poll-card orion-embed-card is-poll';
 
+    const pollIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>';
     const header = document.createElement('div');
     header.className = 'orion-poll-header';
     header.innerHTML = `
-        <span class="orion-poll-badge">POLL</span>
-        <span class="orion-poll-total">${totalVotes} ${totalVotes === 1 ? 'vote' : 'votes'}</span>
+        <span class="orion-embed-title-group"><span class="orion-ui-icon">${pollIconSvg}</span><span class="orion-poll-badge">Poll</span></span>
+        <span class="orion-poll-total orion-embed-status-pill is-open">${totalVotes} ${totalVotes === 1 ? 'vote' : 'votes'}</span>
     `;
     card.appendChild(header);
 

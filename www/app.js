@@ -18,15 +18,16 @@ function createAuthorElement(msg, onClick) {
     
     const nameSpan = document.createElement('span');
     nameSpan.className = 'author-name-text';
-    const rawSender = msg.sender_name || (msg.sender_id === 'system' ? 'Orion System' : 'User');
-    nameSpan.innerText = String(rawSender).substring(0, 15);
+    const isSystemMsg = msg.sender_id === 'system' || msg.senderId === 'system' || msg.sender_role === 'system' || msg.type === 'system';
+    const rawSender = msg.sender_name || (isSystemMsg ? 'Orion System' : 'User');
+    nameSpan.innerText = String(rawSender).substring(0, isSystemMsg ? 24 : 15);
     author.appendChild(nameSpan);
 
     // Explicit badge for System messages
-    if (msg.sender_id === 'system' || msg.senderId === 'system' || msg.sender_role === 'system') {
+    if (isSystemMsg) {
         const systemBadge = document.createElement('span');
         systemBadge.className = 'custom-user-badge orion-system-badge';
-        systemBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('shield', 11)}</span><span>Orion System</span>`;
+        systemBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('shield', 10)}</span><span>SYSTEM</span>`;
         author.appendChild(systemBadge);
         if (onClick) author.onclick = onClick;
         return author;
@@ -1209,7 +1210,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.73';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.74';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -6576,7 +6577,10 @@ async function openChat(chatId, title) {
     }
 
     const typingIndicator = document.getElementById('typing-indicator') || createTypingIndicator();
-    typingIndicator.innerText = '';
+    typingIndicator.classList.remove('is-active');
+    typingIndicator.style.display = (isSystemChannelId(chatId) || isSavedMessages) ? 'none' : '';
+    typingIndicator.style.visibility = 'hidden';
+    typingIndicator.innerHTML = '';
 
     const chatRef = ref(db, `chats/${chatId}`);
     if (isSavedMessages) {
@@ -6912,8 +6916,9 @@ async function openChat(chatId, title) {
 
     if (typingIndicator) {
         typingIndicator.innerHTML = '';
-        typingIndicator.style.display = 'none';
-        typingIndicator.classList.remove('typing-hiding');
+        typingIndicator.classList.remove('typing-hiding', 'is-active');
+        typingIndicator.style.display = (isSystemChannelId(chatId) || isSavedMessages) ? 'none' : '';
+        typingIndicator.style.visibility = 'hidden';
     }
 
     let typingStaleTimer = null;
@@ -6952,9 +6957,11 @@ async function openChat(chatId, title) {
             } else {
                 labelHtml = `Several people are typing...`;
             }
-            typingIndicator.innerHTML = `<span>${labelHtml}</span><div class="typing-dots"><span></span><span></span><span></span></div>`;
+            typingIndicator.innerHTML = `<span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span><span class="typing-label">${labelHtml}</span>`;
             typingIndicator.classList.remove('typing-hiding');
-            typingIndicator.style.display = 'inline-flex';
+            typingIndicator.classList.add('is-active');
+            typingIndicator.style.display = '';
+            typingIndicator.style.visibility = 'visible';
             if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
 
             if (soonestExpiryMs !== null) {
@@ -6963,8 +6970,9 @@ async function openChat(chatId, title) {
                 }, Math.max(250, soonestExpiryMs + 50));
             }
         } else {
-            typingIndicator.style.display = 'none';
-            typingIndicator.classList.remove('typing-hiding');
+            typingIndicator.classList.remove('typing-hiding', 'is-active');
+            typingIndicator.style.display = (isSystemChannelId(chatId) || isSavedMessages) ? 'none' : '';
+            typingIndicator.style.visibility = 'hidden';
             typingIndicator.innerHTML = '';
             if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
         }
@@ -6982,7 +6990,8 @@ async function openChat(chatId, title) {
                 typingStaleTimer = null;
             }
             if (typingIndicator) {
-                typingIndicator.style.display = 'none';
+                typingIndicator.classList.remove('is-active');
+                typingIndicator.style.visibility = 'hidden';
                 typingIndicator.innerHTML = '';
             }
             const myUid = auth.currentUser?.uid;
@@ -7433,7 +7442,7 @@ async function openChat(chatId, title) {
             }
 
             const isConsecutive = Boolean(lastSenderId && senderUid === lastSenderId);
-            const msgEl = buildMessageElement(msgId, msgData, isConsecutive);
+            const msgEl = buildMessageElement(msgId, msgData, isConsecutive, { isLive: Boolean(initialLoadDone) });
             window.insertMessageInOrder(cont, msgEl);
             window.updateMessageGrouping(msgEl);
             let nextMsgEl = msgEl.nextElementSibling;
@@ -8145,108 +8154,244 @@ document.getElementById('chat-pic-input').onchange = async (e) => {
     reader.readAsDataURL(file);
 };
 
-function attachLobbyCardListener(chatId, messageId, gameId, countBadge, joinBtn, inviteText, lobbyHeaderText, initialInviteType = null) {
-    if (!chatId || !gameId || !countBadge) return;
+function getGameEmbedVisualMeta(inviteType) {
+    if (inviteType === 'uno') {
+        return { accentClass: 'is-uno', title: "UNO: Show 'Em No Mercy", iconName: 'gamepad', isBeta: true };
+    }
+    if (inviteType === 'spy') {
+        return { accentClass: 'is-spy', title: 'Spy', iconName: 'search', isBeta: false };
+    }
+    if (inviteType === 'wordle') {
+        return { accentClass: 'is-arcade', title: 'Word Rush', iconName: 'fileText', isBeta: false };
+    }
+    if (inviteType === 'doodle') {
+        return { accentClass: 'is-arcade', title: 'Doodle Dash', iconName: 'palette', isBeta: false };
+    }
+    return { accentClass: 'is-arcade', title: 'World Flags', iconName: 'flag', isBeta: false };
+}
+
+function buildMiniPlayerChipHtml(playerObj) {
+    const rawName = String(playerObj?.name || playerObj?.username || 'Player').trim();
+    const initial = escapeHTML((rawName.charAt(0) || '?').toUpperCase());
+    const safeName = escapeHTML(rawName);
+    const rawAvatar = playerObj?.avatar || playerObj?.profilePic || (playerObj?.uid ? currentChatMemberPics.get(playerObj.uid) : '') || '';
+    const displayAvatar = rawAvatar ? window.toDisplayableDriveImageUrl(rawAvatar) : '';
+    const avatarInner = displayAvatar
+        ? `<img src="${escapeHTML(displayAvatar)}" alt="${safeName}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';"><span class="orion-embed-player-initial" style="display:none;">${initial}</span>`
+        : `<span class="orion-embed-player-initial">${initial}</span>`;
+    return `<span class="orion-embed-player-chip" title="${safeName}"><span class="orion-embed-player-avatar">${avatarInner}</span><span class="orion-embed-player-name">${safeName}</span></span>`;
+}
+
+async function closeLobbyFromEmbedCard(chatId, messageId, gameId, inviteType) {
+    if (!chatId || !gameId) return;
+    const root = inviteType === 'uno' ? 'unoGames' : 'games';
+    try {
+        await remove(ref(db, `${root}/${chatId}/${gameId}`));
+    } catch (err) {
+        console.warn('[Game] Close lobby error:', err);
+    }
+    if (messageId) {
+        update(ref(db, `messages/${chatId}/${messageId}`), { expired: true }).catch(() => {});
+    }
+}
+
+function renderGameEmbedCardState(cardEl, { chatId, messageId, gameId, inviteType, msgData, gameData }) {
+    if (!cardEl) return;
+    const visual = getGameEmbedVisualMeta(inviteType);
+    const myUid = auth.currentUser?.uid;
+    cardEl.className = `msg-bubble game-invite-bubble orion-embed-card ${visual.accentClass}`;
+    cardEl.dataset.gameId = gameId || '';
+
+    const activePlayers = gameData?.players
+        ? Object.entries(gameData.players)
+            .map(([uid, p]) => ({ uid, ...(p || {}) }))
+            .filter((p) => !p.leftLobby)
+        : [];
+    const status = !gameData || msgData?.expired
+        ? 'closed'
+        : (gameData.status === 'finished'
+            ? 'finished'
+            : (isGameInProgressStatus(gameData.status) ? 'playing' : 'lobby'));
+
+    const isEnded = status === 'closed' || status === 'finished';
+    cardEl.classList.toggle('is-ended', isEnded);
+    cardEl.dataset.status = status;
+    cardEl.dataset.hasGameNode = gameData ? '1' : '0';
+
+    const statusLabel = status === 'lobby'
+        ? 'Open'
+        : (status === 'playing'
+            ? 'In Progress'
+            : (status === 'finished' ? 'Finished' : 'Closed'));
+    const statusPillCls = status === 'lobby'
+        ? 'is-open'
+        : (status === 'playing'
+            ? 'is-active'
+            : 'is-ended');
+
+    const headerHtml = `
+        <div class="orion-embed-header">
+            <div class="orion-embed-title-group">
+                <span class="orion-embed-icon orion-ui-icon" aria-hidden="true">${window.getOrionSvg(visual.iconName, 15)}</span>
+                <span class="orion-embed-title">${escapeHTML(visual.title)}</span>
+                ${visual.isBeta && !isEnded ? '<span class="orion-embed-beta-tag">BETA</span>' : ''}
+            </div>
+            <span class="orion-embed-status-pill ${statusPillCls}">${statusLabel}</span>
+        </div>
+    `;
+
+    cardEl.onclick = null;
+    cardEl.style.cursor = 'default';
+
+    if (status === 'closed') {
+        const hostName = msgData?.sender_name || gameData?.hostName || '';
+        const closedText = hostName ? `Lobby closed · Hosted by ${escapeHTML(hostName)}` : 'Lobby closed by host';
+        cardEl.innerHTML = `
+            ${headerHtml}
+            <div class="orion-embed-outcome is-muted">${closedText}</div>
+        `;
+        return;
+    }
+
+    if (status === 'finished') {
+        let winnerName = '';
+        if (inviteType === 'uno' && gameData?.winnerUid) {
+            winnerName = gameData.players?.[gameData.winnerUid]?.name || 'Winner';
+        } else if (Array.isArray(gameData?.matchWinnerUids) && gameData.matchWinnerUids.length > 0) {
+            winnerName = gameData.matchWinnerUids.map((u) => gameData.players?.[u]?.name || 'Player').join(' & ');
+        } else if (gameData?.results) {
+            const sorted = Object.values(gameData.results).sort((a, b) => Number(b?.score || 0) - Number(a?.score || 0));
+            if (sorted[0]?.name) winnerName = sorted[0].name;
+        }
+        const outcomeLabel = winnerName
+            ? `\u{1F3C6} Winner: ${escapeHTML(winnerName)}`
+            : 'Match completed';
+
+        cardEl.innerHTML = `
+            ${headerHtml}
+            <div class="orion-embed-ended-row">
+                <div class="orion-embed-outcome ${winnerName ? 'is-winner' : 'is-muted'}">${outcomeLabel}</div>
+                <div class="orion-embed-ended-actions">
+                    ${inviteType !== 'uno' ? '<button type="button" class="orion-embed-mini-btn" data-embed-action="podium">Podium</button>' : ''}
+                    <button type="button" class="orion-embed-mini-btn is-primary" data-embed-action="play-again">Play Again</button>
+                </div>
+            </div>
+        `;
+        cardEl.querySelector('[data-embed-action="podium"]')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openMatchPodiumView(gameId, chatId, gameData);
+        });
+        cardEl.querySelector('[data-embed-action="play-again"]')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            setupGameLobby(inviteType);
+        });
+        return;
+    }
+
+    if (status === 'playing') {
+        const lockedMap = gameData.lockedPlayers || gameData.players || {};
+        const isInLocked = Boolean(myUid && (lockedMap[myUid] || gameData.players?.[myUid] || gameData.results?.[myUid]));
+        const myFinished = Boolean(myUid && (gameData.results?.[myUid]?.finished || gameData.players?.[myUid]?.finished || gameData.players?.[myUid]?.finishedAt || lockedMap[myUid]?.finished));
+        const rosterHtml = activePlayers.length > 0
+            ? `<div class="orion-embed-roster">${activePlayers.slice(0, 8).map(buildMiniPlayerChipHtml).join('')}</div>`
+            : '';
+
+        let actionHtml = '';
+        if (inviteType === 'uno' && isInLocked && window.Orion?.isBetaUser?.()) {
+            actionHtml = '<button type="button" class="glass-btn-primary orion-embed-action-btn" data-embed-action="rejoin">Open Table</button>';
+        } else if (isInLocked && myFinished && inviteType !== 'uno') {
+            actionHtml = '<button type="button" class="glass-btn-primary orion-embed-action-btn" data-embed-action="live-podium">View Live Podium</button>';
+        }
+
+        cardEl.innerHTML = `
+            ${headerHtml}
+            <div class="orion-embed-sub">${activePlayers.length} ${activePlayers.length === 1 ? 'player' : 'players'} in match</div>
+            ${rosterHtml}
+            ${actionHtml ? `<div class="orion-embed-actions">${actionHtml}</div>` : ''}
+        `;
+        cardEl.querySelector('[data-embed-action="rejoin"]')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            setupGameLobby('uno', gameId);
+        });
+        cardEl.querySelector('[data-embed-action="live-podium"]')?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openMatchPodiumView(gameId, chatId, gameData);
+        });
+        return;
+    }
+
+    // Active 'lobby' state
+    const hostUid = gameData?.hostUid || gameData?.creator || msgData?.sender_id || '';
+    const isHost = Boolean(myUid && hostUid === myUid);
+    const inLobby = Boolean(myUid && activePlayers.some((p) => p.uid === myUid));
+    const hostName = gameData?.hostName || gameData?.players?.[hostUid]?.name || msgData?.sender_name || '';
+
+    const metaParts = [];
+    if (hostName) metaParts.push(`Hosted by ${escapeHTML(hostName)}`);
+    metaParts.push(`${activePlayers.length} ${activePlayers.length === 1 ? 'player' : 'players'}`);
+    if (inviteType === 'spy') {
+        const themeText = gameData.selectedTheme || 'Random';
+        const roundsVal = Number(gameData.totalRounds ?? gameData.totalMatchRounds) || 3;
+        const passesVal = Number(gameData.passesPerRound ?? gameData.cluePassesPerRound) || 2;
+        metaParts.push(`${escapeHTML(themeText)} · ${roundsVal}R · ${passesVal}P`);
+    }
+
+    const rosterHtml = activePlayers.length > 0
+        ? `<div class="orion-embed-roster">${activePlayers.slice(0, 8).map(buildMiniPlayerChipHtml).join('')}</div>`
+        : '';
+
+    const primaryLabel = inLobby ? (inviteType === 'uno' ? 'Open Table' : 'Open Lobby') : 'Join Game';
+    cardEl.innerHTML = `
+        ${headerHtml}
+        <div class="orion-embed-sub">${metaParts.join(' · ')}</div>
+        ${rosterHtml}
+        <div class="orion-embed-actions">
+            <button type="button" class="glass-btn-primary orion-embed-action-btn" data-embed-action="join">${primaryLabel}</button>
+            ${isHost ? '<button type="button" class="glass-btn-secondary orion-embed-close-btn" data-embed-action="close">Close</button>' : ''}
+        </div>
+    `;
+
+    cardEl.style.cursor = 'pointer';
+    cardEl.onclick = (e) => {
+        if (e.target?.closest?.('button')) return;
+        if (!gameId) {
+            showNotification('This game lobby has expired.', 'info');
+            return;
+        }
+        setupGameLobby(inviteType, gameId);
+    };
+    cardEl.querySelector('[data-embed-action="join"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!gameId) {
+            showNotification('This game lobby has expired.', 'info');
+            return;
+        }
+        setupGameLobby(inviteType, gameId);
+    });
+    cardEl.querySelector('[data-embed-action="close"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeLobbyFromEmbedCard(chatId, messageId, gameId, inviteType);
+    });
+}
+
+function attachLobbyCardListener(chatId, messageId, gameId, cardEl, msgData = null, initialInviteType = null) {
+    if (!chatId || !gameId || !cardEl) return;
     const prevUnsub = activeLobbyCardUnsubs.get(messageId);
     if (typeof prevUnsub === 'function') prevUnsub();
 
     const targetRoot = initialInviteType === 'uno' ? 'unoGames' : 'games';
     const unsub = onValue(ref(db, `${targetRoot}/${chatId}/${gameId}`), (snap) => {
-        if (!countBadge.isConnected || orionState.currentChatId !== chatId) return;
+        if (!cardEl.isConnected || orionState.currentChatId !== chatId) return;
         const gameData = snap.val();
-
-        if (!gameData) {
-            countBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('check', 13)}</span><span>Finished</span>`;
-            countBadge.dataset.status = 'finished';
-            countBadge.dataset.hasGameNode = '0';
-            if (inviteText) inviteText.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('flag', 14)}</span><span>GAME CLOSED</span>`;
-            if (joinBtn) {
-                joinBtn.disabled = true;
-                joinBtn.innerText = 'Closed';
-                joinBtn.className = 'glass-btn-secondary';
-                joinBtn.onclick = null;
-            }
-            return;
-        }
-
-        countBadge.dataset.hasGameNode = '1';
-        const status = gameData.status || 'lobby';
-        const myUid = auth.currentUser?.uid;
-        const inviteType = initialInviteType || normalizeGameTypeKey(gameData.type || gameData.gameType);
-
-        if (status === 'finished') {
-            countBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('check', 13)}</span><span>Finished</span>`;
-            countBadge.dataset.status = 'finished';
-            if (inviteText) inviteText.innerHTML = lobbyHeaderText;
-            if (joinBtn) {
-                if (inviteType === 'uno') {
-                    const winName = gameData.players?.[gameData.winnerUid]?.name || 'Winner';
-                    joinBtn.disabled = true;
-                    joinBtn.innerText = `Winner: ${winName}`;
-                    joinBtn.className = 'glass-btn-secondary';
-                    joinBtn.onclick = null;
-                } else {
-                    joinBtn.disabled = false;
-                    joinBtn.innerText = 'View Podium';
-                    joinBtn.className = 'glass-btn-secondary';
-                    joinBtn.onclick = (e) => {
-                        e.stopPropagation();
-                        openMatchPodiumView(gameId, chatId, gameData);
-                    };
-                }
-            }
-        } else if (isGameInProgressStatus(status)) {
-            const lockedMap = gameData.lockedPlayers || gameData.players || {};
-            const isInLocked = Boolean(myUid && (lockedMap[myUid] || gameData.players?.[myUid] || gameData.results?.[myUid]));
-            const myFinished = Boolean(myUid && (gameData.results?.[myUid]?.finished || gameData.players?.[myUid]?.finished || gameData.players?.[myUid]?.finishedAt || lockedMap[myUid]?.finished));
-            countBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('gamepad', 13)}</span><span>In Progress</span>`;
-            countBadge.dataset.status = 'playing';
-            if (inviteText) inviteText.innerHTML = lobbyHeaderText;
-            if (joinBtn) {
-                if (inviteType === 'uno' && isInLocked && window.Orion?.isBetaUser?.()) {
-                    joinBtn.disabled = false;
-                    joinBtn.innerText = 'Rejoin Table';
-                    joinBtn.className = 'glass-btn-primary';
-                    joinBtn.onclick = (e) => {
-                        e.stopPropagation();
-                        setupGameLobby('uno', gameId);
-                    };
-                } else if (isInLocked && myFinished && inviteType !== 'uno') {
-                    joinBtn.disabled = false;
-                    joinBtn.innerText = 'View Live Podium';
-                    joinBtn.className = 'glass-btn-primary';
-                    joinBtn.onclick = (e) => {
-                        e.stopPropagation();
-                        openMatchPodiumView(gameId, chatId, gameData);
-                    };
-                } else {
-                    joinBtn.disabled = true;
-                    joinBtn.innerText = 'In Progress';
-                    joinBtn.className = 'glass-btn-secondary';
-                    joinBtn.onclick = null;
-                }
-            }
-        } else {
-            const playerCount = Object.keys(gameData.players || {}).length;
-            let lobbyMetaText = `${playerCount} in lobby`;
-            if (inviteType === 'spy') {
-                const themeText = gameData.selectedTheme || 'Random (All Themes)';
-                const roundsVal = Number(gameData.totalRounds ?? gameData.totalMatchRounds) || 3;
-                const passesVal = Number(gameData.passesPerRound ?? gameData.cluePassesPerRound) || 2;
-                lobbyMetaText = `${playerCount} in lobby · ${escapeHTML(themeText)} · ${roundsVal}R · ${passesVal}P`;
-            }
-            countBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('users', 13)}</span><span>${lobbyMetaText}</span>`;
-            countBadge.dataset.status = 'lobby';
-            if (inviteText) inviteText.innerHTML = lobbyHeaderText;
-            if (joinBtn) {
-                joinBtn.disabled = false;
-                joinBtn.innerText = 'Join Game';
-                joinBtn.className = 'glass-btn-primary';
-                joinBtn.onclick = () => {
-                    setupGameLobby(inviteType, gameId);
-                };
-            }
-        }
+        const inviteType = initialInviteType || normalizeGameTypeKey(gameData?.type || gameData?.gameType);
+        renderGameEmbedCardState(cardEl, {
+            chatId,
+            messageId,
+            gameId,
+            inviteType,
+            msgData,
+            gameData
+        });
     }, (err) => {
         console.warn('[Game] Lobby card listener error:', err);
     });
@@ -8268,7 +8413,7 @@ function buildMessageTimestampHtml(msg) {
             viewCounterHtml = `<span class="msg-views" title="${viewCount} views">${window.getOrionSvg('eye', 12)}<span>${viewCount}</span></span>`;
         }
     }
-    return `${msg.edited_at ? "Edited \u{2022} " : ""}${viewCounterHtml} ${timeStr}`;
+    return `<span class="msg-time-text">${msg.edited_at ? "Edited \u{2022} " : ""}${timeStr}</span>${viewCounterHtml}`;
 }
 
 function buildReactionsContainer(messageId, reactionsMap) {
@@ -8756,7 +8901,7 @@ function createMessageAvatarNode(senderUid, isSystem = false, senderRole = null)
     const avatarCol = document.createElement('div');
     avatarCol.className = 'msg-avatar-col';
     if (isSystem) {
-        avatarCol.innerHTML = `<div class="msg-avatar-fallback system-avatar" style="background: rgba(56, 189, 248, 0.2); color: #38bdf8; display: flex; align-items: center; justify-content: center; border-radius: 50%; width: 28px; height: 28px;">${window.getOrionSvg('shield', 15)}</div>`;
+        avatarCol.innerHTML = `<div class="msg-avatar-fallback system-avatar" aria-hidden="true">${window.getOrionSvg('shield', 18)}</div>`;
         return avatarCol;
     }
     const avatarWrap = document.createElement('div');
@@ -8879,7 +9024,16 @@ function assembleMessageWrapper(wrap, { messageId, msg, senderUid, isMe, isSyste
     return wrap;
 }
 
-function buildMessageElement(messageId, msg, isConsecutive = false) {
+function isSystemEventDivider(msg) {
+    if (!msg) return false;
+    if (msg.systemStyle === 'divider' || msg.eventType) return true;
+    const rawText = String(msg.text || '').trim();
+    if (!rawText || msg.metadata?.type === 'app_update') return false;
+    if (/winner|won\s+|welcome to #bugs-suggestions|\[countdown:/i.test(rawText)) return false;
+    return /\b(?:joined the group|left the group|pinned a message|renamed the group|started a voice call|call ended|has been muted|created the group)\b/i.test(rawText);
+}
+
+function buildMessageElement(messageId, msg, isConsecutive = false, options = {}) {
     const cont = document.getElementById('messages-container');
     const wrap = document.createElement('div');
     const senderUid = msg.sender_id || msg.sender || msg.senderId || '';
@@ -8895,6 +9049,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
 
     const isMe = senderUid === auth.currentUser?.uid;
     const isSystem = senderUid === 'system' || msg.type === 'system';
+    const isGameInviteMsg = Boolean(msg.gameInvite || msg.isGameInvite);
     const myName = document.getElementById('current-user-name')?.innerText || '';
     const escapedMyName = myName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const myMentionRegex = myName ? new RegExp(`@${escapedMyName}\\b`, 'i') : null;
@@ -8902,19 +9057,37 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
     const isUserMentioned = !isMe && msg.text && ((myMentionRegex && myMentionRegex.test(msg.text)) || everyoneMentionRegex.test(msg.text));
 
     if (msg.poll) {
-        return populatePollMessageElement(wrap, msg, isConsecutive, messageId, isMe, isUserMentioned);
+        const pollEl = populatePollMessageElement(wrap, msg, isConsecutive, messageId, isMe, isUserMentioned);
+        if (options?.isLive) pollEl?.classList.add('msg-enter-live');
+        return pollEl;
     }
 
     if (msg.stickerId) {
-        return populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe, isUserMentioned);
+        const stkEl = populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe, isUserMentioned);
+        if (options?.isLive) stkEl?.classList.add('msg-enter-live');
+        return stkEl;
+    }
+
+    if (isSystem && isSystemEventDivider(msg)) {
+        wrap.className = 'msg-wrapper system-msg system-event-divider';
+        if (options?.isLive) wrap.classList.add('msg-enter-live');
+        const pill = document.createElement('div');
+        pill.className = 'system-event-divider-pill';
+        pill.textContent = String(msg.text || '').trim();
+        wrap.appendChild(pill);
+        if (window.twemoji) twemoji.parse(wrap);
+        return wrap;
     }
 
     if (isSystem) {
-        wrap.className = 'msg-wrapper system-msg';
+        wrap.className = 'msg-wrapper system-msg system-announcement';
     } else {
         wrap.className = isMe ? 'msg-wrapper sent' : 'msg-wrapper rcv';
         if (isConsecutive) wrap.classList.add('consecutive');
         if (isUserMentioned) wrap.classList.add('user-mentioned');
+    }
+    if (options?.isLive) {
+        wrap.classList.add('msg-enter-live');
     }
 
     const bubble = document.createElement('div');
@@ -8931,66 +9104,21 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         senderId: senderUid || null
     };
 
-    // Game Invite Link
-    if (msg.gameInvite || msg.isGameInvite) {
-        bubble.classList.add('game-invite-bubble');
+    // Game Invite Link (Unified Orion Embed Card)
+    if (isGameInviteMsg) {
         const inviteType = normalizeGameTypeKey(msg.gameType || msg.type);
         const msgGameId = msg.gameId || null;
-        const lobbyHeaderText = inviteType === 'uno'
-            ? `<span class="orion-ui-icon">${window.getOrionSvg('gamepad', 14)}</span><span>UNO NO MERCY LOBBY</span> <span class="orion-beta-pill">BETA</span>`
-            : (inviteType === 'wordle'
-                ? `<span class="orion-ui-icon">${window.getOrionSvg('fileText', 14)}</span><span>WORD RUSH LOBBY</span>`
-                : (inviteType === 'doodle'
-                    ? `<span class="orion-ui-icon">${window.getOrionSvg('palette', 14)}</span><span>DOODLE DASH LOBBY</span>`
-                    : (inviteType === 'spy'
-                        ? `<span class="orion-ui-icon">${window.getOrionSvg('search', 14)}</span><span>SPY LOBBY</span>`
-                        : `<span class="orion-ui-icon">${window.getOrionSvg('flag', 14)}</span><span>WORLD FLAGS LOBBY</span>`)));
+        renderGameEmbedCardState(bubble, {
+            chatId: orionState.currentChatId,
+            messageId,
+            gameId: msgGameId,
+            inviteType,
+            msgData: msg,
+            gameData: null
+        });
 
-        const inviteText = document.createElement('div');
-        inviteText.className = 'lobby-invite-title';
-        inviteText.style.cssText = 'font-weight:700; display:flex; align-items:center; gap:6px;';
-        inviteText.innerHTML = msg.expired
-            ? `<span class="orion-ui-icon">${window.getOrionSvg('flag', 14)}</span><span>GAME CLOSED</span>`
-            : lobbyHeaderText;
-        bubble.appendChild(inviteText);
-
-        let countBadge = null;
-        if (msgGameId) {
-            countBadge = document.createElement('span');
-            countBadge.className = 'lobby-player-count';
-            countBadge.style.cssText = 'display:inline-flex; align-items:center; gap:5px;';
-            countBadge.dataset.gameId = msgGameId;
-            countBadge.innerHTML = msg.expired
-                ? `<span class="orion-ui-icon">${window.getOrionSvg('check', 13)}</span><span>Finished</span>`
-                : `<span class="orion-ui-icon">${window.getOrionSvg('users', 13)}</span><span>1 in lobby</span>`;
-            bubble.appendChild(countBadge);
-        }
-
-        const joinBtn = document.createElement('button');
-        joinBtn.className = msg.expired ? 'glass-btn-secondary' : 'glass-btn-primary';
-        joinBtn.style.marginTop = '10px';
-        joinBtn.style.display = 'block';
-        joinBtn.innerText = msg.expired ? 'Closed' : 'Join Game';
-        joinBtn.disabled = !!msg.expired;
-        joinBtn.onclick = () => {
-            if (joinBtn.disabled) return;
-            if (!msgGameId) {
-                showNotification('This game lobby has expired.', 'info');
-                return;
-            }
-            setupGameLobby(inviteType, msgGameId);
-        };
-        bubble.appendChild(joinBtn);
-
-        if (msgGameId && orionState.currentChatId && !isSystemChannelId(orionState.currentChatId) && countBadge) {
-            attachLobbyCardListener(orionState.currentChatId, messageId, msgGameId, countBadge, joinBtn, inviteText, lobbyHeaderText, inviteType);
-            bubble.style.cursor = 'pointer';
-            bubble.onclick = (e) => {
-                if (e.target && e.target.closest && e.target.closest('button')) return;
-                if (joinBtn && !joinBtn.disabled && typeof joinBtn.onclick === 'function') {
-                    joinBtn.onclick(e);
-                }
-            };
+        if (msgGameId && orionState.currentChatId && !isSystemChannelId(orionState.currentChatId)) {
+            attachLobbyCardListener(orionState.currentChatId, messageId, msgGameId, bubble, msg, inviteType);
         }
     }
 
@@ -9007,15 +9135,34 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         const quote = document.createElement('div');
         quote.className = 'reply-quote';
 
-        const displayReplyText = msg.reply_to.text.startsWith('data:image/') ? "Image" : formatChatPreviewText(msg.reply_to.text);
-        const replyLimit = 35;
+        let replySenderId = msg.reply_to.senderId || msg.reply_to.sender_id || '';
+        if (!replySenderId && msg.reply_to.name) {
+            const targetLower = String(msg.reply_to.name).trim().toLowerCase();
+            for (const [mUid, mName] of currentChatMemberNames.entries()) {
+                if (String(mName || '').trim().toLowerCase() === targetLower) {
+                    replySenderId = mUid;
+                    break;
+                }
+            }
+        }
+        const rawReplyPic = replySenderId ? currentChatMemberPics.get(replySenderId) : '';
+        const replyPicUrl = rawReplyPic ? window.toDisplayableDriveImageUrl(rawReplyPic) : '';
+        const replyName = String(msg.reply_to.name || 'User');
+        const replyInitial = escapeHTML((replyName.charAt(0) || '?').toUpperCase());
+        const avatarHtml = replyPicUrl
+            ? `<span class="reply-quote-avatar"><img src="${escapeHTML(replyPicUrl)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';"><span class="reply-quote-avatar-fallback" style="display:none;">${replyInitial}</span></span>`
+            : `<span class="reply-quote-avatar"><span class="reply-quote-avatar-fallback">${replyInitial}</span></span>`;
+
+        const rawReplyText = String(msg.reply_to.text || '');
+        const displayReplyText = rawReplyText.startsWith('data:image/') ? "Image" : formatChatPreviewText(rawReplyText);
+        const replyLimit = 72;
         const truncatedText = displayReplyText.length > replyLimit
             ? displayReplyText.substring(0, replyLimit) + "..."
             : displayReplyText;
 
         quote.innerHTML = `
-            <strong>${escapeHTML(msg.reply_to.name)}</strong>
-            <div>${escapeHTML(truncatedText)}</div>
+            <span class="reply-quote-meta">${avatarHtml}<strong>${escapeHTML(replyName)}</strong></span>
+            <span class="reply-quote-text">${escapeHTML(truncatedText)}</span>
         `;
 
         quote.onclick = (e) => {
@@ -9160,7 +9307,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         const subParts = [formattedSize, extLabel].filter(Boolean);
 
         const fileCard = document.createElement('div');
-        fileCard.className = 'chat-file-card';
+        fileCard.className = 'chat-file-card orion-embed-card is-file';
         fileCard.innerHTML = `
             <div class="chat-file-icon" aria-hidden="true">${window.getOrionSvg('fileText', 20)}</div>
             <div class="chat-file-meta">
@@ -9183,10 +9330,17 @@ function buildMessageElement(messageId, msg, isConsecutive = false) {
         msgContent.appendChild(fileCard);
     }
 
-    if (htmlContent || (!hasMediaAttachment && !formatted.youtubeId && !formatted.tiktokId && !formatted.tiktokShort && !formatted.instagramId && formatted.joinChatIds.length === 0)) {
+    if (!isGameInviteMsg && (htmlContent || (!hasMediaAttachment && !formatted.youtubeId && !formatted.tiktokId && !formatted.tiktokShort && !formatted.instagramId && formatted.joinChatIds.length === 0))) {
         const textNode = document.createElement('div');
-        textNode.className = hasMediaAttachment ? 'msg-text-body msg-media-caption' : 'msg-text-body';
-        textNode.innerHTML = htmlContent;
+        const isWinnerAnnouncement = isSystem && /\b(?:winner|won)\b|\u{1F3C6}/i.test(String(msg.text || ''));
+        if (isSystem) {
+            textNode.className = `msg-text-body orion-system-callout${isWinnerAnnouncement ? ' is-winner' : ''}`;
+            let cleanSysHtml = htmlContent.replace(/^(?:\u{1F0CF}|<img[^>]*alt=["']🃏["'][^>]*>)?\s*<strong>\s*UNO No Mercy Winner:\s*<\/strong>\s*/i, '');
+            textNode.innerHTML = cleanSysHtml;
+        } else {
+            textNode.className = hasMediaAttachment ? 'msg-text-body msg-media-caption' : 'msg-text-body';
+            textNode.innerHTML = htmlContent;
+        }
         if (formatted.isQuoteCard && orionState.currentChatId && !isSavedMessagesChatId(orionState.currentChatId) && orionState.currentChatId !== BUG_REPORTS_CHANNEL_ID) {
             const qCard = textNode.querySelector('.orion-quote-card');
             if (qCard) {
@@ -9353,11 +9507,12 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
     }
 
     if (newText !== prevText && msgContent) {
+        const isGameInviteMsg = Boolean(msg.gameInvite || msg.isGameInvite);
         const { htmlContent, formatted } = buildFormattedMessageHtml(msg);
         if (patchBubble) patchBubble.classList.toggle('orion-quote-bubble', Boolean(formatted.isQuoteCard));
         const hasMediaAttachment = Boolean(formatted.imageUrls.length > 0 || msg.videoUrl || msg.fileUrl || msg.type === 'file');
         let textNode = msgContent.querySelector('.msg-text-body');
-        const shouldShowText = Boolean(htmlContent || (!hasMediaAttachment && !formatted.youtubeId && !formatted.tiktokId && !formatted.tiktokShort && !formatted.instagramId && formatted.joinChatIds.length === 0));
+        const shouldShowText = Boolean(!isGameInviteMsg && (htmlContent || (!hasMediaAttachment && !formatted.youtubeId && !formatted.tiktokId && !formatted.tiktokShort && !formatted.instagramId && formatted.joinChatIds.length === 0)));
 
         if (shouldShowText) {
             if (!textNode) {
@@ -9386,17 +9541,17 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
     }
 
     if (msg.expired && (msg.gameInvite || msg.isGameInvite)) {
-        const countBadge = wrap.querySelector('.lobby-player-count');
-        if (countBadge?.dataset.hasGameNode !== '1') {
-            const titleEl = wrap.querySelector('.lobby-invite-title');
-            if (titleEl) titleEl.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('flag', 14)}</span><span>GAME CLOSED</span>`;
-            if (countBadge) countBadge.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('check', 13)}</span><span>Finished</span>`;
-            const joinBtn = wrap.querySelector('button');
-            if (joinBtn) {
-                joinBtn.disabled = true;
-                joinBtn.innerText = 'Closed';
-                joinBtn.className = 'glass-btn-secondary';
-            }
+        const embedCard = wrap.querySelector('.game-invite-bubble.orion-embed-card');
+        if (embedCard && embedCard.dataset.hasGameNode !== '1') {
+            const inviteType = normalizeGameTypeKey(msg.gameType || msg.type);
+            renderGameEmbedCardState(embedCard, {
+                chatId: orionState.currentChatId,
+                messageId,
+                gameId: msg.gameId || embedCard.dataset.gameId || null,
+                inviteType,
+                msgData: msg,
+                gameData: null
+            });
         }
     }
 }
@@ -10170,7 +10325,7 @@ async function sendMessage(eventOrUnused = null, options = null) {
         const lastMsgEl = Array.from(feed.children).reverse().find(el => el.dataset?.msgId);
         const prevDayKey = lastMsgEl ? window.getDateKey(lastMsgEl.dataset.timestamp) : null;
         const isConsecutive = Boolean(lastMsgEl && lastMsgEl.dataset.senderId === myUid);
-        optimisticEl = buildMessageElement(msgId, optimisticPayload, isConsecutive);
+        optimisticEl = buildMessageElement(msgId, optimisticPayload, isConsecutive, { isLive: true });
         optimisticEl.classList.add('msg-pending');
         window.insertMessageInOrder(feed, optimisticEl);
         window.updateMessageGrouping(optimisticEl);
@@ -13506,7 +13661,9 @@ function exitChat() {
     if (cont) cont.replaceChildren();
     const typingEl = document.getElementById('typing-indicator');
     if (typingEl) {
+        typingEl.classList.remove('is-active');
         typingEl.style.display = 'none';
+        typingEl.style.visibility = 'hidden';
         typingEl.innerHTML = '';
     }
     dismissKeyboard();

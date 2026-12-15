@@ -967,7 +967,7 @@ async function handlePostMatchEffects(match) {
                 push(ref(db, msgBase)).then((r) => set(r, {
                     sender_id: 'system',
                     sender_name: 'UNO No Mercy',
-                    text: `🃏 **UNO No Mercy Winner:** 🏆 **${winName}** — ${reasonTxt}`,
+                    text: `\u{1F3C6} **${winName}** won UNO No Mercy \u{2014} ${reasonTxt}`,
                     createdAt: serverTimestamp(),
                     timestamp: Date.now()
                 })).catch(() => {});

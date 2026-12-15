@@ -1005,7 +1005,10 @@ window.syncDateDividers = function(container) {
             const divider = document.createElement('div');
             divider.className = 'chat-date-divider';
             divider.dataset.dateKey = dayKey;
-            divider.textContent = window.formatDateDividerLabel(ts);
+            const dividerPill = document.createElement('span');
+            dividerPill.className = 'chat-date-divider-pill';
+            dividerPill.textContent = window.formatDateDividerLabel(ts);
+            divider.appendChild(dividerPill);
             const anchorEl = (msgEl.previousElementSibling && msgEl.previousElementSibling.classList?.contains('chat-unread-divider'))
                 ? msgEl.previousElementSibling
                 : msgEl;
@@ -1222,7 +1225,7 @@ export async function fetchWorkerWithAuth(url, options = {}) {
     return response;
 }
 
-export const CURRENT_APP_VERSION = '2.0.73';
+export const CURRENT_APP_VERSION = '2.0.74';
 
 export const CURRENT_VERSION = CURRENT_APP_VERSION;
 

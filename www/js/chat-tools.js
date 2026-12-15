@@ -411,26 +411,19 @@ window.positionReplyPreview = function() {
     const xmasTreeClearance = isXmas
         ? Math.max(46, xmasTreeEl ? Math.ceil(xmasTreeEl.getBoundingClientRect().height * 0.88) : 48)
         : 0;
-    const snowCapOffset = isXmas ? 16 : 0;
+    const snowCapOffset = isXmas ? 14 : 0;
     const baseBottom = (bottomOffset > 50 ? bottomOffset : 78) + snowCapOffset;
-    const previewStackHeight = activePreviewHeight > 0 ? activePreviewHeight + 16 : 0;
-    let typingStackHeight = 0;
-
-    if (typingEl) {
-        typingEl.style.left = '20px';
-        typingEl.style.right = `${rightOffset + 48}px`;
-        typingEl.style.bottom = `${baseBottom + previewStackHeight}px`;
-        if (window.getComputedStyle(typingEl).display !== 'none') {
-            typingStackHeight = Math.ceil(typingEl.getBoundingClientRect().height) + 8;
-        }
-    }
+    const previewStackHeight = activePreviewHeight > 0 ? activePreviewHeight + 12 : 0;
+    const typingSlotHeight = (typingEl && window.getComputedStyle(typingEl).display !== 'none')
+        ? Math.ceil(typingEl.getBoundingClientRect().height) + 6
+        : 0;
 
     if (jumpBtn) {
         jumpBtn.style.left = 'auto';
         jumpBtn.style.right = `${rightOffset}px`;
-        const jumpBase = Math.max(84, bottomOffset + Math.max(snowCapOffset, xmasTreeClearance) + 12);
-        const jumpBottom = (previewStackHeight || typingStackHeight)
-            ? Math.max(jumpBase, baseBottom + previewStackHeight + typingStackHeight)
+        const jumpBase = Math.max(92, baseBottom + typingSlotHeight + Math.max(0, xmasTreeClearance) + 8);
+        const jumpBottom = previewStackHeight
+            ? Math.max(jumpBase, baseBottom + typingSlotHeight + previewStackHeight + 8)
             : jumpBase;
         jumpBtn.style.bottom = `${jumpBottom}px`;
     }
@@ -3776,7 +3769,7 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
     function buildLinkPreviewCardElement(meta, fallbackUrl) {
         const targetHref = /^https?:\/\//i.test(String(meta?.url || '')) ? meta.url : fallbackUrl;
         const card = document.createElement('a');
-        card.className = 'orion-link-preview';
+        card.className = 'orion-link-preview orion-embed-card is-link';
         card.href = targetHref;
         card.target = '_blank';
         card.rel = 'noopener noreferrer';
