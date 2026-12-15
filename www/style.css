@@ -23794,10 +23794,45 @@ body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
     /* GPU-Accelerated Drawer Transitions & Smooth Backdrop Fade */
     .glass-sidebar,
     body.orion-beta .glass-sidebar {
+        height: 100dvh !important;
         height: var(--app-height, 100dvh) !important;
+        display: flex !important;
+        flex-direction: column !important;
+        overflow: hidden !important;
         padding-top: 0 !important;
-        padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px)) !important;
+        padding-bottom: 0 !important;
         transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    }
+
+    body.orion-beta .sidebar-scroll,
+    body.orion-beta #conversations-collapsible-container {
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+        display: flex !important;
+        flex-direction: column !important;
+    }
+
+    body.orion-beta #chats-list {
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch !important;
+    }
+
+    body.orion-beta .sidebar-top-bar {
+        flex-shrink: 0 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        border-top: 1px solid var(--o2-border) !important;
+        background: transparent !important;
+        box-sizing: border-box !important;
+    }
+
+    body.orion-beta .sidebar-top-bar #open-profile-modal.user-profile-btn {
+        flex-shrink: 0 !important;
+        width: auto !important;
+        margin: 8px 10px calc(10px + env(safe-area-inset-bottom, 0px)) 10px !important;
+        padding: 8px 10px !important;
     }
 
     .sidebar-backdrop {
@@ -24447,5 +24482,441 @@ body.orion-beta #message-input::placeholder {
         padding: 8px 6px !important;
         min-height: 38px !important;
         line-height: 22px !important;
+    }
+}
+
+/* ---------------- SETTINGS PROFILE HERO & DESKTOP DEFAULTS ---------------- */
+.settings-mobile-header {
+    display: none;
+}
+
+.settings-section-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.48);
+    padding: 4px 4px 0;
+    margin: 2px 0 6px;
+}
+
+.settings-mobile-group {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.settings-profile-hero-card {
+    margin-bottom: 14px;
+}
+
+.settings-hero-top {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+}
+
+.settings-hero-avatar-btn {
+    position: relative;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.07);
+    padding: 0;
+    cursor: pointer;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #f8fafc;
+}
+
+.settings-hero-avatar {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.settings-hero-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.settings-hero-avatar-cam {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--o2-accent, var(--accent, #7c3aed));
+    border: 2px solid var(--o2-bg-sidebar, #101219);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.settings-hero-meta {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.settings-hero-username {
+    font-size: 16px;
+    font-weight: 700;
+    color: #f8fafc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.settings-hero-id {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.56);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.settings-hero-status {
+    font-size: 12.5px;
+    color: rgba(255, 255, 255, 0.78);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.settings-hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.settings-hero-pill-btn {
+    padding: 7px 12px !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+    border-radius: 10px !important;
+}
+
+.settings-logout-section {
+    margin-top: 12px;
+}
+
+.settings-logout-row-btn {
+    width: 100%;
+    min-height: 48px;
+    padding: 12px 16px;
+    border-radius: 14px;
+    background: rgba(239, 68, 68, 0.12);
+    border: 1px solid rgba(239, 68, 68, 0.28);
+    color: #fca5a5;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.16s ease, border-color 0.16s ease, transform 0.1s ease;
+}
+
+.settings-logout-row-btn:hover {
+    background: rgba(239, 68, 68, 0.2);
+    border-color: rgba(239, 68, 68, 0.42);
+}
+
+.settings-logout-row-btn:active {
+    transform: scale(0.98);
+}
+
+/* ---------------- MOBILE SETTINGS REDESIGN (<= 768px) ---------------- */
+@media (max-width: 768px) {
+    #premium-panel-modal {
+        position: fixed !important;
+        inset: 0 !important;
+        width: 100% !important;
+        height: var(--app-height, 100dvh) !important;
+        max-width: 100% !important;
+        max-height: 100% !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        border-radius: 0 !important;
+    }
+
+    #premium-panel-modal > .modal-content {
+        width: 100% !important;
+        max-width: 100% !important;
+        height: 100% !important;
+        max-height: 100% !important;
+        border-radius: 0 !important;
+        border: none !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: var(--o2-bg-stage, #0b0d14) !important;
+        display: flex !important;
+        flex-direction: column !important;
+        overflow: hidden !important;
+    }
+
+    #settings-layout.premium-layout {
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+        height: 100% !important;
+        max-height: 100% !important;
+        width: 100% !important;
+        display: flex !important;
+        flex-direction: column !important;
+        overflow: hidden !important;
+    }
+
+    .settings-mobile-header {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 10px !important;
+        min-height: calc(56px + env(safe-area-inset-top, 0px)) !important;
+        padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 12px 16px !important;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+        background: var(--o2-bg-stage, #0b0d14) !important;
+        flex-shrink: 0 !important;
+        box-sizing: border-box !important;
+    }
+
+    .settings-mobile-title {
+        margin: 0 !important;
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+        font-size: 18px !important;
+        font-weight: 700 !important;
+        color: #f8fafc !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
+    }
+
+    #settings-layout .premium-sidebar,
+    body.orion-beta #settings-layout .premium-sidebar,
+    #settings-layout.folded .premium-sidebar {
+        display: flex !important;
+        flex-direction: row !important;
+        align-items: center !important;
+        width: 100% !important;
+        max-width: none !important;
+        height: auto !important;
+        flex-shrink: 0 !important;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        scrollbar-width: none !important;
+        -webkit-overflow-scrolling: touch !important;
+        gap: 8px !important;
+        padding: 10px 14px !important;
+        border-right: none !important;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+        background: rgba(255, 255, 255, 0.02) !important;
+        box-sizing: border-box !important;
+    }
+
+    #settings-layout .premium-sidebar::-webkit-scrollbar {
+        display: none !important;
+    }
+
+    #settings-layout .premium-sidebar .settings-title,
+    #settings-layout .premium-mobile-topbar,
+    #settings-layout .settings-desktop-tab-title,
+    #close-premium-panel {
+        display: none !important;
+    }
+
+    #settings-layout .premium-nav-item {
+        flex: 0 0 auto !important;
+        width: auto !important;
+        white-space: nowrap !important;
+        padding: 8px 14px !important;
+        margin: 0 !important;
+        border-radius: 999px !important;
+        border: 1px solid rgba(255, 255, 255, 0.1) !important;
+        border-left-width: 1px !important;
+        background: rgba(255, 255, 255, 0.04) !important;
+        color: rgba(255, 255, 255, 0.72) !important;
+        font-size: 13px !important;
+        font-weight: 600 !important;
+        line-height: 1.2 !important;
+    }
+
+    #settings-layout .premium-nav-item.active {
+        background: color-mix(in srgb, var(--o2-accent, var(--accent, #7c3aed)) 24%, rgba(255, 255, 255, 0.08)) !important;
+        border-color: color-mix(in srgb, var(--o2-accent, var(--accent, #7c3aed)) 60%, rgba(255, 255, 255, 0.22)) !important;
+        color: #ffffff !important;
+    }
+
+    #settings-layout .premium-main {
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+        width: 100% !important;
+        overflow-y: auto !important;
+        overflow-x: hidden !important;
+        -webkit-overflow-scrolling: touch !important;
+        padding: 14px 14px calc(24px + env(safe-area-inset-bottom, 0px)) 14px !important;
+        display: flex !important;
+        flex-direction: column !important;
+        justify-content: flex-start !important;
+        gap: 18px !important;
+        box-sizing: border-box !important;
+    }
+
+    #settings-layout .premium-tab-content {
+        width: 100%;
+    }
+
+    #settings-layout .premium-tab-content > * + * {
+        margin-top: 12px !important;
+    }
+
+    #settings-layout .settings-section-label {
+        margin: 14px 0 6px !important;
+        padding: 0 4px !important;
+    }
+
+    #settings-layout .settings-section-label + .setting-card,
+    #settings-layout .settings-section-label + .settings-mobile-group {
+        margin-top: 6px !important;
+    }
+
+    #settings-layout .setting-card {
+        background: rgba(255, 255, 255, 0.035) !important;
+        border: 1px solid rgba(255, 255, 255, 0.08) !important;
+        border-radius: 14px !important;
+        padding: 14px !important;
+        margin: 0 !important;
+        overflow: hidden !important;
+        box-sizing: border-box !important;
+    }
+
+    #settings-layout .settings-mobile-group {
+        background: rgba(255, 255, 255, 0.035) !important;
+        border: 1px solid rgba(255, 255, 255, 0.08) !important;
+        border-radius: 14px !important;
+        overflow: hidden !important;
+        gap: 0 !important;
+    }
+
+    #settings-layout .settings-mobile-group .setting-row {
+        min-height: 52px !important;
+        padding: 13px 14px !important;
+        margin: 0 !important;
+        background: transparent !important;
+        border: none !important;
+        border-radius: 0 !important;
+        gap: 14px !important;
+        box-sizing: border-box !important;
+    }
+
+    #settings-layout .settings-mobile-group .setting-row + .setting-row {
+        border-top: 1px solid rgba(255, 255, 255, 0.06) !important;
+    }
+
+    #settings-layout .setting-row .setting-text strong {
+        display: block;
+        font-size: 14px;
+        margin-bottom: 2px;
+    }
+
+    #settings-layout .setting-row .setting-text p {
+        margin: 0;
+        font-size: 12px;
+        line-height: 1.4;
+        color: rgba(255, 255, 255, 0.62);
+    }
+
+    /* Crisp iOS-style pill toggle switches (44px x 24px) */
+    #premium-panel-modal .switch {
+        width: 44px !important;
+        height: 24px !important;
+        flex-shrink: 0 !important;
+    }
+
+    #premium-panel-modal .switch-slider {
+        background: rgba(255, 255, 255, 0.16) !important;
+        border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    }
+
+    #premium-panel-modal .switch-slider::after {
+        top: 2px !important;
+        left: 2px !important;
+        width: 18px !important;
+        height: 18px !important;
+    }
+
+    #premium-panel-modal .switch input:checked + .switch-slider {
+        background: var(--o2-accent, var(--accent, #7c3aed)) !important;
+        border-color: transparent !important;
+    }
+
+    #premium-panel-modal .switch input:checked + .switch-slider::after {
+        transform: translateX(20px) !important;
+    }
+
+    /* Consistent dark inputs & selects (44px, 16px, zero overflow) */
+    #premium-panel-modal input:not([type="checkbox"]):not([type="radio"]),
+    #premium-panel-modal select {
+        width: 100% !important;
+        max-width: 100% !important;
+        height: 44px !important;
+        min-height: 44px !important;
+        font-size: 16px !important;
+        border-radius: 10px !important;
+        background: rgba(255, 255, 255, 0.05) !important;
+        border: 1px solid rgba(255, 255, 255, 0.12) !important;
+        color: #f4f6f8 !important;
+        padding: 0 12px !important;
+        box-sizing: border-box !important;
+    }
+
+    #settings-email-form {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        margin-top: 8px;
+    }
+
+    #settings-email-form .glass-btn-primary {
+        width: 100% !important;
+        min-height: 44px !important;
+    }
+
+    .settings-hero-actions {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+    }
+
+    .settings-hero-pill-btn {
+        width: 100% !important;
+        min-height: 40px !important;
+        padding: 8px 6px !important;
+        font-size: 12px !important;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .o2-themes-grid,
+    .theme-grid,
+    .nameplate-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+        gap: 10px !important;
     }
 }

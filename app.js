@@ -1209,7 +1209,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.72';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.73';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -1897,6 +1897,14 @@ if (document.readyState === 'complete' || document.readyState === 'interactive')
 async function sendPushNotification(recipientFcmToken, senderName, messageText, extraData = {}) {
     if (!recipientFcmToken) return;
     try {
+        const resolvedChatId = extraData.chatId || orionState.currentChatId || '';
+        const chatObj = resolvedChatId
+            ? (allChatsStore.get(resolvedChatId) || (resolvedChatId === orionState.currentChatId ? orionState.currentChatData : null))
+            : null;
+        const resolvedChatTitle = extraData.chatTitle || chatObj?.name || chatObj?.title || chatObj?.groupName || '';
+        const resolvedIsDm = typeof extraData.isDm === 'boolean'
+            ? extraData.isDm
+            : (chatObj ? !(chatObj.isGroup || chatObj.isChannel || chatObj.type === 'channel' || isSystemChannelId(resolvedChatId)) : (!resolvedChatTitle && resolvedChatId.includes('_') && !/^group_|^channel_/i.test(resolvedChatId)));
         console.log(`[FCM Worker] Dispatching push notification to token via ${CLOUDFLARE_FCM_WORKER_URL}...`);
         const response = await fetch(CLOUDFLARE_FCM_WORKER_URL, {
             method: 'POST',
@@ -1907,10 +1915,12 @@ async function sendPushNotification(recipientFcmToken, senderName, messageText, 
                 recipientFcmToken: recipientFcmToken,
                 recipientUid: extraData.recipientUid || '',
                 senderName: senderName || 'New Message',
+                chatTitle: resolvedChatTitle,
+                isDm: resolvedIsDm,
                 messageText: messageText || '',
                 rawText: extraData.rawText || messageText || '',
                 replyToSenderId: extraData.replyToSenderId || '',
-                chatId: extraData.chatId || orionState.currentChatId || '',
+                chatId: resolvedChatId,
                 senderId: auth.currentUser?.uid || ''
             })
         });
@@ -1922,8 +1932,25 @@ async function sendPushNotification(recipientFcmToken, senderName, messageText, 
     }
 }
 
+let _lastUnreadClearAt = 0;
+
+function clearMyUnreadNotificationBuffer(force = false) {
+    const uid = auth.currentUser?.uid;
+    if (typeof window.resetWebInboxNotifications === 'function') {
+        window.resetWebInboxNotifications();
+    }
+    if (!uid) return;
+    const now = Date.now();
+    if (!force && (now - _lastUnreadClearAt < 1500)) return;
+    _lastUnreadClearAt = now;
+    remove(ref(db, `userUnreadNotifs/${uid}`)).catch(() => {});
+}
+
+window.clearMyUnreadNotifs = clearMyUnreadNotificationBuffer;
+
 async function setupNotifications(uid) {
     try {
+        clearMyUnreadNotificationBuffer(true);
         // Attempt Capacitor Native Push first if running in native app
         const nativeHandled = await setupCapacitorPushNotifications(uid);
         if (nativeHandled) {
@@ -2107,7 +2134,11 @@ async function handleChatUrlParam() {
 
 if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', async (event) => {
+        if (event.data && event.data.type === 'CLEAR_UNREAD_NOTIFS') {
+            clearMyUnreadNotificationBuffer(true);
+        }
         if (event.data && event.data.type === 'NAVIGATE_TO_CHAT') {
+            clearMyUnreadNotificationBuffer(true);
             const chatId = event.data.chatId;
             if (chatId && auth.currentUser && orionState.currentChatId !== chatId) {
                 // Verify membership
@@ -2293,6 +2324,7 @@ onAuthStateChanged(auth, (user) => {
 
 document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === 'visible') {
+        clearMyUnreadNotificationBuffer(true);
         if (auth.currentUser) {
             setupNotifications(auth.currentUser.uid);
         }
@@ -2303,6 +2335,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 window.addEventListener("focus", () => {
+    clearMyUnreadNotificationBuffer(true);
     if (typeof window.markCurrentChatAsReadIfActive === 'function') {
         window.markCurrentChatAsReadIfActive();
     }
@@ -6220,6 +6253,7 @@ async function openChat(chatId, title) {
         if (typeof window.setO2RailActive === 'function') window.setO2RailActive('chats');
         closeSidebarDrawer();
         window.markChatAsRead(chatId);
+        clearMyUnreadNotificationBuffer(true);
         return;
     }
 
@@ -6416,6 +6450,7 @@ async function openChat(chatId, title) {
 
     // Clear unread indicator when opening the chat
     window.markChatAsRead(chatId);
+    clearMyUnreadNotificationBuffer(true);
 
     // Set up real-time listener for chat details (title, description)
     if (orionState.activeChatMetaOff) { orionState.activeChatMetaOff(); orionState.activeChatMetaOff = null; }
@@ -11347,15 +11382,12 @@ function openPremiumPanelModal(initialTab = 'account', startFoldedOnMobile = fal
         
         const layout = document.getElementById('settings-layout');
         if (layout) {
-            if (window.innerWidth <= 768 && startFoldedOnMobile) {
-                layout.classList.add('folded');
-            } else {
-                layout.classList.remove('folded');
-            }
+            layout.classList.remove('folded');
             updateSettingsToggleBtn();
         }
 
         setActivePremiumTab(initialTab);
+        renderAccountTab();
         if (typeof window.updateStorageUsageUI === 'function') {
             window.updateStorageUsageUI();
         }
@@ -11364,13 +11396,8 @@ function openPremiumPanelModal(initialTab = 'account', startFoldedOnMobile = fal
 document.querySelectorAll('#settings-layout .premium-nav-item, #premium-panel-modal .premium-nav-item').forEach(item => {
         item.addEventListener('click', () => {
             setActivePremiumTab(item.dataset.tab);
-            // Fold sidebar on mobile when an option is selected to give more space to content
-            if (window.innerWidth <= 768) {
-                const layout = document.getElementById('settings-layout');
-                if (layout) {
-                    layout.classList.add('folded');
-                    updateSettingsToggleBtn();
-                }
+            if (window.innerWidth <= 768 && typeof item.scrollIntoView === 'function') {
+                item.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
             }
         });
     });
@@ -11387,10 +11414,70 @@ if (togglePremiumBtn) {
         };
     }
 
+function syncSettingsProfileHero() {
+        const u = auth.currentUser;
+        const userData = window.currentUserData || {};
+        const nameEl = document.getElementById('settings-hero-username');
+        const idEl = document.getElementById('settings-hero-id');
+        const avatarEl = document.getElementById('settings-hero-avatar');
+        const statusEl = document.getElementById('settings-hero-status');
+
+        const displayName = userData.displayName || userData.username || window.currentUsername || u?.displayName || u?.email?.split('@')[0] || 'Orion User';
+        if (nameEl) nameEl.textContent = displayName;
+        if (idEl) {
+            const fid = userData.friendId || document.getElementById('my-code-display')?.textContent?.trim();
+            idEl.textContent = fid && fid !== '—' ? `ID: ${fid}` : (u?.email || '');
+        }
+        if (avatarEl) {
+            const pic = userData.profilePic;
+            if (pic) {
+                const safePfp = window.toDisplayableDriveImageUrl ? window.toDisplayableDriveImageUrl(pic) : pic;
+                avatarEl.innerHTML = `<img src="${escapeHTML(safePfp)}" alt="${escapeHTML(displayName)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`;
+            } else {
+                avatarEl.innerHTML = window.getOrionSvg ? window.getOrionSvg('user', 24) : '';
+            }
+        }
+        if (statusEl && typeof window.syncMyCustomStatusUi === 'function') {
+            window.syncMyCustomStatusUi(userData.customStatus);
+        }
+    }
+
+const settingsHeroAvatarBtn = document.getElementById('settings-hero-avatar-btn');
+if (settingsHeroAvatarBtn) {
+    settingsHeroAvatarBtn.onclick = () => {
+        document.getElementById('profile-pic-input')?.click();
+    };
+}
+const settingsHeroEditBtn = document.getElementById('settings-hero-edit-btn');
+if (settingsHeroEditBtn) {
+    settingsHeroEditBtn.onclick = () => {
+        closeAnimatedModal(document.getElementById('premium-panel-modal'), () => {
+            openAnimatedModal(document.getElementById('profile-modal'));
+        });
+    };
+}
+const settingsHeroStatusBtn = document.getElementById('settings-hero-status-btn');
+if (settingsHeroStatusBtn) {
+    settingsHeroStatusBtn.onclick = () => {
+        document.getElementById('settings-set-status-btn')?.click();
+    };
+}
+const settingsHeroSwitchBtn = document.getElementById('settings-hero-switch-btn');
+if (settingsHeroSwitchBtn) {
+    settingsHeroSwitchBtn.onclick = () => {
+        if (typeof window.OrionSavedAccounts?.openModal === 'function') {
+            window.OrionSavedAccounts.openModal();
+        } else {
+            document.getElementById('settings-add-account-btn')?.click();
+        }
+    };
+}
+
 async function renderAccountTab() {
         const u = auth.currentUser;
         if (!u) return;
 
+        syncSettingsProfileHero();
         document.getElementById('settings-current-email').innerText = u.email || '\u{2014}';
         document.getElementById('settings-new-email').value = '';
         const pwInput = document.getElementById('settings-email-password');
@@ -12257,7 +12344,7 @@ async function sendGroupInviteToFriendDM(friendUid, friendName, inviteCode, grou
     get(ref(db, `users/${friendUid}/fcmToken`)).then(snap => {
         const token = snap.val();
         if (token) {
-            sendPushNotification(token, myName, lastMsg, { chatId: dmChatId });
+            sendPushNotification(token, myName, lastMsg, { chatId: dmChatId, recipientUid: friendUid, isDm: true });
         }
     }).catch(() => {});
 

@@ -1544,6 +1544,76 @@ window.playOrionSound = function(type = 'incoming') {
 
 const recentIncomingNotifyMap = new Map();
 
+const webInboxState = {
+    count: 0,
+    items: [],
+    activeNotification: null
+};
+
+export function resetWebInboxNotifications() {
+    webInboxState.count = 0;
+    webInboxState.items = [];
+    if (webInboxState.activeNotification) {
+        try { webInboxState.activeNotification.close(); } catch (_) {}
+        webInboxState.activeNotification = null;
+    }
+}
+
+window.resetWebInboxNotifications = resetWebInboxNotifications;
+
+function dispatchUnifiedWebNotification({ chatId, senderTitle, previewBody, chatName, isDm, onOpen }) {
+    const isNative = Boolean(
+        window.Capacitor &&
+        ((typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) ||
+         (window.Capacitor.getPlatform && window.Capacitor.getPlatform() !== 'web'))
+    );
+    if (isNative || !document.hidden || typeof window.Notification !== 'function' || Notification.permission !== 'granted') {
+        return;
+    }
+    const cleanSender = String(senderTitle || 'New Message').trim() || 'New Message';
+    const cleanText = String(previewBody || 'New message').trim() || 'New message';
+    const cleanChat = String(chatName || '').trim();
+
+    webInboxState.count += 1;
+    webInboxState.items = [
+        ...webInboxState.items,
+        {
+            sender: cleanSender.slice(0, 40),
+            text: cleanText.slice(0, 120),
+            chatName: cleanChat.slice(0, 50),
+            isDm: Boolean(isDm)
+        }
+    ].slice(-5);
+
+    const notifTitle = webInboxState.count === 1
+        ? ((!isDm && cleanChat) ? `${cleanSender} \u00B7 ${cleanChat}` : cleanSender)
+        : `Orion \u00B7 ${webInboxState.count} new messages`;
+
+    const notifBody = webInboxState.count === 1
+        ? cleanText
+        : webInboxState.items.map((item) => `${item.sender}: ${item.text}`).join('\n');
+
+    try {
+        const webNotif = new Notification(notifTitle, {
+            body: notifBody,
+            tag: 'orion_inbox',
+            renotify: true,
+            icon: 'orion-favicon.png'
+        });
+        webInboxState.activeNotification = webNotif;
+        webNotif.onclick = () => {
+            try { window.focus(); } catch (_) {}
+            resetWebInboxNotifications();
+            if (typeof window.clearMyUnreadNotifs === 'function') {
+                window.clearMyUnreadNotifs(true);
+            }
+            if (typeof onOpen === 'function') onOpen();
+        };
+    } catch (err) {
+        console.warn('[Web Notification] Failed to display unified inbox notification:', err);
+    }
+}
+
 export function notifyIncomingMessage({ chatId, title, body, fallbackText, isMention = false, isReplyToMe = false }) {
     const incomingChatId = chatId || null;
 
@@ -1609,6 +1679,15 @@ export function notifyIncomingMessage({ chatId, title, body, fallbackText, isMen
             document.body.classList.remove('sidebar-open');
         }
     } : null;
+
+    dispatchUnifiedWebNotification({
+        chatId: incomingChatId,
+        senderTitle: title || 'New Message',
+        previewBody: previewBody || fallbackText || 'New message',
+        chatName: targetChatData?.name || targetChatData?.groupName || '',
+        isDm,
+        onOpen: onToastClick
+    });
 
     showNotification(messageHtml, 'info', onToastClick);
     playThemeNotification();

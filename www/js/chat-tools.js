@@ -4270,6 +4270,10 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         if (settingsBtn) {
             settingsBtn.textContent = active ? 'Edit Status' : 'Set Status';
         }
+        const settingsHeroStatus = document.getElementById('settings-hero-status');
+        if (settingsHeroStatus) {
+            settingsHeroStatus.innerHTML = active ? html : 'Set a custom status';
+        }
     }
 
     function sweepExpiredCustomStatusNodes() {
@@ -4718,6 +4722,8 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
                         if (fcmToken) {
                             sendPushNotification(fcmToken, identityName, finalLastMsg, {
                                 chatId: target.chatId,
+                                chatTitle: target.name || target.title || '',
+                                isDm: Boolean(target.isDm),
                                 recipientUid: rUid,
                                 rawText: combinedText || finalLastMsg
                             });
@@ -5542,6 +5548,7 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
             if (tok) {
                 sendPushNotification(tok, identityName, lastMsg, {
                     chatId: dmChatId,
+                    isDm: true,
                     recipientUid: targetUid,
                     rawText: txt
                 });

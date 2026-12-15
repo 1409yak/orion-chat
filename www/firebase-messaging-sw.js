@@ -53,6 +53,7 @@ self.addEventListener('notificationclick', (event) => {
                 if (client.url.startsWith(self.location.origin) && 'focus' in client) {
                     // Focus an existing tab instead of creating a new one
                     return client.focus().then((focusedClient) => {
+                        focusedClient.postMessage({ type: 'CLEAR_UNREAD_NOTIFS' });
                         if (chatId) {
                             // Seamless SPA navigation: notify main thread to load DM
                             focusedClient.postMessage({ type: 'NAVIGATE_TO_CHAT', chatId: chatId });
