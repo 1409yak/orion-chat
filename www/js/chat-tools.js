@@ -400,6 +400,9 @@ window.positionReplyPreview = function() {
     if (chatContainer) {
         chatContainer.classList.toggle('o2-has-docked-preview', activePreviewHeight > 0);
     }
+    if (typeof window.syncComposerChristmasTreeVisibility === 'function') {
+        window.syncComposerChristmasTreeVisibility();
+    }
 
     const jumpBtn = document.getElementById('jump-to-bottom-btn');
     const typingEl = document.getElementById('typing-indicator');

@@ -389,6 +389,7 @@
                     <button type="button" id="o2-sidebar-plus-btn" class="o2-icon-btn" title="Create or Add" aria-label="New chat or add friend">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                     </button>
+                    <button id="close-sidebar-btn" class="close-sidebar-btn" aria-label="Close sidebar drawer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
                     <div id="o2-sidebar-create-popover" class="o2-popover-menu" style="display: none;">
                         <button type="button" id="o2-pop-new-group">
                             <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><line x1="20" y1="8" x2="20" y2="14"></line><line x1="17" y1="11" x2="23" y2="11"></line></svg>
@@ -441,7 +442,6 @@
                         </button>
                     </div>
                 </div>
-                <button id="close-sidebar-btn" class="close-sidebar-btn" aria-label="Close sidebar drawer"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
             </div>
             
             <div class="sidebar-action">
@@ -540,8 +540,9 @@
                 <div id="chat-header-info" class="chat-header-info" title="View details">
                     <div id="chat-header-avatar" class="avatar-sm" style="display: none; margin-right: 10px; width: 34px; height: 34px; flex-shrink: 0;"></div>
                     <div id="chat-title-container">
-                        <div style="display: flex; align-items: center; gap: 8px; min-width: 0;">
+                        <div class="chat-title-row">
                             <h3 id="chat-title-text" style="margin: 0;">Orion</h3>
+                            <span id="chat-title-chevron" class="chat-title-chevron" aria-hidden="true" style="display: none;"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg></span>
                             <span id="chat-retention-badge" class="chat-retention-badge" title="Messages in Orion auto-delete after 5 days">
                                 <span class="orion-ui-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg></span>
                                 <span class="retention-text-desktop">Messages disappear after 5 days</span>
@@ -568,7 +569,7 @@
                     <button type="button" id="chat-media-gallery-btn" class="o2-header-icon-btn chat-header-tool-btn desktop-header-only-btn" title="Shared Media & Files" aria-label="Shared Media and Files" style="display: none;">
                         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
                     </button>
-                    <button type="button" id="beta-members-toggle-btn" class="o2-members-toggle-pill desktop-header-only-btn" aria-label="Toggle members drawer" data-eligible="0" style="display: none;">
+                    <button type="button" id="beta-members-toggle-btn" class="o2-members-toggle-pill" aria-label="Toggle members drawer" data-eligible="0" style="display: none;">
                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
                         <span id="beta-members-count">0</span>
                     </button>
@@ -648,7 +649,13 @@
             <div class="chat-body-wrapper">
                 <div id="messages-container" class="messages-container"></div>
                 <div id="chat-members-sidebar" class="glass-members-sidebar">
-                    <div class="section-header">MEMBERS</div>
+                    <div class="mobile-members-header">
+                        <span class="mobile-members-title">MEMBERS</span>
+                        <button type="button" id="close-members-panel-btn" class="mobile-panel-close-btn" aria-label="Close members drawer">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                        </button>
+                    </div>
+                    <div class="section-header desktop-members-section-header">MEMBERS</div>
                     <div id="members-list-content" class="members-list"></div>
                     <button id="open-subchannel-modal-btn" class="glass-btn-secondary" style="margin: 10px; display: none; font-size: 11px;">+ New Chat/Channel</button>
                 </div>
@@ -1044,7 +1051,10 @@
     <div id="group-info-modal" class="modal">
         <div class="glass-card modal-content group-info-card">
             <div class="group-info-sticky-top">
-                <button id="close-group-info-modal" class="cancel-edit-btn group-info-close-x" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+                <div class="group-info-topbar-row">
+                    <span class="group-info-topbar-spacer" aria-hidden="true"></span>
+                    <button id="close-group-info-modal" class="cancel-edit-btn group-info-close-x" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+                </div>
                 <div class="group-info-header">
                     <div id="group-info-avatar" class="avatar-lg group-info-hero-avatar"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg></div>
                     <h3 id="group-info-title" class="group-info-hero-title">Group Name</h3>
@@ -1310,7 +1320,12 @@
                     <div class="premium-nav-item" data-tab="appinfo">App Info</div>
                 </div>
                 <div class="premium-main">
-                    <button id="toggle-premium-sidebar" class="premium-sidebar-toggle with-svg-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg><span>Menu</span></button>
+                    <div class="premium-mobile-topbar">
+                        <button id="toggle-premium-sidebar" class="premium-sidebar-toggle with-svg-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg><span>Menu</span></button>
+                        <button type="button" id="close-premium-panel-top-btn" class="mobile-panel-close-btn premium-mobile-close-btn" aria-label="Close Settings">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                        </button>
+                    </div>
                     <div id="premium-tab-account" class="premium-tab-content">
                         <h4 style="margin-top: 0;">Account &amp; Identity</h4>
                         <div class="setting-card" style="margin-bottom: 14px;">
@@ -1343,7 +1358,7 @@
                         <div class="setting-card" style="margin-top: 14px;">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.71</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.72</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">

@@ -1209,7 +1209,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.71';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.72';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -6329,6 +6329,8 @@ async function openChat(chatId, title) {
     document.body.classList.remove('members-open');
 
     const initTitleEl = document.getElementById('chat-title-text');
+    const initTitleChevron = document.getElementById('chat-title-chevron');
+    if (initTitleChevron) initTitleChevron.style.display = 'none';
     if (initTitleEl) {
         if (initTitleEl.innerText !== (title || '')) {
             initTitleEl.innerText = title || '';
@@ -6353,6 +6355,9 @@ async function openChat(chatId, title) {
     if (bugComposerBar) bugComposerBar.style.display = chatId === 'channel_bug_reports' ? 'flex' : 'none';
     const bugHeaderBtn = document.getElementById('open-bug-suggestion-modal-btn');
     if (bugHeaderBtn) bugHeaderBtn.style.display = chatId === 'channel_bug_reports' ? 'inline-flex' : 'none';
+    if (typeof window.syncComposerChristmasTreeVisibility === 'function') {
+        window.syncComposerChristmasTreeVisibility();
+    }
 
     if (chatId === 'channel_orion_updates') {
         syncAndroidApkDownloadUi();
@@ -6563,12 +6568,14 @@ async function openChat(chatId, title) {
         updateGroupMuteUI(null, savedChatData);
 
         const chatTitleElem = document.getElementById('chat-title-text');
+        const chatTitleChevron = document.getElementById('chat-title-chevron');
         const chatDescriptionElem = document.getElementById('chat-description-text');
         const headerAvatar = document.getElementById('chat-header-avatar');
         const openMembersBtn = document.getElementById('open-members-panel');
         const headerMenuBtn = document.getElementById('chat-header-menu-btn');
         const chatMembersSidebar = document.getElementById('chat-members-sidebar');
 
+        if (chatTitleChevron) chatTitleChevron.style.display = 'none';
         if (chatTitleElem) {
             chatTitleElem.innerText = 'Saved Messages';
             chatTitleElem.classList.remove('is-group-clickable');
@@ -6667,6 +6674,7 @@ async function openChat(chatId, title) {
         }
 
         const chatTitleElem = document.getElementById('chat-title-text');
+        const chatTitleChevron = document.getElementById('chat-title-chevron');
         const chatDescriptionElem = document.getElementById('chat-description-text');
         const headerAvatar = document.getElementById('chat-header-avatar');
         const openMembersBtn = document.getElementById('open-members-panel');
@@ -6687,12 +6695,14 @@ async function openChat(chatId, title) {
                 }
                 if (!isSysChannel && isGroup) {
                     chatTitleElem.classList.add('is-group-clickable');
-                    chatTitleElem.title = 'Click for group info';
+                    chatTitleElem.title = 'Tap for group info';
                     chatTitleElem.onclick = null;
+                    if (chatTitleChevron) chatTitleChevron.style.display = 'inline-flex';
                 } else {
                     chatTitleElem.classList.remove('is-group-clickable');
                     chatTitleElem.title = '';
                     chatTitleElem.onclick = null;
+                    if (chatTitleChevron) chatTitleChevron.style.display = 'none';
                 }
             }
 
@@ -6715,7 +6725,8 @@ async function openChat(chatId, title) {
                 chatDescriptionElem.style.display = nextDesc ? 'block' : 'none';
             }
             if (openMembersBtn) openMembersBtn.style.display = isSysChannel ? 'none' : '';
-            if (headerMenuBtn) headerMenuBtn.style.display = isSysChannel ? 'none' : '';
+            // In Group Chats & System Channels, tapping the Header Avatar+Title opens Group Info (avoid duplicate ⋮ trigger)
+            if (headerMenuBtn) headerMenuBtn.style.display = 'none';
             if (chatMembersSidebar) chatMembersSidebar.style.display = isSysChannel ? 'none' : '';
             const betaMembersBtn = document.getElementById('beta-members-toggle-btn');
             if (betaMembersBtn) {
@@ -6791,6 +6802,7 @@ async function openChat(chatId, title) {
             }
             document.body.classList.remove('members-open');
             if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
+            if (chatTitleChevron) chatTitleChevron.style.display = 'none';
             if (chatTitleElem) {
                 chatTitleElem.classList.remove('is-group-clickable');
                 chatTitleElem.title = '';
@@ -10997,9 +11009,15 @@ function closeSettings() {
 window.closeSettings = closeSettings;
 
 const closePremiumBtn = document.getElementById('close-premium-panel');
+const closePremiumTopBtn = document.getElementById('close-premium-panel-top-btn');
 
 if (closePremiumBtn) {
     closePremiumBtn.onclick = () => {
+        closeSettings();
+    };
+}
+if (closePremiumTopBtn) {
+    closePremiumTopBtn.onclick = () => {
         closeSettings();
     };
 }
@@ -13316,6 +13334,12 @@ document.getElementById('mobile-members-backdrop')?.addEventListener('click', (e
     if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
 });
 
+document.getElementById('close-members-panel-btn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    document.body.classList.remove('members-open');
+    if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
+});
+
 document.addEventListener('click', (e) => {
     if (!document.body.classList.contains('members-open')) return;
 
@@ -13406,6 +13430,11 @@ function exitChat() {
     if (bugComposerBar) bugComposerBar.style.display = 'none';
     const bugHeaderBtn = document.getElementById('open-bug-suggestion-modal-btn');
     if (bugHeaderBtn) bugHeaderBtn.style.display = 'none';
+    const exitChevron = document.getElementById('chat-title-chevron');
+    if (exitChevron) exitChevron.style.display = 'none';
+    if (typeof window.syncComposerChristmasTreeVisibility === 'function') {
+        window.syncComposerChristmasTreeVisibility();
+    }
     window._activeChatJumpHelper = null;
     document.body.classList.remove('chat-open');
     window.Orion?.closeAllMobileOverlays?.('glass-sidebar');

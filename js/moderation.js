@@ -220,8 +220,8 @@ export function getBugsSuggestionsCategoryTag(category) {
 
 export function getBugsSuggestionsPlaceholder(category = orionState.bugSuggestionCategory || 'bug') {
     return category === 'suggestion'
-        ? "Share a feature idea or suggestion..."
-        : "Report a bug or glitch (include device & steps)...";
+        ? "Report a bug or suggestion..."
+        : "Report a bug or suggestion...";
 }
 
 export function formatTaggedBugSuggestionMessage(rawText, category = orionState.bugSuggestionCategory || 'bug') {

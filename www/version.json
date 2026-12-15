@@ -1,8 +1,8 @@
 {
-  "version": "2.0.71",
-  "notes": "Mobile UI/UX Overhaul, bottom sheets, visualViewport keyboard/safe-area polish, Android back stack & legacy hover bar removal (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.71/bundle.zip?v=2.0.71",
-  "checksum": "eb70403ad1001ccab52f63c833200801aa618812845cce12091e2dc20f8619fc",
+  "version": "2.0.72",
+  "notes": "Mobile header coordination, unified full-screen panel close buttons, and Bugs & Suggestions composer overlap fixes (silent).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.72/bundle.zip?v=2.0.72",
+  "checksum": "c3cd3e10ce58202f18d3174276d4bc97dd6d92c32f9e59bd79c29e91ddbb8278",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.11",

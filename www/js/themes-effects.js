@@ -267,7 +267,27 @@ function renderComposerFrostCanvas(frost, pill) {
     drawCornerSide(true);
 }
 
+window.syncComposerChristmasTreeVisibility = function() {
+    const isShown = (id) => {
+        const el = document.getElementById(id);
+        if (!el) return false;
+        const cs = window.getComputedStyle(el);
+        return cs.display !== 'none' && cs.visibility !== 'hidden';
+    };
+    const hasTopBar =
+        isShown('bugs-suggestions-composer-bar') ||
+        isShown('reply-preview-bar') ||
+        isShown('edit-preview-bar') ||
+        isShown('composer-attachment-tray');
+    if (document.body) {
+        document.body.classList.toggle('orion-composer-has-top-bar', hasTopBar);
+    }
+};
+
 window.removeComposerChristmasSnow = function() {
+    if (document.body) {
+        document.body.classList.remove('orion-composer-has-top-bar');
+    }
     if (composerSnowResizeObserver) {
         try { composerSnowResizeObserver.disconnect(); } catch (_) {}
         composerSnowResizeObserver = null;
@@ -482,6 +502,9 @@ window.mountComposerChristmasSnow = function() {
         }
     } else if (microLayer) {
         microLayer.remove();
+    }
+    if (typeof window.syncComposerChristmasTreeVisibility === 'function') {
+        window.syncComposerChristmasTreeVisibility();
     }
 };
 

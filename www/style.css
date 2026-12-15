@@ -16555,18 +16555,6 @@ body.orion-beta.theme-christmas .orion-quote-author {
         z-index: 120 !important;
     }
 
-    body.orion-beta #o2-sidebar-header {
-        padding-right: 50px;
-    }
-
-    body.orion-beta .close-sidebar-btn {
-        position: absolute;
-        top: 12px;
-        right: 10px;
-        margin-right: 0;
-        z-index: 5;
-    }
-
     body.orion-beta .chat-header-glass {
         padding: 0 12px !important;
         background: var(--o2-bg-stage) !important;
@@ -19456,17 +19444,31 @@ body.orion-beta .voice-connected-desktop-bar {
     align-items: center;
     justify-content: center;
     text-align: center;
-    padding: 24px 24px 18px;
+    padding: 14px 20px 18px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
+.group-info-topbar-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 4px;
+    flex-shrink: 0;
+}
+
+.group-info-topbar-spacer {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
 .group-info-close-x {
-    position: absolute !important;
-    top: 16px !important;
-    right: 16px !important;
-    width: 34px !important;
-    height: 34px !important;
-    min-width: 34px !important;
+    position: static !important;
+    width: 38px !important;
+    height: 38px !important;
+    min-width: 38px !important;
+    min-height: 38px !important;
     padding: 0 !important;
     margin: 0 !important;
     border-radius: 50% !important;
@@ -19477,7 +19479,7 @@ body.orion-beta .voice-connected-desktop-bar {
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    z-index: 4;
+    flex-shrink: 0;
     transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
@@ -23793,7 +23795,7 @@ body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
     .glass-sidebar,
     body.orion-beta .glass-sidebar {
         height: var(--app-height, 100dvh) !important;
-        padding-top: env(safe-area-inset-top, 0px) !important;
+        padding-top: 0 !important;
         padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px)) !important;
         transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1) !important;
     }
@@ -24153,14 +24155,12 @@ body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
 
     .hamburger-btn,
     .back-btn,
-    .close-sidebar-btn,
     #o2-action-plus,
     #o2-action-emoji,
     #plus-btn,
     #emoji-btn,
     #send-btn,
     .o2-rail-btn,
-    .group-info-close-x,
     .orion-status-close-btn,
     .orion-pop-close-btn,
     .profile-hero-close-btn,
@@ -24174,6 +24174,9 @@ body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
 
     .chat-voice-header-btn {
         width: auto !important;
+        min-width: 38px !important;
+        min-height: 38px !important;
+        height: 38px !important;
         padding: 0 10px !important;
     }
 
@@ -24212,5 +24215,237 @@ body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
     .o2-stickers-root {
         overscroll-behavior-y: contain !important;
         -webkit-overflow-scrolling: touch !important;
+    }
+}
+
+/* =====================================================================
+   MOBILE HEADER COORDINATION, STANDARDIZED FULL-SCREEN HEADERS & BUGS BAR FIXES
+   ===================================================================== */
+.chat-title-row {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+}
+
+.chat-title-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: rgba(255, 255, 255, 0.52);
+    transition: transform 0.14s ease, color 0.14s ease;
+}
+
+.chat-header-info:hover .chat-title-chevron {
+    color: rgba(255, 255, 255, 0.88);
+    transform: translateX(2px);
+}
+
+.mobile-members-header,
+.premium-mobile-topbar {
+    display: none;
+}
+
+/* Clear Christmas tree whenever a bar/tray is visible above the composer */
+#orion-composer-christmas-tree {
+    transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+body.orion-composer-has-top-bar #orion-composer-christmas-tree,
+.glass-input-area:has(#bugs-suggestions-composer-bar[style*="flex"], #reply-preview-bar[style*="flex"], #edit-preview-bar[style*="flex"], #composer-attachment-tray[style*="flex"]) #orion-composer-christmas-tree {
+    opacity: 0 !important;
+    transform: scale(0.85) !important;
+    pointer-events: none !important;
+}
+
+body.theme-christmas .bugs-suggestions-composer-bar {
+    margin-bottom: 22px !important;
+}
+
+/* Keep single-line composer placeholder crisp without wrapping/clipping */
+#message-input,
+body.orion-beta #message-input {
+    line-height: 22px !important;
+}
+
+#message-input::placeholder,
+body.orion-beta #message-input::placeholder {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+@media (max-width: 768px) {
+    /* Balanced Mobile Group Header: [≡] [Avatar + Group Name › / #channel] [👥 Member Count] */
+    body.orion-beta .o2-members-toggle-pill[data-eligible="1"],
+    #beta-members-toggle-btn[data-eligible="1"] {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        gap: 6px !important;
+        height: 38px !important;
+        min-height: 38px !important;
+        padding: 0 10px !important;
+        border-radius: 10px !important;
+        background: rgba(255, 255, 255, 0.06) !important;
+        border: 1px solid rgba(255, 255, 255, 0.08) !important;
+        color: var(--o2-text, #f8fafc) !important;
+        font-size: 13px !important;
+        font-weight: 600 !important;
+        flex-shrink: 0 !important;
+    }
+
+    .chat-header-actions {
+        gap: 6px !important;
+        align-items: center !important;
+    }
+
+    .chat-header-actions .chat-header-menu-btn {
+        height: 38px !important;
+        min-height: 38px !important;
+        width: 38px !important;
+        min-width: 38px !important;
+        border-radius: 10px !important;
+    }
+
+    /* Standardized Full-Screen Mobile Headers (Zero Top-Clipped Close Buttons) */
+    .chat-media-drawer-header,
+    body.orion-beta #o2-sidebar-header,
+    .mobile-members-header,
+    #admin-layout .admin-sidebar-header,
+    .sticker-collections-header,
+    .o2-stickers-topbar,
+    .o2-friends-topbar,
+    .uno-topbar {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 10px !important;
+        min-height: calc(56px + env(safe-area-inset-top, 0px)) !important;
+        height: auto !important;
+        padding: calc(12px + env(safe-area-inset-top, 0px)) 14px 12px 16px !important;
+        box-sizing: border-box !important;
+    }
+
+    .orion-uno-modal {
+        padding-top: 0 !important;
+    }
+
+    #chat-members-sidebar.glass-members-sidebar,
+    body.orion-beta #chat-members-sidebar.glass-members-sidebar {
+        padding-top: 0 !important;
+    }
+
+    .desktop-members-section-header {
+        display: none !important;
+    }
+
+    .mobile-members-header {
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        flex-shrink: 0;
+    }
+
+    .mobile-members-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 13px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        color: rgba(255, 255, 255, 0.72);
+    }
+
+    .chat-media-drawer-title-wrap,
+    .sticker-collections-header h3,
+    .o2-brand-title,
+    #admin-layout .admin-sidebar-header h3 {
+        flex: 1 1 auto !important;
+        min-width: 0 !important;
+        overflow: hidden !important;
+    }
+
+    .chat-media-drawer-title-wrap h3,
+    .sticker-collections-header h3,
+    .o2-brand-title span,
+    #admin-layout .admin-sidebar-header h3 {
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
+    }
+
+    body.orion-beta .o2-sidebar-header-actions {
+        display: flex !important;
+        align-items: center !important;
+        gap: 8px !important;
+        flex-shrink: 0 !important;
+    }
+
+    body.orion-beta #o2-sidebar-plus-btn {
+        width: 38px !important;
+        height: 38px !important;
+        min-width: 38px !important;
+        min-height: 38px !important;
+        border-radius: 50% !important;
+        background: rgba(255, 255, 255, 0.08) !important;
+        border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    }
+
+    /* Settings & Group Info Sheet Top Rows */
+    .premium-mobile-topbar {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 10px !important;
+        margin-bottom: 12px !important;
+    }
+
+    .premium-mobile-topbar #toggle-premium-sidebar {
+        margin-bottom: 0 !important;
+    }
+
+    #group-info-modal .group-info-sticky-top {
+        padding: 10px 14px 16px 16px !important;
+    }
+
+    /* Unified Header Close (×) Button Style (position: static, 38x38 circle) */
+    .close-sidebar-btn,
+    body.orion-beta .close-sidebar-btn,
+    #chat-media-close-btn,
+    .mobile-panel-close-btn,
+    .group-info-close-x,
+    .admin-mobile-close-btn,
+    #admin-layout .admin-mobile-close-btn,
+    .sticker-modal-close-btn,
+    body.orion-beta .sticker-modal-close-btn {
+        position: static !important;
+        top: auto !important;
+        right: auto !important;
+        bottom: auto !important;
+        left: auto !important;
+        width: 38px !important;
+        height: 38px !important;
+        min-width: 38px !important;
+        min-height: 38px !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        border-radius: 50% !important;
+        background: rgba(255, 255, 255, 0.08) !important;
+        border: 1px solid rgba(255, 255, 255, 0.14) !important;
+        color: #f8fafc !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        flex-shrink: 0 !important;
+        cursor: pointer;
+    }
+
+    /* Balanced single-line padding on narrow mobile composer */
+    body.orion-beta #message-input {
+        padding: 8px 6px !important;
+        min-height: 38px !important;
+        line-height: 22px !important;
     }
 }
