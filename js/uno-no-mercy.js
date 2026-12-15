@@ -1,4 +1,4 @@
-/* OrionWeb/js/uno-no-mercy.js — Beta "UNO: Show 'Em No Mercy" Multiplayer Game */
+/* OrionWeb/js/uno-no-mercy.js — "UNO: Show 'Em No Mercy" Multiplayer Game */
 
 import {
     orionState,
@@ -62,8 +62,8 @@ const unoUiState = {
     lastHandScrollLeft: 0
 };
 
-function isBetaAllowed() {
-    return Boolean(window.Orion?.isBetaUser?.());
+function isUnoParticipantAllowed() {
+    return Boolean(auth.currentUser);
 }
 
 function getMyUid() {
@@ -799,8 +799,8 @@ function detachUnoMatchListener() {
 }
 
 async function createLobbyInChat(chatId) {
-    if (!isBetaAllowed()) {
-        showNotification('UNO No Mercy is currently a Beta feature for invited testers and Admins.', 'info');
+    if (!auth.currentUser) {
+        showNotification('Please sign in to play UNO No Mercy.', 'error');
         return;
     }
     if (!chatId || isSystemChannelId(chatId) || isSavedMessagesChatId(chatId)) {
@@ -863,11 +863,7 @@ async function createLobbyInChat(chatId) {
 }
 
 async function openLobby(chatId, gameId) {
-    if (!isBetaAllowed()) {
-        showNotification('UNO No Mercy is currently a Beta feature for invited testers and Admins.', 'info');
-        return;
-    }
-    if (!chatId || !gameId || !auth.currentUser) return;
+    if (!chatId || !gameId || !isUnoParticipantAllowed()) return;
 
     ensureUnoModalDom();
     detachUnoMatchListener();
@@ -1677,7 +1673,6 @@ function renderUnoOverlay() {
             <div class="uno-topbar">
                 <div class="uno-brand">
                     <span class="uno-brand-badge">NO MERCY</span>
-                    <span class="orion-beta-pill">BETA</span>
                     <span class="uno-brand-sub">2–8 Players · 25-Card KO</span>
                 </div>
                 <div class="uno-topbar-actions">

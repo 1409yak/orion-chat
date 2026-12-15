@@ -472,10 +472,6 @@ export async function setupGameLobby(gameType = 'flags', existingGameId = null) 
     }
 
     if (normalizeGameTypeKey(gameType) === 'uno') {
-        if (!window.Orion?.isBetaUser?.()) {
-            showNotification("UNO No Mercy is currently in Beta for invited testers and Admins.", "info");
-            return;
-        }
         if (existingGameId) {
             await window.OrionUno?.openLobby?.(orionState.currentChatId, existingGameId);
         } else {
@@ -5715,24 +5711,19 @@ function setupInputAreaListeners() {
     const syncUnoBetaCardVisibility = () => {
         const unoCard = document.getElementById('select-uno-game');
         if (unoCard) {
-            unoCard.style.display = window.Orion?.isBetaUser?.() ? 'flex' : 'none';
+            unoCard.style.display = 'flex';
         }
         const unoLbPill = document.getElementById('orion-lb-uno-pill');
         if (unoLbPill) {
-            unoLbPill.style.display = window.Orion?.isBetaUser?.() ? '' : 'none';
+            unoLbPill.style.display = '';
         }
     };
     window.syncUnoBetaCardVisibility = syncUnoBetaCardVisibility;
-    Orion.onBetaStatusChange?.(syncUnoBetaCardVisibility);
     syncUnoBetaCardVisibility();
 
     const selectUnoGame = document.getElementById('select-uno-game');
     if (selectUnoGame) {
         selectUnoGame.onclick = () => {
-            if (!window.Orion?.isBetaUser?.()) {
-                showNotification("UNO No Mercy is currently in Beta for invited testers and Admins.", "info");
-                return;
-            }
             closeAnimatedModal(document.getElementById('games-library-modal'));
             setupGameLobby('uno');
         };

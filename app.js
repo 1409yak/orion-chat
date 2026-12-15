@@ -1210,7 +1210,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.74';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.75';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -8156,7 +8156,7 @@ document.getElementById('chat-pic-input').onchange = async (e) => {
 
 function getGameEmbedVisualMeta(inviteType) {
     if (inviteType === 'uno') {
-        return { accentClass: 'is-uno', title: "UNO: Show 'Em No Mercy", iconName: 'gamepad', isBeta: true };
+        return { accentClass: 'is-uno', title: "UNO: Show 'Em No Mercy", iconName: 'gamepad', isBeta: false };
     }
     if (inviteType === 'spy') {
         return { accentClass: 'is-spy', title: 'Spy', iconName: 'search', isBeta: false };
@@ -8297,7 +8297,7 @@ function renderGameEmbedCardState(cardEl, { chatId, messageId, gameId, inviteTyp
             : '';
 
         let actionHtml = '';
-        if (inviteType === 'uno' && isInLocked && window.Orion?.isBetaUser?.()) {
+        if (inviteType === 'uno' && isInLocked) {
             actionHtml = '<button type="button" class="glass-btn-primary orion-embed-action-btn" data-embed-action="rejoin">Open Table</button>';
         } else if (isInLocked && myFinished && inviteType !== 'uno') {
             actionHtml = '<button type="button" class="glass-btn-primary orion-embed-action-btn" data-embed-action="live-podium">View Live Podium</button>';
@@ -10032,10 +10032,6 @@ async function sendMessage(eventOrUnused = null, options = null) {
             if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('send');
         }
         restoreComposerFocusAndScroll(null, shouldKeepInputFocus);
-        if (!Orion.isBetaUser?.()) {
-            showNotification('UNO No Mercy is currently a Beta game for invited testers and Admins.', 'info');
-            return;
-        }
         if (!orionState.currentChatId || isSystemChannelId(orionState.currentChatId) || isSavedMessagesChatId(orionState.currentChatId)) {
             showNotification('Start UNO No Mercy inside a DM or group chat.', 'info');
             return;
