@@ -19,6 +19,13 @@ const findPackByStickerId = (...args) => Orion.fn.findPackByStickerId?.(...args)
 const sendPushNotification = (...args) => Orion.fn.sendPushNotification?.(...args);
 const openChatFn = (...args) => Orion.fn.openChat?.(...args);
 const startChatFn = (...args) => Orion.fn.startChat?.(...args);
+const toggleReactionFn = (...args) => Orion.fn.toggleReaction?.(...args);
+const editMessageFn = (...args) => Orion.fn.editMessage?.(...args);
+const pinMessageFn = (...args) => Orion.fn.pinMessage?.(...args);
+const unpinMessageFn = (...args) => Orion.fn.unpinMessage?.(...args);
+const deleteMessageFn = (...args) => Orion.fn.deleteMessage?.(...args);
+const canCurrentUserPinFn = (...args) => Orion.fn.canCurrentUserPin?.(...args);
+const isMessageCurrentlyPinnedFn = (...args) => Orion.fn.isMessageCurrentlyPinned?.(...args);
 
 window._orionRtdbConnected = null;
 
@@ -396,7 +403,12 @@ window.positionReplyPreview = function() {
 
     const jumpBtn = document.getElementById('jump-to-bottom-btn');
     const typingEl = document.getElementById('typing-indicator');
-    const snowCapOffset = document.body.classList.contains('theme-christmas') ? 16 : 0;
+    const isXmas = document.body.classList.contains('theme-christmas');
+    const xmasTreeEl = isXmas ? document.getElementById('orion-composer-christmas-tree') : null;
+    const xmasTreeClearance = isXmas
+        ? Math.max(46, xmasTreeEl ? Math.ceil(xmasTreeEl.getBoundingClientRect().height * 0.88) : 48)
+        : 0;
+    const snowCapOffset = isXmas ? 16 : 0;
     const baseBottom = (bottomOffset > 50 ? bottomOffset : 78) + snowCapOffset;
     const previewStackHeight = activePreviewHeight > 0 ? activePreviewHeight + 16 : 0;
     let typingStackHeight = 0;
@@ -413,9 +425,10 @@ window.positionReplyPreview = function() {
     if (jumpBtn) {
         jumpBtn.style.left = 'auto';
         jumpBtn.style.right = `${rightOffset}px`;
+        const jumpBase = Math.max(84, bottomOffset + Math.max(snowCapOffset, xmasTreeClearance) + 12);
         const jumpBottom = (previewStackHeight || typingStackHeight)
-            ? baseBottom + previewStackHeight + typingStackHeight
-            : Math.max(84, bottomOffset + snowCapOffset + 12);
+            ? Math.max(jumpBase, baseBottom + previewStackHeight + typingStackHeight)
+            : jumpBase;
         jumpBtn.style.bottom = `${jumpBottom}px`;
     }
 };
@@ -1058,14 +1071,197 @@ export function updatePinnedMessageBanner(chatData, expectedChatId = orionState.
     });
 }
 
+window.closeMobileMessageContextSheet = function() {
+    const sheet = document.getElementById('orion-mobile-context-sheet');
+    if (sheet) {
+        sheet.classList.remove('is-open');
+        sheet.style.transform = '';
+        sheet.style.transition = '';
+        setTimeout(() => {
+            if (sheet && !sheet.classList.contains('is-open')) sheet.remove();
+        }, 240);
+    }
+    Orion.hideMobileSheetBackdrop?.('orion-mobile-context-sheet');
+};
+
 window.closeTouchMessageActions = function(exceptWrap = null) {
     document.querySelectorAll('.msg-wrapper.msg-actions-open').forEach(w => {
         if (exceptWrap && w === exceptWrap) return;
         w.classList.remove('msg-actions-open');
     });
-    if (!exceptWrap && typeof window.closeDesktopContextQuickActions === 'function') {
-        window.closeDesktopContextQuickActions();
+    if (!exceptWrap) {
+        window.closeMobileMessageContextSheet?.();
+        if (typeof window.closeDesktopContextQuickActions === 'function') {
+            window.closeDesktopContextQuickActions();
+        }
     }
+};
+
+window.openMobileMessageContextSheet = function(wrap) {
+    if (!wrap || !wrap._quickActionsContext) return;
+    const ctx = wrap._quickActionsContext;
+    const { messageId, msg, bubble, isMe } = ctx;
+
+    Orion.closeAllMobileOverlays?.('orion-mobile-context-sheet');
+    if (typeof Orion.fn?.dismissKeyboard === 'function') {
+        Orion.fn.dismissKeyboard();
+    }
+
+    const existing = document.getElementById('orion-mobile-context-sheet');
+    if (existing) existing.remove();
+
+    const sheet = document.createElement('div');
+    sheet.id = 'orion-mobile-context-sheet';
+    sheet.className = 'orion-mobile-sheet orion-mobile-context-sheet';
+    sheet.setAttribute('role', 'dialog');
+    sheet.setAttribute('aria-label', 'Message actions');
+
+    const senderName = msg.sender_name || bubble?.dataset?.senderName || 'Message';
+    const rawPreview = msg.stickerId
+        ? 'Sticker'
+        : (msg.poll?.question
+            ? `Poll: ${msg.poll.question}`
+            : (msg.quoteText || msg.text || (msg.fileName ? `File: ${msg.fileName}` : (msg.imageUrl ? 'Photo' : (msg.videoUrl ? 'Video' : 'Message')))));
+    const cleanPreview = String(rawPreview || '').trim().slice(0, 80);
+
+    const isQuoteMessage = Boolean(msg.quoteText || (typeof msg.text === 'string' && parseQuoteCommand(msg.text)));
+    const activeCid = orionState.currentChatId;
+    const canForward = !msg.poll && !msg.gameInvite && !msg.isGameInvite;
+    const canHoF = Boolean(isQuoteMessage && activeCid && !isSavedMessagesChatId(activeCid) && activeCid !== BUG_REPORTS_CHANNEL_ID);
+    const canCopy = !msg.poll && !msg.stickerId && typeof msg.text === 'string' && msg.text.trim().length > 0;
+    const canEdit = Boolean(isMe && !msg.poll && !msg.stickerId);
+    const canPin = Boolean(canCurrentUserPinFn());
+    const isPinned = canPin ? Boolean(isMessageCurrentlyPinnedFn(messageId)) : false;
+    const canDelete = Boolean(window.canDeleteMessage?.(msg));
+
+    const quickEmojis = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
+    const svg = (inner) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+
+    sheet.innerHTML = `
+        <div class="orion-sheet-drag-handle" aria-hidden="true"><span></span></div>
+        <div class="orion-ctx-sheet-header">
+            <strong class="orion-ctx-sheet-sender">${escapeHTML(senderName)}</strong>
+            ${cleanPreview ? `<span class="orion-ctx-sheet-preview">${escapeHTML(cleanPreview)}</span>` : ''}
+        </div>
+        <div class="orion-ctx-sheet-react-row">
+            ${quickEmojis.map(em => `<button type="button" class="orion-ctx-react-chip" data-react-emoji="${escapeHTML(em)}" aria-label="React ${escapeHTML(em)}">${em}</button>`).join('')}
+            <button type="button" class="orion-ctx-react-chip is-more" data-ctx-action="react-more" aria-label="More reactions" title="More reactions">
+                ${svg('<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>')}
+            </button>
+        </div>
+        <div class="orion-ctx-sheet-scroll">
+            <button type="button" class="orion-ctx-sheet-row" data-ctx-action="reply">
+                ${svg('<polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>')}
+                <span>Reply</span>
+            </button>
+            ${canForward ? `<button type="button" class="orion-ctx-sheet-row" data-ctx-action="forward">
+                ${svg('<polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/>')}
+                <span>Forward</span>
+            </button>` : ''}
+            ${canHoF ? `<button type="button" class="orion-ctx-sheet-row" data-ctx-action="hof">
+                ${svg('<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>')}
+                <span>Save to Hall of Fame</span>
+            </button>` : ''}
+            ${canCopy ? `<button type="button" class="orion-ctx-sheet-row" data-ctx-action="copy">
+                ${svg('<rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>')}
+                <span>Copy Text</span>
+            </button>` : ''}
+            ${canEdit ? `<button type="button" class="orion-ctx-sheet-row" data-ctx-action="edit">
+                ${svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>')}
+                <span>Edit Message</span>
+            </button>` : ''}
+            ${canPin ? `<button type="button" class="orion-ctx-sheet-row" data-ctx-action="pin">
+                ${svg('<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>')}
+                <span>${isPinned ? 'Unpin Message' : 'Pin Message'}</span>
+            </button>` : ''}
+            ${canDelete ? `<button type="button" class="orion-ctx-sheet-row is-danger" data-ctx-action="delete">
+                ${svg('<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>')}
+                <span>Delete Message</span>
+            </button>` : ''}
+        </div>
+    `;
+
+    sheet.querySelectorAll('[data-react-emoji]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const em = btn.dataset.reactEmoji;
+            window.closeMobileMessageContextSheet();
+            if (em) toggleReactionFn(messageId, em);
+        });
+    });
+
+    sheet.querySelector('[data-ctx-action="react-more"]')?.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        window.closeMobileMessageContextSheet();
+        const picker = document.getElementById('emoji-picker');
+        if (!picker) return;
+        orionState.activeReactionMessageId = messageId;
+        if (typeof window.openEmojiPickerPanel === 'function') {
+            await window.openEmojiPickerPanel(picker);
+        }
+    });
+
+    sheet.querySelector('[data-ctx-action="reply"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.closeMobileMessageContextSheet();
+        const replyText = bubble?._replyData?.text || msg.text || '';
+        const sName = msg.sender_name || bubble?.dataset?.senderName || 'User';
+        const sId = bubble?._replyData?.senderId || msg.sender_id || msg.sender || msg.senderId || wrap?.dataset?.senderId || null;
+        replyToMessage(messageId, replyText, sName, sId);
+        if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
+    });
+
+    sheet.querySelector('[data-ctx-action="forward"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.closeMobileMessageContextSheet();
+        if (typeof window.openOrionForwardModal === 'function') {
+            window.openOrionForwardModal(msg);
+        }
+    });
+
+    sheet.querySelector('[data-ctx-action="hof"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.closeMobileMessageContextSheet();
+        if (typeof window.saveQuoteToHallOfFame === 'function') {
+            window.saveQuoteToHallOfFame(activeCid, messageId, msg);
+        }
+    });
+
+    sheet.querySelector('[data-ctx-action="copy"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.closeMobileMessageContextSheet();
+        window.copyMessageText(msg.text);
+    });
+
+    sheet.querySelector('[data-ctx-action="edit"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.closeMobileMessageContextSheet();
+        editMessageFn(messageId, bubble?._replyData?.text || msg.text || '');
+    });
+
+    sheet.querySelector('[data-ctx-action="pin"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.closeMobileMessageContextSheet();
+        if (isMessageCurrentlyPinnedFn(messageId)) unpinMessageFn(messageId);
+        else pinMessageFn(messageId);
+    });
+
+    sheet.querySelector('[data-ctx-action="delete"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.closeMobileMessageContextSheet();
+        deleteMessageFn(messageId);
+    });
+
+    document.body.appendChild(sheet);
+    if (window.twemoji) twemoji.parse(sheet.querySelector('.orion-ctx-sheet-react-row'));
+
+    Orion.showMobileSheetBackdrop?.('orion-mobile-context-sheet', window.closeMobileMessageContextSheet);
+    Orion.attachMobileSheetSwipeDismiss?.(sheet, window.closeMobileMessageContextSheet, sheet.querySelector('.orion-ctx-sheet-scroll'));
+    Orion.pushMobileNavState?.('orion-mobile-context-sheet');
+
+    requestAnimationFrame(() => {
+        if (sheet.isConnected) sheet.classList.add('is-open');
+    });
 };
 
 window.closeDesktopContextQuickActions = function() {
@@ -1213,20 +1409,64 @@ window.copyMessageText = function(text) {
 
 export function attachTouchQuickActionsToggle(bubble, wrap) {
     if (!bubble || !wrap) return;
+    let longPressTimer = null;
+    let lpStartX = 0;
+    let lpStartY = 0;
+    let longPressFired = false;
+
+    const clearLp = () => {
+        if (longPressTimer) {
+            clearTimeout(longPressTimer);
+            longPressTimer = null;
+        }
+    };
+
+    const isTouchContextEnv = () => {
+        if (window.innerWidth <= 768) return true;
+        return Boolean(window.matchMedia && window.matchMedia('(hover: none), (pointer: coarse)').matches);
+    };
+
+    bubble.addEventListener('touchstart', (e) => {
+        if (!isTouchContextEnv() || e.touches.length !== 1) return;
+        if (e.target.closest('a, button, input, select, textarea, .chat-embedded-image, .image-embed-wrapper, .poll-option, .orion-spoiler')) return;
+        clearLp();
+        longPressFired = false;
+        lpStartX = e.touches[0].clientX;
+        lpStartY = e.touches[0].clientY;
+        longPressTimer = setTimeout(() => {
+            longPressTimer = null;
+            longPressFired = true;
+            try { window.navigator?.vibrate?.(10); } catch (_) {}
+            window.openMobileMessageContextSheet?.(wrap);
+        }, 420);
+    }, { passive: true });
+
+    bubble.addEventListener('touchmove', (e) => {
+        if (!longPressTimer || e.touches.length !== 1) return;
+        const dx = Math.abs(e.touches[0].clientX - lpStartX);
+        const dy = Math.abs(e.touches[0].clientY - lpStartY);
+        if (dx > 10 || dy > 10) clearLp();
+    }, { passive: true });
+
+    bubble.addEventListener('touchend', clearLp, { passive: true });
+    bubble.addEventListener('touchcancel', clearLp, { passive: true });
+
     bubble.addEventListener('click', (e) => {
-        if (!window.matchMedia || !window.matchMedia('(hover: none), (pointer: coarse)').matches) return;
-        if (suppressSwipeClick) return;
-        if (e.target.closest('a, button, input, select, textarea, .chat-embedded-image, .image-embed-wrapper, .reply-quote, .reaction-tag, .reaction-pill, .msg-quick-actions, .poll-option, .orion-spoiler')) return;
-        const wasOpen = wrap.classList.contains('msg-actions-open');
-        window.closeTouchMessageActions(wasOpen ? null : wrap);
-        wrap.classList.toggle('msg-actions-open', !wasOpen);
-    });
+        if (longPressFired) {
+            longPressFired = false;
+            e.preventDefault();
+            e.stopPropagation();
+        }
+    }, true);
+
     bubble.addEventListener('contextmenu', (e) => {
-        if (!window.matchMedia || !window.matchMedia('(hover: none), (pointer: coarse)').matches) return;
+        if (!isTouchContextEnv()) return;
         if (e.target.closest('a, button, input, select, textarea, .chat-embedded-image, .image-embed-wrapper, .poll-option')) return;
         e.preventDefault();
-        window.closeTouchMessageActions(wrap);
-        wrap.classList.add('msg-actions-open');
+        e.stopPropagation();
+        clearLp();
+        try { window.navigator?.vibrate?.(10); } catch (_) {}
+        window.openMobileMessageContextSheet?.(wrap);
     });
 }
 
@@ -1397,7 +1637,7 @@ document.addEventListener('touchmove', (e) => {
         if (dragDistance >= 48 && !swipeHapticFired) {
             swipeHapticFired = true;
             if (window.navigator?.vibrate) {
-                try { window.navigator.vibrate(12); } catch (_) {}
+                try { window.navigator.vibrate(10); } catch (_) {}
             }
         }
     }
@@ -3714,7 +3954,13 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
 
     function closeChatNotifMenu() {
         activeMenuChatId = null;
-        if (menuEl) menuEl.style.display = 'none';
+        if (menuEl) {
+            menuEl.classList.remove('is-open', 'orion-mobile-sheet');
+            menuEl.style.display = 'none';
+            menuEl.style.transform = '';
+            menuEl.style.transition = '';
+        }
+        Orion.hideMobileSheetBackdrop?.('chat-notif-menu');
         const btn = document.getElementById('group-info-notif-btn');
         if (btn) btn.setAttribute('aria-expanded', 'false');
     }
@@ -3724,6 +3970,10 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
         if (menuEl && menuEl.style.display !== 'none' && activeMenuChatId === chatId) {
             closeChatNotifMenu();
             return;
+        }
+        Orion.closeAllMobileOverlays?.('chat-notif-menu');
+        if (typeof Orion.fn?.dismissKeyboard === 'function') {
+            Orion.fn.dismissKeyboard();
         }
         if (!menuEl) {
             menuEl = document.createElement('div');
@@ -3769,14 +4019,31 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
             menuEl.appendChild(btn);
         });
 
-        menuEl.style.display = 'flex';
-        const anchorRect = (anchorEl || document.getElementById('group-info-notif-btn'))?.getBoundingClientRect();
-        const menuRect = menuEl.getBoundingClientRect();
-        if (anchorRect) {
-            const left = Math.max(8, Math.min(anchorRect.right - menuRect.width, window.innerWidth - menuRect.width - 8));
-            const top = Math.min(window.innerHeight - menuRect.height - 8, anchorRect.bottom + 6);
-            menuEl.style.left = `${Math.round(left)}px`;
-            menuEl.style.top = `${Math.round(top)}px`;
+        const isMobile = window.innerWidth <= 768;
+        if (isMobile) {
+            menuEl.style.left = '';
+            menuEl.style.top = '';
+            menuEl.classList.add('orion-mobile-sheet');
+            menuEl.classList.remove('is-open');
+            Orion.ensureSheetDragHandle?.(menuEl);
+            Orion.showMobileSheetBackdrop?.('chat-notif-menu', closeChatNotifMenu);
+            Orion.attachMobileSheetSwipeDismiss?.(menuEl, closeChatNotifMenu, menuEl);
+            Orion.pushMobileNavState?.('chat-notif-menu');
+            menuEl.style.display = 'flex';
+            requestAnimationFrame(() => {
+                if (menuEl && menuEl.style.display !== 'none') menuEl.classList.add('is-open');
+            });
+        } else {
+            menuEl.classList.remove('orion-mobile-sheet', 'is-open');
+            menuEl.style.display = 'flex';
+            const anchorRect = (anchorEl || document.getElementById('group-info-notif-btn'))?.getBoundingClientRect();
+            const menuRect = menuEl.getBoundingClientRect();
+            if (anchorRect) {
+                const left = Math.max(8, Math.min(anchorRect.right - menuRect.width, window.innerWidth - menuRect.width - 8));
+                const top = Math.min(window.innerHeight - menuRect.height - 8, anchorRect.bottom + 6);
+                menuEl.style.left = `${Math.round(left)}px`;
+                menuEl.style.top = `${Math.round(top)}px`;
+            }
         }
         const headerBtn = document.getElementById('group-info-notif-btn');
         if (headerBtn) headerBtn.setAttribute('aria-expanded', 'true');
@@ -4059,7 +4326,9 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         });
 
         openAnimatedModal(modal);
-        setTimeout(() => textInput?.focus(), 60);
+        if (window.innerWidth > 768) {
+            setTimeout(() => textInput?.focus(), 60);
+        }
     }
 
     async function saveOrionCustomStatus() {
@@ -5218,6 +5487,8 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         if (backdropEl) backdropEl.classList.remove('is-open');
         if (popoverEl) {
             popoverEl.classList.remove('is-open');
+            popoverEl.style.transform = '';
+            popoverEl.style.transition = '';
             popoverEl.setAttribute('aria-hidden', 'true');
         }
     }
@@ -5437,6 +5708,10 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
             </div>
         `;
 
+        if (window.innerWidth <= 768) {
+            Orion.ensureSheetDragHandle?.(popoverEl);
+            Orion.attachMobileSheetSwipeDismiss?.(popoverEl, closePopover, popoverEl);
+        }
         const bannerEl = popoverEl.querySelector('.orion-pop-banner');
         if (bannerEl) {
             applyNameplateToElement(bannerEl, userData?.nameplate || userNameplateCache.get(targetUid), isPremium);
@@ -5501,7 +5776,12 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
 
     window.openMiniProfilePopover = async function({ targetUid, anchorEl = null, chatId = null, groupCreatorId = null, senderRole = null } = {}) {
         if (!targetUid || targetUid === 'system') return;
+        Orion.closeAllMobileOverlays?.('orion-profile-popover');
+        if (window.innerWidth <= 768 && typeof Orion.fn?.dismissKeyboard === 'function') {
+            Orion.fn.dismissKeyboard();
+        }
         ensureDom();
+        Orion.pushMobileNavState?.('orion-profile-popover');
         const token = ++activeToken;
 
         const cachedName = currentChatMemberNames.get(targetUid) || 'Loading...';

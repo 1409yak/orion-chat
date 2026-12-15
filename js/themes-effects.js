@@ -711,7 +711,9 @@ window.mountComposerChristmasSnow = function() {
     function createSnowParticles(width, height) {
         ensureSnowSprites();
         const area = Math.max(320 * 480, width * height);
-        const targetCount = Math.min(115, Math.max(72, Math.round(area / 14500)));
+        const baseCount = Math.min(115, Math.max(72, Math.round(area / 14500)));
+        const isMobileViewport = typeof window !== 'undefined' && window.innerWidth <= 768;
+        const targetCount = isMobileViewport ? Math.max(36, Math.round(baseCount * 0.6)) : baseCount;
         const list = [];
         for (let i = 0; i < targetCount; i++) {
             const layerRoll = Math.random();
@@ -977,17 +979,24 @@ window.mountComposerChristmasSnow = function() {
         }
 
         if (!resizeHandler) {
+            let lastWasMobile = window.innerWidth <= 768;
             resizeHandler = () => {
                 if (!document.body?.classList?.contains('theme-christmas')) return;
                 const prevW = snowWidth || 1;
                 const prevH = snowHeight || 1;
                 sizeCanvas();
-                const scaleX = snowWidth / prevW;
-                const scaleY = snowHeight / prevH;
-                snowParticles.forEach(p => {
-                    p.x = Math.max(0, Math.min(snowWidth, p.x * scaleX));
-                    p.y = Math.max(0, Math.min(snowHeight, p.y * scaleY));
-                });
+                const nowMobile = window.innerWidth <= 768;
+                if (nowMobile !== lastWasMobile) {
+                    lastWasMobile = nowMobile;
+                    snowParticles = createSnowParticles(snowWidth, snowHeight);
+                } else {
+                    const scaleX = snowWidth / prevW;
+                    const scaleY = snowHeight / prevH;
+                    snowParticles.forEach(p => {
+                        p.x = Math.max(0, Math.min(snowWidth, p.x * scaleX));
+                        p.y = Math.max(0, Math.min(snowHeight, p.y * scaleY));
+                    });
+                }
                 if (isReducedMotion()) {
                     drawSnowFrame(0, 0, true);
                 }

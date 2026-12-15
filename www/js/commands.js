@@ -5844,10 +5844,24 @@ function setupInputAreaListeners() {
 
 function closeCameraModePopover() {
     const camPopover = document.getElementById('camera-mode-popover');
-    if (camPopover) camPopover.style.display = 'none';
+    if (!camPopover) return;
+    camPopover.classList.remove('is-open');
+    camPopover.style.display = 'none';
+    window.Orion?.hideMobileSheetBackdrop?.('camera-mode-popover');
+    window.Orion?.restoreFromBodyMobileSheet?.(camPopover);
 }
 
 window.closeCameraModePopover = closeCameraModePopover;
+
+window.closePlusMenu = function() {
+    const plusMenu = document.getElementById('plus-menu');
+    if (!plusMenu) return;
+    plusMenu.classList.remove('is-open');
+    plusMenu.style.display = 'none';
+    plusMenu.classList.add('hidden');
+    window.Orion?.hideMobileSheetBackdrop?.('plus-menu');
+    window.Orion?.restoreFromBodyMobileSheet?.(plusMenu);
+};
 
 document.addEventListener('click', (e) => {
     // 1. Toggle the Paperclip / Plus Menu
@@ -5859,16 +5873,31 @@ document.addEventListener('click', (e) => {
         if (plusMenu) {
             const isOpening = plusMenu.style.display === 'none' || plusMenu.classList.contains('hidden');
             if (isOpening) {
+                window.Orion?.closeAllMobileOverlays?.('plus-menu');
+                const isMobile = window.innerWidth <= 768;
+                if (isMobile) {
+                    if (typeof Orion.fn?.dismissKeyboard === 'function') Orion.fn.dismissKeyboard();
+                    window.Orion?.portalToBodyForMobileSheet?.(plusMenu);
+                    window.Orion?.ensureSheetDragHandle?.(plusMenu);
+                    plusMenu.classList.add('orion-mobile-sheet');
+                    plusMenu.classList.remove('is-open');
+                    window.Orion?.showMobileSheetBackdrop?.('plus-menu', window.closePlusMenu);
+                    window.Orion?.attachMobileSheetSwipeDismiss?.(plusMenu, window.closePlusMenu, plusMenu);
+                    window.Orion?.pushMobileNavState?.('plus-menu');
+                } else {
+                    window.Orion?.restoreFromBodyMobileSheet?.(plusMenu);
+                }
                 plusMenu.classList.remove('hidden');
                 plusMenu.style.display = 'flex';
-                const ep = document.getElementById('emoji-picker');
-                if (ep) ep.style.display = 'none';
-                closeCameraModePopover();
-                if (typeof window.closeCountdownPickerPopover === 'function') window.closeCountdownPickerPopover();
+                plusMenu.scrollTop = 0;
+                if (isMobile) {
+                    requestAnimationFrame(() => {
+                        if (plusMenu.style.display !== 'none') plusMenu.classList.add('is-open');
+                    });
+                }
                 orionState.activeReactionMessageId = null;
             } else {
-                plusMenu.style.display = 'none';
-                plusMenu.classList.add('hidden');
+                window.closePlusMenu();
             }
         }
         return;
@@ -5877,10 +5906,7 @@ document.addEventListener('click', (e) => {
     // 2. Handle Menu Options dynamically
     if (e.target.closest('#camera-option-btn')) {
         e.stopPropagation();
-        if (plusMenu) {
-            plusMenu.style.display = 'none';
-            plusMenu.classList.add('hidden');
-        }
+        window.closePlusMenu();
         triggerCameraCapture();
         return;
     }
@@ -5898,10 +5924,7 @@ document.addEventListener('click', (e) => {
     }
     
     if (e.target.closest('#upload-image-option') || e.target.closest('#upload-file-option')) {
-        if (plusMenu) {
-            plusMenu.style.display = 'none';
-            plusMenu.classList.add('hidden');
-        }
+        window.closePlusMenu();
         if (typeof window.syncFileUploadAcceptAttribute === 'function') {
             window.syncFileUploadAcceptAttribute();
         }
@@ -5910,29 +5933,23 @@ document.addEventListener('click', (e) => {
     }
     
     if (e.target.closest('#create-poll-option')) {
-        if (plusMenu) {
-            plusMenu.style.display = 'none';
-            plusMenu.classList.add('hidden');
-        }
+        window.closePlusMenu();
         const pollModal = document.getElementById('poll-modal');
         if (pollModal) {
-            pollModal.style.display = 'flex';
-            // Reset poll inputs
             const pollQ = document.getElementById('poll-question');
             if (pollQ) pollQ.value = '';
             const pollOpts = document.getElementById('poll-options-container');
             if (pollOpts) {
                 pollOpts.innerHTML = '<label>Options</label><input type="text" class="poll-option-input" placeholder="Option 1"><input type="text" class="poll-option-input" placeholder="Option 2">';
             }
+            if (typeof window.openAnimatedModal === 'function') window.openAnimatedModal(pollModal);
+            else pollModal.style.display = 'flex';
         }
         return;
     }
 
     if (e.target.closest('#quote-command-option')) {
-        if (plusMenu) {
-            plusMenu.style.display = 'none';
-            plusMenu.classList.add('hidden');
-        }
+        window.closePlusMenu();
         const msgInput = document.getElementById('message-input');
         if (msgInput) {
             const currentVal = msgInput.value || '';
@@ -5958,25 +5975,22 @@ document.addEventListener('click', (e) => {
     }
     
     if (e.target.closest('#open-games-option')) {
-        if (plusMenu) {
-            plusMenu.style.display = 'none';
-            plusMenu.classList.add('hidden');
-        }
+        window.closePlusMenu();
         if (!orionState.currentChatId || isSystemChannelId(orionState.currentChatId) || isSavedMessagesChatId(orionState.currentChatId)) {
             showNotification("Games are available in DMs and group chats.", "info");
             return;
         }
         window.syncUnoBetaCardVisibility?.();
         const gamesModal = document.getElementById('games-library-modal');
-        if (gamesModal) gamesModal.style.display = 'flex';
+        if (gamesModal) {
+            if (typeof window.openAnimatedModal === 'function') window.openAnimatedModal(gamesModal);
+            else gamesModal.style.display = 'flex';
+        }
         return;
     }
 
     if (e.target.closest('#countdown-option-btn')) {
-        if (plusMenu) {
-            plusMenu.style.display = 'none';
-            plusMenu.classList.add('hidden');
-        }
+        window.closePlusMenu();
         if (typeof window.toggleCountdownPickerPopover === 'function') {
             window.toggleCountdownPickerPopover(true);
         }
@@ -5984,10 +5998,7 @@ document.addEventListener('click', (e) => {
     }
 
     if (e.target.closest('#clipboard-paste-option')) {
-        if (plusMenu) {
-            plusMenu.style.display = 'none';
-            plusMenu.classList.add('hidden');
-        }
+        window.closePlusMenu();
         window.pasteLastCopiedItem();
         return;
     }
@@ -5995,8 +6006,7 @@ document.addEventListener('click', (e) => {
     // 3. Close menus when clicking outside
     if (!e.target.closest('#plus-menu')) {
         if (plusMenu && (plusMenu.style.display !== 'none' || !plusMenu.classList.contains('hidden'))) {
-            plusMenu.style.display = 'none';
-            plusMenu.classList.add('hidden');
+            window.closePlusMenu();
         }
     }
     if (!e.target.closest('#camera-mode-popover') && !e.target.closest('#camera-option-btn')) {
@@ -6054,22 +6064,41 @@ function setupComposerCountdownPicker() {
         }
 
         function closeCountdownPickerPopover() {
-            if (popover) popover.style.display = 'none';
+            if (popover) {
+                popover.classList.remove('is-open');
+                popover.style.display = 'none';
+                window.Orion?.hideMobileSheetBackdrop?.('countdown-picker-popover');
+                window.Orion?.restoreFromBodyMobileSheet?.(popover);
+            }
             if (triggerBtn) triggerBtn.classList.remove('is-active');
         }
 
         function openCountdownPickerPopover(forceReset = true) {
             if (!popover) return;
-            const ep = document.getElementById('emoji-picker');
-            if (ep) ep.style.display = 'none';
-            const pm = document.getElementById('plus-menu');
-            if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
+            window.Orion?.closeAllMobileOverlays?.('countdown-picker-popover');
             orionState.activeReactionMessageId = null;
 
             if (forceReset || !dateInput?.value) {
                 resetCountdownDefaults();
             }
+            const isMobile = window.innerWidth <= 768;
+            if (isMobile) {
+                window.Orion?.portalToBodyForMobileSheet?.(popover);
+                window.Orion?.ensureSheetDragHandle?.(popover);
+                popover.classList.add('orion-mobile-sheet');
+                popover.classList.remove('is-open');
+                window.Orion?.showMobileSheetBackdrop?.('countdown-picker-popover', closeCountdownPickerPopover);
+                window.Orion?.attachMobileSheetSwipeDismiss?.(popover, closeCountdownPickerPopover, popover);
+                window.Orion?.pushMobileNavState?.('countdown-picker-popover');
+            } else {
+                window.Orion?.restoreFromBodyMobileSheet?.(popover);
+            }
             popover.style.display = 'flex';
+            if (isMobile) {
+                requestAnimationFrame(() => {
+                    if (popover.style.display !== 'none') popover.classList.add('is-open');
+                });
+            }
             if (triggerBtn) triggerBtn.classList.add('is-active');
         }
 

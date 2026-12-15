@@ -1222,7 +1222,7 @@ export async function fetchWorkerWithAuth(url, options = {}) {
     return response;
 }
 
-export const CURRENT_APP_VERSION = '2.0.70';
+export const CURRENT_APP_VERSION = '2.0.71';
 
 export const CURRENT_VERSION = CURRENT_APP_VERSION;
 
@@ -1249,14 +1249,64 @@ if (orionState.isInstallingFromChannel === undefined) orionState.isInstallingFro
 
 export const CLOUDFLARE_FCM_WORKER_URL = 'https://orion-fcm-worker.gaim.workers.dev';
 
+const PROTECTED_ORION_MODAL_IDS = new Set([
+    'flag-game-screen',
+    'wordle-game-screen',
+    'doodle-game-screen',
+    'spy-game-ui',
+    'orion-uno-modal',
+    'confirm-modal',
+    'game-leave-confirm-modal',
+    'pc-camera-modal'
+]);
+
+const SWIPE_SHEET_MODAL_IDS = new Set([
+    'group-info-modal',
+    'orion-status-modal',
+    'orion-forward-modal',
+    'orion-qr-modal',
+    'poll-modal',
+    'poll-results-modal',
+    'edit-group-modal',
+    'creation-modal',
+    'add-friend-modal',
+    'friend-requests-modal',
+    'games-library-modal',
+    'bug-suggestion-modal',
+    'group-role-modal',
+    'profile-modal',
+    'user-view-modal',
+    'orion-leaderboard-modal',
+    'sticker-picker-modal',
+    'sticker-pack-preview-modal',
+    'mute-modal'
+]);
+
 export function openAnimatedModal(modalEl) {
     if (!modalEl) return;
     if (modalEl._animatedCloseTimer) {
         clearTimeout(modalEl._animatedCloseTimer);
         modalEl._animatedCloseTimer = null;
     }
+    const isProtected = PROTECTED_ORION_MODAL_IDS.has(modalEl.id);
+    if (!isProtected && typeof window !== 'undefined') {
+        window.Orion?.closeAllMobileOverlays?.(modalEl.id);
+        window.Orion?.pushMobileNavState?.(modalEl.id || 'modal');
+    }
     dismissKeyboard();
     modalEl.classList.remove('modal-closing');
+
+    if (typeof window !== 'undefined' && window.innerWidth <= 768 && SWIPE_SHEET_MODAL_IDS.has(modalEl.id)) {
+        const card = modalEl.querySelector('.group-info-card, .orion-status-modal-card, .modal-content, .glass-card');
+        if (card) {
+            card.style.transform = '';
+            card.style.transition = '';
+            window.Orion?.ensureSheetDragHandle?.(card);
+            const scrollEl = card.querySelector('.group-info-scroll-body, .modal-scroll-body, .orion-forward-list') || card;
+            window.Orion?.attachMobileSheetSwipeDismiss?.(card, () => closeAnimatedModal(modalEl), scrollEl);
+        }
+    }
+
     modalEl.style.display = 'flex';
     requestAnimationFrame(() => {
         modalEl.classList.add('modal-visible');
@@ -1279,6 +1329,11 @@ export function closeAnimatedModal(modalEl, onClosed) {
         modalEl._animatedCloseTimer = null;
         modalEl.style.display = 'none';
         modalEl.classList.remove('modal-closing');
+        const card = modalEl.querySelector('.group-info-card, .orion-status-modal-card, .modal-content, .glass-card');
+        if (card) {
+            card.style.transform = '';
+            card.style.transition = '';
+        }
         if (typeof onClosed === 'function') onClosed();
     }, 240);
 }

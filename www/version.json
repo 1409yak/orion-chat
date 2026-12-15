@@ -1,8 +1,8 @@
 {
-  "version": "2.0.70",
-  "notes": "UNO No Mercy optional solo-7 hand swap, mobile hand scroll-lock selection fix, and shaky non-linear 2026->2027 New Year roll animation (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.70/bundle.zip?v=2.0.70",
-  "checksum": "d1e947447dbf4ef7772ad1568db85692bed39bcd0a2730c8fc9079b8d339c1bd",
+  "version": "2.0.71",
+  "notes": "Mobile UI/UX Overhaul, bottom sheets, visualViewport keyboard/safe-area polish, Android back stack & legacy hover bar removal (silent).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.71/bundle.zip?v=2.0.71",
+  "checksum": "eb70403ad1001ccab52f63c833200801aa618812845cce12091e2dc20f8619fc",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.11",

@@ -1440,14 +1440,28 @@ export function triggerCameraCapture() {
     }
     const isOpening = camPopover.style.display === 'none' || getComputedStyle(camPopover).display === 'none';
     if (isOpening) {
-        const pm = document.getElementById('plus-menu');
-        if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
-        const ep = document.getElementById('emoji-picker');
-        if (ep) ep.style.display = 'none';
-        if (typeof window.closeCountdownPickerPopover === 'function') window.closeCountdownPickerPopover();
+        window.Orion?.closeAllMobileOverlays?.('camera-mode-popover');
+        const isMobileSheet = window.innerWidth <= 768;
+        if (isMobileSheet) {
+            window.Orion?.portalToBodyForMobileSheet?.(camPopover);
+            window.Orion?.ensureSheetDragHandle?.(camPopover);
+            camPopover.classList.add('orion-mobile-sheet');
+            camPopover.classList.remove('is-open');
+            window.Orion?.showMobileSheetBackdrop?.('camera-mode-popover', () => window.closeCameraModePopover?.());
+            window.Orion?.attachMobileSheetSwipeDismiss?.(camPopover, () => window.closeCameraModePopover?.(), camPopover);
+            window.Orion?.pushMobileNavState?.('camera-mode-popover');
+        } else {
+            window.Orion?.restoreFromBodyMobileSheet?.(camPopover);
+        }
         camPopover.style.display = 'flex';
+        if (isMobileSheet) {
+            requestAnimationFrame(() => {
+                if (camPopover.style.display !== 'none') camPopover.classList.add('is-open');
+            });
+        }
     } else {
-        camPopover.style.display = 'none';
+        if (typeof window.closeCameraModePopover === 'function') window.closeCameraModePopover();
+        else camPopover.style.display = 'none';
     }
 }
 

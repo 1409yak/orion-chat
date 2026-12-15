@@ -1005,7 +1005,13 @@ async function switchVoiceInputDevice(nextDeviceId) {
 
 function closeVoiceSettingsPopover() {
     const pop = document.getElementById('voice-settings-popover');
-    if (pop) pop.style.display = 'none';
+    if (pop) {
+        pop.classList.remove('is-open', 'orion-mobile-sheet');
+        pop.style.display = 'none';
+        pop.style.transform = '';
+        pop.style.transition = '';
+    }
+    window.Orion?.hideMobileSheetBackdrop?.('voice-settings-popover');
     document.querySelectorAll('.voice-bar-settings-btn').forEach((b) => {
         b.classList.remove('active');
         b.setAttribute('aria-expanded', 'false');
@@ -1017,6 +1023,11 @@ function openVoiceSettingsPopover(anchorEl) {
     if (pop && (pop.style.display === 'block' || pop.style.display === 'flex')) {
         closeVoiceSettingsPopover();
         return;
+    }
+
+    window.Orion?.closeAllMobileOverlays?.('voice-settings-popover');
+    if (typeof window.Orion?.fn?.dismissKeyboard === 'function') {
+        window.Orion.fn.dismissKeyboard();
     }
 
     if (!pop) {
@@ -1136,6 +1147,30 @@ function openVoiceSettingsPopover(anchorEl) {
     if (sliderEl) sliderEl.value = String(s.gateThresholdDb);
     if (lblEl) lblEl.textContent = `${s.gateThresholdDb} dB`;
 
+    const isMobile = window.innerWidth <= 768;
+    if (isMobile) {
+        pop.style.left = '';
+        pop.style.top = '';
+        pop.classList.add('orion-mobile-sheet');
+        pop.classList.remove('is-open');
+        window.Orion?.ensureSheetDragHandle?.(pop);
+        window.Orion?.showMobileSheetBackdrop?.('voice-settings-popover', closeVoiceSettingsPopover);
+        window.Orion?.attachMobileSheetSwipeDismiss?.(pop, closeVoiceSettingsPopover, pop);
+        window.Orion?.pushMobileNavState?.('voice-settings-popover');
+        pop.style.display = 'flex';
+        populateMicDeviceSelector(pop);
+        updateLiveSensitivityMeterDom();
+        if (anchorEl) {
+            anchorEl.classList.add('active');
+            anchorEl.setAttribute('aria-expanded', 'true');
+        }
+        requestAnimationFrame(() => {
+            if (pop.style.display !== 'none') pop.classList.add('is-open');
+        });
+        return;
+    }
+
+    pop.classList.remove('orion-mobile-sheet', 'is-open');
     pop.style.display = 'flex';
     populateMicDeviceSelector(pop);
     updateLiveSensitivityMeterDom();
@@ -1259,7 +1294,12 @@ function renderVoiceConnectedBars() {
 
 function closeVoiceUserPopover() {
     const pop = document.getElementById('voice-user-popover');
-    if (pop) pop.style.display = 'none';
+    if (pop) {
+        pop.classList.remove('is-open', 'orion-mobile-sheet');
+        pop.style.display = 'none';
+        pop.style.transform = '';
+        pop.style.transition = '';
+    }
     voiceState.popoverTargetUid = null;
 }
 
@@ -1270,6 +1310,7 @@ function openVoiceUserPopover(participant, anchorEl) {
         closeVoiceUserPopover();
         return;
     }
+    window.Orion?.closeAllMobileOverlays?.('voice-user-popover');
     voiceState.popoverTargetUid = participant.uid;
     const pref = getPeerAudioPref(participant.uid);
 

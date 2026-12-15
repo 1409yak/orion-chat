@@ -1002,12 +1002,7 @@ async function deleteSticker(stickerId) {
     }
 }
 
-document.addEventListener('click', (e) => {
-    const openWrap = document.querySelector('.msg-wrapper.msg-actions-open');
-    if (openWrap && !openWrap.contains(e.target)) {
-        window.closeTouchMessageActions();
-    }
-});
+// (Touch long-press & desktop context menu are handled in js/chat-tools.js)
 
 async function toggleReaction(messageId, emoji) {
     if (!orionState.currentChatId || !auth.currentUser || !emoji) return;
@@ -1214,7 +1209,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.70';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.71';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -1962,10 +1957,12 @@ async function setupNotifications(uid) {
 }
 
 function openSidebarDrawer() {
+    window.Orion?.closeAllMobileOverlays?.('glass-sidebar');
     dismissKeyboard();
     document.body.classList.add('sidebar-open');
     const sidebar = document.getElementById('glass-sidebar');
     if (sidebar) sidebar.classList.add('sidebar-open');
+    window.Orion?.pushMobileNavState?.('glass-sidebar');
 }
 
 function closeSidebarDrawer() {
@@ -2023,25 +2020,37 @@ function scrollActiveChatToBottom(smooth = true) {
     }
 }
 
-if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', () => {
-        const input = document.getElementById('message-input');
-        if (document.activeElement === input) {
-            scrollActiveChatToBottom(true);
-        }
-    });
-}
-
 const globalMsgInput = document.getElementById('message-input');
 
 if (globalMsgInput) {
+    const closeComposerPickersForInput = () => {
+        if (window.innerWidth > 768) return;
+        if (typeof window.closeEmojiPickerPanel === 'function') {
+            window.closeEmojiPickerPanel();
+        } else {
+            const ep = document.getElementById('emoji-picker');
+            if (ep) ep.style.display = 'none';
+            orionState.activeReactionMessageId = null;
+        }
+        if (typeof window.closePlusMenu === 'function') {
+            window.closePlusMenu();
+        } else {
+            const pm = document.getElementById('plus-menu');
+            if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
+        }
+        window.closeCameraModePopover?.();
+        window.closeCountdownPickerPopover?.();
+        window.closeMobileMessageContextSheet?.();
+    };
+    globalMsgInput.addEventListener('pointerdown', closeComposerPickersForInput, { passive: true });
     globalMsgInput.addEventListener('focus', () => {
+        closeComposerPickersForInput();
         setTimeout(() => {
             const cont = document.getElementById('messages-container');
-            if (cont) {
+            if (cont && (orionState.userPinnedToBottom || window.isUserNearBottom?.())) {
                 cont.scrollTo({ top: cont.scrollHeight, behavior: 'smooth' });
             }
-        }, 280);
+        }, 240);
     });
 }
 
@@ -3216,16 +3225,22 @@ window.addEventListener('keydown', (e) => {
 
         const emojiPicker = document.getElementById('emoji-picker');
         if (emojiPicker && emojiPicker.style.display !== 'none' && isElementVisible(emojiPicker)) {
-            emojiPicker.style.display = 'none';
-            orionState.activeReactionMessageId = null;
+            if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
+            else {
+                emojiPicker.style.display = 'none';
+                orionState.activeReactionMessageId = null;
+            }
             stopEsc();
             return;
         }
 
         const plusMenu = document.getElementById('plus-menu');
         if (plusMenu && plusMenu.style.display !== 'none' && !plusMenu.classList.contains('hidden')) {
-            plusMenu.style.display = 'none';
-            plusMenu.classList.add('hidden');
+            if (typeof window.closePlusMenu === 'function') window.closePlusMenu();
+            else {
+                plusMenu.style.display = 'none';
+                plusMenu.classList.add('hidden');
+            }
             stopEsc();
             return;
         }
@@ -3271,8 +3286,8 @@ window.addEventListener('keydown', (e) => {
         }
 
         const desktopCtxPill = document.getElementById('orion-context-actions-pill');
-        const openTouchActions = document.querySelectorAll('.msg-wrapper.msg-actions-open');
-        if (desktopCtxPill || openTouchActions.length > 0) {
+        const mobileCtxSheet = document.getElementById('orion-mobile-context-sheet');
+        if (desktopCtxPill || mobileCtxSheet) {
             window.closeDesktopContextQuickActions?.();
             window.closeTouchMessageActions?.();
             stopEsc();
@@ -3410,19 +3425,598 @@ document.getElementById('logout-btn').onclick = async () => {
 };
 
 function syncVisualViewport() {
-    if (!window.visualViewport) return;
-
-    document.documentElement.style.setProperty(
-        '--vvh',
-        `${window.visualViewport.height}px`
-    );
+    const vv = window.visualViewport;
+    const h = vv ? vv.height : window.innerHeight;
+    if (vv) {
+        document.documentElement.style.setProperty('--vvh', `${Math.round(h)}px`);
+    }
+    if (window.innerWidth <= 768) {
+        document.documentElement.style.setProperty('--app-height', `${Math.round(h)}px`);
+        if (vv && vv.offsetTop > 0) {
+            try { window.scrollTo(0, 0); } catch (_) {}
+        }
+    } else {
+        document.documentElement.style.setProperty('--app-height', '100dvh');
+    }
 }
 
 window.addEventListener('resize', syncVisualViewport);
-
 window.visualViewport?.addEventListener?.('resize', syncVisualViewport);
+window.visualViewport?.addEventListener?.('scroll', syncVisualViewport);
 
 syncVisualViewport();
+
+// =========================================================================
+// COORDINATED MOBILE OVERLAY MANAGER, BOTTOM SHEETS & BACK NAVIGATION STACK
+// =========================================================================
+(function initMobileOverlayCoordinatorAndBackStack() {
+    const PROTECTED_GAME_IDS = ['flag-game-screen', 'wordle-game-screen', 'doodle-game-screen', 'spy-game-ui', 'orion-uno-modal'];
+    const isElVisible = (el) => {
+        if (!el || !el.isConnected) return false;
+        const cs = window.getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') <= 0) return false;
+        if (cs.position === 'fixed') {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0;
+        }
+        return el.offsetParent !== null;
+    };
+
+    function getSheetBackdropEl() {
+        let el = document.getElementById('orion-mobile-sheet-backdrop');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'orion-mobile-sheet-backdrop';
+            el.className = 'orion-mobile-sheet-backdrop';
+            el.setAttribute('aria-hidden', 'true');
+            document.body.appendChild(el);
+        }
+        if (!el._orionBound) {
+            el._orionBound = true;
+            el.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const fn = el._onDismiss;
+                el._onDismiss = null;
+                el._activeSheetId = null;
+                el.classList.remove('is-open');
+                el.style.opacity = '';
+                if (typeof fn === 'function') fn();
+            });
+        }
+        return el;
+    }
+
+    Orion.showMobileSheetBackdrop = function(sheetId, onDismiss) {
+        if (window.innerWidth > 768) return;
+        const bd = getSheetBackdropEl();
+        bd._activeSheetId = sheetId || null;
+        bd._onDismiss = onDismiss || null;
+        bd.style.opacity = '';
+        bd.classList.add('is-open');
+    };
+
+    Orion.hideMobileSheetBackdrop = function(sheetId = null) {
+        const bd = document.getElementById('orion-mobile-sheet-backdrop');
+        if (!bd) return;
+        if (sheetId && bd._activeSheetId && bd._activeSheetId !== sheetId) return;
+        bd._activeSheetId = null;
+        bd._onDismiss = null;
+        bd.style.opacity = '';
+        bd.classList.remove('is-open');
+    };
+
+    Orion.portalToBodyForMobileSheet = function(el) {
+        if (!el || window.innerWidth > 768) return;
+        if (!el._orionOrigParent && el.parentNode && el.parentNode !== document.body) {
+            el._orionOrigParent = el.parentNode;
+            el._orionOrigNext = el.nextSibling;
+        }
+        if (el.parentNode !== document.body) {
+            document.body.appendChild(el);
+        }
+    };
+
+    Orion.restoreFromBodyMobileSheet = function(el) {
+        if (!el) return;
+        el.classList.remove('orion-mobile-sheet', 'is-open');
+        el.style.transform = '';
+        el.style.transition = '';
+        if (el._orionOrigParent && el._orionOrigParent.isConnected && el.parentNode === document.body) {
+            if (el._orionOrigNext && el._orionOrigNext.parentNode === el._orionOrigParent) {
+                el._orionOrigParent.insertBefore(el, el._orionOrigNext);
+            } else {
+                el._orionOrigParent.appendChild(el);
+            }
+        }
+    };
+
+    Orion.ensureSheetDragHandle = function(sheetEl) {
+        if (!sheetEl) return null;
+        let handle = sheetEl.querySelector(':scope > .orion-sheet-drag-handle');
+        if (!handle) {
+            handle = document.createElement('div');
+            handle.className = 'orion-sheet-drag-handle';
+            handle.setAttribute('aria-hidden', 'true');
+            handle.innerHTML = '<span></span>';
+            sheetEl.insertBefore(handle, sheetEl.firstChild);
+        }
+        return handle;
+    };
+
+    Orion.attachMobileSheetSwipeDismiss = function(sheetEl, onDismiss, scrollEl = null) {
+        if (!sheetEl) return;
+        sheetEl._orionSwipeOnDismiss = onDismiss;
+        sheetEl._orionSwipeScrollEl = scrollEl || null;
+        if (sheetEl._orionSwipeBound) return;
+        sheetEl._orionSwipeBound = true;
+
+        let startX = 0;
+        let startY = 0;
+        let currentOffset = 0;
+        let tracking = false;
+        let dragging = false;
+        let dismissTimer = null;
+
+        const isDragHandleTarget = (target) => Boolean(
+            target && target.closest && target.closest(
+                '.orion-sheet-drag-handle, .group-info-sticky-top, .orion-modal-header-row, .voice-settings-header, .chat-notif-menu-header, .orion-ctx-sheet-header, .picker-glider-container, .orion-pop-banner'
+            )
+        );
+
+        sheetEl.addEventListener('touchstart', (e) => {
+            if (window.innerWidth > 768 || e.touches.length !== 1) return;
+            if (e.target && e.target.closest && e.target.closest('input[type="range"], select, textarea, .uno-hand-scroll')) return;
+            if (dismissTimer) {
+                clearTimeout(dismissTimer);
+                dismissTimer = null;
+            }
+            const scroller = sheetEl._orionSwipeScrollEl || sheetEl;
+            const atTop = !scroller || scroller.scrollTop <= 0;
+            if (!isDragHandleTarget(e.target) && !atTop) {
+                tracking = false;
+                return;
+            }
+            startX = e.touches[0].clientX;
+            startY = e.touches[0].clientY;
+            currentOffset = 0;
+            tracking = true;
+            dragging = false;
+        }, { passive: true });
+
+        sheetEl.addEventListener('touchmove', (e) => {
+            if (!tracking || e.touches.length !== 1) return;
+            const dx = e.touches[0].clientX - startX;
+            const dy = e.touches[0].clientY - startY;
+
+            if (!dragging) {
+                if (dy < -6 || Math.abs(dx) > Math.abs(dy) * 1.15) {
+                    tracking = false;
+                    return;
+                }
+                const scroller = sheetEl._orionSwipeScrollEl || sheetEl;
+                const atTop = !scroller || scroller.scrollTop <= 0;
+                if (dy > 8 && (isDragHandleTarget(e.target) || atTop)) {
+                    dragging = true;
+                    sheetEl.style.setProperty('transition', 'none', 'important');
+                } else {
+                    return;
+                }
+            }
+
+            currentOffset = Math.max(0, dy);
+            sheetEl.style.setProperty('transform', `translate3d(0, ${Math.round(currentOffset)}px, 0)`, 'important');
+            const bd = document.getElementById('orion-mobile-sheet-backdrop');
+            if (bd && bd.classList.contains('is-open')) {
+                const factor = Math.max(0.2, 1 - currentOffset / 280);
+                bd.style.opacity = factor.toFixed(2);
+            }
+        }, { passive: true });
+
+        const endSwipe = () => {
+            if (!tracking) return;
+            tracking = false;
+            if (!dragging) return;
+            dragging = false;
+
+            const bd = document.getElementById('orion-mobile-sheet-backdrop');
+            if (bd) bd.style.opacity = '';
+
+            sheetEl.style.setProperty('transition', 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)', 'important');
+            if (currentOffset > 70) {
+                sheetEl.style.setProperty('transform', 'translate3d(0, 100%, 0)', 'important');
+                const dismissFn = sheetEl._orionSwipeOnDismiss;
+                dismissTimer = setTimeout(() => {
+                    dismissTimer = null;
+                    sheetEl.style.removeProperty('transform');
+                    sheetEl.style.removeProperty('transition');
+                    if (typeof dismissFn === 'function') dismissFn();
+                }, 185);
+            } else {
+                sheetEl.style.setProperty('transform', 'translate3d(0, 0, 0)', 'important');
+                setTimeout(() => {
+                    if (!dragging) {
+                        sheetEl.style.removeProperty('transform');
+                        sheetEl.style.removeProperty('transition');
+                    }
+                }, 230);
+            }
+            currentOffset = 0;
+        };
+
+        sheetEl.addEventListener('touchend', endSwipe, { passive: true });
+        sheetEl.addEventListener('touchcancel', endSwipe, { passive: true });
+    };
+
+    Orion.closeAllMobileOverlays = function(exceptId = null) {
+        if (exceptId !== 'glass-sidebar' && exceptId !== 'sidebar') {
+            if (document.body.classList.contains('sidebar-open') || document.getElementById('glass-sidebar')?.classList.contains('sidebar-open')) {
+                closeSidebarDrawer();
+            }
+        }
+        if (exceptId !== 'chat-members-sidebar' && exceptId !== 'members') {
+            if (document.body.classList.contains('members-open')) {
+                document.body.classList.remove('members-open');
+                if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
+            }
+        }
+        if (exceptId !== 'emoji-picker') {
+            if (typeof window.closeEmojiPickerPanel === 'function') {
+                window.closeEmojiPickerPanel();
+            } else {
+                const ep = document.getElementById('emoji-picker');
+                if (ep && ep.style.display !== 'none') {
+                    ep.style.display = 'none';
+                    Orion.restoreFromBodyMobileSheet(ep);
+                }
+                orionState.activeReactionMessageId = null;
+            }
+        }
+        if (exceptId !== 'plus-menu') {
+            if (typeof window.closePlusMenu === 'function') {
+                window.closePlusMenu();
+            } else {
+                const pm = document.getElementById('plus-menu');
+                if (pm) {
+                    pm.style.display = 'none';
+                    pm.classList.add('hidden');
+                    Orion.restoreFromBodyMobileSheet(pm);
+                }
+            }
+        }
+        if (exceptId !== 'camera-mode-popover') {
+            window.closeCameraModePopover?.();
+        }
+        if (exceptId !== 'countdown-picker-popover') {
+            window.closeCountdownPickerPopover?.();
+        }
+        if (exceptId !== 'orion-mobile-context-sheet' && exceptId !== 'context-menu') {
+            window.closeMobileMessageContextSheet?.();
+        }
+        if (exceptId !== 'orion-context-actions-pill') {
+            window.closeDesktopContextQuickActions?.();
+        }
+        if (exceptId !== 'orion-profile-popover') {
+            if (typeof window.isMiniProfilePopoverOpen === 'function' && window.isMiniProfilePopoverOpen()) {
+                window.closeMiniProfilePopover?.();
+            }
+        }
+        if (exceptId !== 'voice-settings-popover') {
+            const vsp = document.getElementById('voice-settings-popover');
+            if (vsp && vsp.style.display !== 'none') {
+                window.closeVoiceSettingsPopover?.();
+            }
+        }
+        if (exceptId !== 'voice-user-popover') {
+            const vup = document.getElementById('voice-user-popover');
+            if (vup && vup.style.display !== 'none') {
+                window.closeVoiceUserPopover?.();
+            }
+        }
+        if (exceptId !== 'chat-notif-menu') {
+            const cnm = document.getElementById('chat-notif-menu');
+            if (cnm && cnm.style.display !== 'none') {
+                window.closeChatNotifMenu?.();
+            }
+        }
+        if (exceptId !== 'orion-pins-popover') {
+            const pinsPop = document.getElementById('orion-pins-popover');
+            if (pinsPop && pinsPop.style.display !== 'none') pinsPop.style.display = 'none';
+        }
+        if (exceptId !== 'o2-sidebar-create-popover') {
+            const createPop = document.getElementById('o2-sidebar-create-popover');
+            if (createPop && createPop.style.display !== 'none') createPop.style.display = 'none';
+        }
+        if (exceptId !== 'orion-account-switcher-popover') {
+            const acctPop = document.getElementById('orion-account-switcher-popover');
+            if (acctPop && acctPop.style.display !== 'none') {
+                window.OrionSavedAccounts?.closeSwitcherPopover?.();
+            }
+        }
+
+        const skipModals = new Set([
+            ...PROTECTED_GAME_IDS,
+            'confirm-modal',
+            'game-leave-confirm-modal',
+            'pc-camera-modal'
+        ]);
+        if (exceptId) skipModals.add(exceptId);
+
+        document.querySelectorAll('.modal').forEach((m) => {
+            if (!m.id || skipModals.has(m.id)) return;
+            if (m.classList.contains('modal-visible') || isElVisible(m)) {
+                if (m.id === 'premium-panel-modal') {
+                    closeSettings();
+                } else if (m.id === 'orion-create-vc-modal' || m.id === 'orion-rename-channel-modal') {
+                    m.style.display = 'none';
+                } else {
+                    closeAnimatedModal(m);
+                }
+            }
+        });
+
+        const muteModal = document.getElementById('mute-modal');
+        if (muteModal && exceptId !== 'mute-modal' && isElVisible(muteModal)) {
+            if (muteModal.classList.contains('modal')) closeAnimatedModal(muteModal);
+            else muteModal.remove();
+        }
+
+        const backdropSheets = new Set([
+            'plus-menu',
+            'emoji-picker',
+            'orion-mobile-context-sheet',
+            'voice-settings-popover',
+            'chat-notif-menu',
+            'camera-mode-popover',
+            'countdown-picker-popover'
+        ]);
+        if (!exceptId || !backdropSheets.has(exceptId)) {
+            Orion.hideMobileSheetBackdrop();
+        }
+    };
+
+    let _handlingPopstate = false;
+    let _lastBackExitAttemptAt = 0;
+
+    Orion.pushMobileNavState = function(tag = 'layer') {
+        if (window.innerWidth > 768 || _handlingPopstate) return;
+        try {
+            if (!window.history?.pushState) return;
+            window.history.pushState({ orionNav: tag, ts: Date.now() }, '');
+        } catch (_) {}
+    };
+
+    Orion.handleMobileBackNavigation = function() {
+        // 1. Image Lightbox / UNO No Mercy / Game Overlays
+        const orionLb = document.getElementById('orion-image-lightbox');
+        const isOrionLbOpen = Boolean(orionLb && orionLb.classList.contains('is-open'));
+        const imageViewerModal = document.getElementById('image-viewer-modal');
+        const imageLightboxEl = document.getElementById('image-lightbox');
+        const isViewerOpen = Boolean(imageViewerModal && !imageViewerModal.classList.contains('hidden'));
+        const isFallbackLbOpen = Boolean(imageLightboxEl && isElVisible(imageLightboxEl));
+        if (isOrionLbOpen || isViewerOpen || isFallbackLbOpen) {
+            if (isOrionLbOpen && typeof window.closeOrionImageLightbox === 'function') {
+                window.closeOrionImageLightbox();
+            }
+            if (typeof window.closeActiveImageViewer === 'function') {
+                window.closeActiveImageViewer();
+            } else if (imageViewerModal) {
+                imageViewerModal.classList.add('hidden');
+            }
+            return true;
+        }
+
+        const unoModal = document.getElementById('orion-uno-modal');
+        if ((unoModal && isElVisible(unoModal)) || window.OrionUno?.isOpen?.()) {
+            const minBtn = document.getElementById('uno-minimize-btn');
+            if (minBtn) {
+                minBtn.click();
+            } else {
+                window.OrionUno?.closeOverlay?.();
+            }
+            return true;
+        }
+
+        // 2. Open Modal or Bottom Sheet
+        if (typeof window.isOrionQuickSwitcherOpen === 'function' && window.isOrionQuickSwitcherOpen()) {
+            window.closeOrionQuickSwitcher?.();
+            return true;
+        }
+        const betaCmdOverlay = document.getElementById('beta-command-palette');
+        if (betaCmdOverlay && betaCmdOverlay.style.display === 'flex') {
+            betaCmdOverlay.style.display = 'none';
+            betaCmdOverlay.setAttribute('aria-hidden', 'true');
+            return true;
+        }
+        const confirmModal = document.getElementById('confirm-modal');
+        if (confirmModal && isElVisible(confirmModal)) {
+            document.getElementById('confirm-cancel-btn')?.click();
+            return true;
+        }
+        const gameLeaveModal = document.getElementById('game-leave-confirm-modal');
+        if (gameLeaveModal && isElVisible(gameLeaveModal)) {
+            document.getElementById('game-leave-stay-btn')?.click();
+            return true;
+        }
+        const muteModal = document.getElementById('mute-modal');
+        if (muteModal && isElVisible(muteModal)) {
+            if (muteModal.classList.contains('modal')) closeAnimatedModal(muteModal);
+            else muteModal.remove();
+            return true;
+        }
+
+        const mobileCtxSheet = document.getElementById('orion-mobile-context-sheet');
+        if (mobileCtxSheet && isElVisible(mobileCtxSheet)) {
+            window.closeMobileMessageContextSheet?.();
+            return true;
+        }
+        const chatNotifMenu = document.getElementById('chat-notif-menu');
+        if (chatNotifMenu && chatNotifMenu.style.display !== 'none' && isElVisible(chatNotifMenu)) {
+            window.closeChatNotifMenu?.();
+            return true;
+        }
+        const voiceSettingsPop = document.getElementById('voice-settings-popover');
+        if (voiceSettingsPop && voiceSettingsPop.style.display !== 'none' && isElVisible(voiceSettingsPop)) {
+            window.closeVoiceSettingsPopover?.();
+            return true;
+        }
+        const voiceUserPop = document.getElementById('voice-user-popover');
+        if (voiceUserPop && voiceUserPop.style.display !== 'none' && isElVisible(voiceUserPop)) {
+            window.closeVoiceUserPopover?.();
+            return true;
+        }
+        if (typeof window.isMiniProfilePopoverOpen === 'function' && window.isMiniProfilePopoverOpen()) {
+            window.closeMiniProfilePopover?.();
+            return true;
+        }
+        const pinsPop = document.getElementById('orion-pins-popover');
+        if (pinsPop && pinsPop.style.display !== 'none' && isElVisible(pinsPop)) {
+            pinsPop.style.display = 'none';
+            return true;
+        }
+        const acctPop = document.getElementById('orion-account-switcher-popover');
+        if (acctPop && acctPop.style.display !== 'none' && isElVisible(acctPop)) {
+            window.OrionSavedAccounts?.closeSwitcherPopover?.();
+            return true;
+        }
+        const createPop = document.getElementById('o2-sidebar-create-popover');
+        if (createPop && createPop.style.display !== 'none' && isElVisible(createPop)) {
+            createPop.style.display = 'none';
+            return true;
+        }
+
+        const protectedSet = new Set(PROTECTED_GAME_IDS);
+        const openModals = Array.from(document.querySelectorAll('.modal')).filter(m => {
+            if (protectedSet.has(m.id)) return false;
+            return m.classList.contains('modal-visible') || isElVisible(m);
+        });
+        if (openModals.length > 0) {
+            const topModal = openModals[openModals.length - 1];
+            if (topModal.id === 'premium-panel-modal') closeSettings();
+            else if (topModal.id === 'orion-create-vc-modal' || topModal.id === 'orion-rename-channel-modal') topModal.style.display = 'none';
+            else closeAnimatedModal(topModal);
+            return true;
+        }
+
+        // 3. Emoji/Stickers Picker, + Menu, Camera/Countdown Popover, or In-Chat Search
+        const emojiPickerEl = document.getElementById('emoji-picker');
+        if (emojiPickerEl && emojiPickerEl.style.display !== 'none' && isElVisible(emojiPickerEl)) {
+            if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
+            else emojiPickerEl.style.display = 'none';
+            return true;
+        }
+        const camPopover = document.getElementById('camera-mode-popover');
+        if (camPopover && camPopover.style.display !== 'none' && isElVisible(camPopover)) {
+            window.closeCameraModePopover?.();
+            return true;
+        }
+        const cdPopover = document.getElementById('countdown-picker-popover');
+        if (cdPopover && cdPopover.style.display !== 'none' && isElVisible(cdPopover)) {
+            window.closeCountdownPickerPopover?.();
+            return true;
+        }
+        const plusMenuEl = document.getElementById('plus-menu');
+        if (plusMenuEl && plusMenuEl.style.display !== 'none' && !plusMenuEl.classList.contains('hidden')) {
+            if (typeof window.closePlusMenu === 'function') window.closePlusMenu();
+            else {
+                plusMenuEl.style.display = 'none';
+                plusMenuEl.classList.add('hidden');
+            }
+            return true;
+        }
+        const chatSearchBar = document.getElementById('chat-search-bar');
+        if (chatSearchBar && chatSearchBar.style.display !== 'none' && isElVisible(chatSearchBar)) {
+            window.closeInChatSearch?.();
+            return true;
+        }
+
+        // 4. Members Drawer
+        if (document.body.classList.contains('members-open')) {
+            document.body.classList.remove('members-open');
+            if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
+            return true;
+        }
+
+        // 5. Active Chat -> smoothly return to the Sidebar chat list
+        if (window.innerWidth <= 768) {
+            const isSubView = document.body.classList.contains('o2-view-friends') ||
+                document.body.classList.contains('o2-view-customization') ||
+                document.body.classList.contains('o2-view-stickers');
+            if (isSubView) {
+                document.getElementById('o2-rail-chats')?.click();
+                if (!document.body.classList.contains('chat-open') && !document.body.classList.contains('sidebar-open')) {
+                    openSidebarDrawer();
+                }
+                return true;
+            }
+            const isSidebarOpen = document.body.classList.contains('sidebar-open') || document.getElementById('glass-sidebar')?.classList.contains('sidebar-open');
+            if (!isSidebarOpen && (orionState.currentChatId || document.body.classList.contains('chat-open'))) {
+                exitChat();
+                return true;
+            }
+        }
+
+        return false;
+    };
+
+    try {
+        if (window.innerWidth <= 768 && !window.history?.state?.orionNav) {
+            window.history.replaceState({ orionNav: 'root', ts: Date.now() }, '');
+        }
+    } catch (_) {}
+
+    window.addEventListener('popstate', () => {
+        if (window.innerWidth > 768) return;
+        _handlingPopstate = true;
+        try {
+            const handled = Orion.handleMobileBackNavigation();
+            if (handled) {
+                const stillInChatOrLayer = Boolean(
+                    orionState.currentChatId ||
+                    document.body.classList.contains('chat-open') ||
+                    document.body.classList.contains('members-open') ||
+                    document.querySelector('.modal.modal-visible')
+                );
+                if (stillInChatOrLayer) {
+                    try { window.history.pushState({ orionNav: 'guard', ts: Date.now() }, ''); } catch (_) {}
+                }
+            }
+        } finally {
+            _handlingPopstate = false;
+        }
+    });
+
+    const wireCapacitorBackButton = () => {
+        const capApp = window.Capacitor?.Plugins?.App;
+        if (!capApp || typeof capApp.addListener !== 'function' || window._orionCapBackWired) return;
+        window._orionCapBackWired = true;
+        try {
+            capApp.addListener('backButton', () => {
+                if (Orion.handleMobileBackNavigation()) {
+                    return;
+                }
+                const now = Date.now();
+                if (now - _lastBackExitAttemptAt < 2000) {
+                    if (typeof capApp.minimizeApp === 'function') {
+                        capApp.minimizeApp();
+                    } else if (typeof capApp.exitApp === 'function') {
+                        capApp.exitApp();
+                    }
+                    return;
+                }
+                _lastBackExitAttemptAt = now;
+                if (typeof showNotification === 'function') {
+                    showNotification('Press back again to exit Orion', 'info');
+                }
+            });
+        } catch (err) {
+            console.warn('[MobileBack] Capacitor backButton listener error:', err);
+        }
+    };
+    wireCapacitorBackButton();
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', wireCapacitorBackButton, { once: true });
+    }
+})();
 
 function fetchMyProfile(uid) {
     onValue(ref(db, `users/${uid}`), (snap) => {
@@ -5696,7 +6290,9 @@ async function openChat(chatId, title) {
     }
     orionState.currentChatData = cacheEntry.chatData || allChatsStore.get(chatId) || null;
     orionState.currentChatCreatorId = orionState.currentChatData?.creatorId || null;
+    window.Orion?.closeAllMobileOverlays?.(null);
     closeSidebarDrawer();
+    window.Orion?.pushMobileNavState?.('chat');
 
     orionState.activePinnedList = [];
     orionState.currentPinnedCycleIndex = -1;
@@ -7991,7 +8587,7 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe, options = {}) 
         bar.appendChild(fwdBtn);
     }
 
-    // 2c. More (desktop hover pill -> opens full context menu)
+    // 2c. More (desktop hover pill -> opens full context menu; inline hover pill stops here)
     if (!isContextMenu) {
         const moreBtn = document.createElement('button');
         moreBtn.type = 'button';
@@ -8007,6 +8603,7 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe, options = {}) 
             }
         };
         bar.appendChild(moreBtn);
+        return bar;
     }
 
     // 2d. Save to Quote Hall of Fame (if this is a /quote card in an eligible chat)
@@ -9370,8 +9967,11 @@ async function sendMessage(eventOrUnused = null, options = null) {
         exitReplyMode();
         updateInputButtons();
         if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('send');
-        const emojiPickerEl = document.getElementById('emoji-picker');
-        if (emojiPickerEl) emojiPickerEl.style.display = 'none';
+        if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
+        else {
+            const emojiPickerEl = document.getElementById('emoji-picker');
+            if (emojiPickerEl) emojiPickerEl.style.display = 'none';
+        }
         closeAnimatedModal(document.getElementById('sticker-picker-modal'));
 
         const feed = document.getElementById('messages-container');
@@ -9546,8 +10146,11 @@ async function sendMessage(eventOrUnused = null, options = null) {
         if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('send');
     }
     exitReplyMode();
-    const emojiPickerEl = document.getElementById('emoji-picker');
-    if (emojiPickerEl) emojiPickerEl.style.display = 'none';
+    if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
+    else {
+        const emojiPickerEl = document.getElementById('emoji-picker');
+        if (emojiPickerEl) emojiPickerEl.style.display = 'none';
+    }
     closeAnimatedModal(document.getElementById('sticker-picker-modal'));
 
     if (feed) {
@@ -9710,6 +10313,7 @@ if (composerExpandToolsBtn) {
 function autoResizeMessageInput() {
     if (!messageInput) return;
     const minH = 38;
+    const maxH = 110;
     const prevH = messageInput.style.height;
     messageInput.style.height = 'auto';
     if (!messageInput.value) {
@@ -9721,9 +10325,9 @@ function autoResizeMessageInput() {
         }
         return;
     }
-    const nextH = Math.min(Math.max(messageInput.scrollHeight, minH), 120);
+    const nextH = Math.min(Math.max(messageInput.scrollHeight, minH), maxH);
     messageInput.style.height = nextH + 'px';
-    messageInput.style.overflowY = messageInput.scrollHeight > 120 ? 'auto' : 'hidden';
+    messageInput.style.overflowY = messageInput.scrollHeight > maxH ? 'auto' : 'hidden';
     if (prevH !== messageInput.style.height && typeof window.positionReplyPreview === 'function') {
         window.positionReplyPreview();
     }
@@ -9754,12 +10358,18 @@ function autoResizeMessageInput() {
                 document.documentElement.style.removeProperty('--mobile-vvh');
                 if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
             }
+            document.documentElement.style.setProperty('--app-height', '100dvh');
             baselineHeight = window.innerHeight;
             return;
         }
 
         const vv = window.visualViewport;
         const vvHeight = vv ? vv.height : window.innerHeight;
+        document.documentElement.style.setProperty('--app-height', `${Math.round(vvHeight)}px`);
+        if (vv && vv.offsetTop > 0) {
+            try { window.scrollTo(0, 0); } catch (_) {}
+        }
+
         const activeIsInput = isSoftKeyboardTarget(document.activeElement);
         const viewportShrunk = vv ? (vvHeight < window.innerHeight * 0.78 || vvHeight < baselineHeight * 0.78) : false;
         const shouldOpen = activeIsInput || viewportShrunk;
@@ -9768,7 +10378,7 @@ function autoResizeMessageInput() {
         if (shouldOpen) {
             const feed = document.getElementById('messages-container') || document.getElementById('chat-messages');
             const wasNearBottom = feed
-                ? (feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 140 || Boolean(typeof orionState.userPinnedToBottom !== 'undefined' && orionState.userPinnedToBottom))
+                ? ((feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 120 || Boolean(typeof orionState.userPinnedToBottom !== 'undefined' && orionState.userPinnedToBottom))
                 : false;
 
             document.documentElement.style.setProperty('--mobile-vvh', `${Math.round(vvHeight)}px`);
@@ -12690,7 +13300,13 @@ onAuthStateChanged(auth, () => {
 
 document.getElementById('open-members-panel').onclick = (e) => {
     e.stopPropagation(); // Prevent the toggle click from immediately triggering the "click outside" listener
-    document.body.classList.toggle('members-open');
+    const willOpen = !document.body.classList.contains('members-open');
+    if (willOpen && window.innerWidth <= 768) {
+        window.Orion?.closeAllMobileOverlays?.('chat-members-sidebar');
+        dismissKeyboard();
+        window.Orion?.pushMobileNavState?.('chat-members-sidebar');
+    }
+    document.body.classList.toggle('members-open', willOpen);
     if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
 };
 
@@ -12792,6 +13408,7 @@ function exitChat() {
     if (bugHeaderBtn) bugHeaderBtn.style.display = 'none';
     window._activeChatJumpHelper = null;
     document.body.classList.remove('chat-open');
+    window.Orion?.closeAllMobileOverlays?.('glass-sidebar');
     if (window.innerWidth <= 768) {
         openSidebarDrawer();
     }
@@ -13300,13 +13917,19 @@ async function renderEmojiPicker() {
                     toggleReaction(orionState.activeReactionMessageId, emoji);
                     orionState.activeReactionMessageId = null;
                     if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
+                    if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
+                    else emojiPicker.style.display = 'none';
                 } else {
                     const input = document.getElementById('message-input');
                     input.value += emoji;
-                    input.focus();
+                    if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
                     updateInputButtons();
+                    if (window.innerWidth > 768) {
+                        input.focus();
+                    }
+                    if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
+                    else emojiPicker.style.display = 'none';
                 }
-                emojiPicker.style.display = 'none';
             };
             emojisTabContent.appendChild(span);
         });
@@ -13365,12 +13988,14 @@ function buildInlineStickerCard(meta, usageCount, ownerCount) {
         if (orionState.activeReactionMessageId) {
             const targetMsgId = orionState.activeReactionMessageId;
             orionState.activeReactionMessageId = null;
-            if (emojiPicker) emojiPicker.style.display = 'none';
+            if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
+            else if (emojiPicker) emojiPicker.style.display = 'none';
             if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
             toggleReaction(targetMsgId, `stk_${meta.stickerId}`);
             return;
         }
         orionState.currentStickerPickerMessageId = meta.stickerId;
+        if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
         sendMessage();
     };
     return card;
@@ -13499,18 +14124,11 @@ function resetEmojiPickerInlinePosition(pickerEl = document.getElementById('emoj
     const anchorRect = getEmojiPickerAnchorRect();
 
     if (window.innerWidth <= 768) {
-        pickerEl.style.position = 'fixed';
+        pickerEl.style.position = '';
         pickerEl.style.left = '';
         pickerEl.style.right = '';
-        pickerEl.style.top = 'auto';
-        const pickerH = pickerEl.offsetHeight > 0 ? pickerEl.offsetHeight : 390;
-        if (anchorRect) {
-            const rawBottom = Math.round(window.innerHeight - anchorRect.top + 10);
-            const maxBottom = Math.max(12, window.innerHeight - pickerH - 8);
-            pickerEl.style.bottom = `${Math.max(12, Math.min(rawBottom, maxBottom))}px`;
-        } else {
-            pickerEl.style.bottom = '';
-        }
+        pickerEl.style.top = '';
+        pickerEl.style.bottom = '';
         return;
     }
 
@@ -13570,12 +14188,48 @@ function applySavedEmojiPickerPosition(pickerEl = document.getElementById('emoji
     }
 }
 
+window.closeEmojiPickerPanel = function(pickerEl = document.getElementById('emoji-picker')) {
+    if (!pickerEl) return;
+    pickerEl.classList.remove('is-open');
+    pickerEl.style.display = 'none';
+    orionState.activeReactionMessageId = null;
+    window.Orion?.hideMobileSheetBackdrop?.('emoji-picker');
+    window.Orion?.restoreFromBodyMobileSheet?.(pickerEl);
+};
+
 window.openEmojiPickerPanel = async function(pickerEl = document.getElementById('emoji-picker')) {
     if (!pickerEl) return;
+    window.Orion?.closeAllMobileOverlays?.('emoji-picker');
+
+    const isMobile = window.innerWidth <= 768;
+    if (isMobile) {
+        const hadKeyboard = document.body.classList.contains('mobile-keyboard-open') ||
+            document.activeElement === document.getElementById('message-input');
+        await dismissKeyboard();
+        if (hadKeyboard) {
+            await new Promise(resolve => setTimeout(resolve, 90));
+        }
+        window.Orion?.portalToBodyForMobileSheet?.(pickerEl);
+        window.Orion?.ensureSheetDragHandle?.(pickerEl);
+        pickerEl.classList.add('orion-mobile-sheet');
+        pickerEl.classList.remove('is-open');
+        window.Orion?.showMobileSheetBackdrop?.('emoji-picker', () => window.closeEmojiPickerPanel(pickerEl));
+        const activeTabEl = pickerEl.querySelector('.picker-tab-content.active') || pickerEl;
+        window.Orion?.attachMobileSheetSwipeDismiss?.(pickerEl, () => window.closeEmojiPickerPanel(pickerEl), activeTabEl);
+        window.Orion?.pushMobileNavState?.('emoji-picker');
+    } else {
+        window.Orion?.restoreFromBodyMobileSheet?.(pickerEl);
+    }
+
     await renderEmojiPicker();
     pickerEl.style.display = 'flex';
     applySavedEmojiPickerPosition(pickerEl);
     pickerEl.scrollTop = 0;
+    if (isMobile) {
+        requestAnimationFrame(() => {
+            if (pickerEl.style.display !== 'none') pickerEl.classList.add('is-open');
+        });
+    }
 };
 
 if (emojiBtn && emojiPicker) {
@@ -13583,19 +14237,17 @@ if (emojiBtn && emojiPicker) {
         e.stopPropagation();
         orionState.activeReactionMessageId = null; // Reset to regular typing mode
         if (emojiPicker.style.display === 'none' || !emojiPicker.style.display) {
-            const pm = document.getElementById('plus-menu');
-            if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
-            if (typeof window.closeCountdownPickerPopover === 'function') window.closeCountdownPickerPopover();
             await window.openEmojiPickerPanel(emojiPicker);
         } else {
-            emojiPicker.style.display = 'none';
+            window.closeEmojiPickerPanel(emojiPicker);
         }
     };
 
     document.addEventListener('click', () => {
         if (suppressEmojiPickerOutsideClick) return;
-        emojiPicker.style.display = 'none';
-        orionState.activeReactionMessageId = null;
+        if (emojiPicker.style.display !== 'none') {
+            window.closeEmojiPickerPanel(emojiPicker);
+        }
     });
 
     // Prevent clicks inside the picker from closing it (except on an emoji or sticker action)
@@ -14104,10 +14756,6 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         if (!picker) return;
         orionState.activeReactionMessageId = null;
         if (picker.style.display === 'none' || !picker.style.display) {
-            const pm = document.getElementById('plus-menu');
-            if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
-            if (typeof window.closeCameraModePopover === 'function') window.closeCameraModePopover();
-            if (typeof window.closeCountdownPickerPopover === 'function') window.closeCountdownPickerPopover();
             if (typeof window.openEmojiPickerPanel === 'function') {
                 await window.openEmojiPickerPanel(picker);
             } else {
@@ -14115,7 +14763,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
                 picker.style.display = 'flex';
             }
         } else {
-            picker.style.display = 'none';
+            window.closeEmojiPickerPanel?.(picker);
         }
     });
 
@@ -14130,7 +14778,13 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
 
     function toggleBetaMembersDrawer() {
         if (window.innerWidth <= 768) {
-            document.body.classList.toggle('members-open');
+            const willOpen = !document.body.classList.contains('members-open');
+            if (willOpen) {
+                window.Orion?.closeAllMobileOverlays?.('chat-members-sidebar');
+                dismissKeyboard();
+                window.Orion?.pushMobileNavState?.('chat-members-sidebar');
+            }
+            document.body.classList.toggle('members-open', willOpen);
         } else {
             const nextCollapsed = !document.body.classList.contains('orion-beta-members-collapsed');
             document.body.classList.toggle('orion-beta-members-collapsed', nextCollapsed);
@@ -14364,3 +15018,13 @@ Orion.fn.buildQuickActionsBar = buildQuickActionsBar;
 Orion.fn.showUserProfile = showUserProfile;
 Orion.fn.replyToMessage = replyToMessage;
 Orion.fn.findPackByStickerId = findPackByStickerId;
+Orion.fn.toggleReaction = toggleReaction;
+Orion.fn.editMessage = editMessage;
+Orion.fn.pinMessage = pinMessage;
+Orion.fn.unpinMessage = unpinMessage;
+Orion.fn.deleteMessage = deleteMessage;
+Orion.fn.canCurrentUserPin = canCurrentUserPin;
+Orion.fn.isMessageCurrentlyPinned = isMessageCurrentlyPinned;
+Orion.fn.renderEmojiPicker = renderEmojiPicker;
+Orion.fn.exitChat = exitChat;
+Orion.fn.openSidebarDrawer = openSidebarDrawer;

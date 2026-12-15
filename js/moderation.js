@@ -808,14 +808,16 @@ window.openMuteModal = async function(groupId, targetUserId, targetUsername) {
         }
     } catch (_) {}
 
+    window.Orion?.closeAllMobileOverlays?.('mute-modal');
     let modal = document.getElementById('mute-modal');
     if (modal) modal.remove();
 
     modal = document.createElement('div');
     modal.id = 'mute-modal';
+    modal.className = 'modal modal-visible';
     modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.7);display:flex;align-items:center;justify-content:center;z-index:9999;padding:20px;backdrop-filter:blur(4px);';
     modal.innerHTML = `
-        <div style="background:#1e1e2a;border:1px solid rgba(255,255,255,0.1);border-radius:14px;padding:20px;max-width:340px;width:100%;color:#fff;box-shadow:0 10px 30px rgba(0,0,0,0.5);">
+        <div class="modal-content" style="background:#1e1e2a;border:1px solid rgba(255,255,255,0.1);border-radius:14px;padding:20px;max-width:340px;width:100%;color:#fff;box-shadow:0 10px 30px rgba(0,0,0,0.5);">
             <h3 style="margin:0 0 16px 0;font-size:18px;text-align:center;color:#ff4757;">Mute ${escapeHTML(targetUsername || 'User')}</h3>
             
             <label style="display:block;margin-bottom:6px;font-size:13px;opacity:0.8;">Duration</label>
@@ -829,7 +831,7 @@ window.openMuteModal = async function(groupId, targetUserId, targetUsername) {
             <input type="hidden" id="mute-duration-val" value="900000">
 
             <label style="display:block;margin-bottom:6px;font-size:13px;opacity:0.8;">Reason</label>
-            <input type="text" id="mute-reason" placeholder="e.g., Spamming, Toxic behavior..." autocomplete="off" style="width:100%;padding:10px;margin-bottom:20px;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.2);border-radius:8px;color:#fff;outline:none;font-size:14px;box-sizing:border-box;">
+            <input type="text" id="mute-reason" placeholder="e.g., Spamming, Toxic behavior..." autocomplete="off" style="width:100%;padding:10px;margin-bottom:20px;background:rgba(0,0,0,0.3);border:1px solid rgba(255,255,255,0.2);border-radius:8px;color:#fff;outline:none;font-size:16px;box-sizing:border-box;">
 
             <div style="display:flex;gap:10px;">
                 <button type="button" onclick="document.getElementById('mute-modal').remove()" style="flex:1;padding:10px;border-radius:8px;border:none;background:rgba(255,255,255,0.1);color:#fff;cursor:pointer;font-weight:600;">Cancel</button>
@@ -838,6 +840,14 @@ window.openMuteModal = async function(groupId, targetUserId, targetUsername) {
         </div>
     `;
     document.body.appendChild(modal);
+    if (window.innerWidth <= 768) {
+        const card = modal.querySelector('.modal-content');
+        if (card) {
+            window.Orion?.ensureSheetDragHandle?.(card);
+            window.Orion?.attachMobileSheetSwipeDismiss?.(card, () => modal.remove(), card);
+        }
+        window.Orion?.pushMobileNavState?.('mute-modal');
+    }
 
     const confirmBtn = modal.querySelector('#confirm-dynamic-mute-btn');
     if (confirmBtn) {
