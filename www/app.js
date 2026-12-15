@@ -1214,7 +1214,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.68';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.69';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -8108,7 +8108,7 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe, options = {}) 
     return bar;
 }
 
-function createMessageAvatarNode(senderUid, isSystem = false) {
+function createMessageAvatarNode(senderUid, isSystem = false, senderRole = null) {
     const avatarCol = document.createElement('div');
     avatarCol.className = 'msg-avatar-col';
     if (isSystem) {
@@ -8136,7 +8136,8 @@ function createMessageAvatarNode(senderUid, isSystem = false) {
                     targetUid: senderUid,
                     anchorEl: avatarWrap,
                     chatId: orionState.currentChatId,
-                    groupCreatorId: orionState.currentChatCreatorId
+                    groupCreatorId: orionState.currentChatCreatorId,
+                    senderRole
                 });
             } else {
                 showUserProfile(senderUid, orionState.currentChatId, orionState.currentChatCreatorId);
@@ -8154,7 +8155,8 @@ function createMessageAvatarNode(senderUid, isSystem = false) {
                     targetUid: senderUid,
                     anchorEl: avatarWrap,
                     chatId: orionState.currentChatId,
-                    groupCreatorId: orionState.currentChatCreatorId
+                    groupCreatorId: orionState.currentChatCreatorId,
+                    senderRole
                 });
             } else {
                 showUserProfile(senderUid, orionState.currentChatId, orionState.currentChatCreatorId);
@@ -8187,7 +8189,7 @@ function assembleMessageWrapper(wrap, { messageId, msg, senderUid, isMe, isSyste
         wrap.appendChild(buildQuickActionsBar(messageId, msg, bubble, wrap, isMe));
     }
 
-    const avatarCol = createMessageAvatarNode(senderUid, isSystem);
+    const avatarCol = createMessageAvatarNode(senderUid, isSystem, msg?.sender_role || null);
     if (!isSystem && avatarCol) {
         const tsNum = Number(msg.timestamp || msg.createdAt || 0);
         if (tsNum > 0) {
@@ -8211,7 +8213,8 @@ function assembleMessageWrapper(wrap, { messageId, msg, senderUid, isMe, isSyste
                 targetUid: senderUid,
                 anchorEl: e?.currentTarget || author,
                 chatId: orionState.currentChatId,
-                groupCreatorId: orionState.currentChatCreatorId
+                groupCreatorId: orionState.currentChatCreatorId,
+                senderRole: msg?.sender_role || null
             });
         } else {
             showUserProfile(senderUid, orionState.currentChatId, orionState.currentChatCreatorId);
@@ -11517,6 +11520,9 @@ async function openAdminPanelModal() {
         }
         if (adminNyBetaCard) {
             adminNyBetaCard.style.display = isGlobalAdmin ? 'flex' : 'none';
+        }
+        if (isGlobalAdmin && typeof window.bindNewYear2027AdminButtons === 'function') {
+            window.bindNewYear2027AdminButtons();
         }
         if (isGlobalAdmin) {
             detachAdminRequestsListener();

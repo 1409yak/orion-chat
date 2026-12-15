@@ -14810,12 +14810,12 @@ body.theme-christmas .orion-countdown-card.is-today .orion-countdown-status {
 
 .orion-ny2027-year-row {
     display: inline-flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: center;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     font-size: clamp(76px, 17vw, 180px);
     font-weight: 900;
-    line-height: 0.95;
+    line-height: 1.04;
     letter-spacing: -0.03em;
     font-variant-numeric: tabular-nums;
     perspective: 700px;
@@ -14828,7 +14828,10 @@ body.theme-christmas .orion-countdown-card.is-today .orion-countdown-status {
 }
 
 .orion-ny2027-year-char {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    height: 1.08em;
+    line-height: 1.08em;
     background: linear-gradient(
         115deg,
         #fff9db 0%,
@@ -14867,10 +14870,13 @@ body.theme-christmas .orion-countdown-card.is-today .orion-countdown-status {
 .orion-ny2027-digit-slot {
     position: relative;
     display: inline-flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: center;
     width: 0.64em;
-    height: 1em;
+    height: 1.08em;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%);
 }
 
 .orion-ny2027-digit-6,
@@ -14880,73 +14886,76 @@ body.theme-christmas .orion-countdown-card.is-today .orion-countdown-status {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    line-height: 1.08em;
+    will-change: transform, opacity;
 }
 
 .orion-ny2027-digit-6 {
-    background: linear-gradient(160deg, #f8fafc 0%, #cbd5e1 45%, #94a3b8 100%);
+    background: linear-gradient(160deg, #fff9db 0%, #fde68a 42%, #cbd5e1 100%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    filter: drop-shadow(0 0 20px rgba(226, 232, 240, 0.45));
+    filter: drop-shadow(0 0 20px rgba(253, 230, 138, 0.48));
     opacity: 1;
-    transform: translateY(0) scale(1) rotateX(0deg);
+    transform: translate3d(0, 0%, 0);
 }
 
 .orion-ny2027-digit-7 {
-    opacity: 0;
-    transform: translateY(46%) scale(1.36) rotateX(-52deg);
+    opacity: 0.25;
+    transform: translate3d(0, 112%, 0);
 }
 
 .orion-ny2027-hero.is-rolling .orion-ny2027-digit-6 {
-    animation: ny2027DigitSixShatter 0.48s cubic-bezier(0.55, 0.05, 0.85, 0.25) forwards;
+    animation: ny2027DigitSixRollOut 0.78s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .orion-ny2027-hero.is-rolling .orion-ny2027-digit-7 {
-    animation: ny2027DigitSevenImpact 0.56s cubic-bezier(0.16, 1, 0.3, 1) 0.14s forwards;
+    animation: ny2027DigitSevenRollIn 0.84s cubic-bezier(0.22, 1, 0.36, 1) 0.04s forwards;
 }
 
 .orion-ny2027-hero.is-phase2 .orion-ny2027-digit-6 {
-    display: none;
+    opacity: 0;
+    transform: translate3d(0, -112%, 0);
+    pointer-events: none;
 }
 
 .orion-ny2027-hero.is-phase2 .orion-ny2027-digit-7 {
-    position: static;
     opacity: 1;
-    transform: none;
+    transform: translate3d(0, 0%, 0);
 }
 
-@keyframes ny2027DigitSixShatter {
+@keyframes ny2027DigitSixRollOut {
     0% {
         opacity: 1;
-        transform: translateY(0) scale(1) rotateX(0deg);
-        filter: drop-shadow(0 0 20px rgba(253, 230, 138, 0.5)) blur(0px);
+        transform: translate3d(0, 0%, 0) scale(1);
+        filter: drop-shadow(0 0 20px rgba(253, 230, 138, 0.5));
     }
-    45% {
-        opacity: 0.9;
-        transform: translateY(-18%) scale(1.18) rotateX(28deg);
-        filter: drop-shadow(0 0 38px rgba(251, 191, 36, 0.95)) blur(1px);
+    18% {
+        opacity: 1;
+        transform: translate3d(0, 7%, 0) scale(1);
+        filter: drop-shadow(0 0 28px rgba(253, 230, 138, 0.75));
     }
     100% {
         opacity: 0;
-        transform: translateY(-56%) scale(1.42) rotateX(72deg);
-        filter: drop-shadow(0 0 46px rgba(251, 191, 36, 0)) blur(10px);
+        transform: translate3d(0, -112%, 0) scale(0.95);
+        filter: drop-shadow(0 0 24px rgba(251, 191, 36, 0.2));
     }
 }
 
-@keyframes ny2027DigitSevenImpact {
+@keyframes ny2027DigitSevenRollIn {
     0% {
-        opacity: 0;
-        transform: translateY(46%) scale(1.42) rotateX(-55deg);
-        filter: drop-shadow(0 0 42px rgba(253, 230, 138, 0.95)) blur(6px);
+        opacity: 0.15;
+        transform: translate3d(0, 112%, 0) scale(0.95);
+        filter: drop-shadow(0 0 28px rgba(253, 230, 138, 0.75));
     }
-    58% {
+    76% {
         opacity: 1;
-        transform: translateY(-4%) scale(1.06) rotateX(6deg);
-        filter: drop-shadow(0 0 44px rgba(253, 230, 138, 0.9)) blur(0px);
+        transform: translate3d(0, -6%, 0) scale(1.04);
+        filter: drop-shadow(0 0 38px rgba(253, 230, 138, 0.92));
     }
     100% {
         opacity: 1;
-        transform: translateY(0) scale(1) rotateX(0deg);
+        transform: translate3d(0, 0%, 0) scale(1);
         filter:
             drop-shadow(0 0 24px rgba(253, 230, 138, 0.62))
             drop-shadow(0 0 58px rgba(56, 189, 248, 0.34));
@@ -22050,6 +22059,7 @@ body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
 .orion-pop-badge {
     display: inline-flex;
     align-items: center;
+    gap: 4px;
     padding: 2px 8px;
     border-radius: 999px;
     font-size: 10.5px;
@@ -22058,6 +22068,13 @@ body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
     background: rgba(255, 255, 255, 0.09);
     color: #e2e8f0;
     border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.orion-pop-badge.is-vip {
+    background: rgba(255, 215, 0, 0.16);
+    color: #ffd700;
+    border-color: rgba(255, 215, 0, 0.45);
+    box-shadow: 0 2px 8px rgba(255, 215, 0, 0.16);
 }
 
 .orion-pop-badge.is-admin {
@@ -23445,4 +23462,199 @@ body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
     .uno-hand-fan .uno-card + .uno-card {
         margin-left: -20px;
     }
+    .uno-roulette-tray {
+        width: calc(100vw - 24px);
+        padding: 12px 10px;
+    }
+}
+
+/* UNO No Mercy Single-Draw & Draw Animations */
+.uno-pass-btn {
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(56, 189, 248, 0.48);
+    background: rgba(56, 189, 248, 0.18);
+    color: #bae6fd;
+    font-size: 12.5px;
+    font-weight: 800;
+    cursor: pointer;
+    transition: background 0.16s ease, transform 0.12s ease;
+}
+
+.uno-pass-btn:hover {
+    background: rgba(56, 189, 248, 0.3);
+    transform: translateY(-1px);
+}
+
+.uno-drawn-playable-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(34, 197, 94, 0.16);
+    border: 1px solid rgba(34, 197, 94, 0.42);
+    color: #86efac;
+    font-size: 11.5px;
+    font-weight: 700;
+}
+
+.uno-card.is-just-drawn {
+    box-shadow: 0 0 0 2.5px #38bdf8, 0 0 22px rgba(56, 189, 248, 0.55), 0 10px 22px rgba(0, 0, 0, 0.58);
+    animation: unoDrawnCardPulse 1.4s ease-in-out 2;
+}
+
+@keyframes unoDrawnCardPulse {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-8px); }
+}
+
+.uno-card-drawn-tag {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    z-index: 5;
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: #0284c7;
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    color: #fff;
+    font-size: 8.5px;
+    font-weight: 900;
+    letter-spacing: 0.06em;
+}
+
+.uno-anim-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 45;
+    pointer-events: none;
+    overflow: hidden;
+    perspective: 900px;
+}
+
+.uno-fly-card {
+    position: absolute;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    will-change: transform, opacity;
+}
+
+.uno-draw-count-burst {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.92);
+    border: 2px solid #38bdf8;
+    color: #bae6fd;
+    font-size: 18px;
+    font-weight: 900;
+    letter-spacing: 0.02em;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.65), 0 0 18px rgba(56, 189, 248, 0.45);
+    animation: unoDrawCountFloat 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    z-index: 50;
+}
+
+.uno-draw-count-burst.is-penalty {
+    background: linear-gradient(135deg, #e52521, #b91c1c);
+    border-color: #fde047;
+    color: #fff;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.68), 0 0 22px rgba(245, 196, 0, 0.55);
+}
+
+@keyframes unoDrawCountFloat {
+    0% { opacity: 0; transform: translate(-50%, -30%) scale(0.65); }
+    24% { opacity: 1; transform: translate(-50%, -65%) scale(1.16); }
+    72% { opacity: 1; transform: translate(-50%, -92%) scale(1); }
+    100% { opacity: 0; transform: translate(-50%, -130%) scale(0.92); }
+}
+
+.uno-roulette-tray {
+    position: absolute;
+    left: 50%;
+    top: 46%;
+    transform: translate(-50%, -50%);
+    width: min(520px, calc(100vw - 32px));
+    background: rgba(12, 15, 24, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 18px;
+    padding: 14px 16px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78), 0 0 40px rgba(168, 85, 247, 0.24);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    will-change: transform, opacity;
+}
+
+.uno-roulette-tray-head {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 13px;
+    font-weight: 800;
+    color: #f8fafc;
+}
+
+.uno-roulette-pill {
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.uno-roulette-pill.uno-cc-red { background: #e52521; color: #fff; }
+.uno-roulette-pill.uno-cc-blue { background: #0066cc; color: #fff; }
+.uno-roulette-pill.uno-cc-green { background: #1ea83c; color: #fff; }
+.uno-roulette-pill.uno-cc-yellow { background: #f5c400; color: #111218; }
+
+.uno-roulette-tray-cards {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-height: 112px;
+    max-width: 100%;
+}
+
+.uno-roulette-card-slot {
+    position: relative;
+}
+
+.uno-card.is-roulette-match {
+    box-shadow: 0 0 0 3px #4ade80, 0 0 24px rgba(250, 204, 21, 0.72), 0 10px 24px rgba(0, 0, 0, 0.65);
+    transform: translateY(-4px) scale(1.05);
+}
+
+.uno-roulette-match-tag {
+    position: absolute;
+    bottom: 4px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 6;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #22c55e, #eab308);
+    color: #0b0f17;
+    font-size: 8.5px;
+    font-weight: 900;
+    letter-spacing: 0.06em;
+    border: 1px solid #fff;
+}
+
+.uno-roulette-tray-foot {
+    font-size: 12px;
+    font-weight: 700;
+    color: rgba(226, 232, 240, 0.8);
+}
+
+.uno-roulette-tray-foot.is-matched {
+    color: #86efac;
 }

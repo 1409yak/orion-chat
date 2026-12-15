@@ -2807,7 +2807,7 @@ function createParticle(container, themeId, christmasDepth = null, isInitialSpaw
                 explode(width * 0.28, height * 0.28, '#fde68a', 'chrysanthemum');
                 explode(width * 0.72, height * 0.25, '#67e8f9', 'double_ring');
             } else {
-                // 0.55s: roll/shatter "6" -> "7" with golden spark burst at the digit
+                // 0.72s: hold "2026" clearly, then roll "6" vertically up into "7" with golden spark burst
                 trackTimer(setTimeout(() => {
                     if (!overlay.parentNode) return;
                     if (heroEl) heroEl.classList.add('is-rolling');
@@ -2830,9 +2830,9 @@ function createParticle(container, themeId, christmasDepth = null, isInitialSpaw
                         });
                     }
                     addSkyFlash(pt.x, pt.y, '#fde68a', 0.28, 0.22);
-                }, 550));
+                }, 720));
 
-                // 0.88s: "7" impact -> double shockwave ring, flash, 4px shake, spark fountain & confetti
+                // 1.32s: "7" locks into "2027" -> double shockwave ring, flash, 4px shake, spark fountain & confetti
                 trackTimer(setTimeout(() => {
                     if (!overlay.parentNode) return;
                     spawnShockwaveRing('gold');
@@ -2851,13 +2851,13 @@ function createParticle(container, themeId, christmasDepth = null, isInitialSpaw
                     launchRocket({ xNorm: 0.22, yNorm: 0.24, color: '#67e8f9', style: 'double_ring' });
                     launchRocket({ xNorm: 0.78, yNorm: 0.22, color: '#fde68a', style: 'willow' });
                     launchRocket({ xNorm: 0.5, yNorm: 0.18, color: '#fb7185', style: 'strobe' });
-                }, 880));
+                }, 1320));
 
-                // 1.8s: Transition to Phase 2 hero lockup + specular sweep
+                // 1.72s: Transition to Phase 2 hero lockup + specular sweep
                 trackTimer(setTimeout(() => {
                     if (!overlay.parentNode) return;
                     if (heroEl) heroEl.classList.add('is-phase2');
-                }, 1800));
+                }, 1720));
             }
 
             if (nyAutoFadeTimer) clearTimeout(nyAutoFadeTimer);
@@ -3352,21 +3352,24 @@ function createParticle(container, themeId, christmasDepth = null, isInitialSpaw
         }
     };
 
-    const previewBtn = document.getElementById('admin-preview-ny2027-btn');
-    if (previewBtn) {
-        previewBtn.onclick = () => {
-            if (!window.isGlobalAdmin()) return;
-            closeAnimatedModal(document.getElementById('admin-panel-modal'));
-            window.triggerNewYear2027Celebration({ isBetaTest: true });
-        };
-    }
+    window.bindNewYear2027AdminButtons = function() {
+        const previewBtn = document.getElementById('admin-preview-ny2027-btn');
+        if (previewBtn) {
+            previewBtn.onclick = () => {
+                if (!window.isGlobalAdmin()) return;
+                closeAnimatedModal(document.getElementById('admin-panel-modal'));
+                window.triggerNewYear2027Celebration({ isBetaTest: true });
+            };
+        }
 
-    const simBtn = document.getElementById('admin-sim-ny2027-btn');
-    if (simBtn) {
-        simBtn.onclick = () => {
-            if (!window.isGlobalAdmin()) return;
-            closeAnimatedModal(document.getElementById('admin-panel-modal'));
-            startFullScreenMidnightSimulation();
-        };
-    }
+        const simBtn = document.getElementById('admin-sim-ny2027-btn');
+        if (simBtn) {
+            simBtn.onclick = () => {
+                if (!window.isGlobalAdmin()) return;
+                closeAnimatedModal(document.getElementById('admin-panel-modal'));
+                startFullScreenMidnightSimulation();
+            };
+        }
+    };
+    window.bindNewYear2027AdminButtons();
 })();

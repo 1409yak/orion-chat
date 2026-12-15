@@ -5277,7 +5277,7 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         return { dmChatId, targetName };
     }
 
-    function renderPopoverContent({ targetUid, userData, chatId, groupCreatorId, isTargetBeta, groupData, sysMuteData, targetMemberData, myMemberData }) {
+    function renderPopoverContent({ targetUid, userData, chatId, groupCreatorId, isTargetBeta, groupData, sysMuteData, targetMemberData, myMemberData, senderRole = null }) {
         if (!popoverEl) return;
         const myUid = auth.currentUser?.uid || '';
         const isSelf = myUid && targetUid === myUid;
@@ -5287,6 +5287,14 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         const isOnline = userData?.status === 'online';
         const isAdmin = userData?.isAdmin === true || String(userData?.isAdmin).toLowerCase() === 'true' || userData?.role === 'admin';
         const isPremium = isAdmin || userData?.type === 'Premium';
+        const isUserVip = Boolean(
+            userData?.vip === true || String(userData?.vip).toLowerCase() === 'true' ||
+            userData?.isVip === true || String(userData?.isVip).toLowerCase() === 'true' ||
+            String(userData?.role || '').toLowerCase() === 'vip' ||
+            String(userData?.type || '').toLowerCase() === 'vip' ||
+            (Array.isArray(userData?.badges) && userData.badges.some((b) => String(b).toLowerCase() === 'vip')) ||
+            (userData?.badges && typeof userData.badges === 'object' && Boolean(userData.badges.vip))
+        );
         const resolvedPlate = resolveNameplateId(userData?.nameplate || userNameplateCache.get(targetUid));
         const hasHat = Boolean(window.userHasSantaHat?.(targetUid, resolvedPlate));
 
@@ -5295,18 +5303,35 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         const groupId = chatInfo?.groupId || (chatId === orionState.currentChatId ? orionState.currentChatData?.groupId : null) || chatId;
         const resolvedCreatorId = groupCreatorId || chatInfo?.creatorId || groupData?.creatorId || groupData?.owner || groupData?.createdBy || null;
         const targetIsCreator = Boolean(resolvedCreatorId && targetUid === resolvedCreatorId);
-        const targetRole = targetMemberData?.role || groupData?.roles?.[targetUid] || groupData?.members?.[targetUid]?.role || currentChatMemberBadges.get(targetUid) || 'member';
+        const targetRole = (isGroupChat
+            ? (targetMemberData?.role || groupData?.roles?.[targetUid] || groupData?.members?.[targetUid]?.role || currentChatMemberBadges.get(targetUid) || senderRole)
+            : null) || 'member';
+        const groupRoleInfo = isGroupChat ? getGroupRoleInfo(targetRole) : null;
 
         const badges = [];
         if (isAdmin) badges.push({ label: 'Admin', cls: 'is-admin' });
         else if (isGroupChat && targetIsCreator) badges.push({ label: 'Group Creator', cls: 'is-creator' });
         else if (isGroupChat && (targetRole === 'admin' || targetRole === 'owner')) badges.push({ label: 'Group Admin', cls: 'is-admin' });
         else if (isGroupChat && (targetRole === 'mod' || targetRole === 'moderator')) badges.push({ label: 'Mod', cls: 'is-mod' });
+        else if (isGroupChat && groupRoleInfo && groupRoleInfo.badge) {
+            if (groupRoleInfo.id === 'vip') {
+                badges.push({ label: groupRoleInfo.badge, cls: 'is-vip', icon: groupRoleInfo.icon || 'crown' });
+            } else {
+                badges.push({ label: groupRoleInfo.badge, cls: 'is-role', icon: groupRoleInfo.icon, color: groupRoleInfo.color });
+            }
+        }
 
+        if ((isUserVip || (isGroupChat && String(targetRole).toLowerCase() === 'vip')) && !badges.some((b) => b.cls === 'is-vip')) {
+            badges.push({ label: 'VIP', cls: 'is-vip', icon: 'crown' });
+        }
         if (isPremium && !isAdmin) badges.push({ label: 'Premium', cls: 'is-premium' });
         if (isTargetBeta) badges.push({ label: 'BETA', cls: 'is-beta' });
 
-        const badgesHtml = badges.map((b) => `<span class="orion-pop-badge ${b.cls}">${escapeHTML(b.label)}</span>`).join('');
+        const badgesHtml = badges.map((b) => {
+            const iconHtml = b.icon && window.getOrionSvg ? `<span class="orion-ui-icon">${window.getOrionSvg(b.icon, 11)}</span>` : '';
+            const styleAttr = b.color ? ` style="border-color: ${escapeHTML(b.color)}55; color: ${escapeHTML(b.color)}; background: ${escapeHTML(b.color)}22;"` : '';
+            return `<span class="orion-pop-badge ${b.cls}"${styleAttr}>${iconHtml}<span>${escapeHTML(b.label)}</span></span>`;
+        }).join('');
 
         const hasActiveCs = typeof window.isOrionCustomStatusActive === 'function' && window.isOrionCustomStatusActive(userData?.customStatus);
         const customStatusHtml = hasActiveCs && typeof window.formatOrionCustomStatusHtml === 'function'
@@ -5474,7 +5499,7 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         }
     }
 
-    window.openMiniProfilePopover = async function({ targetUid, anchorEl = null, chatId = null, groupCreatorId = null } = {}) {
+    window.openMiniProfilePopover = async function({ targetUid, anchorEl = null, chatId = null, groupCreatorId = null, senderRole = null } = {}) {
         if (!targetUid || targetUid === 'system') return;
         ensureDom();
         const token = ++activeToken;
@@ -5494,7 +5519,8 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
             groupData: window.currentActiveGroupData || null,
             sysMuteData: null,
             targetMemberData: orionState.currentChatMemberData?.[targetUid] || null,
-            myMemberData: orionState.currentChatMemberData?.[auth.currentUser?.uid] || null
+            myMemberData: orionState.currentChatMemberData?.[auth.currentUser?.uid] || null,
+            senderRole
         });
 
         backdropEl.classList.add('is-open');
@@ -5535,7 +5561,8 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
                 groupData: gSnap?.exists?.() ? gSnap.val() : (window.currentActiveGroupData || null),
                 sysMuteData: sysSnap?.exists?.() ? sysSnap.val() : null,
                 targetMemberData: membersMap[targetUid] || null,
-                myMemberData: membersMap[myUid] || null
+                myMemberData: membersMap[myUid] || null,
+                senderRole
             });
             requestAnimationFrame(() => positionPopover(anchorEl));
         } catch (err) {

@@ -56,7 +56,9 @@ const unoUiState = {
     lastLogHash: '',
     koBannerTimer: null,
     postedSummaryGameId: null,
-    recordedLbGameId: null
+    recordedLbGameId: null,
+    lastPlayedDrawEventId: null,
+    drawAnimTimers: []
 };
 
 function isBetaAllowed() {
@@ -143,6 +145,23 @@ function isWildCard(card) {
     return Boolean(card && card.color === 'wild');
 }
 
+function requiresWildColorChoice(cards) {
+    return Array.isArray(cards) && cards.some((c) => isWildCard(c) && c.value !== 'wild_roulette');
+}
+
+function isRoulettePhase(phase) {
+    return phase === 'color_roulette' || phase === 'roulette_choice';
+}
+
+function createDrawEventId() {
+    return `draw_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function getHandDrawSum(hand) {
+    if (!Array.isArray(hand)) return 0;
+    return hand.reduce((acc, c) => acc + (isDrawCard(c) ? getCardDrawAmount(c) : 0), 0);
+}
+
 function getOrderedSeats(match) {
     const order = Array.isArray(match?.playerOrder) ? match.playerOrder : Object.keys(match?.players || {});
     return order.filter((uid) => Boolean(match?.players?.[uid]));
@@ -195,12 +214,14 @@ function drawCardsFromDeck(match, count) {
     return drawn;
 }
 
-function isSingleLeadCardLegal(card, match) {
+function isSingleLeadCardLegal(card, match, hand = null) {
     if (!card || !match) return false;
     const pendingDraw = Number(match.pendingDraw || 0);
     const reqStack = Number(match.requiredStackValue || 0);
     if (pendingDraw > 0) {
-        return getCardDrawAmount(card) >= reqStack && isDrawCard(card);
+        if (!isDrawCard(card)) return false;
+        if (getCardDrawAmount(card) >= reqStack) return true;
+        return Array.isArray(hand) && getHandDrawSum(hand) >= reqStack;
     }
     if (isWildCard(card)) return true;
     const topCard = Array.isArray(match.discardPile) && match.discardPile.length > 0
@@ -376,7 +397,7 @@ function renderCardCenterArtwork(card) {
     return `<span class="uno-card-center-num">${escapeHTML(getCardBadgeLabel(card))}</span>`;
 }
 
-function renderUnoCardHtml(card, { interactive = false, playable = false, selected = false, orderIndex = -1, small = false, disabledDim = false } = {}) {
+function renderUnoCardHtml(card, { interactive = false, playable = false, selected = false, orderIndex = -1, small = false, disabledDim = false, justDrawn = false } = {}) {
     const corner = escapeHTML(getCardBadgeLabel(card));
     const isWild = isWildCard(card);
     const classes = [
@@ -386,6 +407,7 @@ function renderUnoCardHtml(card, { interactive = false, playable = false, select
         interactive ? 'is-interactive' : '',
         playable ? 'is-playable' : '',
         selected ? 'is-selected' : '',
+        justDrawn ? 'is-just-drawn' : '',
         disabledDim ? 'is-dimmed' : '',
         small ? 'is-small' : ''
     ].filter(Boolean).join(' ');
@@ -397,6 +419,7 @@ function renderUnoCardHtml(card, { interactive = false, playable = false, select
                 <div class="uno-card-oval${isWild ? ' is-wild-oval' : ''}"></div>
                 <div class="uno-card-center">${renderCardCenterArtwork(card)}</div>
                 <span class="uno-card-corner uno-corner-br">${corner}</span>
+                ${justDrawn ? '<span class="uno-card-drawn-tag">NEW</span>' : ''}
                 ${orderIndex >= 0 ? `<span class="uno-card-select-order">${orderIndex + 1}</span>` : ''}
             </div>
         </div>
@@ -516,14 +539,17 @@ function executeCardPlayOnMatch(match, actorUid, cardIds, chosenWildColor = null
     const legality = canPlaySelectedCards(playedCards, match);
     if (!legality.valid) return { ok: false, error: legality.reason || 'Illegal play.' };
 
-    const includesWild = playedCards.some((c) => isWildCard(c));
-    if (includesWild && (!chosenWildColor || !COLOR_LIST.includes(chosenWildColor))) {
+    const includesWildColorChoice = requiresWildColorChoice(playedCards);
+    if (includesWildColorChoice && (!chosenWildColor || !COLOR_LIST.includes(chosenWildColor))) {
         return { ok: false, needColor: true };
     }
 
     // Remove played cards from hand cleanly
     const playedIdSet = new Set(cardIds);
     player.hand = hand.filter((c) => !playedIdSet.has(c.id));
+    match.drawnPlayableCardId = null;
+    match.drawnPlayableUid = null;
+    match.drawnPlayableAt = null;
 
     if (!Array.isArray(match.discardPile)) match.discardPile = [];
     playedCards.forEach((c) => match.discardPile.push(c));
@@ -536,7 +562,7 @@ function executeCardPlayOnMatch(match, actorUid, cardIds, chosenWildColor = null
     const lastPlayed = playedCards[playedCards.length - 1];
     const isStackingContext = Number(match.pendingDraw || 0) > 0;
 
-    if (includesWild && COLOR_LIST.includes(chosenWildColor)) {
+    if (includesWildColorChoice && COLOR_LIST.includes(chosenWildColor)) {
         match.activeColor = chosenWildColor;
     } else if (lastPlayed.color && COLOR_LIST.includes(lastPlayed.color)) {
         match.activeColor = lastPlayed.color;
@@ -577,7 +603,9 @@ function executeCardPlayOnMatch(match, actorUid, cardIds, chosenWildColor = null
 
     if (extraDiscardedCount > 0) {
         pushMatchLog(match, `${actorName} played ${summaryLabel} and dumped ${extraDiscardedCount} matching card${extraDiscardedCount === 1 ? '' : 's'}!`);
-    } else if (includesWild) {
+    } else if (lastPlayed.value === 'wild_roulette') {
+        pushMatchLog(match, `${actorName} played ${summaryLabel} — next player spins Color Roulette!`);
+    } else if (includesWildColorChoice) {
         pushMatchLog(match, `${actorName} played ${summaryLabel} → Color: ${COLOR_LABEL[match.activeColor]}`);
     } else {
         pushMatchLog(match, `${actorName} played ${summaryLabel}`);
@@ -594,7 +622,8 @@ function executeCardPlayOnMatch(match, actorUid, cardIds, chosenWildColor = null
     if (isStackingContext || comboDrawSum > 0) {
         const wildRev4Count = playedCards.filter((c) => c.value === 'wild_reverse_4').length;
         match.pendingDraw = Number(match.pendingDraw || 0) + comboDrawSum;
-        match.requiredStackValue = comboDrawSum;
+        // Strict last/top card rule: requiredStackValue equals ONLY the last/top played card's draw value
+        match.requiredStackValue = getCardDrawAmount(lastPlayed);
         match.lastAttackUid = actorUid;
         // Wild Reverse +4 flips direction cleanly in 2P AND still sends the stack to opponent!
         finalizeTurnAdvance(match, {
@@ -605,11 +634,11 @@ function executeCardPlayOnMatch(match, actorUid, cardIds, chosenWildColor = null
         return { ok: true };
     }
 
-    // Wild Color Roulette -> Next player chooses a color & draws until revealed card matches
+    // Wild Color Roulette -> Skip color picker for card player; advance directly to color_roulette for next player
     if (lastPlayed.value === 'wild_roulette') {
         const nextIdx = stepSeatIndex(ordered, match.players, match.turnIndex || 0, match.direction || 1, 1);
         match.turnIndex = nextIdx;
-        match.phase = 'roulette_choice';
+        match.phase = 'color_roulette';
         match.pendingChoiceUid = ordered[nextIdx];
         match.lastAttackUid = actorUid;
         return { ok: true };
@@ -675,6 +704,17 @@ async function runAtomicMatchUpdate(mutatorFn) {
     return { committed: res.committed, val: res.snapshot?.val(), meta: outcomeMeta };
 }
 
+function clearDrawAnimations() {
+    if (Array.isArray(unoUiState.drawAnimTimers)) {
+        unoUiState.drawAnimTimers.forEach((t) => clearTimeout(t));
+        unoUiState.drawAnimTimers = [];
+    }
+    const animLayer = document.getElementById('orion-uno-anim-layer');
+    if (animLayer) {
+        animLayer.innerHTML = '';
+    }
+}
+
 function ensureUnoModalDom() {
     let modal = document.getElementById('orion-uno-modal');
     if (modal) return modal;
@@ -686,7 +726,7 @@ function ensureUnoModalDom() {
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-label', 'UNO: Show Em No Mercy');
     modal.style.display = 'none';
-    modal.innerHTML = `<div class="uno-shell" id="orion-uno-shell"></div>`;
+    modal.innerHTML = `<div class="uno-shell" id="orion-uno-shell"></div><div class="uno-anim-layer" id="orion-uno-anim-layer" aria-hidden="true"></div>`;
     document.body.appendChild(modal);
 
     let pill = document.getElementById('orion-uno-minimized-pill');
@@ -745,11 +785,13 @@ function detachUnoMatchListener() {
         try { onDisconnect(unoUiState.playerDisconnectRef).cancel(); } catch (_) {}
         unoUiState.playerDisconnectRef = null;
     }
+    clearDrawAnimations();
     unoUiState.chatId = null;
     unoUiState.gameId = null;
     unoUiState.matchData = null;
     unoUiState.selectedCardIds = [];
     unoUiState.pendingWildChoice = null;
+    unoUiState.lastPlayedDrawEventId = null;
     unoUiState.minimized = false;
     syncModalVisibility();
 }
@@ -873,6 +915,9 @@ async function openLobby(chatId, gameId) {
     unoUiState.chatId = chatId;
     unoUiState.gameId = gameId;
     unoUiState.minimized = false;
+    if (initialVal?.lastDrawEvent?.id && (Date.now() - Number(initialVal.lastDrawEvent.timestamp || 0)) > 2500) {
+        unoUiState.lastPlayedDrawEventId = initialVal.lastDrawEvent.id;
+    }
 
     unoUiState.matchUnsub = onValue(gRef, (mSnap) => {
         const val = mSnap.val();
@@ -885,6 +930,7 @@ async function openLobby(chatId, gameId) {
         handlePostMatchEffects(val);
         syncModalVisibility();
         renderUnoOverlay();
+        requestAnimationFrame(() => maybeTriggerDrawEventAnimation(val));
     });
 
     if (window.registerChatCleanup) {
@@ -1028,11 +1074,18 @@ async function startMatchFromLobby() {
         next.lastAttackUid = null;
         next.lastKoBanner = null;
         next.rouletteReveal = null;
+        next.lastDrawEvent = null;
+        next.drawnPlayableCardId = null;
+        next.drawnPlayableUid = null;
+        next.drawnPlayableAt = null;
         next.startedAt = Date.now();
         next.logs = [{ text: `🃏 Match started! Opening card: ${getCardName(startCard)}.`, at: Date.now() }];
         return true;
     });
-    if (!res?.committed) {
+    if (res?.committed) {
+        clearDrawAnimations();
+        unoUiState.lastPlayedDrawEventId = null;
+    } else {
         showNotification('Need at least 2 players to start!', 'info');
     }
 }
@@ -1076,9 +1129,15 @@ async function restartNewRoundInSameLobby() {
         next.lastAttackUid = null;
         next.lastKoBanner = null;
         next.rouletteReveal = null;
+        next.lastDrawEvent = null;
+        next.drawnPlayableCardId = null;
+        next.drawnPlayableUid = null;
+        next.drawnPlayableAt = null;
         next.logs = [{ text: `🔄 Rematch started! Opening card: ${getCardName(startCard)}.`, at: Date.now() }];
         return true;
     });
+    clearDrawAnimations();
+    unoUiState.lastPlayedDrawEventId = null;
     unoUiState.recordedLbGameId = null;
     unoUiState.selectedCardIds = [];
 }
@@ -1086,10 +1145,13 @@ async function restartNewRoundInSameLobby() {
 async function submitSelectedCardsPlay(chosenWildColor = null) {
     const myUid = getMyUid();
     const match = unoUiState.matchData;
-    if (!match || unoUiState.selectedCardIds.length === 0) return;
+    const candidateIds = (chosenWildColor && unoUiState.pendingWildChoice?.cardIds?.length)
+        ? unoUiState.pendingWildChoice.cardIds
+        : unoUiState.selectedCardIds;
+    if (!match || !Array.isArray(candidateIds) || candidateIds.length === 0) return;
 
     const hand = match.players?.[myUid]?.hand || [];
-    const selectedCards = unoUiState.selectedCardIds
+    const selectedCards = candidateIds
         .map((id) => hand.find((c) => c.id === id))
         .filter(Boolean);
 
@@ -1099,26 +1161,56 @@ async function submitSelectedCardsPlay(chosenWildColor = null) {
         return;
     }
 
-    const needsWild = selectedCards.some((c) => isWildCard(c));
+    const needsWild = requiresWildColorChoice(selectedCards);
     if (needsWild && !chosenWildColor) {
-        unoUiState.pendingWildChoice = { cardIds: [...unoUiState.selectedCardIds] };
+        unoUiState.pendingWildChoice = { cardIds: [...candidateIds] };
         renderUnoOverlay();
         return;
     }
 
-    const cardIdsToPlay = [...unoUiState.selectedCardIds];
+    const cardIdsToPlay = [...candidateIds];
     unoUiState.pendingWildChoice = null;
     unoUiState.selectedCardIds = [];
 
+    let txError = null;
     const res = await runAtomicMatchUpdate((next) => {
         const result = executeCardPlayOnMatch(next, myUid, cardIdsToPlay, chosenWildColor);
-        if (!result.ok) return false;
+        if (!result.ok) {
+            txError = result.error || null;
+            return false;
+        }
         return result;
     });
 
     if (!res?.committed) {
-        showNotification('Move could not be completed (table state changed).', 'info');
+        showNotification(txError || 'Move could not be completed (table state changed).', 'info');
     }
+}
+
+async function passAfterSingleDraw() {
+    const myUid = getMyUid();
+    const match = unoUiState.matchData;
+    if (!match || match.status !== 'playing' || match.phase !== 'turn') return;
+    const ordered = getOrderedSeats(match);
+    if (ordered[match.turnIndex || 0] !== myUid) return;
+
+    unoUiState.selectedCardIds = [];
+    unoUiState.pendingWildChoice = null;
+
+    await runAtomicMatchUpdate((next) => {
+        const seats = getOrderedSeats(next);
+        if (seats[next.turnIndex || 0] !== myUid || next.status !== 'playing' || next.phase !== 'turn') return false;
+        if (next.drawnPlayableUid !== myUid) return false;
+        const player = next.players[myUid];
+        if (!player || player.eliminated) return false;
+
+        next.drawnPlayableCardId = null;
+        next.drawnPlayableUid = null;
+        next.drawnPlayableAt = null;
+        pushMatchLog(next, `${player.name} kept the drawn card and passed.`);
+        finalizeTurnAdvance(next, { skipSteps: 1 });
+        return true;
+    });
 }
 
 async function handleDeckDrawClick() {
@@ -1127,6 +1219,11 @@ async function handleDeckDrawClick() {
     if (!match || match.status !== 'playing' || match.phase !== 'turn') return;
     const ordered = getOrderedSeats(match);
     if (ordered[match.turnIndex || 0] !== myUid) return;
+
+    if (Number(match.pendingDraw || 0) === 0 && match.drawnPlayableUid === myUid && match.drawnPlayableCardId) {
+        showNotification('Play your drawn card or tap Pass / Keep.', 'info');
+        return;
+    }
 
     unoUiState.selectedCardIds = [];
     unoUiState.pendingWildChoice = null;
@@ -1142,6 +1239,19 @@ async function handleDeckDrawClick() {
         if (pendingDraw > 0) {
             const drawn = drawCardsFromDeck(next, pendingDraw);
             player.hand.push(...drawn);
+            next.drawnPlayableCardId = null;
+            next.drawnPlayableUid = null;
+            next.drawnPlayableAt = null;
+            next.lastDrawEvent = {
+                id: createDrawEventId(),
+                targetUid: myUid,
+                targetName: player.name || 'Player',
+                mode: 'penalty',
+                chosenColor: null,
+                cards: [],
+                count: drawn.length,
+                timestamp: Date.now()
+            };
             pushMatchLog(next, `💥 ${player.name} took the stack and drew +${drawn.length} cards!`);
             next.pendingDraw = 0;
             next.requiredStackValue = 0;
@@ -1156,56 +1266,55 @@ async function handleDeckDrawClick() {
             return true;
         }
 
-        // Normal turn (pendingDraw === 0)
-        const hasAnyPlayable = player.hand.some((c) => isSingleLeadCardLegal(c, next));
-        if (hasAnyPlayable) {
-            // Optional single-card draw if player still taps Draw
-            const drawn = drawCardsFromDeck(next, 1);
-            if (drawn.length > 0) {
-                player.hand.push(...drawn);
-                pushMatchLog(next, `${player.name} drew 1 card.`);
-                if (next.unoCalled && next.unoCalled[myUid]) delete next.unoCalled[myUid];
-                if (next.unoVulnerableUid === myUid) next.unoVulnerableUid = null;
-                applyMercyCheck(next, myUid, null);
-                if (!checkAndFinalizeWinner(next)) {
-                    finalizeTurnAdvance(next, { skipSteps: 1 });
-                }
+        // Normal turn (pendingDraw === 0): always draw strictly 1 card
+        if (next.drawnPlayableUid === myUid && next.drawnPlayableCardId) return false;
+
+        const one = drawCardsFromDeck(next, 1);
+        if (one.length === 0) {
+            next.drawnPlayableCardId = null;
+            next.drawnPlayableUid = null;
+            next.drawnPlayableAt = null;
+            pushMatchLog(next, `${player.name} tried to draw (deck exhausted) and passed.`);
+            finalizeTurnAdvance(next, { skipSteps: 1 });
+            return true;
+        }
+
+        const drawnCard = one[0];
+        player.hand.push(drawnCard);
+        if (next.unoCalled && next.unoCalled[myUid]) delete next.unoCalled[myUid];
+        if (next.unoVulnerableUid === myUid) next.unoVulnerableUid = null;
+
+        next.lastDrawEvent = {
+            id: createDrawEventId(),
+            targetUid: myUid,
+            targetName: player.name || 'Player',
+            mode: 'single',
+            chosenColor: null,
+            cards: [],
+            count: 1,
+            timestamp: Date.now()
+        };
+
+        if (applyMercyCheck(next, myUid, null)) {
+            next.drawnPlayableCardId = null;
+            next.drawnPlayableUid = null;
+            next.drawnPlayableAt = null;
+            if (!checkAndFinalizeWinner(next)) {
+                finalizeTurnAdvance(next, { skipSteps: 1 });
             }
             return true;
         }
 
-        // Draw Until Playable (auto-stops immediately on Mercy KO > 25)
-        let drawnTotal = 0;
-        let foundPlayable = false;
-        while (true) {
-            const one = drawCardsFromDeck(next, 1);
-            if (one.length === 0) break;
-            const drawnCard = one[0];
-            player.hand.push(drawnCard);
-            drawnTotal++;
-
-            if (player.hand.length > UNO_MAX_HAND) {
-                pushMatchLog(next, `${player.name} drew ${drawnTotal} card${drawnTotal === 1 ? '' : 's'}...`);
-                applyMercyCheck(next, myUid, null);
-                if (!checkAndFinalizeWinner(next)) {
-                    finalizeTurnAdvance(next, { skipSteps: 1 });
-                }
-                return true;
-            }
-
-            if (isSingleLeadCardLegal(drawnCard, next)) {
-                foundPlayable = true;
-                break;
-            }
-        }
-
-        if (next.unoCalled && next.unoCalled[myUid]) delete next.unoCalled[myUid];
-        if (next.unoVulnerableUid === myUid) next.unoVulnerableUid = null;
-
-        if (foundPlayable) {
-            pushMatchLog(next, `${player.name} drew ${drawnTotal} card${drawnTotal === 1 ? '' : 's'} and found a playable card!`);
+        if (isSingleLeadCardLegal(drawnCard, next)) {
+            next.drawnPlayableCardId = drawnCard.id;
+            next.drawnPlayableUid = myUid;
+            next.drawnPlayableAt = Date.now();
+            pushMatchLog(next, `${player.name} drew 1 playable card!`);
         } else {
-            pushMatchLog(next, `${player.name} drew ${drawnTotal} card${drawnTotal === 1 ? '' : 's'} (deck exhausted) and passed.`);
+            next.drawnPlayableCardId = null;
+            next.drawnPlayableUid = null;
+            next.drawnPlayableAt = null;
+            pushMatchLog(next, `${player.name} drew 1 card and passed.`);
             finalizeTurnAdvance(next, { skipSteps: 1 });
         }
         return true;
@@ -1276,7 +1385,7 @@ async function resolveRouletteColorChoice(chosenColor) {
     const myUid = getMyUid();
     if (!COLOR_LIST.includes(chosenColor)) return;
     await runAtomicMatchUpdate((next) => {
-        if (next.status !== 'playing' || next.phase !== 'roulette_choice' || next.pendingChoiceUid !== myUid) return false;
+        if (next.status !== 'playing' || !isRoulettePhase(next.phase) || next.pendingChoiceUid !== myUid) return false;
         const victim = next.players[myUid];
         if (!victim || victim.eliminated) return false;
         if (!Array.isArray(victim.hand)) victim.hand = [];
@@ -1296,15 +1405,30 @@ async function resolveRouletteColorChoice(chosenColor) {
             }
         }
 
+        const nowTs = Date.now();
         next.activeColor = chosenColor;
+        next.drawnPlayableCardId = null;
+        next.drawnPlayableUid = null;
+        next.drawnPlayableAt = null;
         next.rouletteReveal = {
             uid: myUid,
             name: victim.name || 'Player',
             color: chosenColor,
-            cards: revealed.slice(-8),
+            cards: revealed.slice(-12),
             totalDrawn: revealed.length,
             matched,
-            at: Date.now()
+            at: nowTs
+        };
+        next.lastDrawEvent = {
+            id: createDrawEventId(),
+            targetUid: myUid,
+            targetName: victim.name || 'Player',
+            mode: 'roulette',
+            chosenColor,
+            matched,
+            cards: revealed.slice(-12),
+            count: revealed.length,
+            timestamp: nowTs
         };
 
         pushMatchLog(
@@ -1353,6 +1477,16 @@ async function catchUnprotectedUno() {
         target.hand.push(...drawn);
         next.unoVulnerableUid = null;
         if (next.unoCalled && next.unoCalled[targetUid]) delete next.unoCalled[targetUid];
+        next.lastDrawEvent = {
+            id: createDrawEventId(),
+            targetUid,
+            targetName: target.name || 'Player',
+            mode: 'penalty',
+            chosenColor: null,
+            cards: [],
+            count: drawn.length,
+            timestamp: Date.now()
+        };
         pushMatchLog(next, `🚨 ${next.players?.[myUid]?.name || 'Player'} caught ${target.name} not calling UNO! (+2 penalty cards)`);
         applyMercyCheck(next, targetUid, myUid);
         checkAndFinalizeWinner(next);
@@ -1455,7 +1589,7 @@ function renderUnoOverlay() {
         const calledUno = Boolean(!isElim && count === 1 && match.unoCalled?.[uid]);
 
         return `
-            <div class="uno-seat-chip${isCurrent ? ' is-turn' : ''}${isElim ? ' is-ko' : ''}${uid === myUid ? ' is-me' : ''}">
+            <div class="uno-seat-chip${isCurrent ? ' is-turn' : ''}${isElim ? ' is-ko' : ''}${uid === myUid ? ' is-me' : ''}" data-seat-uid="${escapeHTML(uid)}">
                 <div class="uno-seat-avatar">
                     ${pic ? `<img src="${escapeHTML(pic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">` : `<span>${escapeHTML((p.name || 'P').slice(0, 2).toUpperCase())}</span>`}
                 </div>
@@ -1477,10 +1611,16 @@ function renderUnoOverlay() {
     }).join('');
 
     const drawCount = Array.isArray(match.drawPile) ? match.drawPile.length : 0;
-    const hasAnyLegalSingle = isMyTurn && myHand.some((c) => isSingleLeadCardLegal(c, match));
+    const hasDrawnPlayable = Boolean(
+        isMyTurn &&
+        pendingDraw === 0 &&
+        match.drawnPlayableUid === myUid &&
+        match.drawnPlayableCardId &&
+        myHand.some((c) => c.id === match.drawnPlayableCardId)
+    );
+    const hasAnyLegalSingle = isMyTurn && myHand.some((c) => isSingleLeadCardLegal(c, match, myHand));
 
     // Selection summary
-    const selectedSet = new Set(unoUiState.selectedCardIds);
     unoUiState.selectedCardIds = unoUiState.selectedCardIds.filter((id) => myHand.some((c) => c.id === id));
     const selectedCards = unoUiState.selectedCardIds.map((id) => myHand.find((c) => c.id === id)).filter(Boolean);
     const playValidation = selectedCards.length > 0 ? canPlaySelectedCards(selectedCards, match) : null;
@@ -1489,16 +1629,17 @@ function renderUnoOverlay() {
     const handHtml = myHand.map((card) => {
         const orderIndex = unoUiState.selectedCardIds.indexOf(card.id);
         const isSelected = orderIndex >= 0;
+        const isJustDrawn = Boolean(hasDrawnPlayable && card.id === match.drawnPlayableCardId);
         let playable = false;
         let dimmed = !isMyTurn || Boolean(myPlayer.eliminated);
 
         if (isMyTurn && !myPlayer.eliminated) {
-            if (selectedCards.length === 0) {
-                playable = isSingleLeadCardLegal(card, match);
-                dimmed = !playable;
-            } else if (pendingDraw > 0) {
-                playable = isDrawCard(card);
+            if (pendingDraw > 0) {
+                playable = isDrawCard(card) && (selectedCards.length > 0 || getCardDrawAmount(card) >= reqStack || getHandDrawSum(myHand) >= reqStack);
                 dimmed = !playable && !isSelected;
+            } else if (selectedCards.length === 0) {
+                playable = isSingleLeadCardLegal(card, match, myHand);
+                dimmed = !playable;
             } else {
                 const leadVal = selectedCards[0].value;
                 playable = card.value === leadVal;
@@ -1511,7 +1652,8 @@ function renderUnoOverlay() {
             playable,
             selected: isSelected,
             orderIndex,
-            disabledDim: dimmed
+            disabledDim: dimmed,
+            justDrawn: isJustDrawn
         });
     }).join('');
 
@@ -1526,7 +1668,7 @@ function renderUnoOverlay() {
             actionBarHtml = `
                 <div class="uno-action-group">
                     <span class="uno-stack-calc${stackReady ? ' is-ready' : ''}">
-                        Stacking: +${selectedStackSum} / Need +${reqStack} ${stackReady ? '✓' : ''}
+                        Stacking: +${selectedStackSum} / Match ≥ +${reqStack} ${stackReady ? '✓' : ''}
                     </span>
                     <button type="button" id="uno-play-selected-btn" class="uno-play-btn${stackReady ? ' is-stack-hot' : ''}" ${stackReady ? '' : 'disabled'}>
                         Play Stack (+${selectedStackSum})
@@ -1542,9 +1684,14 @@ function renderUnoOverlay() {
                     <button type="button" id="uno-play-selected-btn" class="uno-play-btn" ${canPlay ? '' : 'disabled'}>
                         ${selectedCards.length > 1 ? `Play (${selectedCards.length})` : 'Play Card'}
                     </button>
-                    <button type="button" id="uno-draw-btn" class="uno-draw-cta${!hasAnyLegalSingle ? ' is-needed' : ''}">
-                        ${!hasAnyLegalSingle ? 'Draw Until Playable' : 'Draw 1 Card'}
-                    </button>
+                    ${hasDrawnPlayable ? `
+                        <button type="button" id="uno-pass-turn-btn" class="uno-pass-btn">Pass / Keep</button>
+                        <span class="uno-drawn-playable-pill">Play drawn card or Pass / Keep</span>
+                    ` : `
+                        <button type="button" id="uno-draw-btn" class="uno-draw-cta${!hasAnyLegalSingle ? ' is-needed' : ''}">
+                            Draw 1 Card
+                        </button>
+                    `}
                     ${showTapAgainHint ? '<span class="uno-tap-again-pill">Tap again to play</span>' : ''}
                 </div>
             `;
@@ -1555,7 +1702,7 @@ function renderUnoOverlay() {
             ? `${match.players?.[match.pendingChoiceUid]?.name || 'Player'} is deciding 0 hand rotation...`
             : (match.phase === 'seven_choice'
                 ? `${match.players?.[match.pendingChoiceUid]?.name || 'Player'} is choosing a 7 hand swap...`
-                : (match.phase === 'roulette_choice'
+                : (isRoulettePhase(match.phase)
                     ? `${match.players?.[match.pendingChoiceUid]?.name || 'Player'} is spinning Color Roulette...`
                     : `Waiting on ${turnName}'s turn...`));
         actionBarHtml = `<div class="uno-status-pill">${escapeHTML(phaseNote)}</div>`;
@@ -1615,7 +1762,7 @@ function renderUnoOverlay() {
                 </div>
             </div>
         `;
-    } else if (match.status === 'playing' && match.phase === 'roulette_choice' && match.pendingChoiceUid === myUid) {
+    } else if (match.status === 'playing' && isRoulettePhase(match.phase) && match.pendingChoiceUid === myUid) {
         subModalHtml = `
             <div class="uno-submodal-backdrop">
                 <div class="uno-submodal-card">
@@ -1669,7 +1816,7 @@ function renderUnoOverlay() {
 
         <div class="uno-center-table uno-table-glow-${activeColor}">
             <div class="uno-piles-row">
-                <button type="button" id="uno-deck-pile-btn" class="uno-deck-pile${isMyTurn ? ' is-clickable' : ''}" ${isMyTurn ? '' : 'disabled'} title="${pendingDraw > 0 ? `Draw +${pendingDraw}` : 'Draw Card'}">
+                <button type="button" id="uno-deck-pile-btn" class="uno-deck-pile${(isMyTurn && !hasDrawnPlayable) ? ' is-clickable' : ''}" ${(isMyTurn && !hasDrawnPlayable) ? '' : 'disabled'} title="${pendingDraw > 0 ? `Draw +${pendingDraw}` : (hasDrawnPlayable ? 'Play drawn card or Pass / Keep' : 'Draw 1 Card')}">
                     <div class="uno-card uno-card-back">
                         <div class="uno-card-inner">
                             <div class="uno-card-oval is-back-oval"></div>
@@ -1685,7 +1832,7 @@ function renderUnoOverlay() {
 
             ${pendingDraw > 0 ? `
                 <div class="uno-stack-alert">
-                    🔥 STACK: <strong>+${pendingDraw}</strong> <span>(Play draw cards totaling ≥ +${reqStack})</span>
+                    🔥 STACK: <strong>+${pendingDraw}</strong> <span>(Match ≥ +${reqStack})</span>
                 </div>
             ` : ''}
 
@@ -1724,6 +1871,7 @@ function renderUnoOverlay() {
 
     shell.querySelector('#uno-deck-pile-btn')?.addEventListener('click', handleDeckDrawClick);
     shell.querySelector('#uno-draw-btn')?.addEventListener('click', handleDeckDrawClick);
+    shell.querySelector('#uno-pass-turn-btn')?.addEventListener('click', passAfterSingleDraw);
     shell.querySelector('#uno-play-selected-btn')?.addEventListener('click', () => submitSelectedCardsPlay(null));
     shell.querySelector('#uno-shout-btn')?.addEventListener('click', callUnoButton);
     shell.querySelector('#uno-catch-btn')?.addEventListener('click', catchUnprotectedUno);
@@ -1795,7 +1943,7 @@ function renderUnoOverlay() {
 
     shell.onclick = (e) => {
         if (!unoUiState.selectedCardIds.length) return;
-        if (e.target.closest('.uno-hand-fan .uno-card, button, .uno-submodal-card')) return;
+        if (e.target.closest('.uno-hand-fan .uno-card, button, .uno-submodal-card, .uno-submodal-backdrop, .uno-action-group')) return;
         unoUiState.selectedCardIds = [];
         renderUnoOverlay();
     };
@@ -1817,6 +1965,226 @@ function renderUnoOverlay() {
     });
     shell.querySelector('#uno-rematch-btn')?.addEventListener('click', restartNewRoundInSameLobby);
     shell.querySelector('#uno-finish-close-btn')?.addEventListener('click', detachUnoMatchListener);
+}
+
+function trackDrawAnimTimer(fn, delayMs) {
+    const id = setTimeout(fn, delayMs);
+    unoUiState.drawAnimTimers.push(id);
+    return id;
+}
+
+function getUnoDrawGeometry(targetUid) {
+    const modal = document.getElementById('orion-uno-modal');
+    const deckEl = document.querySelector('#uno-deck-pile-btn .uno-card') || document.getElementById('uno-deck-pile-btn');
+    const modalRect = modal ? modal.getBoundingClientRect() : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+
+    let originX = modalRect.width * 0.42;
+    let originY = modalRect.height * 0.46;
+    if (deckEl && deckEl.getBoundingClientRect) {
+        const r = deckEl.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) {
+            originX = r.left - modalRect.left + r.width / 2;
+            originY = r.top - modalRect.top + r.height / 2;
+        }
+    }
+
+    const myUid = getMyUid();
+    let targetEl = null;
+    if (targetUid && targetUid === myUid) {
+        targetEl = document.querySelector('#orion-uno-shell .uno-hand-fan .uno-card:last-child') ||
+            document.querySelector('#orion-uno-shell .uno-hand-fan') ||
+            document.querySelector('#orion-uno-shell .uno-bottom-area');
+    }
+    if (!targetEl && targetUid) {
+        const chips = document.querySelectorAll('#orion-uno-shell .uno-seat-chip[data-seat-uid]');
+        for (const ch of chips) {
+            if (ch.dataset.seatUid === targetUid) {
+                targetEl = ch;
+                break;
+            }
+        }
+    }
+    if (!targetEl) {
+        targetEl = document.querySelector('#orion-uno-shell .uno-opponents-strip');
+    }
+
+    let destX = modalRect.width * 0.5;
+    let destY = targetUid === myUid ? modalRect.height * 0.84 : modalRect.height * 0.14;
+    if (targetEl && targetEl.getBoundingClientRect) {
+        const tr = targetEl.getBoundingClientRect();
+        if (tr.width > 0 && tr.height > 0) {
+            destX = tr.left - modalRect.left + tr.width / 2;
+            destY = tr.top - modalRect.top + tr.height / 2;
+        }
+    }
+
+    return { originX, originY, destX, destY, modalRect };
+}
+
+function maybeTriggerDrawEventAnimation(match) {
+    const evt = match?.lastDrawEvent;
+    if (!evt || !evt.id || unoUiState.minimized) return;
+    if (evt.id === unoUiState.lastPlayedDrawEventId) return;
+    if ((Date.now() - Number(evt.timestamp || 0)) > 10000) {
+        unoUiState.lastPlayedDrawEventId = evt.id;
+        return;
+    }
+
+    const animLayer = document.getElementById('orion-uno-anim-layer');
+    if (!animLayer) return;
+
+    unoUiState.lastPlayedDrawEventId = evt.id;
+    clearDrawAnimations();
+
+    const reducedMotion = Boolean(window.isChristmasReducedMotion && window.isChristmasReducedMotion());
+    const { originX, originY, destX, destY } = getUnoDrawGeometry(evt.targetUid);
+    const totalCount = Math.max(1, Number(evt.count || (Array.isArray(evt.cards) ? evt.cards.length : 1) || 1));
+
+    if (evt.mode === 'roulette' && Array.isArray(evt.cards) && evt.cards.length > 0) {
+        const chosenColor = COLOR_LIST.includes(evt.chosenColor) ? evt.chosenColor : 'red';
+        const targetName = evt.targetName || match.players?.[evt.targetUid]?.name || 'Player';
+        const tray = document.createElement('div');
+        tray.className = 'uno-roulette-tray';
+        tray.innerHTML = `
+            <div class="uno-roulette-tray-head">
+                <span class="uno-roulette-pill uno-cc-${escapeHTML(chosenColor)}">${escapeHTML(COLOR_LABEL[chosenColor])}</span>
+                <span class="uno-roulette-tray-title">${escapeHTML(targetName)}'s Color Roulette</span>
+            </div>
+            <div class="uno-roulette-tray-cards"></div>
+            <div class="uno-roulette-tray-foot">Flipping until ${escapeHTML(COLOR_LABEL[chosenColor])} lands…</div>
+        `;
+        animLayer.appendChild(tray);
+
+        const cardsHost = tray.querySelector('.uno-roulette-tray-cards');
+        const footEl = tray.querySelector('.uno-roulette-tray-foot');
+        const staggerMs = reducedMotion ? 80 : 300;
+        const cards = evt.cards;
+
+        cards.forEach((card, idx) => {
+            trackDrawAnimTimer(() => {
+                if (!tray.parentNode || !cardsHost) return;
+                const slot = document.createElement('div');
+                slot.className = 'uno-roulette-card-slot';
+                slot.innerHTML = renderUnoCardHtml(card, { small: true });
+                const cardEl = slot.firstElementChild;
+                const isFinalMatch = Boolean(evt.matched) && idx === cards.length - 1;
+                if (isFinalMatch && cardEl) {
+                    cardEl.classList.add('is-roulette-match');
+                    const badge = document.createElement('span');
+                    badge.className = 'uno-roulette-match-tag';
+                    badge.textContent = 'MATCH!';
+                    cardEl.querySelector('.uno-card-inner')?.appendChild(badge);
+                }
+                cardsHost.appendChild(slot);
+
+                if (!reducedMotion && cardEl && typeof cardEl.animate === 'function') {
+                    const slotRect = slot.getBoundingClientRect();
+                    const modalRect = animLayer.getBoundingClientRect();
+                    const slotCenterX = slotRect.left - modalRect.left + slotRect.width / 2;
+                    const slotCenterY = slotRect.top - modalRect.top + slotRect.height / 2;
+                    const fromX = originX - slotCenterX;
+                    const fromY = originY - slotCenterY;
+                    cardEl.animate([
+                        { transform: `translate(${fromX}px, ${fromY}px) scale(0.76) rotateY(88deg)`, opacity: 0.45 },
+                        { transform: 'translate(0px, -6px) scale(1.06) rotateY(0deg)', opacity: 1, offset: 0.72 },
+                        { transform: 'translate(0px, 0px) scale(1) rotateY(0deg)', opacity: 1 }
+                    ], {
+                        duration: 320,
+                        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                        fill: 'both'
+                    });
+                }
+
+                if (idx === cards.length - 1 && footEl) {
+                    footEl.textContent = evt.matched
+                        ? `Matched ${COLOR_LABEL[chosenColor]}! (+${totalCount} card${totalCount === 1 ? '' : 's'})`
+                        : `Stopped at +${totalCount} card${totalCount === 1 ? '' : 's'}!`;
+                    if (evt.matched) footEl.classList.add('is-matched');
+                }
+            }, idx * staggerMs);
+        });
+
+        const revealDoneMs = (cards.length - 1) * staggerMs + 1050;
+        trackDrawAnimTimer(() => {
+            if (!tray.parentNode) return;
+            const modalRect = animLayer.getBoundingClientRect();
+            const trayRect = tray.getBoundingClientRect();
+            const trayCenterX = trayRect.left - modalRect.left + trayRect.width / 2;
+            const trayCenterY = trayRect.top - modalRect.top + trayRect.height / 2;
+            const sweepDx = destX - trayCenterX;
+            const sweepDy = destY - trayCenterY;
+
+            if (!reducedMotion && typeof tray.animate === 'function') {
+                tray.animate([
+                    { transform: 'translate(-50%, -50%) scale(1)', opacity: 1 },
+                    { transform: `translate(calc(-50% + ${sweepDx}px), calc(-50% + ${sweepDy}px)) scale(0.32)`, opacity: 0 }
+                ], {
+                    duration: 420,
+                    easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
+                    fill: 'forwards'
+                });
+            } else {
+                tray.style.opacity = '0';
+            }
+            trackDrawAnimTimer(() => {
+                tray.remove();
+            }, reducedMotion ? 120 : 440);
+        }, revealDoneMs);
+        return;
+    }
+
+    // Penalty or Normal Single Draw: staggered face-down card backs flying from deck to drawing player's seat/hand
+    const visualCount = Math.min(10, totalCount);
+    const staggerMs = visualCount > 1 ? 65 : 0;
+
+    for (let i = 0; i < visualCount; i++) {
+        trackDrawAnimTimer(() => {
+            if (!animLayer.parentNode) return;
+            const flyCard = document.createElement('div');
+            flyCard.className = 'uno-fly-card uno-card uno-card-back is-small';
+            flyCard.innerHTML = `
+                <div class="uno-card-inner">
+                    <div class="uno-card-oval is-back-oval"></div>
+                    <span class="uno-back-logo">UNO</span>
+                    <span class="uno-back-sub">NO MERCY</span>
+                </div>
+            `;
+            flyCard.style.left = `${originX}px`;
+            flyCard.style.top = `${originY}px`;
+            animLayer.appendChild(flyCard);
+
+            const fanOffset = (i - (visualCount - 1) / 2) * 5;
+            const rot = (i - (visualCount - 1) / 2) * 3.5;
+            const dx = destX - originX + fanOffset;
+            const dy = destY - originY;
+
+            if (!reducedMotion && typeof flyCard.animate === 'function') {
+                flyCard.animate([
+                    { transform: 'translate(-50%, -50%) scale(0.92) rotate(0deg)', opacity: 0.96 },
+                    { transform: `translate(calc(-50% + ${dx * 0.45}px), calc(-50% + ${dy * 0.45 - 24}px)) scale(0.84) rotate(${rot * 0.7}deg)`, opacity: 1, offset: 0.48 },
+                    { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(0.56) rotate(${rot}deg)`, opacity: 0 }
+                ], {
+                    duration: 450,
+                    easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                    fill: 'forwards'
+                });
+            }
+            trackDrawAnimTimer(() => {
+                flyCard.remove();
+            }, reducedMotion ? 100 : 470);
+        }, i * staggerMs);
+    }
+
+    // Floating +<count> badge near destination seat/hand
+    const badge = document.createElement('div');
+    badge.className = `uno-draw-count-burst${evt.mode === 'penalty' ? ' is-penalty' : ''}`;
+    badge.textContent = `+${totalCount}`;
+    badge.style.left = `${destX}px`;
+    badge.style.top = `${destY}px`;
+    animLayer.appendChild(badge);
+    trackDrawAnimTimer(() => {
+        badge.remove();
+    }, 1200);
 }
 
 const OrionUno = {
