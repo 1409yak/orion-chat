@@ -2781,7 +2781,7 @@ function createParticle(container, themeId, christmasDepth = null, isInitialSpaw
                     <div class="orion-ny2027-hero" id="orion-ny2027-hero">
                         <div class="orion-ny2027-kicker">HAPPY NEW YEAR</div>
                         <div class="orion-ny2027-year-row" aria-label="2027">
-                            <span class="orion-ny2027-year-char">202</span><span class="orion-ny2027-digit-slot" id="orion-ny2027-digit-slot"><span class="orion-ny2027-digit-6">6</span><span class="orion-ny2027-year-char orion-ny2027-digit-7">7</span></span>
+                            <span class="orion-ny2027-year-char">202</span><span class="orion-ny2027-digit-slot" id="orion-ny2027-digit-slot"><span class="orion-ny2027-digit-glow" aria-hidden="true"></span><span class="orion-ny2027-digit-6">6</span><span class="orion-ny2027-year-char orion-ny2027-digit-7">7</span></span>
                         </div>
                     </div>
                 `;
@@ -2800,41 +2800,70 @@ function createParticle(container, themeId, christmasDepth = null, isInitialSpaw
                 return { x: width * 0.58, y: height * 0.5 };
             };
 
+            const emitDigitSparks = (count, minSpeed, maxSpeed, includeCyan = false) => {
+                const pt = getDigitCenter();
+                for (let i = 0; i < count; i++) {
+                    const angle = Math.random() * Math.PI * 2;
+                    const speed = minSpeed + Math.random() * (maxSpeed - minSpeed);
+                    const col = (includeCyan && Math.random() > 0.72)
+                        ? '#67e8f9'
+                        : (Math.random() > 0.25 ? willowPalette[Math.floor(Math.random() * willowPalette.length)] : '#fff7d6');
+                    sparks.push({
+                        x: pt.x + (Math.random() - 0.5) * 14,
+                        y: pt.y + (Math.random() - 0.5) * 18,
+                        px: pt.x,
+                        py: pt.y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed - 35,
+                        color: col,
+                        life: 0,
+                        maxLife: 0.45 + Math.random() * 0.5,
+                        size: 1.6 + Math.random() * 1.8,
+                        drag: 0.24,
+                        gravity: 150,
+                        strobe: Math.random() > 0.65,
+                        nextPopAt: 0.22 + Math.random() * 0.16,
+                        pts: [{ x: pt.x, y: pt.y }]
+                    });
+                }
+                return pt;
+            };
+
             if (reducedMotion) {
-                if (heroEl) heroEl.classList.add('is-phase2');
+                if (heroEl) heroEl.classList.add('is-locked', 'is-phase2');
                 spawnConfettiSet();
                 showConfetti = true;
                 explode(width * 0.28, height * 0.28, '#fde68a', 'chrysanthemum');
                 explode(width * 0.72, height * 0.25, '#67e8f9', 'double_ring');
             } else {
-                // 0.72s: hold "2026" clearly, then roll "6" vertically up into "7" with golden spark burst
+                // Phase 1 (460ms): "2026" sits briefly, then "6" and year text begin escalating mechanical tremble
                 trackTimer(setTimeout(() => {
                     if (!overlay.parentNode) return;
-                    if (heroEl) heroEl.classList.add('is-rolling');
-                    const pt = getDigitCenter();
-                    for (let i = 0; i < 36; i++) {
-                        const angle = Math.random() * Math.PI * 2;
-                        const speed = 65 + Math.random() * 190;
-                        sparks.push({
-                            x: pt.x, y: pt.y, px: pt.x, py: pt.y,
-                            vx: Math.cos(angle) * speed,
-                            vy: Math.sin(angle) * speed - 40,
-                            color: willowPalette[Math.floor(Math.random() * willowPalette.length)],
-                            life: 0,
-                            maxLife: 0.65 + Math.random() * 0.45,
-                            size: 1.8 + Math.random() * 1.5,
-                            drag: 0.22,
-                            gravity: 140,
-                            strobe: false,
-                            pts: [{ x: pt.x, y: pt.y }]
-                        });
-                    }
-                    addSkyFlash(pt.x, pt.y, '#fde68a', 0.28, 0.22);
-                }, 720));
+                    if (heroEl) heroEl.classList.add('is-trembling');
+                }, 460));
 
-                // 1.32s: "7" locks into "2027" -> double shockwave ring, flash, 4px shake, spark fountain & confetti
+                // Mid-tremble strain sparks (760ms)
                 trackTimer(setTimeout(() => {
                     if (!overlay.parentNode) return;
+                    emitDigitSparks(12, 35, 95, false);
+                    triggerMicroShake(1.8, 220);
+                }, 760));
+
+                // Phase 2 (1020ms): Snappy non-linear roll-over — "6" whips upward, "7" overshoots into place
+                trackTimer(setTimeout(() => {
+                    if (!overlay.parentNode) return;
+                    if (heroEl) {
+                        heroEl.classList.remove('is-trembling');
+                        heroEl.classList.add('is-rolling');
+                    }
+                    const pt = emitDigitSparks(28, 70, 210, false);
+                    addSkyFlash(pt.x, pt.y, '#fde68a', 0.26, 0.22);
+                }, 1020));
+
+                // Phase 3 (1420ms): "7" locks into "2027" -> impact rattle, gold glow flash, spark burst, shockwaves & confetti
+                trackTimer(setTimeout(() => {
+                    if (!overlay.parentNode) return;
+                    if (heroEl) heroEl.classList.add('is-locked');
                     spawnShockwaveRing('gold');
                     spawnShockwaveRing('cyan');
                     if (flashEl) {
@@ -2842,22 +2871,23 @@ function createParticle(container, themeId, christmasDepth = null, isInitialSpaw
                         void flashEl.offsetWidth;
                         flashEl.classList.add('is-active');
                     }
-                    triggerMicroShake(4, 380);
+                    triggerMicroShake(5.5, 420);
                     spawnConfettiSet();
                     showConfetti = true;
 
-                    const pt = getDigitCenter();
+                    const pt = emitDigitSparks(48, 95, 290, true);
+                    addSkyFlash(pt.x, pt.y, '#fff7d6', 0.44, 0.32);
                     explode(pt.x, pt.y, '#fde68a', 'chrysanthemum', true);
                     launchRocket({ xNorm: 0.22, yNorm: 0.24, color: '#67e8f9', style: 'double_ring' });
                     launchRocket({ xNorm: 0.78, yNorm: 0.22, color: '#fde68a', style: 'willow' });
                     launchRocket({ xNorm: 0.5, yNorm: 0.18, color: '#fb7185', style: 'strobe' });
-                }, 1320));
+                }, 1420));
 
-                // 1.72s: Transition to Phase 2 hero lockup + specular sweep
+                // 1840ms: Transition to settled Phase 2 hero lockup + kicker reveal
                 trackTimer(setTimeout(() => {
                     if (!overlay.parentNode) return;
                     if (heroEl) heroEl.classList.add('is-phase2');
-                }, 1720));
+                }, 1840));
             }
 
             if (nyAutoFadeTimer) clearTimeout(nyAutoFadeTimer);

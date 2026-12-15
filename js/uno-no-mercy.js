@@ -58,7 +58,8 @@ const unoUiState = {
     postedSummaryGameId: null,
     recordedLbGameId: null,
     lastPlayedDrawEventId: null,
-    drawAnimTimers: []
+    drawAnimTimers: [],
+    lastHandScrollLeft: 0
 };
 
 function isBetaAllowed() {
@@ -406,7 +407,7 @@ function renderUnoCardHtml(card, { interactive = false, playable = false, select
         isWild ? 'is-wild' : '',
         interactive ? 'is-interactive' : '',
         playable ? 'is-playable' : '',
-        selected ? 'is-selected' : '',
+        selected ? 'selected is-selected' : '',
         justDrawn ? 'is-just-drawn' : '',
         disabledDim ? 'is-dimmed' : '',
         small ? 'is-small' : ''
@@ -792,6 +793,7 @@ function detachUnoMatchListener() {
     unoUiState.selectedCardIds = [];
     unoUiState.pendingWildChoice = null;
     unoUiState.lastPlayedDrawEventId = null;
+    unoUiState.lastHandScrollLeft = 0;
     unoUiState.minimized = false;
     syncModalVisibility();
 }
@@ -1353,25 +1355,32 @@ async function resolveZeroRotationChoice(shouldRotate) {
 
 async function resolveSevenSwapTarget(targetUid) {
     const myUid = getMyUid();
-    if (!targetUid || targetUid === myUid) return;
+    if (targetUid !== null && (!targetUid || targetUid === myUid)) return;
     await runAtomicMatchUpdate((next) => {
         if (next.status !== 'playing' || next.phase !== 'seven_choice' || next.pendingChoiceUid !== myUid) return false;
-        const me = next.players[myUid];
-        const target = next.players[targetUid];
-        if (!me || !target || target.eliminated) return false;
-        const myHand = [...(me.hand || [])];
-        const targetHand = [...(target.hand || [])];
-        me.hand = targetHand;
-        target.hand = myHand;
-        if (me.hand.length === 1) {
-            next.unoCalled = next.unoCalled || {};
-            next.unoCalled[myUid] = true;
+        const me = next.players?.[myUid];
+        if (!me) return false;
+
+        if (targetUid === null) {
+            pushMatchLog(next, `${me.name || 'Player'} kept their hand`);
+        } else {
+            const target = next.players?.[targetUid];
+            if (!target || target.eliminated) return false;
+            const myHand = [...(me.hand || [])];
+            const targetHand = [...(target.hand || [])];
+            me.hand = targetHand;
+            target.hand = myHand;
+            if (me.hand.length === 1) {
+                next.unoCalled = next.unoCalled || {};
+                next.unoCalled[myUid] = true;
+            }
+            if (target.hand.length === 1) {
+                next.unoCalled = next.unoCalled || {};
+                next.unoCalled[targetUid] = true;
+            }
+            pushMatchLog(next, `🤝 ${me.name} swapped hands with ${target.name} (${targetHand.length} ↔ ${myHand.length} cards)!`);
         }
-        if (target.hand.length === 1) {
-            next.unoCalled = next.unoCalled || {};
-            next.unoCalled[targetUid] = true;
-        }
-        pushMatchLog(next, `🤝 ${me.name} swapped hands with ${target.name} (${targetHand.length} ↔ ${myHand.length} cards)!`);
+
         next.phase = 'turn';
         next.pendingChoiceUid = null;
         if (!checkAndFinalizeWinner(next)) {
@@ -1492,6 +1501,148 @@ async function catchUnprotectedUno() {
         checkAndFinalizeWinner(next);
         return true;
     });
+}
+
+function computeUnoHandCardUiState(card, { match, myHand, isMyTurn, myPlayer, pendingDraw, reqStack, selectedCards }) {
+    const orderIndex = unoUiState.selectedCardIds.indexOf(card.id);
+    const isSelected = orderIndex >= 0;
+    let playable = false;
+    let dimmed = !isMyTurn || Boolean(myPlayer.eliminated);
+
+    if (isMyTurn && !myPlayer.eliminated) {
+        if (pendingDraw > 0) {
+            playable = isDrawCard(card) && (selectedCards.length > 0 || getCardDrawAmount(card) >= reqStack || getHandDrawSum(myHand) >= reqStack);
+            dimmed = !playable && !isSelected;
+        } else if (selectedCards.length === 0) {
+            playable = isSingleLeadCardLegal(card, match, myHand);
+            dimmed = !playable;
+        } else {
+            const leadVal = selectedCards[0].value;
+            playable = card.value === leadVal;
+            dimmed = !playable && !isSelected;
+        }
+    }
+    return { orderIndex, isSelected, playable, dimmed };
+}
+
+function buildUnoActionBarHtml({ match, myUid, myPlayer, isMyTurn, pendingDraw, reqStack, hasDrawnPlayable, hasAnyLegalSingle, selectedCards, playValidation, currentTurnUid }) {
+    const selectedStackSum = selectedCards.reduce((acc, c) => acc + getCardDrawAmount(c), 0);
+    if (myPlayer.eliminated) {
+        return `<div class="uno-status-pill is-ko">💀 You were eliminated by the 25-card Mercy Rule</div>`;
+    }
+    if (match.status === 'playing' && isMyTurn) {
+        if (pendingDraw > 0) {
+            const stackReady = Boolean(playValidation?.valid);
+            return `
+                <div class="uno-action-group">
+                    <span class="uno-stack-calc${stackReady ? ' is-ready' : ''}">
+                        Stacking: +${selectedStackSum} / Match ≥ +${reqStack} ${stackReady ? '✓' : ''}
+                    </span>
+                    <button type="button" id="uno-play-selected-btn" class="uno-play-btn${stackReady ? ' is-stack-hot' : ''}" ${stackReady ? '' : 'disabled'}>
+                        Play Stack (+${selectedStackSum})
+                    </button>
+                    <button type="button" id="uno-draw-btn" class="uno-draw-cta is-penalty">Draw +${pendingDraw}</button>
+                </div>
+            `;
+        }
+        const canPlay = Boolean(playValidation?.valid);
+        const showTapAgainHint = selectedCards.length === 1 && canPlay;
+        return `
+            <div class="uno-action-group">
+                <button type="button" id="uno-play-selected-btn" class="uno-play-btn" ${canPlay ? '' : 'disabled'}>
+                    ${selectedCards.length > 1 ? `Play (${selectedCards.length})` : 'Play Card'}
+                </button>
+                ${hasDrawnPlayable ? `
+                    <button type="button" id="uno-pass-turn-btn" class="uno-pass-btn">Pass / Keep</button>
+                    <span class="uno-drawn-playable-pill">Play drawn card or Pass / Keep</span>
+                ` : `
+                    <button type="button" id="uno-draw-btn" class="uno-draw-cta${!hasAnyLegalSingle ? ' is-needed' : ''}">
+                        Draw 1 Card
+                    </button>
+                `}
+                ${showTapAgainHint ? '<span class="uno-tap-again-pill">Tap again to play</span>' : ''}
+            </div>
+        `;
+    }
+    if (match.status === 'playing') {
+        const turnName = match.players?.[currentTurnUid]?.name || 'Opponent';
+        const phaseNote = match.phase === 'zero_choice'
+            ? `${match.players?.[match.pendingChoiceUid]?.name || 'Player'} is deciding 0 hand rotation...`
+            : (match.phase === 'seven_choice'
+                ? `${match.players?.[match.pendingChoiceUid]?.name || 'Player'} is choosing a 7 hand swap...`
+                : (isRoulettePhase(match.phase)
+                    ? `${match.players?.[match.pendingChoiceUid]?.name || 'Player'} is spinning Color Roulette...`
+                    : `Waiting on ${turnName}'s turn...`));
+        return `<div class="uno-status-pill">${escapeHTML(phaseNote)}</div>`;
+    }
+    return '';
+}
+
+function bindUnoActionBarEvents(container) {
+    if (!container) return;
+    container.querySelector('#uno-draw-btn')?.addEventListener('click', handleDeckDrawClick);
+    container.querySelector('#uno-pass-turn-btn')?.addEventListener('click', passAfterSingleDraw);
+    container.querySelector('#uno-play-selected-btn')?.addEventListener('click', () => submitSelectedCardsPlay(null));
+}
+
+function syncUnoHandSelectionInPlace(shell, ctx) {
+    const { match, myUid, myPlayer, myHand, isMyTurn, pendingDraw, reqStack, hasDrawnPlayable, hasAnyLegalSingle, currentTurnUid } = ctx;
+    unoUiState.selectedCardIds = unoUiState.selectedCardIds.filter((id) => myHand.some((c) => c.id === id));
+    const selectedCards = unoUiState.selectedCardIds.map((id) => myHand.find((c) => c.id === id)).filter(Boolean);
+    const playValidation = selectedCards.length > 0 ? canPlaySelectedCards(selectedCards, match) : null;
+
+    const cardEls = shell.querySelectorAll('.uno-hand-fan .uno-card');
+    cardEls.forEach((cardEl) => {
+        const cid = cardEl.dataset.cardId;
+        const card = myHand.find((c) => c.id === cid);
+        if (!card) return;
+        const { orderIndex, isSelected, playable, dimmed } = computeUnoHandCardUiState(card, {
+            match,
+            myHand,
+            isMyTurn,
+            myPlayer,
+            pendingDraw,
+            reqStack,
+            selectedCards
+        });
+        cardEl.classList.toggle('selected', isSelected);
+        cardEl.classList.toggle('is-selected', isSelected);
+        cardEl.classList.toggle('is-playable', playable);
+        cardEl.classList.toggle('is-dimmed', dimmed);
+
+        const inner = cardEl.querySelector('.uno-card-inner');
+        if (inner) {
+            let badge = inner.querySelector('.uno-card-select-order');
+            if (orderIndex >= 0) {
+                if (!badge) {
+                    badge = document.createElement('span');
+                    badge.className = 'uno-card-select-order';
+                    inner.appendChild(badge);
+                }
+                badge.textContent = String(orderIndex + 1);
+            } else if (badge) {
+                badge.remove();
+            }
+        }
+    });
+
+    const actionSlot = shell.querySelector('#uno-action-bar-slot');
+    if (actionSlot) {
+        actionSlot.innerHTML = buildUnoActionBarHtml({
+            match,
+            myUid,
+            myPlayer,
+            isMyTurn,
+            pendingDraw,
+            reqStack,
+            hasDrawnPlayable,
+            hasAnyLegalSingle,
+            selectedCards,
+            playValidation,
+            currentTurnUid
+        });
+        bindUnoActionBarEvents(actionSlot);
+    }
 }
 
 function renderUnoOverlay() {
@@ -1627,25 +1778,16 @@ function renderUnoOverlay() {
 
     // Hand cards
     const handHtml = myHand.map((card) => {
-        const orderIndex = unoUiState.selectedCardIds.indexOf(card.id);
-        const isSelected = orderIndex >= 0;
+        const { orderIndex, isSelected, playable, dimmed } = computeUnoHandCardUiState(card, {
+            match,
+            myHand,
+            isMyTurn,
+            myPlayer,
+            pendingDraw,
+            reqStack,
+            selectedCards
+        });
         const isJustDrawn = Boolean(hasDrawnPlayable && card.id === match.drawnPlayableCardId);
-        let playable = false;
-        let dimmed = !isMyTurn || Boolean(myPlayer.eliminated);
-
-        if (isMyTurn && !myPlayer.eliminated) {
-            if (pendingDraw > 0) {
-                playable = isDrawCard(card) && (selectedCards.length > 0 || getCardDrawAmount(card) >= reqStack || getHandDrawSum(myHand) >= reqStack);
-                dimmed = !playable && !isSelected;
-            } else if (selectedCards.length === 0) {
-                playable = isSingleLeadCardLegal(card, match, myHand);
-                dimmed = !playable;
-            } else {
-                const leadVal = selectedCards[0].value;
-                playable = card.value === leadVal;
-                dimmed = !playable && !isSelected;
-            }
-        }
 
         return renderUnoCardHtml(card, {
             interactive: isMyTurn && !myPlayer.eliminated,
@@ -1658,55 +1800,19 @@ function renderUnoOverlay() {
     }).join('');
 
     // Action bar controls
-    const selectedStackSum = selectedCards.reduce((acc, c) => acc + getCardDrawAmount(c), 0);
-    let actionBarHtml = '';
-    if (myPlayer.eliminated) {
-        actionBarHtml = `<div class="uno-status-pill is-ko">💀 You were eliminated by the 25-card Mercy Rule</div>`;
-    } else if (match.status === 'playing' && isMyTurn) {
-        if (pendingDraw > 0) {
-            const stackReady = Boolean(playValidation?.valid);
-            actionBarHtml = `
-                <div class="uno-action-group">
-                    <span class="uno-stack-calc${stackReady ? ' is-ready' : ''}">
-                        Stacking: +${selectedStackSum} / Match ≥ +${reqStack} ${stackReady ? '✓' : ''}
-                    </span>
-                    <button type="button" id="uno-play-selected-btn" class="uno-play-btn${stackReady ? ' is-stack-hot' : ''}" ${stackReady ? '' : 'disabled'}>
-                        Play Stack (+${selectedStackSum})
-                    </button>
-                    <button type="button" id="uno-draw-btn" class="uno-draw-cta is-penalty">Draw +${pendingDraw}</button>
-                </div>
-            `;
-        } else {
-            const canPlay = Boolean(playValidation?.valid);
-            const showTapAgainHint = selectedCards.length === 1 && canPlay;
-            actionBarHtml = `
-                <div class="uno-action-group">
-                    <button type="button" id="uno-play-selected-btn" class="uno-play-btn" ${canPlay ? '' : 'disabled'}>
-                        ${selectedCards.length > 1 ? `Play (${selectedCards.length})` : 'Play Card'}
-                    </button>
-                    ${hasDrawnPlayable ? `
-                        <button type="button" id="uno-pass-turn-btn" class="uno-pass-btn">Pass / Keep</button>
-                        <span class="uno-drawn-playable-pill">Play drawn card or Pass / Keep</span>
-                    ` : `
-                        <button type="button" id="uno-draw-btn" class="uno-draw-cta${!hasAnyLegalSingle ? ' is-needed' : ''}">
-                            Draw 1 Card
-                        </button>
-                    `}
-                    ${showTapAgainHint ? '<span class="uno-tap-again-pill">Tap again to play</span>' : ''}
-                </div>
-            `;
-        }
-    } else if (match.status === 'playing') {
-        const turnName = match.players?.[currentTurnUid]?.name || 'Opponent';
-        const phaseNote = match.phase === 'zero_choice'
-            ? `${match.players?.[match.pendingChoiceUid]?.name || 'Player'} is deciding 0 hand rotation...`
-            : (match.phase === 'seven_choice'
-                ? `${match.players?.[match.pendingChoiceUid]?.name || 'Player'} is choosing a 7 hand swap...`
-                : (isRoulettePhase(match.phase)
-                    ? `${match.players?.[match.pendingChoiceUid]?.name || 'Player'} is spinning Color Roulette...`
-                    : `Waiting on ${turnName}'s turn...`));
-        actionBarHtml = `<div class="uno-status-pill">${escapeHTML(phaseNote)}</div>`;
-    }
+    const actionBarHtml = buildUnoActionBarHtml({
+        match,
+        myUid,
+        myPlayer,
+        isMyTurn,
+        pendingDraw,
+        reqStack,
+        hasDrawnPlayable,
+        hasAnyLegalSingle,
+        selectedCards,
+        playValidation,
+        currentTurnUid
+    });
 
     // UNO shout & Catch! buttons
     const showUnoBtn = match.status === 'playing' && !myPlayer.eliminated && myHand.length >= 1 && myHand.length <= 2 && !match.unoCalled?.[myUid];
@@ -1750,14 +1856,17 @@ function renderUnoOverlay() {
         subModalHtml = `
             <div class="uno-submodal-backdrop">
                 <div class="uno-submodal-card">
-                    <h3>7 Played — Swap Hands</h3>
-                    <p>Pick an active player to trade hands with:</p>
+                    <h3>7 Played — Swap hands with someone?</h3>
+                    <p>Pick an active player to trade hands with, or keep your own hand:</p>
                     <div class="uno-swap-target-list">
                         ${targets.map((u) => {
                             const tp = match.players[u];
                             const cnt = (tp.hand || []).length;
-                            return `<button type="button" class="uno-swap-target-btn" data-swap-uid="${escapeHTML(u)}"><span>${escapeHTML(tp.name || 'Player')}</span><span class="uno-swap-count">${cnt} cards</span></button>`;
+                            return `<button type="button" class="uno-swap-target-btn" data-swap-uid="${escapeHTML(u)}"><span>${escapeHTML(tp.name || 'Player')}</span><span class="uno-swap-count">${cnt} ${cnt === 1 ? 'card' : 'cards'}</span></button>`;
                         }).join('')}
+                    </div>
+                    <div class="uno-submodal-actions uno-swap-skip-actions">
+                        <button type="button" id="uno-seven-keep-btn" class="glass-btn-secondary">No, Keep My Hand</button>
                     </div>
                 </div>
             </div>
@@ -1795,6 +1904,9 @@ function renderUnoOverlay() {
 
     const latestLogs = Array.isArray(match.logs) ? match.logs.slice(-4).reverse() : [];
     const logsHtml = latestLogs.map((l) => `<div class="uno-log-line">${escapeHTML(l.text)}</div>`).join('');
+
+    const existingHandScroll = shell.querySelector('.uno-hand-scroll');
+    const prevScrollLeft = existingHandScroll ? existingHandScroll.scrollLeft : (unoUiState.lastHandScrollLeft || 0);
 
     shell.innerHTML = `
         <div class="uno-topbar">
@@ -1841,7 +1953,7 @@ function renderUnoOverlay() {
 
         <div class="uno-bottom-area">
             <div class="uno-controls-row">
-                ${actionBarHtml}
+                <div id="uno-action-bar-slot">${actionBarHtml}</div>
                 <div class="uno-shout-controls">
                     ${showUnoBtn ? '<button type="button" id="uno-shout-btn" class="uno-shout-btn">UNO!</button>' : ''}
                     ${showCatchBtn ? `<button type="button" id="uno-catch-btn" class="uno-catch-btn">Catch ${escapeHTML(catchTargetName)}! (+2)</button>` : ''}
@@ -1854,6 +1966,15 @@ function renderUnoOverlay() {
 
         ${subModalHtml}
     `;
+
+    const handScrollEl = shell.querySelector('.uno-hand-scroll');
+    if (handScrollEl) {
+        handScrollEl.scrollLeft = prevScrollLeft;
+        unoUiState.lastHandScrollLeft = handScrollEl.scrollLeft;
+        handScrollEl.addEventListener('scroll', () => {
+            unoUiState.lastHandScrollLeft = handScrollEl.scrollLeft;
+        }, { passive: true });
+    }
 
     // Wire UI events cleanly
     shell.querySelector('#uno-minimize-btn')?.addEventListener('click', () => {
@@ -1870,11 +1991,22 @@ function renderUnoOverlay() {
     });
 
     shell.querySelector('#uno-deck-pile-btn')?.addEventListener('click', handleDeckDrawClick);
-    shell.querySelector('#uno-draw-btn')?.addEventListener('click', handleDeckDrawClick);
-    shell.querySelector('#uno-pass-turn-btn')?.addEventListener('click', passAfterSingleDraw);
-    shell.querySelector('#uno-play-selected-btn')?.addEventListener('click', () => submitSelectedCardsPlay(null));
+    bindUnoActionBarEvents(shell.querySelector('#uno-action-bar-slot'));
     shell.querySelector('#uno-shout-btn')?.addEventListener('click', callUnoButton);
     shell.querySelector('#uno-catch-btn')?.addEventListener('click', catchUnprotectedUno);
+
+    const selectionCtx = {
+        match,
+        myUid,
+        myPlayer,
+        myHand,
+        isMyTurn,
+        pendingDraw,
+        reqStack,
+        hasDrawnPlayable,
+        hasAnyLegalSingle,
+        currentTurnUid
+    };
 
     shell.querySelectorAll('.uno-hand-fan .uno-card.is-interactive').forEach((cardEl) => {
         cardEl.addEventListener('click', (e) => {
@@ -1890,16 +2022,16 @@ function renderUnoOverlay() {
             if (pendingDraw > 0) {
                 if (existingIdx >= 0) {
                     unoUiState.selectedCardIds.splice(existingIdx, 1);
-                    renderUnoOverlay();
+                    syncUnoHandSelectionInPlace(shell, selectionCtx);
                     return;
                 }
                 if (!isDrawCard(clickedCard)) {
                     unoUiState.selectedCardIds = [];
-                    renderUnoOverlay();
+                    syncUnoHandSelectionInPlace(shell, selectionCtx);
                     return;
                 }
                 unoUiState.selectedCardIds.push(cid);
-                renderUnoOverlay();
+                syncUnoHandSelectionInPlace(shell, selectionCtx);
                 return;
             }
 
@@ -1910,7 +2042,7 @@ function renderUnoOverlay() {
                     submitSelectedCardsPlay(null);
                 } else {
                     unoUiState.selectedCardIds = [];
-                    renderUnoOverlay();
+                    syncUnoHandSelectionInPlace(shell, selectionCtx);
                 }
                 return;
             }
@@ -1918,7 +2050,7 @@ function renderUnoOverlay() {
             // 2. Deselect an already-selected card inside a multi-card selection
             if (existingIdx >= 0) {
                 unoUiState.selectedCardIds.splice(existingIdx, 1);
-                renderUnoOverlay();
+                syncUnoHandSelectionInPlace(shell, selectionCtx);
                 return;
             }
 
@@ -1937,7 +2069,7 @@ function renderUnoOverlay() {
                     unoUiState.selectedCardIds = [];
                 }
             }
-            renderUnoOverlay();
+            syncUnoHandSelectionInPlace(shell, selectionCtx);
         });
     });
 
@@ -1945,7 +2077,7 @@ function renderUnoOverlay() {
         if (!unoUiState.selectedCardIds.length) return;
         if (e.target.closest('.uno-hand-fan .uno-card, button, .uno-submodal-card, .uno-submodal-backdrop, .uno-action-group')) return;
         unoUiState.selectedCardIds = [];
-        renderUnoOverlay();
+        syncUnoHandSelectionInPlace(shell, selectionCtx);
     };
 
     shell.querySelectorAll('[data-wild-color]').forEach((btn) => {
@@ -1960,6 +2092,7 @@ function renderUnoOverlay() {
     shell.querySelectorAll('[data-swap-uid]').forEach((btn) => {
         btn.addEventListener('click', () => resolveSevenSwapTarget(btn.dataset.swapUid));
     });
+    shell.querySelector('#uno-seven-keep-btn')?.addEventListener('click', () => resolveSevenSwapTarget(null));
     shell.querySelectorAll('[data-roulette-color]').forEach((btn) => {
         btn.addEventListener('click', () => resolveRouletteColorChoice(btn.dataset.rouletteColor));
     });

@@ -1,8 +1,8 @@
 {
-  "version": "2.0.69",
-  "notes": "UNO No Mercy draw stacking & roulette fixes, synchronized draw animations, VIP badge in mini profile popovers, and 2026->2027 rolling-digit New Year animation (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.69/bundle.zip?v=2.0.69",
-  "checksum": "1cf8aff6e2c627252482d293a6375ff34f73618a79460a1e687b64692022f42c",
+  "version": "2.0.70",
+  "notes": "UNO No Mercy optional solo-7 hand swap, mobile hand scroll-lock selection fix, and shaky non-linear 2026->2027 New Year roll animation (silent).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.70/bundle.zip?v=2.0.70",
+  "checksum": "d1e947447dbf4ef7772ad1568db85692bed39bcd0a2730c8fc9079b8d339c1bd",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.11",
