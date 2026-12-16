@@ -1210,7 +1210,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.75';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.76';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -3118,7 +3118,7 @@ window.addEventListener("focus", () => {
 })();
 
 window.addEventListener('keydown', (e) => {
-    const protectedGameOverlayIds = ['flag-game-screen', 'wordle-game-screen', 'doodle-game-screen', 'spy-game-ui', 'orion-uno-modal'];
+    const protectedGameOverlayIds = ['flag-game-lobby-modal', 'flag-game-screen', 'wordle-game-screen', 'doodle-game-screen', 'spy-game-ui', 'orion-uno-modal'];
     const isElementVisible = (el) => {
         if (!el || !el.isConnected) return false;
         const cs = getComputedStyle(el);
@@ -3195,6 +3195,14 @@ window.addEventListener('keydown', (e) => {
         const gameLeaveModal = document.getElementById('game-leave-confirm-modal');
         if (gameLeaveModal && isElementVisible(gameLeaveModal)) {
             document.getElementById('game-leave-stay-btn')?.click();
+            stopEsc();
+            return;
+        }
+
+        // Minimize any open full-screen mini-game instead of closing/leaving
+        const visibleGameOverlay = protectedGameOverlayIds.some(id => isElementVisible(document.getElementById(id)));
+        if (visibleGameOverlay && typeof window.Orion?.minimizeActiveGame === 'function' && window.Orion?.activeGame && !window.Orion.activeGame.minimized) {
+            window.Orion.minimizeActiveGame();
             stopEsc();
             return;
         }
@@ -3357,6 +3365,8 @@ window.addEventListener('keydown', (e) => {
         activeEl.tagName === 'INPUT' ||
         activeEl.tagName === 'TEXTAREA' ||
         activeEl.tagName === 'SELECT' ||
+        activeEl.tagName === 'VIDEO' ||
+        activeEl.tagName === 'IFRAME' ||
         activeEl.isContentEditable
     )) {
         return;
@@ -3484,7 +3494,7 @@ syncVisualViewport();
 // COORDINATED MOBILE OVERLAY MANAGER, BOTTOM SHEETS & BACK NAVIGATION STACK
 // =========================================================================
 (function initMobileOverlayCoordinatorAndBackStack() {
-    const PROTECTED_GAME_IDS = ['flag-game-screen', 'wordle-game-screen', 'doodle-game-screen', 'spy-game-ui', 'orion-uno-modal'];
+    const PROTECTED_GAME_IDS = ['flag-game-lobby-modal', 'flag-game-screen', 'wordle-game-screen', 'doodle-game-screen', 'spy-game-ui', 'orion-uno-modal'];
     const isElVisible = (el) => {
         if (!el || !el.isConnected) return false;
         const cs = window.getComputedStyle(el);
@@ -3839,15 +3849,23 @@ syncVisualViewport();
             return true;
         }
 
-        const unoModal = document.getElementById('orion-uno-modal');
-        if ((unoModal && isElVisible(unoModal)) || window.OrionUno?.isOpen?.()) {
-            const minBtn = document.getElementById('uno-minimize-btn');
-            if (minBtn) {
-                minBtn.click();
-            } else {
-                window.OrionUno?.closeOverlay?.();
+        // Minimize any open full-screen mini-game on Android Back instead of kicking player out
+        const anyGameVisible = PROTECTED_GAME_IDS.some(id => isElVisible(document.getElementById(id)));
+        if (anyGameVisible || window.OrionUno?.isOpen?.()) {
+            if (window.Orion?.activeGame && !window.Orion.activeGame.minimized && typeof window.Orion.minimizeActiveGame === 'function') {
+                window.Orion.minimizeActiveGame();
+                return true;
             }
-            return true;
+            const unoModal = document.getElementById('orion-uno-modal');
+            if ((unoModal && isElVisible(unoModal)) || window.OrionUno?.isOpen?.()) {
+                const minBtn = document.getElementById('uno-minimize-btn');
+                if (minBtn) {
+                    minBtn.click();
+                } else {
+                    window.OrionUno?.closeOverlay?.();
+                }
+                return true;
+            }
         }
 
         // 2. Open Modal or Bottom Sheet
@@ -8297,8 +8315,8 @@ function renderGameEmbedCardState(cardEl, { chatId, messageId, gameId, inviteTyp
             : '';
 
         let actionHtml = '';
-        if (inviteType === 'uno' && isInLocked) {
-            actionHtml = '<button type="button" class="glass-btn-primary orion-embed-action-btn" data-embed-action="rejoin">Open Table</button>';
+        if (isInLocked && !myFinished) {
+            actionHtml = '<button type="button" class="glass-btn-primary orion-embed-action-btn" data-embed-action="rejoin">Open Game</button>';
         } else if (isInLocked && myFinished && inviteType !== 'uno') {
             actionHtml = '<button type="button" class="glass-btn-primary orion-embed-action-btn" data-embed-action="live-podium">View Live Podium</button>';
         }
@@ -8311,7 +8329,17 @@ function renderGameEmbedCardState(cardEl, { chatId, messageId, gameId, inviteTyp
         `;
         cardEl.querySelector('[data-embed-action="rejoin"]')?.addEventListener('click', (e) => {
             e.stopPropagation();
-            setupGameLobby('uno', gameId);
+            if (window.Orion?.activeGame?.gameId === gameId) {
+                window.Orion.restoreActiveGame?.();
+                return;
+            }
+            if (inviteType === 'uno') {
+                setupGameLobby('uno', gameId);
+            } else if (typeof window.openActiveOrionGameFromEmbed === 'function') {
+                window.openActiveOrionGameFromEmbed(inviteType, gameId, chatId, gameData);
+            } else {
+                setupGameLobby(inviteType, gameId);
+            }
         });
         cardEl.querySelector('[data-embed-action="live-podium"]')?.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -8340,7 +8368,7 @@ function renderGameEmbedCardState(cardEl, { chatId, messageId, gameId, inviteTyp
         ? `<div class="orion-embed-roster">${activePlayers.slice(0, 8).map(buildMiniPlayerChipHtml).join('')}</div>`
         : '';
 
-    const primaryLabel = inLobby ? (inviteType === 'uno' ? 'Open Table' : 'Open Lobby') : 'Join Game';
+    const primaryLabel = inLobby ? 'Open Game' : 'Join Game';
     cardEl.innerHTML = `
         ${headerHtml}
         <div class="orion-embed-sub">${metaParts.join(' · ')}</div>
@@ -8351,22 +8379,26 @@ function renderGameEmbedCardState(cardEl, { chatId, messageId, gameId, inviteTyp
         </div>
     `;
 
-    cardEl.style.cursor = 'pointer';
-    cardEl.onclick = (e) => {
-        if (e.target?.closest?.('button')) return;
+    const handleLobbyCardOpen = () => {
         if (!gameId) {
             showNotification('This game lobby has expired.', 'info');
+            return;
+        }
+        if (window.Orion?.activeGame?.gameId === gameId) {
+            window.Orion.restoreActiveGame?.();
             return;
         }
         setupGameLobby(inviteType, gameId);
     };
+
+    cardEl.style.cursor = 'pointer';
+    cardEl.onclick = (e) => {
+        if (e.target?.closest?.('button')) return;
+        handleLobbyCardOpen();
+    };
     cardEl.querySelector('[data-embed-action="join"]')?.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (!gameId) {
-            showNotification('This game lobby has expired.', 'info');
-            return;
-        }
-        setupGameLobby(inviteType, gameId);
+        handleLobbyCardOpen();
     });
     cardEl.querySelector('[data-embed-action="close"]')?.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -9278,7 +9310,21 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         videoEl.playsInline = true;
         videoEl.setAttribute('playsinline', '');
         videoEl.preload = 'metadata';
-        videoEl.addEventListener('click', (e) => e.stopPropagation());
+
+        const handleVideoMediaInteract = (e) => {
+            e.stopPropagation();
+            const msgInput = document.getElementById('message-input');
+            if (msgInput && typeof msgInput.blur === 'function') msgInput.blur();
+            if (document.activeElement && document.activeElement !== document.body && document.activeElement.tagName !== 'VIDEO' && typeof document.activeElement.blur === 'function') {
+                try { document.activeElement.blur(); } catch (_) {}
+            }
+        };
+        videoEl.addEventListener('pointerdown', handleVideoMediaInteract);
+        videoEl.addEventListener('touchstart', handleVideoMediaInteract, { passive: true });
+        videoEl.addEventListener('click', handleVideoMediaInteract);
+        videoWrap.addEventListener('pointerdown', handleVideoMediaInteract);
+        videoWrap.addEventListener('touchstart', handleVideoMediaInteract, { passive: true });
+        videoWrap.addEventListener('click', handleVideoMediaInteract);
 
         let fellBackToPreview = false;
         videoEl.onerror = () => {

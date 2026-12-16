@@ -175,6 +175,32 @@ export function getGameDisplayTitle(rawType) {
     return 'World Flags';
 }
 
+function getGameEmojiIcon(rawType) {
+    const key = normalizeGameTypeKey(rawType);
+    if (key === 'uno') return '🃏';
+    if (key === 'wordle') return '📝';
+    if (key === 'doodle') return '🎨';
+    if (key === 'spy') return '🕵️';
+    return '🚩';
+}
+
+function getGameBadgeLabel(rawType) {
+    const key = normalizeGameTypeKey(rawType);
+    if (key === 'uno') return 'NO MERCY';
+    if (key === 'wordle') return 'WORD RUSH';
+    if (key === 'doodle') return 'DOODLE';
+    if (key === 'spy') return 'SPY';
+    return 'FLAGS';
+}
+
+function getGameBadgeColorClass(rawType) {
+    const key = normalizeGameTypeKey(rawType);
+    if (key === 'wordle') return 'is-green';
+    if (key === 'doodle') return 'is-cyan';
+    if (key === 'spy') return 'is-crimson';
+    return 'is-gold';
+}
+
 function getPlayerDisplayName(playerEntry) {
     if (!playerEntry) return 'Player';
     if (typeof playerEntry === 'string') return playerEntry;
@@ -480,6 +506,13 @@ export async function setupGameLobby(gameType = 'flags', existingGameId = null) 
         return;
     }
 
+    if (existingGameId && window.Orion?.activeGame?.gameId === existingGameId) {
+        window.Orion.restoreActiveGame?.();
+        return;
+    }
+
+    window.Orion?.clearActiveGameSession?.();
+
     if (podiumCloseTimeout) {
         clearTimeout(podiumCloseTimeout);
         podiumCloseTimeout = null;
@@ -589,7 +622,16 @@ export async function setupGameLobby(gameType = 'flags', existingGameId = null) 
 
         const lobbyTitle = document.getElementById('game-lobby-title');
         if (lobbyTitle) {
-            lobbyTitle.innerText = `Game Settings: ${displayGameType}`;
+            lobbyTitle.innerText = displayGameType;
+        }
+        const lobbyBadge = document.getElementById('lobby-game-badge');
+        if (lobbyBadge) {
+            lobbyBadge.className = `orion-game-badge ${getGameBadgeColorClass(effectiveType)}`;
+            lobbyBadge.innerText = `${getGameBadgeLabel(effectiveType)} LOBBY`;
+        }
+        const lobbyCountPill = document.getElementById('lobby-players-count-pill');
+        if (lobbyCountPill) {
+            lobbyCountPill.innerText = '1 Player';
         }
         const initialDoodleSettings = document.getElementById('doodle-settings');
         if (initialDoodleSettings) {
@@ -607,6 +649,33 @@ export async function setupGameLobby(gameType = 'flags', existingGameId = null) 
 
         const fgm = document.getElementById('flag-game-lobby-modal');
         if (fgm) openAnimatedModal(fgm);
+
+        const minimizeLobbyBtn = document.getElementById('minimize-lobby-btn');
+        if (minimizeLobbyBtn) {
+            minimizeLobbyBtn.onclick = () => {
+                window.Orion?.minimizeActiveGame?.();
+            };
+        }
+
+        window.Orion?.setActiveGameSession?.({
+            type: effectiveType,
+            chatId,
+            gameId,
+            title: `${displayGameType} Lobby`,
+            icon: getGameEmojiIcon(effectiveType),
+            statusText: 'Waiting in Lobby',
+            isYourTurn: false,
+            minimized: false,
+            onMinimize: () => {
+                if (fgm) closeAnimatedModal(fgm);
+            },
+            onRestore: () => {
+                if (fgm) openAnimatedModal(fgm);
+            },
+            onLeave: () => {
+                document.getElementById('cancel-game-btn')?.click();
+            }
+        });
 
         // If creator, setup initial game state under games/${chatId}/${gameId} and send invite message
         const myAvatar = window.currentUserData?.profilePic || '';
@@ -698,10 +767,12 @@ export async function setupGameLobby(gameType = 'flags', existingGameId = null) 
                     orionState.lobbyGameUnsub();
                     orionState.lobbyGameUnsub = null;
                 }
+                window.Orion?.clearActiveGameSession?.(gameId);
                 return;
             }
 
             if ((data.status === 'playing' || data.status === 'active' || data.status === 'choosing' || data.status === 'reveal' || data.status === 'clues' || data.status === 'voting' || data.status === 'spy_guess' || data.status === 'round_recap') && !orionState.gameStartedLocally) {
+                const wasLobbyMinimized = Boolean(window.Orion?.activeGame?.gameId === gameId && window.Orion?.activeGame?.minimized);
                 orionState.gameStartedLocally = true;
                 orionState.activeGameId = gameId;
                 orionState.activeGameChatId = chatId;
@@ -714,15 +785,18 @@ export async function setupGameLobby(gameType = 'flags', existingGameId = null) 
                 const resolvedType = normalizeGameTypeKey(data.type || data.gameType || effectiveType);
                 if (resolvedType === 'wordle') {
                     closeAnimatedModal(document.getElementById('flag-game-lobby-modal'));
-                    startWordleGame(data, gameId, chatId);
+                    startWordleGame(data, gameId, chatId, { startMinimized: wasLobbyMinimized });
                 } else if (resolvedType === 'doodle' && data.status !== 'finished') {
                     closeAnimatedModal(document.getElementById('flag-game-lobby-modal'));
-                    startDoodleGame(data, gameId, chatId);
+                    startDoodleGame(data, gameId, chatId, { startMinimized: wasLobbyMinimized });
                 } else if (resolvedType === 'spy' && data.status !== 'finished') {
                     closeAnimatedModal(document.getElementById('flag-game-lobby-modal'));
-                    window.openSpyGame(gameId, chatId);
+                    window.openSpyGame(gameId, chatId, { startMinimized: wasLobbyMinimized });
                 } else {
-                    startLocalGameUI(data, gameId, chatId);
+                    startLocalGameUI(data, gameId, chatId, { startMinimized: wasLobbyMinimized });
+                }
+                if (wasLobbyMinimized) {
+                    showNotification(`${getGameDisplayTitle(resolvedType)} started! Tap the game pill to play.`, 'info');
                 }
                 return;
             }
@@ -733,16 +807,29 @@ export async function setupGameLobby(gameType = 'flags', existingGameId = null) 
                     orionState.lobbyGameUnsub();
                     orionState.lobbyGameUnsub = null;
                 }
+                window.Orion?.clearActiveGameSession?.(gameId);
                 return;
             }
 
             const lobbyType = normalizeGameTypeKey(data.type || data.gameType || effectiveType);
             if (lobbyTitle) {
-                lobbyTitle.innerText = `Game Settings: ${getGameDisplayTitle(lobbyType)}`;
+                lobbyTitle.innerText = getGameDisplayTitle(lobbyType);
+            }
+            if (lobbyBadge) {
+                lobbyBadge.className = `orion-game-badge ${getGameBadgeColorClass(lobbyType)}`;
+                lobbyBadge.innerText = `${getGameBadgeLabel(lobbyType)} LOBBY`;
             }
 
             const players = data.players || {};
             const playerUids = Object.keys(players);
+            if (lobbyCountPill) {
+                lobbyCountPill.innerText = `${playerUids.length} ${playerUids.length === 1 ? 'Player' : 'Players'}`;
+            }
+            window.Orion?.updateActiveGameStatus?.({
+                gameId,
+                title: `${getGameDisplayTitle(lobbyType)} Lobby`,
+                statusText: `${playerUids.length} in lobby`
+            });
             const currentHostUid = getSpyHostUid(data);
 
             // Host Transfer Logic: If host is missing, oldest remaining player claims host
@@ -918,15 +1005,11 @@ function performCloseFlagsGame() {
     flagsCurrentRoundId++;
     flagsLastRenderedFinishedGameId = null;
     flagsTimeoutFinishSubmitted = false;
-    flagsCurrentRoundId++;
-    flagsIsRoundLocked = false;
-    flagsIsChestLocked = false;
-    flagsLastRenderedFinishedGameId = null;
-    flagsTimeoutFinishSubmitted = false;
     currentFlagTarget = null;
     availableFlags = [];
     orionState.gameStartedLocally = false;
     activeFlagGameStatus = null;
+    window.Orion?.clearActiveGameSession?.('flags');
     const screen = document.getElementById('flag-game-screen');
     if (screen) {
         closeAnimatedModal(screen);
@@ -981,7 +1064,7 @@ window.closeFlagsGame = function(force = false) {
     });
 };
 
-function startLocalGameUI(gameData, gameId = orionState.activeGameId, chatId = orionState.activeGameChatId || orionState.currentChatId) {
+function startLocalGameUI(gameData, gameId = orionState.activeGameId, chatId = orionState.activeGameChatId || orionState.currentChatId, opts = {}) {
     if (!chatId || !gameId) {
         console.error('[Game] startLocalGameUI missing chatId or gameId:', { chatId, gameId });
         return;
@@ -991,12 +1074,6 @@ function startLocalGameUI(gameData, gameId = orionState.activeGameId, chatId = o
         flagsGameUnsub();
         flagsGameUnsub = null;
     }
-    if (typeof clearFlagsGameTimers === 'function') clearFlagsGameTimers();
-    flagsIsRoundLocked = false;
-    flagsIsChestLocked = false;
-    flagsCurrentRoundId++;
-    flagsLastRenderedFinishedGameId = null;
-    flagsTimeoutFinishSubmitted = false;
     flagsIsRoundLocked = false;
     flagsIsChestLocked = false;
     flagsCurrentRoundId = 0;
@@ -1009,25 +1086,39 @@ function startLocalGameUI(gameData, gameId = orionState.activeGameId, chatId = o
     orionState.activeGameChatId = chatId;
     closeAnimatedModal(document.getElementById('flag-game-lobby-modal'));
     const flagScreen = document.getElementById('flag-game-screen');
-    if (flagScreen) {
-        if (typeof openAnimatedModal === 'function') {
-            openAnimatedModal(flagScreen);
-        } else {
-            flagScreen.style.display = 'flex';
-        }
-    }
-    
-    // Unlock input pointer events when a game starts
     const flagsUi = document.getElementById('flags-game-ui');
     if (flagsUi) {
         flagsUi.style.display = 'flex';
         flagsUi.style.pointerEvents = 'auto';
     }
+    const flagsBadge = document.getElementById('flags-topbar-badge');
+    if (flagsBadge) {
+        flagsBadge.className = 'orion-game-badge is-gold';
+        flagsBadge.innerText = 'FLAGS';
+    }
+    const flagsTopTitle = document.getElementById('flags-topbar-title');
+    if (flagsTopTitle) flagsTopTitle.innerText = 'World Flags';
+    const minFlagsBtn = document.getElementById('minimize-flags-btn');
+    if (minFlagsBtn) {
+        minFlagsBtn.style.display = '';
+        minFlagsBtn.onclick = () => window.Orion?.minimizeActiveGame?.();
+    }
+
+    const startMinimized = Boolean(opts?.startMinimized);
+    if (flagScreen && !startMinimized) {
+        if (typeof openAnimatedModal === 'function') {
+            openAnimatedModal(flagScreen);
+        } else {
+            flagScreen.style.display = 'flex';
+        }
+    } else if (flagScreen && startMinimized) {
+        flagScreen.style.display = 'none';
+    }
     activeFlagGameStatus = gameData?.status || 'playing';
 
     // Ensure initial visibility is correct
     const flagsTimer = document.getElementById('flags-timer');
-    if (flagsTimer) flagsTimer.style.display = 'block';
+    if (flagsTimer) flagsTimer.style.display = 'inline-flex';
     const legacyTimer = document.getElementById('game-timer');
     if (legacyTimer) legacyTimer.style.display = 'none';
     document.getElementById('question-area').style.display = 'block';
@@ -1047,11 +1138,41 @@ function startLocalGameUI(gameData, gameId = orionState.activeGameId, chatId = o
     nextFlagRound();
 
     let activeEndTime = (gameData && gameData.endTime) ? gameData.endTime : (Date.now() + 300000);
+    let latestScoreVal = 0;
+
+    window.Orion?.setActiveGameSession?.({
+        type: 'flags',
+        chatId,
+        gameId,
+        title: 'World Flags',
+        icon: '🚩',
+        statusText: '$0 · Tap to Return',
+        isYourTurn: false,
+        minimized: startMinimized,
+        onMinimize: () => {
+            if (flagScreen) {
+                closeAnimatedModal(flagScreen);
+                flagScreen.style.display = 'none';
+            }
+        },
+        onRestore: () => {
+            if (flagsUi) {
+                flagsUi.style.display = 'flex';
+                flagsUi.style.pointerEvents = 'auto';
+            }
+            if (flagScreen) openAnimatedModal(flagScreen);
+        },
+        onLeave: () => window.closeFlagsGame?.()
+    });
 
     const updateTimerDisplay = async () => {
         const timeLeft = Math.max(0, Math.floor((activeEndTime - Date.now()) / 1000));
         const timerEl = document.getElementById('flags-timer');
         if (timerEl) timerEl.innerText = `${timeLeft}s`;
+        window.Orion?.updateActiveGameStatus?.({
+            gameId,
+            statusText: `$${formatMoney(latestScoreVal)} · ${timeLeft}s`
+        });
 
         if (timeLeft <= 0 && gameData.status !== 'finished' && !flagsTimeoutFinishSubmitted) {
             flagsTimeoutFinishSubmitted = true;
@@ -1103,8 +1224,28 @@ function startLocalGameUI(gameData, gameId = orionState.activeGameId, chatId = o
             if (flagsUi) flagsUi.style.pointerEvents = 'none'; // Lock inputs instantly
             if (flagsLastRenderedFinishedGameId !== gameId) {
                 flagsLastRenderedFinishedGameId = gameId;
-                openMatchPodiumView(gameId, chatId, currentData);
-                schedulePodiumCleanup(gameId, chatId);
+                const wasMinimized = Boolean(window.Orion?.activeGame?.gameId === gameId && window.Orion?.activeGame?.minimized);
+                if (wasMinimized) {
+                    window.Orion?.setActiveGameSession?.({
+                        type: 'flags',
+                        chatId,
+                        gameId,
+                        title: 'World Flags',
+                        icon: '🚩',
+                        statusText: 'Results Ready!',
+                        isYourTurn: true,
+                        minimized: true,
+                        onMinimize: () => {},
+                        onRestore: () => {
+                            openMatchPodiumView(gameId, chatId, currentData);
+                            schedulePodiumCleanup(gameId, chatId);
+                        },
+                        onLeave: () => window.Orion?.clearActiveGameSession?.(gameId)
+                    });
+                } else {
+                    openMatchPodiumView(gameId, chatId, currentData);
+                    schedulePodiumCleanup(gameId, chatId);
+                }
             }
             return; // Halt further game logic
         }
@@ -1118,6 +1259,7 @@ function startLocalGameUI(gameData, gameId = orionState.activeGameId, chatId = o
 
         // Inside the game state listener, tracking previous score to detect a steal
         const currentScore = currentData.scores?.[auth.currentUser.uid] ?? currentData.players?.[auth.currentUser.uid]?.gold ?? 0;
+        latestScoreVal = currentScore;
         if (previousScore !== undefined && currentScore < previousScore) {
             const amountLost = previousScore - currentScore;
             if (typeof showNotification === 'function') {
@@ -1280,6 +1422,7 @@ export async function openMatchPodiumView(gameId, chatId = orionState.activeGame
     orionState.activeGameChatId = chatId;
     activeFlagGameStatus = initial.status || 'finished';
     orionState.gameStartedLocally = false;
+    window.Orion?.clearActiveGameSession?.(gameId);
 
     const screen = document.getElementById('flag-game-screen');
     const flagsUi = document.getElementById('flags-game-ui');
@@ -1287,6 +1430,17 @@ export async function openMatchPodiumView(gameId, chatId = orionState.activeGame
         flagsUi.style.display = 'flex';
         flagsUi.style.pointerEvents = 'auto';
     }
+    const flagsBadge = document.getElementById('flags-topbar-badge');
+    if (flagsBadge) {
+        flagsBadge.className = `orion-game-badge ${getGameBadgeColorClass(gType)}`;
+        flagsBadge.innerText = 'RESULTS';
+    }
+    const flagsTopTitle = document.getElementById('flags-topbar-title');
+    if (flagsTopTitle) flagsTopTitle.innerText = getGameDisplayTitle(gType);
+    const minFlagsBtn = document.getElementById('minimize-flags-btn');
+    if (minFlagsBtn) minFlagsBtn.style.display = 'none';
+    const scorePill = document.getElementById('flags-score-display');
+    if (scorePill) scorePill.style.display = 'none';
     if (screen && (screen.style.display === 'none' || !screen.style.display)) {
         openAnimatedModal(screen);
     }
@@ -1569,9 +1723,10 @@ let isSubmittingWordle = false;
 
 let wordleStartedAt = 0;
 
-function startWordleGame(gameData, gameId = orionState.activeGameId, chatId = orionState.activeGameChatId || orionState.currentChatId) {
+function startWordleGame(gameData, gameId = orionState.activeGameId, chatId = orionState.activeGameChatId || orionState.currentChatId, opts = {}) {
     orionState.activeGameId = gameId;
     orionState.activeGameChatId = chatId;
+    orionState.gameStartedLocally = true;
     wordleTarget = String(gameData.targetWord || '').toUpperCase();
     wordleStartedAt = Number(gameData?.startedAt || gameData?.startTime || Date.now());
     if (!Number.isFinite(wordleStartedAt) || wordleStartedAt <= 0) wordleStartedAt = Date.now();
@@ -1579,6 +1734,9 @@ function startWordleGame(gameData, gameId = orionState.activeGameId, chatId = or
     guessHistory = [];
     wordleFinished = false;
     isSubmittingWordle = false;
+
+    const roundPill = document.getElementById('wordle-round-pill');
+    if (roundPill) roundPill.innerText = '0 / 6';
 
     const board = document.getElementById('wordle-board');
     board.innerHTML = '';
@@ -1631,6 +1789,7 @@ function startWordleGame(gameData, gameId = orionState.activeGameId, chatId = or
         kb.appendChild(rowDiv);
     });
 
+    const screen = document.getElementById('wordle-game-screen');
     const closeBtn = document.getElementById('close-wordle-btn');
     if (closeBtn) {
         closeBtn.onclick = () => {
@@ -1643,7 +1802,8 @@ function startWordleGame(gameData, gameId = orionState.activeGameId, chatId = or
                 }
                 orionState.gameStartedLocally = false;
                 wordleFinished = true;
-                closeAnimatedModal(document.getElementById('wordle-game-screen'));
+                window.Orion?.clearActiveGameSession?.(gameId);
+                closeAnimatedModal(screen);
                 if (chatId && gameId && auth.currentUser) {
                     const myUid = auth.currentUser.uid;
                     const pRef = ref(db, `games/${chatId}/${gameId}/players/${myUid}`);
@@ -1670,9 +1830,39 @@ function startWordleGame(gameData, gameId = orionState.activeGameId, chatId = or
         };
     }
 
-    const screen = document.getElementById('wordle-game-screen');
-    openAnimatedModal(screen);
-    if (window.twemoji) twemoji.parse(screen);
+    const minWordleBtn = document.getElementById('minimize-wordle-btn');
+    if (minWordleBtn) {
+        minWordleBtn.onclick = () => window.Orion?.minimizeActiveGame?.();
+    }
+
+    const startMinimized = Boolean(opts?.startMinimized);
+    window.Orion?.setActiveGameSession?.({
+        type: 'wordle',
+        chatId,
+        gameId,
+        title: 'Word Rush',
+        icon: '📝',
+        statusText: '0/6 guesses · Your Turn!',
+        isYourTurn: true,
+        minimized: startMinimized,
+        onMinimize: () => {
+            if (screen) {
+                closeAnimatedModal(screen);
+                screen.style.display = 'none';
+            }
+        },
+        onRestore: () => {
+            if (screen) openAnimatedModal(screen);
+        },
+        onLeave: () => closeBtn?.click()
+    });
+
+    if (screen && !startMinimized) {
+        openAnimatedModal(screen);
+    } else if (screen) {
+        screen.style.display = 'none';
+    }
+    if (screen && window.twemoji) twemoji.parse(screen);
     listenToWordleProgress(gameId, chatId);
 }
 
@@ -1746,6 +1936,8 @@ async function submitWordleGuess() {
 
         guessHistory.push(currentGuess);
         currentGuess = '';
+        const roundPill = document.getElementById('wordle-round-pill');
+        if (roundPill) roundPill.innerText = `${guessHistory.length} / 6`;
 
         const won = correctCount === 5;
         const lost = guessHistory.length === 6;
@@ -1753,6 +1945,11 @@ async function submitWordleGuess() {
         if (finished) {
             wordleFinished = true;
         }
+        window.Orion?.updateActiveGameStatus?.({
+            gameId: orionState.activeGameId,
+            statusText: finished ? (won ? `Solved in ${guessHistory.length}/6!` : 'Waiting on others') : `${guessHistory.length}/6 guesses`,
+            isYourTurn: !finished
+        });
 
         // Sync progress across players, lockedPlayers & results so leaving never erases match results
         const targetChatId = orionState.activeGameChatId || orionState.currentChatId;
@@ -1833,9 +2030,29 @@ function listenToWordleProgress(gameId = orionState.activeGameId, chatId = orion
                 wordleGameUnsub = null;
             }
             orionState.gameStartedLocally = false;
+            const wasMinimized = Boolean(window.Orion?.activeGame?.gameId === gameId && window.Orion?.activeGame?.minimized);
             closeAnimatedModal(document.getElementById('wordle-game-screen'));
-            openMatchPodiumView(gameId, chatId, data);
-            schedulePodiumCleanup(gameId, chatId);
+            if (wasMinimized) {
+                window.Orion?.setActiveGameSession?.({
+                    type: 'wordle',
+                    chatId,
+                    gameId,
+                    title: 'Word Rush',
+                    icon: '📝',
+                    statusText: 'Results Ready!',
+                    isYourTurn: true,
+                    minimized: true,
+                    onMinimize: () => {},
+                    onRestore: () => {
+                        openMatchPodiumView(gameId, chatId, data);
+                        schedulePodiumCleanup(gameId, chatId);
+                    },
+                    onLeave: () => window.Orion?.clearActiveGameSession?.(gameId)
+                });
+            } else {
+                openMatchPodiumView(gameId, chatId, data);
+                schedulePodiumCleanup(gameId, chatId);
+            }
             return;
         }
 
@@ -2004,7 +2221,7 @@ window.selectDoodleWord = async (chosenWord) => {
     });
 };
 
-function startDoodleGame(gameData, gameId = orionState.activeGameId, chatId = orionState.activeGameChatId || orionState.currentChatId) {
+function startDoodleGame(gameData, gameId = orionState.activeGameId, chatId = orionState.activeGameChatId || orionState.currentChatId, opts = {}) {
     if (!chatId || !gameId || !auth.currentUser) return;
     if (gameData.status === 'finished') return;
     if (gameData.currentTurnIndex === currentDoodleTurn && 
@@ -2013,6 +2230,7 @@ function startDoodleGame(gameData, gameId = orionState.activeGameId, chatId = or
 
     orionState.activeGameId = gameId;
     orionState.activeGameChatId = chatId;
+    orionState.gameStartedLocally = true;
     currentDoodleTurn = gameData.currentTurnIndex;
     currentDoodleRound = gameData.currentRound;
     currentDoodleStatus = gameData.status;
@@ -2031,13 +2249,46 @@ function startDoodleGame(gameData, gameId = orionState.activeGameId, chatId = or
     const myUid = auth.currentUser.uid;
     const drawerUid = gameData.drawer || gameData.drawerUid;
     const isDrawer = (myUid === drawerUid);
+    const keepMinimized = Boolean(
+        opts?.startMinimized !== undefined
+            ? opts.startMinimized
+            : (window.Orion?.activeGame?.gameId === gameId && window.Orion?.activeGame?.minimized)
+    );
 
     window.localGuessedCorrect = !!(gameData.guessedPlayers?.[myUid] || gameData.players?.[myUid]?.guessedCorrect);
     if (chatBoxEl && gameData.status === 'choosing') chatBoxEl.innerHTML = '';
 
+    const minDoodleBtn = document.getElementById('minimize-doodle-btn');
+    if (minDoodleBtn) {
+        minDoodleBtn.onclick = () => window.Orion?.minimizeActiveGame?.();
+    }
+
+    window.Orion?.setActiveGameSession?.({
+        type: 'doodle',
+        chatId,
+        gameId,
+        title: 'Doodle Dash',
+        icon: '🎨',
+        statusText: isDrawer ? 'Your Turn to Draw!' : `Round ${gameData.currentRound || 1}/${gameData.maxRounds || 3}`,
+        isYourTurn: Boolean(isDrawer),
+        minimized: keepMinimized,
+        onMinimize: () => {
+            closeAnimatedModal(screen);
+            screen.style.display = 'none';
+        },
+        onRestore: () => {
+            openAnimatedModal(screen);
+        },
+        onLeave: () => document.getElementById('close-doodle-btn')?.click()
+    });
+
     // Open modal before reading canvas clientWidth/clientHeight so layout size is non-zero
-    openAnimatedModal(screen);
-    if (window.twemoji) twemoji.parse(screen);
+    if (!keepMinimized) {
+        openAnimatedModal(screen);
+        if (window.twemoji) twemoji.parse(screen);
+    } else {
+        screen.style.display = 'none';
+    }
 
     const ctx = cvs.getContext('2d', { willReadFrequently: true });
     cvs.width = cvs.clientWidth || 720;
@@ -2180,6 +2431,11 @@ function startDoodleGame(gameData, gameId = orionState.activeGameId, chatId = or
             if (statusEl) {
                 statusEl.innerText = `Round ${gameData.currentRound || 1}/${gameData.maxRounds || 3} • ${isDrawer ? 'You are drawing!' : 'Type your guess below'}`;
             }
+            window.Orion?.updateActiveGameStatus?.({
+                gameId,
+                statusText: `${isDrawer ? 'Drawing' : `Round ${gameData.currentRound || 1}/${gameData.maxRounds || 3}`} · ${timeLeft}s`,
+                isYourTurn: Boolean(isDrawer)
+            });
 
             if (timeLeft <= 0 && isDrawer && !revealTriggered) {
                 revealTriggered = true;
@@ -2271,6 +2527,7 @@ function startDoodleGame(gameData, gameId = orionState.activeGameId, chatId = or
                 currentDoodleRound = -1;
                 currentDoodleStatus = null;
                 orionState.gameStartedLocally = false;
+                window.Orion?.clearActiveGameSession?.(gameId);
                 closeAnimatedModal(screen);
                 if (chatId && gameId && auth.currentUser) {
                     const pRef = ref(db, `games/${chatId}/${gameId}/players/${myUid}`);
@@ -2391,14 +2648,35 @@ function startDoodleGame(gameData, gameId = orionState.activeGameId, chatId = or
             currentDoodleTurn = -1;
             currentDoodleRound = -1;
             currentDoodleStatus = null;
+            const wasMinimized = Boolean(window.Orion?.activeGame?.gameId === gameId && window.Orion?.activeGame?.minimized);
             closeAnimatedModal(screen);
 
             if (freshData.inviteMsgId) {
                 await update(ref(db, `messages/${chatId}/${freshData.inviteMsgId}`), { expired: true });
             }
 
-            openMatchPodiumView(gameId, chatId, freshData);
-            schedulePodiumCleanup(gameId, chatId);
+            if (wasMinimized) {
+                window.Orion?.setActiveGameSession?.({
+                    type: 'doodle',
+                    chatId,
+                    gameId,
+                    title: 'Doodle Dash',
+                    icon: '🎨',
+                    statusText: 'Results Ready!',
+                    isYourTurn: true,
+                    minimized: true,
+                    onMinimize: () => {},
+                    onRestore: () => {
+                        openMatchPodiumView(gameId, chatId, freshData);
+                        schedulePodiumCleanup(gameId, chatId);
+                    },
+                    onLeave: () => window.Orion?.clearActiveGameSession?.(gameId)
+                });
+            } else {
+                window.Orion?.clearActiveGameSession?.(gameId);
+                openMatchPodiumView(gameId, chatId, freshData);
+                schedulePodiumCleanup(gameId, chatId);
+            }
         } else if (freshData.status !== currentDoodleStatus || freshData.currentTurnIndex !== currentDoodleTurn) {
             startDoodleGame(freshData, gameId, chatId);
         }
@@ -2709,6 +2987,8 @@ let lastRenderedSpyRound = null;
 let isSubmittingSpyAction = false;
 
 let spyInviteExpiredMarked = false;
+
+let spyUiMinimized = false;
 
 function getSpyHostUid(gameData) {
     return gameData?.hostUid || gameData?.hostId || gameData?.host || gameData?.creator || null;
@@ -3310,7 +3590,9 @@ function renderSpyStage(gameData) {
                     window.submitSpyClue();
                 }
             };
-            clueInput.focus();
+            if (!spyUiMinimized) {
+                clueInput.focus();
+            }
         }
     } else if (status === 'voting') {
         const myVote = votes[myUid] || null;
@@ -3375,7 +3657,9 @@ function renderSpyStage(gameData) {
                     window.submitSpyFinalGuess();
                 }
             };
-            guessInput.focus();
+            if (!spyUiMinimized) {
+                guessInput.focus();
+            }
         }
     } else if (status === 'round_recap') {
         const civiliansWon = (gameData.roundWinner || gameData.winner) === 'civilians';
@@ -3795,8 +4079,67 @@ function updateSpyTimerDisplay() {
     }
 }
 
-window.openSpyGame = function(gameId = orionState.activeGameId, chatId = orionState.activeGameChatId || orionState.currentChatId) {
+function getSpySessionStatusPayload(gameData, chatId, gameId) {
+    const totalMatchRounds = getSpyTotalRounds(gameData);
+    const curRound = Math.max(1, Math.min(totalMatchRounds, Number(gameData?.currentRound) || 1));
+    const myUid = auth.currentUser?.uid || '';
+    const turnOrder = normalizeSpyList(gameData?.turnOrder);
+    const orderLen = Math.max(1, turnOrder.length);
+    const turnIdx = gameData?.currentTurnIndex || 0;
+    const activeUid = turnOrder[turnIdx % orderLen];
+    const votes = gameData?.votes || {};
+
+    let isMyTurn = false;
+    let statusText = `Round ${curRound}/${totalMatchRounds} · Tap to Return`;
+
+    if (gameData?.status === 'finished') {
+        statusText = 'Match Complete';
+    } else if (gameData?.status === 'clues' && activeUid === myUid) {
+        isMyTurn = true;
+        statusText = `Your Turn! (R${curRound}/${totalMatchRounds})`;
+    } else if (gameData?.status === 'voting' && !votes[myUid]) {
+        isMyTurn = true;
+        statusText = `Vote Now! (R${curRound}/${totalMatchRounds})`;
+    } else if (gameData?.status === 'spy_guess' && gameData?.spyUid === myUid) {
+        isMyTurn = true;
+        statusText = 'Final Guess — Your Turn!';
+    }
+
+    return {
+        type: 'spy',
+        chatId,
+        gameId,
+        title: 'Spy',
+        icon: '🕵️',
+        statusText,
+        isYourTurn: isMyTurn,
+        minimized: spyUiMinimized,
+        onMinimize: () => {
+            spyUiMinimized = true;
+            const ui = document.getElementById('spy-game-ui');
+            if (ui) ui.style.display = 'none';
+        },
+        onRestore: () => {
+            spyUiMinimized = false;
+            const ui = document.getElementById('spy-game-ui');
+            if (ui) ui.style.display = 'flex';
+        },
+        onLeave: () => window.requestCloseSpyGame?.()
+    };
+}
+
+window.openSpyGame = function(gameId = orionState.activeGameId, chatId = orionState.activeGameChatId || orionState.currentChatId, opts = {}) {
     if (!chatId || !gameId || !auth.currentUser) return;
+
+    if (activeSpyGameId === gameId && activeSpyChatId === chatId && window.spyGameUnsubscribe) {
+        spyUiMinimized = false;
+        const ui = document.getElementById('spy-game-ui');
+        if (ui) ui.style.display = 'flex';
+        if (activeSpyGameData) {
+            window.Orion?.setActiveGameSession?.(getSpySessionStatusPayload(activeSpyGameData, chatId, gameId));
+        }
+        return;
+    }
 
     if (window.spyGameInterval) {
         clearInterval(window.spyGameInterval);
@@ -3809,6 +4152,7 @@ window.openSpyGame = function(gameId = orionState.activeGameId, chatId = orionSt
 
     orionState.activeGameId = gameId;
     orionState.activeGameChatId = chatId;
+    orionState.gameStartedLocally = true;
     activeSpyGameId = gameId;
     activeSpyChatId = chatId;
     activeSpyGameData = null;
@@ -3817,9 +4161,35 @@ window.openSpyGame = function(gameId = orionState.activeGameId, chatId = orionSt
     lastRenderedSpyStateKey = null;
     lastRenderedSpyRound = null;
     spyInviteExpiredMarked = false;
+    spyUiMinimized = Boolean(opts?.startMinimized);
+
+    const minSpyBtn = document.getElementById('minimize-spy-btn');
+    if (minSpyBtn) {
+        minSpyBtn.onclick = () => window.Orion?.minimizeActiveGame?.();
+    }
 
     const ui = document.getElementById('spy-game-ui');
-    if (ui) ui.style.display = 'flex';
+    if (ui) ui.style.display = spyUiMinimized ? 'none' : 'flex';
+
+    window.Orion?.setActiveGameSession?.({
+        type: 'spy',
+        chatId,
+        gameId,
+        title: 'Spy',
+        icon: '🕵️',
+        statusText: 'Starting...',
+        isYourTurn: false,
+        minimized: spyUiMinimized,
+        onMinimize: () => {
+            spyUiMinimized = true;
+            if (ui) ui.style.display = 'none';
+        },
+        onRestore: () => {
+            spyUiMinimized = false;
+            if (ui) ui.style.display = 'flex';
+        },
+        onLeave: () => window.requestCloseSpyGame?.()
+    });
 
     const gameRef = ref(db, `games/${chatId}/${gameId}`);
     window.spyGameUnsubscribe = onValue(gameRef, async (snap) => {
@@ -3858,6 +4228,8 @@ window.openSpyGame = function(gameId = orionState.activeGameId, chatId = orionSt
             }
             schedulePodiumCleanup(gameId, chatId);
         }
+
+        window.Orion?.setActiveGameSession?.(getSpySessionStatusPayload(gameData, chatId, gameId));
 
         const clues = normalizeSpyList(gameData.clues);
         const votes = gameData.votes || {};
@@ -3935,8 +4307,47 @@ window.closeSpyGame = function(resetLobbyFlag = true) {
     spyTimeoutInFlightKey = null;
     lastRenderedSpyStateKey = null;
     lastRenderedSpyRound = null;
+    spyUiMinimized = false;
     if (resetLobbyFlag) {
         orionState.gameStartedLocally = false;
+        window.Orion?.clearActiveGameSession?.('spy');
+    }
+};
+
+window.openActiveOrionGameFromEmbed = async function(inviteType, gameId, chatId, gameData = null) {
+    if (!chatId || !gameId) return;
+    if (window.Orion?.activeGame?.gameId === gameId) {
+        window.Orion.restoreActiveGame?.();
+        return;
+    }
+    const gType = normalizeGameTypeKey(inviteType || gameData?.type || gameData?.gameType);
+    if (gType === 'uno') {
+        await window.OrionUno?.openLobby?.(chatId, gameId);
+        return;
+    }
+    let resolvedData = gameData;
+    if (!resolvedData) {
+        try {
+            const snap = await get(ref(db, `games/${chatId}/${gameId}`));
+            resolvedData = snap.val();
+        } catch (_) {}
+    }
+    if (!resolvedData) {
+        showNotification('This game has closed or expired.', 'info');
+        return;
+    }
+    if (resolvedData.status === 'finished') {
+        openMatchPodiumView(gameId, chatId, resolvedData);
+        return;
+    }
+    if (gType === 'spy') {
+        window.openSpyGame(gameId, chatId);
+    } else if (gType === 'wordle') {
+        startWordleGame(resolvedData, gameId, chatId);
+    } else if (gType === 'doodle') {
+        startDoodleGame(resolvedData, gameId, chatId);
+    } else {
+        startLocalGameUI(resolvedData, gameId, chatId);
     }
 };
 
@@ -5740,6 +6151,7 @@ function setupInputAreaListeners() {
             closeAnimatedModal(document.getElementById('flag-game-lobby-modal'));
             const targetChatId = orionState.activeGameChatId || orionState.currentChatId;
             const targetGameId = orionState.activeGameId;
+            window.Orion?.clearActiveGameSession?.(targetGameId);
             orionState.activeGameId = null;
             orionState.activeGameChatId = null;
             if (targetChatId && targetGameId && auth.currentUser) {

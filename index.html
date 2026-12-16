@@ -1385,7 +1385,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.75</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.76</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
@@ -1770,163 +1770,206 @@
     </div>
 
     <!-- Flag Game Lobby/Settings -->
-    <div id="flag-game-lobby-modal" class="modal">
-        <div class="glass-card modal-content">
-            <h3 id="game-lobby-title">Game Settings: World Flags</h3>
-            <div class="field-group" style="margin-top: 20px;">
-                <label>Duration (Minutes)</label>
-                <input type="range" id="game-duration-slider" min="1" max="10" value="5" oninput="document.getElementById('duration-val').innerText = this.value">
-                <div style="text-align: center; font-weight: 700; color: var(--accent);"><span id="duration-val">5</span> mins</div>
-            </div>
-            <div id="doodle-settings" class="field-group" style="display: none; flex-direction: column; gap: 8px; align-items: center; margin-top: 12px;">
-                <label>Rounds</label>
-                <div class="doodle-rounds-segmented" style="display: inline-flex; border: 1px solid var(--glass-border); border-radius: 12px; overflow: hidden; background: rgba(255, 255, 255, 0.05);">
-                    <button type="button" class="round-btn" data-val="1">1</button>
-                    <button type="button" class="round-btn" data-val="2">2</button>
-                    <button type="button" class="round-btn active" data-val="3">3</button>
-                    <button type="button" class="round-btn" data-val="5">5</button>
+    <div id="flag-game-lobby-modal" class="modal orion-game-fullscreen">
+        <div class="glass-card modal-content orion-game-shell">
+            <div class="orion-game-topbar">
+                <div class="orion-game-topbar-left">
+                    <span id="lobby-game-badge" class="orion-game-badge">LOBBY</span>
+                    <h3 id="game-lobby-title" class="orion-game-title-text" style="margin: 0;">World Flags</h3>
+                    <span id="lobby-players-count-pill" class="orion-game-status-pill">0 Players</span>
+                </div>
+                <div class="orion-game-topbar-actions">
+                    <button type="button" id="minimize-lobby-btn" class="uno-icon-btn" title="Minimize to chat">Minimize</button>
+                    <button type="button" id="cancel-game-btn" class="uno-icon-btn is-danger">Leave</button>
                 </div>
             </div>
-            <div id="spy-lobby-settings" class="spy-lobby-settings" style="display: none;"></div>
-            <div class="field-group">
-                <label>Players Waiting</label>
-                <div id="lobby-players-list" class="selection-scroll" style="min-height: 80px;"></div>
-            </div>
-            <div class="modal-actions-vertical">
-                <button id="start-game-btn" class="glass-btn-primary" disabled>Start Game</button>
-                <button id="cancel-game-btn" class="glass-btn-secondary">Cancel</button>
+            <div class="orion-game-stage">
+                <div class="orion-lobby-arena-card">
+                    <div class="field-group" style="margin-top: 4px;">
+                        <label>Duration (Minutes)</label>
+                        <input type="range" id="game-duration-slider" min="1" max="10" value="5" oninput="document.getElementById('duration-val').innerText = this.value">
+                        <div style="text-align: center; font-weight: 700; color: var(--accent);"><span id="duration-val">5</span> mins</div>
+                    </div>
+                    <div id="doodle-settings" class="field-group" style="display: none; flex-direction: column; gap: 8px; align-items: center; margin-top: 4px;">
+                        <label>Rounds</label>
+                        <div class="doodle-rounds-segmented" style="display: inline-flex; border: 1px solid var(--glass-border); border-radius: 12px; overflow: hidden; background: rgba(255, 255, 255, 0.05);">
+                            <button type="button" class="round-btn" data-val="1">1</button>
+                            <button type="button" class="round-btn" data-val="2">2</button>
+                            <button type="button" class="round-btn active" data-val="3">3</button>
+                            <button type="button" class="round-btn" data-val="5">5</button>
+                        </div>
+                    </div>
+                    <div id="spy-lobby-settings" class="spy-lobby-settings" style="display: none;"></div>
+                    <div class="field-group">
+                        <label>Players Waiting</label>
+                        <div id="lobby-players-list" class="selection-scroll" style="min-height: 90px;"></div>
+                    </div>
+                    <div class="modal-actions-vertical" style="margin-top: 8px;">
+                        <button id="start-game-btn" class="glass-btn-primary" disabled>Start Game</button>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
 
     <!-- Active Flag Game Screen -->
-    <div id="flag-game-screen" class="modal">
-        <div id="flags-game-ui" class="glass-card game-ui-container flags-container">
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 15px;">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                    <span class="orion-ui-icon"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"></path><line x1="4" y1="22" x2="4" y2="15"></line></svg></span>
-                    <span id="flags-score-display" style="font-size: 18px; font-weight: 700; color: #ffd700;">$0</span>
+    <div id="flag-game-screen" class="modal orion-game-fullscreen">
+        <div id="flags-game-ui" class="glass-card game-ui-container flags-container orion-game-shell">
+            <div class="orion-game-topbar">
+                <div class="orion-game-topbar-left">
+                    <span id="flags-topbar-badge" class="orion-game-badge is-gold">FLAGS</span>
+                    <span id="flags-topbar-title" class="orion-game-title-text">World Flags</span>
+                    <span id="flags-score-display" class="orion-game-status-pill is-gold">$0</span>
+                    <span id="flags-timer" class="orion-game-status-pill">0s</span>
+                    <div id="game-timer" style="display: none;"></div>
                 </div>
-                <button type="button" id="close-flags-btn" class="glass-btn-secondary with-svg-icon" onclick="closeFlagsGame()" style="padding: 6px 10px; cursor: pointer;" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
-            </div>
-            <div id="flags-timer" style="font-size: 32px; font-weight: 800; color: #ffd700; margin-bottom: 20px;">0s</div>
-            <div id="game-timer" style="display: none;"></div>
-            
-            <div id="question-area">
-                <img id="flag-display" src="" style="height: 180px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); margin-bottom: 30px;">
-                <div id="flag-options" class="duration-grid" style="grid-template-columns: 1fr 1fr; gap: 15px;"></div>
-            </div>
-
-            <div id="chest-area" style="display: none;">
-                <h2 style="color: #ffd700;">CORRECT! Pick a chest:</h2>
-                <div id="chests-container" class="duration-grid" style="grid-template-columns: 1fr 1fr 1fr; gap: 15px; margin-top: 40px;">
-                    <div class="chest-box" data-chest-idx="0"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg></div>
-                    <div class="chest-box" data-chest-idx="1"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg></div>
-                    <div class="chest-box" data-chest-idx="2"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg></div>
-                </div>
-                <div id="prize-display" style="display: none; font-size: 32px; font-weight: 800; color: #00ff88; margin-top: 30px; animation: zoom-in 0.3s ease;"></div>
-            </div>
-
-            <!-- Podium Summary -->
-            <div id="podium-area" style="display: none; flex-direction: column; align-items: center; justify-content: center; gap: 16px;">
-                <h2 id="podium-title" style="color: #ffd700; font-size: 32px; margin: 0; text-shadow: 0 0 20px rgba(255, 215, 0, 0.4); display: inline-flex; align-items: center; gap: 12px;"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg><span id="podium-title-text">FINAL STANDINGS</span></h2>
-                <p id="podium-subtitle" style="display: none; margin: -6px 0 2px; font-size: 13px; opacity: 0.78;"></p>
-                <div id="podium-list" style="width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: 12px;"></div>
-                <div id="flags-end-screen" style="width: 100%; max-width: 460px;"></div>
-                <div class="orion-podium-end-actions">
-                    <button type="button" id="podium-share-score-btn" class="glass-btn-primary" style="display: none;">Share Score to Chat</button>
-                    <button type="button" id="podium-leaderboard-btn" class="glass-btn-secondary">🏆 Leaderboard</button>
-                    <button type="button" id="close-podium-btn" class="glass-btn-secondary" style="min-width: 120px;">Close</button>
+                <div class="orion-game-topbar-actions">
+                    <button type="button" id="minimize-flags-btn" class="uno-icon-btn" title="Minimize to chat">Minimize</button>
+                    <button type="button" id="close-flags-btn" class="uno-icon-btn is-danger" onclick="closeFlagsGame()">Leave</button>
                 </div>
             </div>
+            <div class="orion-game-stage">
+                <div class="orion-game-stage-inner orion-flags-stage-inner">
+                    <div id="question-area">
+                        <img id="flag-display" src="" style="height: 180px; border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); margin-bottom: 24px;">
+                        <div id="flag-options" class="duration-grid" style="grid-template-columns: 1fr 1fr; gap: 12px;"></div>
+                    </div>
 
-            <div id="game-leaderboard" style="margin-top: 24px; background: var(--glass); padding: 20px; border-radius: 20px;">
-                <h4 style="margin: 0 0 10px 0;">Standings</h4>
-                <div id="leaderboard-content"></div>
+                    <div id="chest-area" style="display: none;">
+                        <h2 style="color: #ffd700;">CORRECT! Pick a chest:</h2>
+                        <div id="chests-container" class="duration-grid" style="grid-template-columns: 1fr 1fr 1fr; gap: 15px; margin-top: 28px;">
+                            <div class="chest-box" data-chest-idx="0"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg></div>
+                            <div class="chest-box" data-chest-idx="1"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg></div>
+                            <div class="chest-box" data-chest-idx="2"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg></div>
+                        </div>
+                        <div id="prize-display" style="display: none; font-size: 32px; font-weight: 800; color: #00ff88; margin-top: 24px; animation: zoom-in 0.3s ease;"></div>
+                    </div>
+
+                    <!-- Podium Summary -->
+                    <div id="podium-area" style="display: none; flex-direction: column; align-items: center; justify-content: center; gap: 16px;">
+                        <h2 id="podium-title" style="color: #ffd700; font-size: 30px; margin: 0; text-shadow: 0 0 20px rgba(255, 215, 0, 0.4); display: inline-flex; align-items: center; gap: 12px;"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg><span id="podium-title-text">FINAL STANDINGS</span></h2>
+                        <p id="podium-subtitle" style="display: none; margin: -6px 0 2px; font-size: 13px; opacity: 0.78;"></p>
+                        <div id="podium-list" style="width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: 12px;"></div>
+                        <div id="flags-end-screen" style="width: 100%; max-width: 460px;"></div>
+                        <div class="orion-podium-end-actions">
+                            <button type="button" id="podium-share-score-btn" class="glass-btn-primary" style="display: none;">Share Score to Chat</button>
+                            <button type="button" id="podium-leaderboard-btn" class="glass-btn-secondary">🏆 Leaderboard</button>
+                            <button type="button" id="close-podium-btn" class="glass-btn-secondary" style="min-width: 120px;">Close</button>
+                        </div>
+                    </div>
+
+                    <div id="game-leaderboard" style="margin-top: 16px;">
+                        <h4 style="margin: 0 0 10px 0;">Standings</h4>
+                        <div id="leaderboard-content"></div>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
 
     <!-- Active Word Rush (Wordle) Game Screen -->
-    <div id="wordle-game-screen" class="modal">
-        <div class="glass-card game-ui-container wordle-container">
-            <div style="display: flex; align-items: center; justify-content: space-between;">
-                <h3 style="margin: 0; display: inline-flex; align-items: center; gap: 8px;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg><span>Word Rush</span></h3>
-                <button type="button" id="close-wordle-btn" class="glass-btn-secondary with-svg-icon" style="padding: 6px 10px;" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+    <div id="wordle-game-screen" class="modal orion-game-fullscreen">
+        <div class="glass-card game-ui-container wordle-container orion-game-shell">
+            <div class="orion-game-topbar">
+                <div class="orion-game-topbar-left">
+                    <span class="orion-game-badge is-green">WORD RUSH</span>
+                    <span class="orion-game-title-text">Word Rush</span>
+                    <span id="wordle-round-pill" class="orion-game-status-pill">0 / 6</span>
+                </div>
+                <div class="orion-game-topbar-actions">
+                    <button type="button" id="minimize-wordle-btn" class="uno-icon-btn" title="Minimize to chat">Minimize</button>
+                    <button type="button" id="close-wordle-btn" class="uno-icon-btn is-danger">Leave</button>
+                </div>
             </div>
-            <div id="wordle-opponent-status" style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: center;"></div>
-            <div id="wordle-board" style="display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 380px; margin: 0 auto;"></div>
-            <div id="wordle-keyboard" style="display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 560px; margin: 6px auto 0;"></div>
+            <div class="orion-game-stage orion-wordle-stage">
+                <div id="wordle-opponent-status" style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; width: 100%;"></div>
+                <div id="wordle-board" style="display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 340px; margin: auto;"></div>
+                <div id="wordle-keyboard" style="display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 540px; margin: 4px auto 0;"></div>
+            </div>
         </div>
     </div>
 
     <!-- Active Doodle Dash Game Screen -->
-    <div id="doodle-game-screen" class="modal">
-        <div class="glass-card game-ui-container doodle-container" style="position: relative; overflow-x: hidden;">
+    <div id="doodle-game-screen" class="modal orion-game-fullscreen">
+        <div class="glass-card game-ui-container doodle-container orion-game-shell" style="position: relative; overflow: hidden;">
             <!-- Word Choice Overlay for Drawer -->
-            <div id="doodle-word-selection-overlay" style="display: none; position: absolute; inset: 0; background: rgba(15, 17, 26, 0.95); backdrop-filter: blur(10px); z-index: 50; border-radius: 18px; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px;">
+            <div id="doodle-word-selection-overlay" style="display: none; position: absolute; inset: 0; background: rgba(13, 16, 24, 0.94); backdrop-filter: blur(10px); z-index: 50; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px;">
                 <h3 id="doodle-choice-title" style="margin: 0; font-size: 20px; font-weight: 700; color: var(--accent);">Choose a word to draw</h3>
-                <div id="doodle-choice-timer" style="font-size: 20px; color: #ffd700; font-weight: 800;">10s</div>
+                <div id="doodle-choice-timer" style="font-size: 22px; color: #ffd700; font-weight: 800;">10s</div>
                 <div id="doodle-choice-buttons" style="display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 280px;"></div>
             </div>
 
-            <div style="display: flex; align-items: center; justify-content: space-between;">
-                <h3 style="margin: 0; display: inline-flex; align-items: center; gap: 8px;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5"></circle><circle cx="17.5" cy="10.5" r=".5"></circle><circle cx="8.5" cy="7.5" r=".5"></circle><circle cx="6.5" cy="12.5" r=".5"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg><span>Doodle Dash</span></h3>
-                <button type="button" id="close-doodle-btn" class="glass-btn-secondary with-svg-icon" style="padding: 6px 10px;" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
-            </div>
-            <div id="doodle-word-display" style="font-weight: 700; font-size: 18px; letter-spacing: 2px; color: var(--accent); min-height: 24px;"></div>
-            <div id="doodle-status" style="font-size: 13px; opacity: 0.8; color: var(--text-main, #fff);">Waiting...</div>
-            <div id="doodle-chat-box" style="height: 100px; overflow-y: auto; background: rgba(0, 0, 0, 0.2); border: 1px solid var(--glass-border); border-radius: 10px; padding: 6px 10px; text-align: left; font-size: 13px; display: flex; flex-direction: column; gap: 2px;"></div>
-            <canvas id="doodle-canvas" class="doodle-canvas-el"></canvas>
-            <div id="doodle-tools" style="display: none; flex-direction: column; gap: 10px;">
-                <input type="hidden" id="doodle-color" value="#000000">
-                <div id="doodle-color-palette" style="display: flex; align-items: center; gap: 10px; overflow-x: auto; padding: 6px 4px; scrollbar-width: none;">
-                    <div class="color-swatch" data-color="#000000" title="Custom RGB Color" style="position: relative; overflow: hidden; background: conic-gradient(red, yellow, lime, aqua, blue, magenta, red); border: 2px solid rgba(255,255,255,0.4);">
-                        <input type="color" id="doodle-rgb-picker" value="#000000" style="position: absolute; inset: -6px; width: 44px; height: 44px; opacity: 0; cursor: pointer;">
-                    </div>
-                    <div class="color-swatch active" data-color="#000000" style="background: #000000;" title="Black"></div>
-                    <div class="color-swatch" data-color="#ef4444" style="background: #ef4444;" title="Red"></div>
-                    <div class="color-swatch" data-color="#f97316" style="background: #f97316;" title="Orange"></div>
-                    <div class="color-swatch" data-color="#eab308" style="background: #eab308;" title="Yellow"></div>
-                    <div class="color-swatch" data-color="#22c55e" style="background: #22c55e;" title="Green"></div>
-                    <div class="color-swatch" data-color="#3b82f6" style="background: #3b82f6;" title="Blue"></div>
-                    <div class="color-swatch" data-color="#a855f7" style="background: #a855f7;" title="Purple"></div>
-                    <div class="color-swatch" data-color="#ec4899" style="background: #ec4899;" title="Pink"></div>
-                    <div class="color-swatch" data-color="#8b4513" style="background: #8b4513;" title="Brown"></div>
-                    <div class="color-swatch" data-color="#ffffff" style="background: #ffffff; color: #222; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: bold;" title="Eraser">⌫</div>
+            <div class="orion-game-topbar">
+                <div class="orion-game-topbar-left">
+                    <span class="orion-game-badge is-cyan">DOODLE</span>
+                    <span class="orion-game-title-text">Doodle Dash</span>
+                    <span id="doodle-status" class="orion-game-status-pill">Waiting...</span>
+                    <span id="doodle-word-display" class="orion-game-word-pill"></span>
                 </div>
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
-                    <div style="display: flex; align-items: center; gap: 6px;">
-                        <button type="button" id="doodle-tool-pen" class="glass-btn-secondary doodle-tool-btn active" title="Pen" aria-label="Pen" style="padding: 8px 12px; border-radius: 8px; cursor: pointer;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19l7-7 3 3-7 7-3-3z"></path><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"></path><path d="M2 2l7.586 7.586"></path><circle cx="11" cy="11" r="2"></circle></svg></button>
-                        <button type="button" id="doodle-tool-bucket" class="glass-btn-secondary doodle-tool-btn" title="Bucket Fill" aria-label="Bucket Fill" style="padding: 8px 12px; border-radius: 8px; cursor: pointer;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 11l-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11z"></path><path d="M5 2l5 5"></path><path d="M2 13h15"></path><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4z"></path></svg></button>
-                        <button type="button" id="doodle-tool-eraser" class="glass-btn-secondary doodle-tool-btn" title="Eraser" aria-label="Eraser" style="padding: 8px 12px; border-radius: 8px; cursor: pointer;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20H7L3 16c-.6-.6-.6-1.5 0-2.1l10-10c.6-.6 1.5-.6 2.1 0l5.9 5.9c.6.6.6 1.5 0 2.1L14 19"></path><path d="M18 13l-6-6"></path></svg></button>
-                    </div>
-                    <input type="range" id="doodle-size" min="2" max="20" value="5" title="Brush Size" style="flex: 1; min-width: 80px;">
-                    <button type="button" class="glass-btn-secondary" onclick="clearDoodle()" style="padding: 8px 14px;">Clear</button>
+                <div class="orion-game-topbar-actions">
+                    <button type="button" id="minimize-doodle-btn" class="uno-icon-btn" title="Minimize to chat">Minimize</button>
+                    <button type="button" id="close-doodle-btn" class="uno-icon-btn is-danger">Leave</button>
                 </div>
             </div>
-            <div id="doodle-guess-area" style="display: none; align-items: center; gap: 8px;">
-                <input type="text" id="doodle-guess-input" placeholder="Type your guess..." autocomplete="off" style="flex: 1; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--glass-border); background: rgba(255,255,255,0.08); color: var(--text-main, #fff); outline: none;">
-                <button type="button" class="glass-btn-primary" onclick="submitDoodleGuess()" style="padding: 10px 16px;">Guess</button>
+            <div class="orion-game-stage orion-doodle-stage">
+                <div id="doodle-chat-box" style="width: 100%; height: 92px; overflow-y: auto; background: rgba(0, 0, 0, 0.28); border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding: 8px 10px; text-align: left; font-size: 13px; display: flex; flex-direction: column; gap: 2px; box-sizing: border-box;"></div>
+                <canvas id="doodle-canvas" class="doodle-canvas-el"></canvas>
+                <div id="doodle-tools" style="display: none; flex-direction: column; gap: 10px; width: 100%;">
+                    <input type="hidden" id="doodle-color" value="#000000">
+                    <div id="doodle-color-palette" style="display: flex; align-items: center; gap: 10px; overflow-x: auto; padding: 6px 4px; scrollbar-width: none;">
+                        <div class="color-swatch" data-color="#000000" title="Custom RGB Color" style="position: relative; overflow: hidden; background: conic-gradient(red, yellow, lime, aqua, blue, magenta, red); border: 2px solid rgba(255,255,255,0.4);">
+                            <input type="color" id="doodle-rgb-picker" value="#000000" style="position: absolute; inset: -6px; width: 44px; height: 44px; opacity: 0; cursor: pointer;">
+                        </div>
+                        <div class="color-swatch active" data-color="#000000" style="background: #000000;" title="Black"></div>
+                        <div class="color-swatch" data-color="#ef4444" style="background: #ef4444;" title="Red"></div>
+                        <div class="color-swatch" data-color="#f97316" style="background: #f97316;" title="Orange"></div>
+                        <div class="color-swatch" data-color="#eab308" style="background: #eab308;" title="Yellow"></div>
+                        <div class="color-swatch" data-color="#22c55e" style="background: #22c55e;" title="Green"></div>
+                        <div class="color-swatch" data-color="#3b82f6" style="background: #3b82f6;" title="Blue"></div>
+                        <div class="color-swatch" data-color="#a855f7" style="background: #a855f7;" title="Purple"></div>
+                        <div class="color-swatch" data-color="#ec4899" style="background: #ec4899;" title="Pink"></div>
+                        <div class="color-swatch" data-color="#8b4513" style="background: #8b4513;" title="Brown"></div>
+                        <div class="color-swatch" data-color="#ffffff" style="background: #ffffff; color: #222; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: bold;" title="Eraser">⌫</div>
+                    </div>
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                        <div style="display: flex; align-items: center; gap: 6px;">
+                            <button type="button" id="doodle-tool-pen" class="glass-btn-secondary doodle-tool-btn active" title="Pen" aria-label="Pen" style="padding: 8px 12px; border-radius: 8px; cursor: pointer;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19l7-7 3 3-7 7-3-3z"></path><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"></path><path d="M2 2l7.586 7.586"></path><circle cx="11" cy="11" r="2"></circle></svg></button>
+                            <button type="button" id="doodle-tool-bucket" class="glass-btn-secondary doodle-tool-btn" title="Bucket Fill" aria-label="Bucket Fill" style="padding: 8px 12px; border-radius: 8px; cursor: pointer;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 11l-8-8-8.6 8.6a2 2 0 0 0 0 2.8l5.2 5.2c.8.8 2 .8 2.8 0L19 11z"></path><path d="M5 2l5 5"></path><path d="M2 13h15"></path><path d="M22 20a2 2 0 1 1-4 0c0-1.6 1.7-2.4 2-4 .3 1.6 2 2.4 2 4z"></path></svg></button>
+                            <button type="button" id="doodle-tool-eraser" class="glass-btn-secondary doodle-tool-btn" title="Eraser" aria-label="Eraser" style="padding: 8px 12px; border-radius: 8px; cursor: pointer;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20H7L3 16c-.6-.6-.6-1.5 0-2.1l10-10c.6-.6 1.5-.6 2.1 0l5.9 5.9c.6.6.6 1.5 0 2.1L14 19"></path><path d="M18 13l-6-6"></path></svg></button>
+                        </div>
+                        <input type="range" id="doodle-size" min="2" max="20" value="5" title="Brush Size" style="flex: 1; min-width: 80px;">
+                        <button type="button" class="glass-btn-secondary" onclick="clearDoodle()" style="padding: 8px 14px;">Clear</button>
+                    </div>
+                </div>
+                <div id="doodle-guess-area" style="display: none; align-items: center; gap: 8px; width: 100%;">
+                    <input type="text" id="doodle-guess-input" placeholder="Type your guess..." autocomplete="off" style="flex: 1; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.08); color: #f8fafc; outline: none;">
+                    <button type="button" class="glass-btn-primary" onclick="submitDoodleGuess()" style="padding: 10px 16px;">Guess</button>
+                </div>
             </div>
         </div>
     </div>
 
     <!-- Active Spy Game Modal UI -->
-    <div id="spy-game-ui" style="display: none;">
-        <div class="spy-modal-card">
-            <div class="spy-header">
-                <div class="spy-header-title-wrap">
-                    <h3 style="margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg><span>Spy</span></h3>
+    <div id="spy-game-ui" class="orion-game-fullscreen" style="display: none;">
+        <div class="spy-modal-card orion-game-shell">
+            <div class="orion-game-topbar">
+                <div class="orion-game-topbar-left">
+                    <span class="orion-game-badge is-crimson">SPY</span>
+                    <span class="orion-game-title-text">Spy</span>
                     <span id="spy-round-badge" class="spy-round-badge">Round 1 / 3</span>
-                </div>
-                <div class="spy-header-controls">
                     <span id="spy-phase-timer" class="spy-phase-badge">Waiting...</span>
-                    <button type="button" id="close-spy-btn" class="glass-btn-secondary with-svg-icon" onclick="requestCloseSpyGame()" style="padding: 6px 10px; min-height: 32px;" aria-label="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+                </div>
+                <div class="orion-game-topbar-actions">
+                    <button type="button" id="minimize-spy-btn" class="uno-icon-btn" title="Minimize to chat">Minimize</button>
+                    <button type="button" id="close-spy-btn" class="uno-icon-btn is-danger" onclick="requestCloseSpyGame()">Leave</button>
                 </div>
             </div>
-            <div id="spy-role-card" class="spy-role-card" style="display: none;"></div>
-            <div id="spy-stage-content"></div>
+            <div class="orion-game-stage">
+                <div class="orion-game-stage-inner">
+                    <div id="spy-role-card" class="spy-role-card" style="display: none;"></div>
+                    <div id="spy-stage-content"></div>
+                </div>
+            </div>
         </div>
     </div>
 

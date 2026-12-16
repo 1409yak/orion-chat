@@ -1424,7 +1424,7 @@ export function attachTouchQuickActionsToggle(bubble, wrap) {
 
     bubble.addEventListener('touchstart', (e) => {
         if (!isTouchContextEnv() || e.touches.length !== 1) return;
-        if (e.target.closest('a, button, input, select, textarea, .chat-embedded-image, .image-embed-wrapper, .poll-option, .orion-spoiler')) return;
+        if (e.target.closest('a, button, input, select, textarea, video, .chat-video-wrapper, .chat-video-player, .drive-video-wrapper, iframe, .chat-embedded-image, .image-embed-wrapper, .poll-option, .orion-spoiler')) return;
         clearLp();
         longPressFired = false;
         lpStartX = e.touches[0].clientX;
@@ -1457,7 +1457,7 @@ export function attachTouchQuickActionsToggle(bubble, wrap) {
 
     bubble.addEventListener('contextmenu', (e) => {
         if (!isTouchContextEnv()) return;
-        if (e.target.closest('a, button, input, select, textarea, .chat-embedded-image, .image-embed-wrapper, .poll-option')) return;
+        if (e.target.closest('a, button, input, select, textarea, video, .chat-video-wrapper, .chat-video-player, .drive-video-wrapper, iframe, .chat-embedded-image, .image-embed-wrapper, .poll-option')) return;
         e.preventDefault();
         e.stopPropagation();
         clearLp();
@@ -1568,7 +1568,7 @@ document.addEventListener('touchstart', (e) => {
     if (!msgWrap || !msgBubble) return;
 
     // Do not swipe when touching interactive controls
-    if (e.target.closest('button, a, input, select, textarea, .msg-quick-actions, .image-embed-wrapper, .chat-embedded-image, .orion-spoiler')) return;
+    if (e.target.closest('button, a, input, select, textarea, video, .chat-video-wrapper, .chat-video-player, .drive-video-wrapper, iframe, .msg-quick-actions, .image-embed-wrapper, .chat-embedded-image, .orion-spoiler')) return;
 
     activeSwipeWrap = msgWrap;
     activeSwipeMessage = msgBubble;
@@ -2807,7 +2807,10 @@ window.addEventListener('click', (e) => {
                             <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
                         </span>
                     `;
-                    tile.onclick = () => {
+                    tile.onclick = (e) => {
+                        e?.stopPropagation?.();
+                        document.getElementById('message-input')?.blur?.();
+                        document.activeElement?.blur?.();
                         if (typeof window.openVideoLightbox === 'function') {
                             window.openVideoLightbox(item.url, item.senderName);
                         }

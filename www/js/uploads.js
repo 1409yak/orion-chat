@@ -156,6 +156,11 @@ export function openImageLightbox(url, senderName = 'Photo') {
 window.openImageLightbox = openImageLightbox;
 
 window.openVideoLightbox = function(videoUrl, senderName = 'Video') {
+    const msgInput = document.getElementById('message-input');
+    if (msgInput && typeof msgInput.blur === 'function') msgInput.blur();
+    if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === 'function') {
+        try { document.activeElement.blur(); } catch (_) {}
+    }
     const directUrl = window.toDirectDriveVideoUrl(videoUrl);
     const modal = document.getElementById('image-viewer-modal');
     const modalImg = document.getElementById('viewer-main-img');

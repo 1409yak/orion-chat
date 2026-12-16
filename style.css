@@ -14589,9 +14589,11 @@ body.theme-christmas #theme-overlay::before {
 body.theme-christmas .input-wrapper {
     position: relative;
     overflow: visible !important;
-    background: #19332d;
-    border: 1px solid rgba(205, 235, 255, 0.24);
-    box-shadow: inset 0 1px 0 rgba(235, 248, 255, 0.22), 0 0 22px rgba(150, 215, 255, 0.08);
+    background: rgba(16, 28, 24, 0.86);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: inset 0 1px 0 rgba(235, 248, 255, 0.16), 0 6px 24px rgba(0, 0, 0, 0.32);
     transition: border-color 0.3s ease, box-shadow 0.3s ease;
 }
 
@@ -15635,9 +15637,11 @@ body.orion-beta .chat-input-bar.orion-xmas-footer {
 body.orion-beta.theme-christmas .input-wrapper {
     position: relative;
     overflow: visible !important;
-    background: #19332d !important;
-    border: 1px solid rgba(205, 235, 255, 0.24) !important;
-    box-shadow: inset 0 1px 0 rgba(235, 248, 255, 0.22), 0 0 22px rgba(150, 215, 255, 0.08) !important;
+    background: rgba(16, 28, 24, 0.86) !important;
+    backdrop-filter: blur(12px) !important;
+    -webkit-backdrop-filter: blur(12px) !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    box-shadow: inset 0 1px 0 rgba(235, 248, 255, 0.16), 0 6px 24px rgba(0, 0, 0, 0.32) !important;
     transition: border-color 0.3s ease, box-shadow 0.3s ease;
 }
 
@@ -16050,7 +16054,7 @@ body.orion-beta.theme-christmas .orion-quote-author {
         display: none !important;
     }
 
-    /* 6. Input Bar: Pinned to bottom */
+    /* 6. Input Bar: Transparent outer wrapper with floating pill */
     .chat-input-bar,
     .glass-input-area {
         flex-shrink: 0 !important;
@@ -16058,12 +16062,14 @@ body.orion-beta.theme-christmas .orion-quote-author {
         bottom: 0 !important;
         z-index: 92 !important;
         overflow: visible !important;
-        padding: 12px 14px !important;
-        padding-bottom: max(12px, env(safe-area-inset-bottom, 12px)) !important;
-        background: rgba(0, 0, 0, 0.45) !important;
-        backdrop-filter: blur(20px) !important;
-        -webkit-backdrop-filter: blur(20px) !important;
-        border-top: 1px solid rgba(255, 255, 255, 0.07) !important;
+        padding: 6px 12px calc(10px + env(safe-area-inset-bottom, 0px)) 12px !important;
+        margin: 0 !important;
+        background: transparent !important;
+        background-image: none !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        border-top: none !important;
+        box-shadow: none !important;
     }
     body.mobile-keyboard-open #app-container {
         height: var(--mobile-vvh, 100dvh) !important;
@@ -16131,8 +16137,12 @@ body.orion-beta.theme-christmas .orion-quote-author {
     }
     body.liquid-glass .chat-input-bar,
     body.liquid-glass .glass-input-area {
-        background: linear-gradient(0deg, color-mix(in srgb, var(--glass-accent) 6%, rgba(18, 18, 24, 0.22)), transparent) !important;
-        border-top: 1px solid rgba(255, 255, 255, 0.07) !important;
+        background: transparent !important;
+        background-image: none !important;
+        border-top: none !important;
+        box-shadow: none !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
     }
 
     /* 7. Slide-In Left Drawer Sidebar (Lag-free 60/120 FPS translate3d) */
@@ -17131,16 +17141,20 @@ body.orion-beta.theme-christmas .orion-quote-author {
 
     body.orion-beta .glass-input-area,
     body.orion-beta .chat-input-bar {
-        margin: 0 10px 10px !important;
-        padding: 0 !important;
+        margin: 0 !important;
+        padding: 6px 12px calc(10px + env(safe-area-inset-bottom, 0px)) 12px !important;
         background: transparent !important;
+        background-image: none !important;
         border-top: none !important;
+        box-shadow: none !important;
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
     }
 
     body.orion-beta.mobile-keyboard-open .glass-input-area,
     body.orion-beta.mobile-keyboard-open .chat-input-bar {
-        margin: 0 10px 6px !important;
-        padding: 0 !important;
+        margin: 0 !important;
+        padding: 4px 10px 6px 10px !important;
     }
 
     body.orion-beta .glass-input-area.orion-xmas-footer,
@@ -25435,4 +25449,410 @@ body.orion-beta #message-input::placeholder {
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22) !important;
     flex-direction: row !important;
     align-items: center !important;
+}
+
+/* =====================================================================
+   TRANSPARENT COMPOSER BACKDROP + FLOATING FROSTED PILL (DESKTOP & MOBILE)
+   ===================================================================== */
+.glass-input-area,
+.chat-input-bar,
+.chat-input-container,
+.composer-bar,
+.composer-wrapper,
+body.orion-beta .glass-input-area,
+body.orion-beta .chat-input-bar,
+body.liquid-glass .glass-input-area,
+body.liquid-glass .chat-input-bar,
+body[class*="theme-"] .glass-input-area,
+body[class*="theme-"] .chat-input-bar {
+    background: transparent !important;
+    background-image: none !important;
+    border-top: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    padding: 6px 12px calc(10px + env(safe-area-inset-bottom, 0px)) 12px !important;
+    margin: 0 !important;
+}
+
+.glass-input-area.orion-xmas-footer,
+.chat-input-bar.orion-xmas-footer,
+body.orion-beta .glass-input-area.orion-xmas-footer,
+body.orion-beta .chat-input-bar.orion-xmas-footer {
+    padding-top: 14px !important;
+}
+
+body.mobile-keyboard-open .glass-input-area,
+body.mobile-keyboard-open .chat-input-bar,
+body.orion-beta.mobile-keyboard-open .glass-input-area,
+body.orion-beta.mobile-keyboard-open .chat-input-bar {
+    padding: 4px 10px 6px 10px !important;
+}
+
+#message-input-wrapper,
+.input-wrapper,
+body.orion-beta #message-input-wrapper,
+body.orion-beta .input-wrapper,
+body.liquid-glass #message-input-wrapper,
+body.liquid-glass .input-wrapper {
+    background: rgba(16, 28, 24, 0.86) !important;
+    backdrop-filter: blur(12px) !important;
+    -webkit-backdrop-filter: blur(12px) !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.32) !important;
+    border-radius: 26px !important;
+}
+
+body.orion-beta .glass-main.o2-has-docked-preview .input-wrapper {
+    border-top-left-radius: 14px !important;
+    border-top-right-radius: 14px !important;
+}
+
+/* Video native controls & touch isolation */
+.chat-video-wrapper,
+.chat-video-player,
+.drive-video-wrapper {
+    position: relative;
+    z-index: 2;
+    touch-action: manipulation;
+    pointer-events: auto;
+}
+
+/* =====================================================================
+   GLOBAL PERSISTENT FLOATING MINIMIZED GAME PILL
+   ===================================================================== */
+.orion-active-game-pill {
+    position: fixed;
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+    right: 16px;
+    z-index: 3200;
+    display: none;
+    align-items: center;
+    gap: 9px;
+    max-width: min(320px, calc(100vw - 32px));
+    padding: 10px 15px;
+    border-radius: 999px;
+    background: rgba(16, 19, 28, 0.94);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    color: #f8fafc;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    cursor: pointer;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    transition: transform 0.16s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    user-select: none;
+}
+
+.orion-active-game-pill:hover {
+    transform: translateY(-2px);
+    border-color: rgba(255, 255, 255, 0.38);
+}
+
+.orion-active-game-pill:active {
+    transform: scale(0.97);
+}
+
+.orion-active-game-pill.is-your-turn {
+    border-color: #f5c400;
+    box-shadow: 0 0 20px rgba(245, 196, 0, 0.42);
+}
+
+.orion-active-game-pill-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--o2-accent, var(--accent, #38bdf8));
+    animation: orionVoiceLivePulse 1.6s infinite;
+}
+
+.orion-active-game-pill.is-your-turn .orion-active-game-pill-dot {
+    background: #f5c400;
+}
+
+.orion-active-game-pill-icon {
+    font-size: 15px;
+    line-height: 1;
+    flex-shrink: 0;
+}
+
+.orion-active-game-pill-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+    body.mobile-keyboard-open .orion-active-game-pill {
+        top: calc(66px + env(safe-area-inset-top, 0px));
+        bottom: auto;
+        right: 12px;
+    }
+}
+
+/* =====================================================================
+   UNIFIED FULL-SCREEN GAME ARENA SHELL (MATCHING UNO NO MERCY)
+   ===================================================================== */
+.orion-game-fullscreen,
+#flag-game-lobby-modal.orion-game-fullscreen,
+#flag-game-screen.orion-game-fullscreen,
+#wordle-game-screen.orion-game-fullscreen,
+#doodle-game-screen.orion-game-fullscreen,
+#spy-game-ui.orion-game-fullscreen {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: var(--app-height, 100dvh) !important;
+    max-height: var(--app-height, 100dvh) !important;
+    z-index: 4200 !important;
+    background: radial-gradient(circle at 50% 22%, #1d2234 0%, #0d1018 70%, #08090e 100%) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    display: none;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    padding: 0 !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+    margin: 0 !important;
+    color: #f8fafc !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+}
+
+.orion-game-fullscreen > .orion-game-shell,
+.orion-game-fullscreen > .glass-card,
+.orion-game-fullscreen > .modal-content,
+.orion-game-fullscreen > .spy-modal-card {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100% !important;
+    max-height: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    transform: none !important;
+    transition: none !important;
+    animation: none !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+}
+
+.orion-game-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
+    background: rgba(0, 0, 0, 0.36);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    flex-shrink: 0;
+    box-sizing: border-box;
+    min-height: calc(56px + env(safe-area-inset-top, 0px));
+}
+
+.orion-game-topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.orion-game-topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+
+.orion-game-badge {
+    padding: 3px 9px;
+    border-radius: 6px;
+    background: linear-gradient(135deg, #6366f1, #4338ca);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 900;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    flex-shrink: 0;
+}
+
+.orion-game-badge.is-crimson { background: linear-gradient(135deg, #e11d48, #9f1239); border-color: rgba(253, 164, 175, 0.45); }
+.orion-game-badge.is-green { background: linear-gradient(135deg, #10b981, #047857); border-color: rgba(167, 243, 208, 0.45); }
+.orion-game-badge.is-cyan { background: linear-gradient(135deg, #06b6d4, #0e7490); border-color: rgba(165, 243, 252, 0.45); }
+.orion-game-badge.is-gold { background: linear-gradient(135deg, #f59e0b, #b45309); border-color: rgba(253, 230, 138, 0.5); }
+
+.orion-game-title-text {
+    font-size: 15px;
+    font-weight: 800;
+    color: #f8fafc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.orion-game-status-pill {
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    background: rgba(255, 255, 255, 0.09);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #e2e8f0;
+    white-space: nowrap;
+}
+
+.orion-game-status-pill.is-gold {
+    background: rgba(245, 158, 11, 0.18);
+    border-color: rgba(253, 224, 71, 0.4);
+    color: #fde047;
+}
+
+.orion-game-word-pill {
+    font-weight: 800;
+    font-size: 14px;
+    letter-spacing: 2px;
+    color: #38bdf8;
+}
+
+.orion-game-stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 18px 16px calc(22px + env(safe-area-inset-bottom, 0px));
+    gap: 14px;
+    box-sizing: border-box;
+    width: 100%;
+}
+
+.orion-game-stage-inner {
+    width: 100%;
+    max-width: 720px;
+    margin: auto 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+/* Lobby full-screen card polish */
+.orion-lobby-arena-card {
+    width: 100%;
+    max-width: 580px;
+    margin: auto;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 20px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    box-sizing: border-box;
+}
+
+/* Word Rush full-screen stage */
+.orion-wordle-stage {
+    justify-content: space-between;
+    max-width: 600px;
+    margin: 0 auto;
+    padding-top: 12px;
+    padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+}
+
+.orion-wordle-stage #wordle-board {
+    max-width: min(330px, 42vh) !important;
+    gap: 6px !important;
+}
+
+.orion-wordle-stage #wordle-keyboard {
+    max-width: 540px !important;
+}
+
+/* Doodle Dash full-screen stage */
+.orion-doodle-stage {
+    max-width: 820px;
+    margin: 0 auto;
+    padding-top: 10px;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    gap: 10px;
+}
+
+.orion-doodle-stage .doodle-canvas-el {
+    min-height: 240px;
+    max-height: 46dvh;
+    width: 100%;
+    border-radius: 16px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+}
+
+/* World Flags full-screen stage */
+.orion-flags-stage-inner {
+    max-width: 640px;
+    text-align: center;
+}
+
+#flags-game-ui #flag-display {
+    height: min(210px, 28dvh) !important;
+    max-width: 100%;
+    object-fit: contain;
+    margin-bottom: 18px !important;
+}
+
+#flags-game-ui #game-leaderboard {
+    width: 100%;
+    max-width: 640px;
+    margin-top: 8px !important;
+    background: rgba(255, 255, 255, 0.04) !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+    border-radius: 16px !important;
+    padding: 14px 16px !important;
+    box-sizing: border-box;
+}
+
+#wrong-notification,
+#steal-notification {
+    z-index: 10020 !important;
+}
+
+#orion-leaderboard-modal {
+    z-index: 4500 !important;
+}
+
+@media (max-width: 768px) {
+    .orion-game-topbar {
+        padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px !important;
+        gap: 6px !important;
+    }
+
+    .orion-game-stage {
+        padding: 12px 12px calc(16px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .orion-game-topbar .uno-icon-btn {
+        padding: 6px 10px;
+        font-size: 11.5px;
+    }
+
+    .orion-wordle-stage #wordle-board {
+        max-width: min(300px, 39dvh) !important;
+        gap: 5px !important;
+    }
 }
