@@ -22295,9 +22295,13 @@ body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
    VOICE LIVE PILLS & DARK SHIMMER LOADING SKELETONS
    ===================================================================== */
 
-/* Sidebar search Ctrl+K hint pill */
+/* Sidebar search Ctrl+K hint pill (vertically dead-center) */
 .sidebar-search {
     position: relative;
+    display: flex;
+    align-items: center;
+    padding: 0 14px !important;
+    margin-bottom: 8px !important;
 }
 
 .sidebar-search input {
@@ -22308,8 +22312,13 @@ body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
     position: absolute;
     right: 20px;
     top: 50%;
-    transform: translateY(calc(-50% - 2px));
-    padding: 2px 7px;
+    transform: translateY(-50%);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 22px;
+    margin: 0;
+    padding: 0 7px;
     border-radius: 6px;
     background: rgba(255, 255, 255, 0.07);
     border: 1px solid rgba(255, 255, 255, 0.14);
@@ -22317,7 +22326,7 @@ body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
     font-size: 10.5px;
     font-weight: 700;
     letter-spacing: 0.03em;
-    line-height: 1.35;
+    line-height: 1;
     cursor: pointer;
     transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
     z-index: 2;
@@ -26895,20 +26904,51 @@ body.orion-beta .glass-main.o2-has-docked-preview .input-wrapper {
     font-weight: 600 !important;
 }
 
+.chat-item-top-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+}
+
+.chat-item-top-row .chat-title-row {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chat-item-meta-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+.orion-ch-private-lock {
+    font-size: 11px;
+    margin-right: 3px;
+    opacity: 0.8;
+    flex-shrink: 0;
+}
+
 .sidebar-channel-settings-btn {
-    width: 28px;
-    height: 28px;
-    border-radius: 7px;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
     border: none;
     background: transparent;
-    color: rgba(255, 255, 255, 0.52);
-    display: inline-flex;
+    color: rgba(255, 255, 255, 0.58);
+    display: none;
     align-items: center;
     justify-content: center;
     cursor: pointer;
     padding: 0;
     flex-shrink: 0;
-    transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+    transition: color 0.15s ease, background 0.15s ease;
 }
 
 .sidebar-channel-settings-btn:hover {
@@ -26916,19 +26956,58 @@ body.orion-beta .glass-main.o2-has-docked-preview .input-wrapper {
     background: rgba(255, 255, 255, 0.12);
 }
 
+/* Strictly show gear icon ONLY on the currently active/selected channel row */
 @media (hover: hover) and (pointer: fine) {
-    .chat-item .sidebar-channel-settings-btn,
-    .voice-channel-row .sidebar-channel-settings-btn {
-        opacity: 0;
-        pointer-events: none;
-    }
-    .chat-item:hover .sidebar-channel-settings-btn,
     .chat-item.active .sidebar-channel-settings-btn,
-    .voice-channel-row:hover .sidebar-channel-settings-btn,
+    .channel-item.active .sidebar-channel-settings-btn,
     .voice-channel-row.is-active .sidebar-channel-settings-btn {
+        display: inline-flex;
         opacity: 1;
         pointer-events: auto;
     }
+}
+
+.orion-cs-section-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.orion-cs-section-title {
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: rgba(255, 255, 255, 0.52);
+}
+
+.orion-spoiler-media-blur {
+    filter: blur(18px);
+    cursor: pointer;
+    position: relative;
+    transition: filter 0.22s ease;
+}
+
+.orion-spoiler-media-blur::after {
+    content: "Tap to reveal";
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 800;
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+    pointer-events: none;
+}
+
+.orion-spoiler-media-blur.is-revealed {
+    filter: none;
 }
 
 @media (max-width: 768px) {

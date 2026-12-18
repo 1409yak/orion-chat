@@ -1210,7 +1210,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.80';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.81';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -5616,7 +5616,7 @@ function openRenameChannelModal(chatId, currentName = '') {
                     }
                     const descElem = document.getElementById('chat-description-text');
                     if (descElem) {
-                        descElem.innerText = `# ${newName}`;
+                        descElem.innerText = `# ${String(newName || '').replace(/^[#\s]+/, '').trim()}`;
                         descElem.style.display = 'block';
                     }
                 }
@@ -5841,6 +5841,15 @@ async function renderChatLink(chatId, data, myUid) {
         const isBetaChat = isBetaChatOrGroup(chatId, data);
         const betaBadgeHtml = (!isSubChannel && isBetaChat) ? `<span class="orion-beta-pill">BETA</span>` : '';
         const chGroupId = gid || data?.groupId || chatId;
+        const cleanDisplayTitle = (isSubChannel && typeof window.Orion?.cleanChannelName === 'function')
+            ? window.Orion.cleanChannelName(displayTitle)
+            : (isSubChannel ? String(displayTitle || '').replace(/^[#\s]+/, '').trim() : displayTitle);
+        const chSettingsObj = (isSubChannel && chGroupId && typeof window.Orion?.getChannelSettings === 'function')
+            ? window.Orion.getChannelSettings(chGroupId, chatId)
+            : {};
+        const privateLockHtml = (isSubChannel && chSettingsObj?.isPrivate)
+            ? `<span class="orion-ch-private-lock" title="Private / Staff-Only Channel">🔒</span>`
+            : '';
         const canOpenChSettings = Boolean(
             (isSubChannel || data?.isGroup || data?.isChannel) &&
             chGroupId &&
@@ -5856,9 +5865,9 @@ async function renderChatLink(chatId, data, myUid) {
         div.innerHTML = `
             ${iconHtml}
             <div class="chat-info">
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 4px;">
-                    <span class="chat-title-row"><strong>${escapeHTML(displayTitle)}</strong>${betaBadgeHtml}${notifBadgeHtml}</span>
-                    <span class="chat-item-meta-right">${settingsBtnHtml}${timePreview ? `<span class="chat-item-time">${timePreview}</span>` : ''}</span>
+                <div class="chat-item-top-row">
+                    <span class="chat-title-row">${privateLockHtml}<strong>${escapeHTML(cleanDisplayTitle)}</strong>${betaBadgeHtml}${notifBadgeHtml}</span>
+                    <span class="chat-item-meta-right">${timePreview ? `<span class="chat-item-time">${timePreview}</span>` : ''}${settingsBtnHtml}</span>
                 </div>
                 ${snippetHtml}
             </div>
@@ -6844,7 +6853,7 @@ async function openChat(chatId, title) {
                 ? "Private bugs & suggestions — only you and The Admin can see your messages here."
                 : "Official system updates and announcements";
             const defaultGroupDesc = (isGroup && chatData.groupId)
-                ? `# ${resolveTextChannelName(chatId, chatData)}`
+                ? `# ${String(resolveTextChannelName(chatId, chatData) || '').replace(/^[#\s]+/, '').trim()}`
                 : (chatData.description || '');
             const nextDesc = chatId === 'channel_bug_reports'
                 ? defaultSysDesc
@@ -10180,16 +10189,31 @@ async function sendMessage(eventOrUnused = null, options = null) {
         return;
     }
 
-    // Channel Settings Guards: Read-Only, Role Override & Live Slowmode
+    // Channel Settings Guards: Muted Role, Read-Only, Role Override, Links, @everyone & Live Slowmode
     const sendChatId = orionState.currentChatId;
     const sendGroupId = orionState.currentChatData?.groupId || sendChatId;
     if (sendChatId && sendGroupId && (orionState.currentChatData?.isGroup || orionState.currentChatData?.isChannel)) {
+        if (window.Orion?.hasGroupPerm && !window.Orion.hasGroupPerm(sendGroupId, 'send_messages', myUid)) {
+            showNotification('🔇 You are muted in this group.', 'error');
+            return;
+        }
         if (window.Orion?.isChannelReadOnlyForUser?.(sendGroupId, sendChatId, myUid)) {
             showNotification('🔒 Read-only channel — only staff can post here.', 'error');
             return;
         }
         if (window.Orion?.canUserAccessChannelPerm && !window.Orion.canUserAccessChannelPerm(sendGroupId, sendChatId, 'send_messages', myUid)) {
             showNotification('🔒 You do not have permission to send messages in this channel.', 'error');
+            return;
+        }
+        const chSettingsSend = window.Orion?.getChannelSettings?.(sendGroupId, sendChatId) || {};
+        const isStaffExempt = window.isGlobalAdmin?.() || window.Orion?.hasGroupPerm?.(sendGroupId, 'manage_channels', myUid);
+        const draftTxtCheck = hasOverrideText ? options.overrideText : (input ? input.value : '');
+        if (!isStaffExempt && chSettingsSend.allowLinks === false && /https?:\/\/|www\./i.test(draftTxtCheck)) {
+            showNotification('Links are disabled in this channel.', 'error');
+            return;
+        }
+        if (!isStaffExempt && chSettingsSend.allowEveryone === false && /@(everyone|here)\b/i.test(draftTxtCheck)) {
+            showNotification('@everyone / @here mentions are disabled in this channel.', 'error');
             return;
         }
         const slowRem = window.Orion?.getRemainingSlowmodeSec?.(sendGroupId, sendChatId, myUid) || 0;
@@ -13558,7 +13582,7 @@ document.getElementById('save-group-details-btn').onclick = async () => {
             const descElem = document.getElementById('chat-description-text');
             if (descElem) {
                 const nextSubtitle = (chatData.isGroup && chatData.groupId)
-                    ? `# ${effectiveChannelName}`
+                    ? `# ${String(effectiveChannelName || '').replace(/^[#\s]+/, '').trim()}`
                     : (newDescription || '');
                 descElem.innerText = nextSubtitle;
                 descElem.style.display = nextSubtitle ? 'block' : 'none';

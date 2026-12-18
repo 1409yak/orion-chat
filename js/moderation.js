@@ -1550,6 +1550,23 @@ export const ORION_ROLE_PRESETS = [
         }
     },
     {
+        id: 'muted',
+        name: 'Muted',
+        color: '#64748b',
+        icon: '🔇',
+        position: 8,
+        hoist: false,
+        desc: 'Blocks sending messages, media, reactions, @everyone, voice & games.',
+        permissions: {
+            send_messages: false,
+            attach_media: false,
+            add_reactions: false,
+            mention_everyone: false,
+            speak_voice: false,
+            host_games: false
+        }
+    },
+    {
         id: 'restricted',
         name: 'Restricted',
         color: '#64748b',
@@ -2516,6 +2533,10 @@ export function getChannelSettings(groupId, channelId) {
     return (map && map[channelId] && typeof map[channelId] === 'object') ? map[channelId] : {};
 }
 
+export function cleanChannelName(name) {
+    return String(name || '').replace(/^[#\s]+/, '').trim();
+}
+
 export function canUserAccessChannelPerm(groupId, channelId, permKey, uid = auth.currentUser?.uid) {
     if (!uid || !groupId || !channelId) return true;
     if (uid === auth.currentUser?.uid && window.isGlobalAdmin?.()) return true;
@@ -2544,7 +2565,10 @@ export function canUserAccessChannelPerm(groupId, channelId, permKey, uid = auth
         if (everyoneVal === false) return false;
     }
 
-    if (permKey === 'view_channel') return true;
+    // Private / Staff-Only channel requires explicit View Channel = Allow (or Admin/Creator)
+    if (permKey === 'view_channel') {
+        return !chSettings?.isPrivate;
+    }
     return hasGroupPerm(groupId, permKey, uid);
 }
 
@@ -2654,12 +2678,13 @@ export function applyChannelTopicAndComposerGuards() {
         descEl.style.display = cleanTopic ? 'block' : 'none';
     }
 
-    // Read-only / Send Messages override bar
+    // Read-only / Send Messages override bar / Muted role lock
     const inputArea = document.querySelector('.glass-input-area, .chat-input-bar');
     const inputWrap = document.getElementById('message-input-wrapper') || document.querySelector('.input-wrapper');
     const isReadOnlyBlocked = isChannelReadOnlyForUser(groupId, curChatId);
+    const isRoleMuted = !hasGroupPerm(groupId, 'send_messages');
     const isOverrideSendBlocked = !canUserAccessChannelPerm(groupId, curChatId, 'send_messages');
-    const blocked = isReadOnlyBlocked || isOverrideSendBlocked;
+    const blocked = isReadOnlyBlocked || isRoleMuted || isOverrideSendBlocked;
 
     let roBar = document.getElementById('orion-readonly-bar');
     if (blocked && inputArea) {
@@ -2669,14 +2694,33 @@ export function applyChannelTopicAndComposerGuards() {
             roBar.className = 'orion-readonly-bar';
             inputArea.appendChild(roBar);
         }
-        roBar.textContent = isReadOnlyBlocked
-            ? '🔒 Read-only channel — only staff can post here'
-            : '🔒 You do not have permission to send messages in this channel';
+        roBar.textContent = isRoleMuted
+            ? '🔇 You are muted in this group'
+            : (isReadOnlyBlocked
+                ? '🔒 Read-only channel — only staff can post here'
+                : '🔒 You do not have permission to send messages in this channel');
         roBar.style.display = 'flex';
         if (inputWrap) inputWrap.style.display = 'none';
     } else {
         if (roBar) roBar.style.display = 'none';
         if (inputWrap) inputWrap.style.display = '';
+    }
+
+    // Toggle Auto-Blur Media / Spoiler Mode class on messages container
+    const msgContainer = document.getElementById('messages-container');
+    if (msgContainer) {
+        msgContainer.classList.toggle('orion-channel-blur-media', Boolean(ch?.blurMedia));
+        if (ch?.blurMedia) {
+            msgContainer.querySelectorAll('.chat-img-wrap, .chat-video-wrapper, img.chat-image, video.chat-video-player').forEach((el) => {
+                if (el.dataset.blurWired === '1') return;
+                el.dataset.blurWired = '1';
+                el.classList.add('orion-spoiler-media-blur');
+                el.addEventListener('click', () => {
+                    el.classList.remove('orion-spoiler-media-blur');
+                    el.classList.add('is-revealed');
+                }, { once: true });
+            });
+        }
     }
 
     const rem = getRemainingSlowmodeSec(groupId, curChatId);
@@ -2715,10 +2759,16 @@ export async function openChannelSettingsModal({ groupId, channelId, isVoice = f
     const isDefaultGeneral = !isVoice && (channelId === groupId || String(raw.name || chatRaw.channelName || initialName).trim().toLowerCase() === 'general');
 
     const draft = {
-        name: String(raw.name || chatRaw.channelName || chatRaw.title || initialName || (isVoice ? 'Voice Channel' : 'channel')).replace(/^#\s*/, ''),
+        name: cleanChannelName(raw.name || chatRaw.channelName || chatRaw.title || initialName || (isVoice ? 'Voice Channel' : 'channel')),
         topic: String(raw.topic || chatRaw.description || ''),
         slowmodeSec: Number(raw.slowmodeSec || 0),
         readOnly: Boolean(raw.readOnly),
+        isPrivate: Boolean(raw.isPrivate),
+        defaultNotifs: ['all', 'mentions', 'none'].includes(raw.defaultNotifs) ? raw.defaultNotifs : 'all',
+        allowReactions: raw.allowReactions === undefined ? true : Boolean(raw.allowReactions),
+        allowLinks: raw.allowLinks === undefined ? true : Boolean(raw.allowLinks),
+        allowEveryone: raw.allowEveryone === undefined ? true : Boolean(raw.allowEveryone),
+        blurMedia: Boolean(raw.blurMedia),
         disappearingDays: raw.disappearingDays === undefined ? 'inherit' : String(raw.disappearingDays),
         allowMedia: raw.allowMedia === undefined ? true : Boolean(raw.allowMedia),
         allowGames: raw.allowGames === undefined ? true : Boolean(raw.allowGames),
@@ -2768,11 +2818,12 @@ export async function openChannelSettingsModal({ groupId, channelId, isVoice = f
     };
 
     const saveChanges = async () => {
-        const trimmedName = String(draft.name || '').trim().slice(0, 48);
+        const trimmedName = cleanChannelName(draft.name).slice(0, 48);
         if (!trimmedName) {
             showNotification('Channel name cannot be empty.', 'error');
             return;
         }
+        draft.name = trimmedName;
         if (isVoice) {
             await update(ref(db, settingsPath), {
                 name: trimmedName,
@@ -2786,6 +2837,12 @@ export async function openChannelSettingsModal({ groupId, channelId, isVoice = f
                 topic: String(draft.topic || '').trim().slice(0, 160),
                 slowmodeSec: Number(draft.slowmodeSec || 0),
                 readOnly: Boolean(draft.readOnly),
+                isPrivate: Boolean(draft.isPrivate),
+                defaultNotifs: ['all', 'mentions', 'none'].includes(draft.defaultNotifs) ? draft.defaultNotifs : 'all',
+                allowReactions: Boolean(draft.allowReactions),
+                allowLinks: Boolean(draft.allowLinks),
+                allowEveryone: Boolean(draft.allowEveryone),
+                blurMedia: Boolean(draft.blurMedia),
                 disappearingDays: draft.disappearingDays === 'inherit' ? null : Number(draft.disappearingDays),
                 allowMedia: Boolean(draft.allowMedia),
                 allowGames: Boolean(draft.allowGames),
@@ -2795,13 +2852,13 @@ export async function openChannelSettingsModal({ groupId, channelId, isVoice = f
             await update(ref(db, settingsPath), payload);
             await update(ref(db, `chats/${channelId}`), {
                 channelName: trimmedName,
-                title: `# ${trimmedName}`,
+                title: trimmedName,
                 description: payload.topic
             }).catch(() => {});
 
             if (orionState.currentChatId === channelId) {
                 const titleEl = document.getElementById('chat-title-text');
-                if (titleEl) titleEl.textContent = `# ${trimmedName}`;
+                if (titleEl) titleEl.textContent = trimmedName;
                 const dEl = document.getElementById('chat-description-text');
                 if (dEl) {
                     dEl.textContent = payload.topic;
@@ -2904,6 +2961,52 @@ export async function openChannelSettingsModal({ groupId, channelId, isVoice = f
                         </div>
                         <input type="checkbox" class="orion-ios-toggle" id="orion-cs-games-chk" ${draft.allowGames ? 'checked' : ''} ${canManageChannels ? '' : 'disabled'}>
                     </label>
+                    <div class="orion-cs-section-card">
+                        <div class="orion-cs-section-title">Privacy &amp; Classic Controls</div>
+                        <label class="orion-toggle-row">
+                            <div>
+                                <strong>Private / Staff-Only Channel</strong>
+                                <span>Only Admins, Creators, and roles with View Channel = Allow can see this channel.</span>
+                            </div>
+                            <input type="checkbox" class="orion-ios-toggle" id="orion-cs-private-chk" ${draft.isPrivate ? 'checked' : ''} ${canManageChannels ? '' : 'disabled'}>
+                        </label>
+                        <div class="orion-role-field">
+                            <label>Default Notifications</label>
+                            <select id="orion-cs-notifs-sel" class="orion-mod-select" ${canManageChannels ? '' : 'disabled'}>
+                                <option value="all" ${draft.defaultNotifs === 'all' ? 'selected' : ''}>All Messages</option>
+                                <option value="mentions" ${draft.defaultNotifs === 'mentions' ? 'selected' : ''}>Only @mentions</option>
+                                <option value="none" ${draft.defaultNotifs === 'none' ? 'selected' : ''}>Muted by Default</option>
+                            </select>
+                        </div>
+                        <label class="orion-toggle-row">
+                            <div>
+                                <strong>Allow Reactions</strong>
+                                <span>Allow members to add emoji reactions in this channel.</span>
+                            </div>
+                            <input type="checkbox" class="orion-ios-toggle" id="orion-cs-reactions-chk" ${draft.allowReactions ? 'checked' : ''} ${canManageChannels ? '' : 'disabled'}>
+                        </label>
+                        <label class="orion-toggle-row">
+                            <div>
+                                <strong>Allow Links &amp; Rich Previews</strong>
+                                <span>Allow regular members to post URLs and rich link embeds.</span>
+                            </div>
+                            <input type="checkbox" class="orion-ios-toggle" id="orion-cs-links-chk" ${draft.allowLinks ? 'checked' : ''} ${canManageChannels ? '' : 'disabled'}>
+                        </label>
+                        <label class="orion-toggle-row">
+                            <div>
+                                <strong>Allow @everyone / @here Mentions</strong>
+                                <span>Allow mass-mention pings in this channel.</span>
+                            </div>
+                            <input type="checkbox" class="orion-ios-toggle" id="orion-cs-everyone-chk" ${draft.allowEveryone ? 'checked' : ''} ${canManageChannels ? '' : 'disabled'}>
+                        </label>
+                        <label class="orion-toggle-row">
+                            <div>
+                                <strong>Auto-Blur Media / Spoiler Mode</strong>
+                                <span>Blur images and videos until tapped to reveal.</span>
+                            </div>
+                            <input type="checkbox" class="orion-ios-toggle" id="orion-cs-blur-chk" ${draft.blurMedia ? 'checked' : ''} ${canManageChannels ? '' : 'disabled'}>
+                        </label>
+                    </div>
                     ${canManageChannels ? `
                         <div class="orion-cs-danger-zone">
                             <h4>Danger Zone</h4>
@@ -3003,13 +3106,44 @@ export async function openChannelSettingsModal({ groupId, channelId, isVoice = f
         root.querySelector('#orion-cs-disappear-sel')?.addEventListener('change', (e) => { draft.disappearingDays = e.target.value; markDirty(); });
         root.querySelector('#orion-cs-media-chk')?.addEventListener('change', (e) => { draft.allowMedia = Boolean(e.target.checked); markDirty(); });
         root.querySelector('#orion-cs-games-chk')?.addEventListener('change', (e) => { draft.allowGames = Boolean(e.target.checked); markDirty(); });
+        root.querySelector('#orion-cs-private-chk')?.addEventListener('change', (e) => { draft.isPrivate = Boolean(e.target.checked); markDirty(); });
+        root.querySelector('#orion-cs-notifs-sel')?.addEventListener('change', (e) => { draft.defaultNotifs = e.target.value; markDirty(); });
+        root.querySelector('#orion-cs-reactions-chk')?.addEventListener('change', (e) => { draft.allowReactions = Boolean(e.target.checked); markDirty(); });
+        root.querySelector('#orion-cs-links-chk')?.addEventListener('change', (e) => { draft.allowLinks = Boolean(e.target.checked); markDirty(); });
+        root.querySelector('#orion-cs-everyone-chk')?.addEventListener('change', (e) => { draft.allowEveryone = Boolean(e.target.checked); markDirty(); });
+        root.querySelector('#orion-cs-blur-chk')?.addEventListener('change', (e) => { draft.blurMedia = Boolean(e.target.checked); markDirty(); });
         root.querySelector('#orion-cs-autodel-chk')?.addEventListener('change', (e) => { draft.autoDeleteEmpty = Boolean(e.target.checked); markDirty(); });
 
-        // Danger Zone
+        // Danger Zone (Clear preserves ALL pinned messages!)
         root.querySelector('#orion-cs-clear-msgs-btn')?.addEventListener('click', async () => {
-            if (!window.confirm(`Delete ALL messages in #${draft.name}? This cannot be undone.`)) return;
-            await remove(ref(db, `messages/${channelId}`));
-            showNotification(`Cleared all messages in #${draft.name}.`, 'success');
+            if (!window.confirm(`Clear all messages in #${draft.name}? Pinned messages will be kept.`)) return;
+            const [chatSnapNow, msgsSnapNow] = await Promise.all([
+                get(ref(db, `chats/${channelId}/pinnedMessages`)),
+                get(ref(db, `messages/${channelId}`))
+            ]);
+            const pinnedSet = new Set();
+            const rawPins = chatSnapNow.val();
+            if (Array.isArray(rawPins)) {
+                rawPins.forEach((p) => {
+                    const id = typeof p === 'string' ? p : (p?.id || p?.messageId);
+                    if (id) pinnedSet.add(String(id));
+                });
+            } else if (rawPins && typeof rawPins === 'object') {
+                Object.entries(rawPins).forEach(([k, v]) => {
+                    const id = (v && typeof v === 'object') ? (v.id || v.messageId || k) : (typeof v === 'string' ? v : k);
+                    if (id) pinnedSet.add(String(id));
+                });
+            }
+            const msgsVal = msgsSnapNow.val() || {};
+            const updates = {};
+            Object.entries(msgsVal).forEach(([mid, m]) => {
+                if (pinnedSet.has(mid) || m?.isPinned === true || m?.pinned === true) return;
+                updates[mid] = null;
+            });
+            if (Object.keys(updates).length > 0) {
+                await update(ref(db, `messages/${channelId}`), updates);
+            }
+            showNotification('Cleared channel messages (pinned messages preserved)', 'success');
         });
         root.querySelector('#orion-cs-delete-ch-btn')?.addEventListener('click', async () => {
             if (isDefaultGeneral) return;
@@ -3081,6 +3215,7 @@ export async function openChannelSettingsModal({ groupId, channelId, isVoice = f
     render();
 }
 
+Orion.cleanChannelName = cleanChannelName;
 Orion.watchGroupChannelSettings = watchGroupChannelSettings;
 Orion.getChannelSettings = getChannelSettings;
 Orion.canUserAccessChannelPerm = canUserAccessChannelPerm;
