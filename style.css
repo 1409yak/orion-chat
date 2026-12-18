@@ -23477,6 +23477,20 @@ body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
     animation: unoCriticalPulse 1.1s ease-in-out infinite;
 }
 
+.uno-skip-alert {
+    padding: 7px 15px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, rgba(245, 158, 11, 0.92), rgba(220, 38, 38, 0.9));
+    border: 1px solid rgba(254, 240, 138, 0.75);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    text-align: center;
+    max-width: 92vw;
+    box-shadow: 0 0 22px rgba(245, 158, 11, 0.5);
+    animation: unoCriticalPulse 1.1s ease-in-out infinite;
+}
+
 .uno-feed-log {
     max-width: 520px;
     width: 100%;
@@ -23739,6 +23753,11 @@ body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
     box-shadow: 0 0 18px rgba(239, 68, 68, 0.48);
 }
 
+.uno-play-btn.is-skip-block {
+    background: linear-gradient(135deg, #f59e0b, #ea580c);
+    box-shadow: 0 0 18px rgba(245, 158, 11, 0.45);
+}
+
 .uno-play-btn:disabled {
     opacity: 0.38;
     cursor: not-allowed;
@@ -23873,6 +23892,31 @@ body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
     justify-content: center;
     border: 2px solid #111218;
     z-index: 12;
+}
+
+.uno-card-select-order.is-top-card {
+    background: #22c55e;
+    color: #052e16;
+    box-shadow: 0 0 10px rgba(34, 197, 94, 0.65);
+}
+
+.uno-card-top-tag {
+    position: absolute;
+    bottom: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #22c55e;
+    color: #052e16;
+    border: 1.5px solid #111218;
+    font-size: 9px;
+    font-weight: 900;
+    letter-spacing: 0.06em;
+    line-height: 1.2;
+    pointer-events: none;
+    z-index: 13;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
 }
 
 .uno-hand-empty {
