@@ -5838,18 +5838,107 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
             userNameplateCache.set(targetUid, resolvedPlate);
 
             const membersMap = mSnap?.val?.() || orionState.currentChatMemberData || {};
+            const hydratedGroupData = gSnap?.exists?.() ? gSnap.val() : (window.currentActiveGroupData || null);
             renderPopoverContent({
                 targetUid,
                 userData,
                 chatId: resolvedChatId,
                 groupCreatorId: groupCreatorId || orionState.currentChatCreatorId,
                 isTargetBeta: Boolean(bOk),
-                groupData: gSnap?.exists?.() ? gSnap.val() : (window.currentActiveGroupData || null),
+                groupData: hydratedGroupData,
                 sysMuteData: sysSnap?.exists?.() ? sysSnap.val() : null,
                 targetMemberData: membersMap[targetUid] || null,
                 myMemberData: membersMap[myUid] || null,
                 senderRole
             });
+
+            // Discord-style Role Pills, Warnings Log & Warn/Ban Quick Actions
+            if (popoverEl && groupId && (chatInfo?.isGroup || chatInfo?.isChannel) && typeof window.Orion?.getMemberRoleObjects === 'function') {
+                popoverEl.querySelector('.orion-mp-roles-warn-slot')?.remove();
+                const slot = document.createElement('div');
+                slot.className = 'orion-mp-roles-warn-slot';
+
+                const memberRoles = window.Orion.getMemberRoleObjects(groupId, targetUid, hydratedGroupData);
+                const canManageRoles = window.Orion.hasGroupPerm(groupId, 'manage_roles', myUid);
+                const canWarn = window.Orion.hasGroupPerm(groupId, 'warn_members', myUid) && window.Orion.canModerateTarget(groupId, targetUid, myUid);
+                const canBan = window.Orion.hasGroupPerm(groupId, 'ban_members', myUid) && window.Orion.canModerateTarget(groupId, targetUid, myUid);
+                const canViewWarns = myUid === targetUid || window.Orion.hasGroupPerm(groupId, 'warn_members', myUid) || window.Orion.hasGroupPerm(groupId, 'view_audit_log', myUid);
+
+                const pillsHtml = memberRoles.map((r) => `
+                    <span class="orion-mp-role-pill" style="color:${escapeHTML(r.color)}; border-color:${escapeHTML(r.color)}66; background:${escapeHTML(r.color)}1f;">
+                        ${escapeHTML(r.icon ? `${r.icon} ` : '')}${escapeHTML(r.name)}
+                    </span>
+                `).join('');
+
+                slot.innerHTML = `
+                    ${(pillsHtml || canManageRoles) ? `
+                        <div class="orion-mp-roles-row">
+                            ${pillsHtml}
+                            ${canManageRoles ? `<button type="button" class="orion-mp-add-role-btn" title="Manage Roles">+</button>` : ''}
+                        </div>
+                    ` : ''}
+                    <div class="orion-mp-warnings-host"></div>
+                    ${(canWarn || canBan) ? `
+                        <div class="orion-mp-mod-btns">
+                            ${canWarn ? `<button type="button" class="orion-mp-mod-btn is-warn">⚠️ Warn</button>` : ''}
+                            ${canBan ? `<button type="button" class="orion-mp-mod-btn is-ban">🚫 Ban</button>` : ''}
+                        </div>
+                    ` : ''}
+                `;
+
+                const targetName = getDisplayName(userData) || 'Member';
+                slot.querySelector('.orion-mp-add-role-btn')?.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    closePopover();
+                    window.Orion.openGroupRolesModal?.(groupId, 'roles');
+                });
+                slot.querySelector('.orion-mp-mod-btn.is-warn')?.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    closePopover();
+                    window.Orion.openWarnModal?.(groupId, targetUid, targetName);
+                });
+                slot.querySelector('.orion-mp-mod-btn.is-ban')?.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    closePopover();
+                    window.Orion.openBanModal?.(groupId, targetUid, targetName, resolvedChatId);
+                });
+
+                const cardBody = popoverEl.querySelector('.orion-mp-body') || popoverEl.firstElementChild || popoverEl;
+                cardBody.appendChild(slot);
+
+                if (canViewWarns && typeof window.Orion?.getMemberWarnings === 'function') {
+                    window.Orion.getMemberWarnings(groupId, targetUid).then((warns) => {
+                        if (token !== activeToken || !warns.length) return;
+                        const wHost = slot.querySelector('.orion-mp-warnings-host');
+                        if (!wHost) return;
+                        const canClearWarn = window.Orion.hasGroupPerm(groupId, 'warn_members', myUid);
+                        wHost.innerHTML = `
+                            <details class="orion-mp-warnings-details">
+                                <summary class="orion-mp-warnings-badge">⚠️ ${warns.length} Warning${warns.length === 1 ? '' : 's'}</summary>
+                                <div class="orion-mp-warnings-list">
+                                    ${warns.map((w) => `
+                                        <div class="orion-mp-warn-item">
+                                            <div>
+                                                <strong>${escapeHTML(w.reason || 'Rule violation')}</strong>
+                                                <span>by ${escapeHTML(w.byName || 'Mod')} · ${new Date(Number(w.timestamp || 0)).toLocaleDateString()}</span>
+                                            </div>
+                                            ${canClearWarn ? `<button type="button" class="orion-mp-clear-warn-btn" data-clear-warn="${escapeHTML(w.id)}">Clear</button>` : ''}
+                                        </div>
+                                    `).join('')}
+                                </div>
+                            </details>
+                        `;
+                        wHost.querySelectorAll('[data-clear-warn]').forEach((btn) => {
+                            btn.addEventListener('click', async (ev) => {
+                                ev.stopPropagation();
+                                const wid = btn.dataset.clearWarn;
+                                const ok = await window.Orion.clearMemberWarning?.(groupId, targetUid, wid);
+                                if (ok) btn.closest('.orion-mp-warn-item')?.remove();
+                            });
+                        });
+                    }).catch(() => {});
+                }
+            }
             requestAnimationFrame(() => positionPopover(anchorEl));
         } catch (err) {
             console.warn('[ProfilePopover] Hydration failed:', err);

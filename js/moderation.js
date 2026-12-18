@@ -1,6 +1,6 @@
 /* OrionWeb/js/moderation.js — Admin/Mod Permissions, Role Modals, Mute Guards & Bugs & Suggestions */
 
-import { orionState, Orion, auth, allChatsStore, escapeHTML, BUG_REPORT_COOLDOWN_MS, fetchWorkerWithAuth, CLOUDFLARE_FCM_WORKER_URL, CURRENT_APP_VERSION, showNotification, BUG_REPORTS_CHANNEL_ID, BETA_TESTS_GROUP_ID, isSavedMessagesChatId, db, getChatMessagesBasePath, getDisplayName, closeAnimatedModal, ref, get, set, serverTimestamp, update, query, limitToLast, push, orderByChild, equalTo, onValue } from './config.js';
+import { orionState, Orion, auth, allChatsStore, escapeHTML, BUG_REPORT_COOLDOWN_MS, fetchWorkerWithAuth, CLOUDFLARE_FCM_WORKER_URL, CURRENT_APP_VERSION, showNotification, BUG_REPORTS_CHANNEL_ID, BETA_TESTS_GROUP_ID, isSavedMessagesChatId, db, getChatMessagesBasePath, getDisplayName, closeAnimatedModal, ref, get, set, remove, serverTimestamp, update, query, limitToLast, push, orderByChild, equalTo, onValue } from './config.js';
 
 // Late-bound cross-module callbacks registered on Orion.fn
 const syncGroupMemberCount = (...args) => Orion.fn.syncGroupMemberCount?.(...args);
@@ -85,6 +85,16 @@ window.canModerateChat = function(chatId = orionState.currentChatId, chatData = 
     if (window.isGlobalModOrAdmin()) return true;
     const data = chatData || (chatId ? allChatsStore.get(chatId) : null);
     if (!data) return false;
+    const gid = data.groupId || chatId;
+    if (gid && typeof window.Orion?.hasGroupPerm === 'function') {
+        if (window.Orion.hasGroupPerm(gid, 'manage_messages', myUid) ||
+            window.Orion.hasGroupPerm(gid, 'mute_members', myUid) ||
+            window.Orion.hasGroupPerm(gid, 'warn_members', myUid) ||
+            window.Orion.hasGroupPerm(gid, 'ban_members', myUid) ||
+            window.Orion.hasGroupPerm(gid, 'kick_members', myUid)) {
+            return true;
+        }
+    }
     if (myUid === (data.creatorId || orionState.currentChatCreatorId)) return true;
     const myRole = orionState.currentChatMemberData?.[myUid]?.role ||
         window.currentActiveGroupData?.roles?.[myUid] ||
@@ -1388,3 +1398,1061 @@ window.inviteUserToBetaProgram = inviteUserToBetaProgram;
 window.removeUserFromBetaProgram = removeUserFromBetaProgram;
 window.renderBetaTestersManager = renderBetaTestersManager;
 window.cleanupBetaTestersManager = cleanupBetaTestersManager;
+
+/* =====================================================================
+   DISCORD-STYLE ROLES, PRESETS, PERMISSIONS, WARNINGS & BANS SYSTEM
+   ===================================================================== */
+
+export const ORION_PERMISSION_CATEGORIES = [
+    {
+        id: 'general',
+        title: 'General',
+        perms: [
+            { key: 'manage_group', label: 'Manage Group', desc: 'Edit group name, icon, description, and settings.' },
+            { key: 'manage_channels', label: 'Manage Channels', desc: 'Create, edit, and delete text channels.' },
+            { key: 'manage_roles', label: 'Manage Roles', desc: 'Create, edit, reorder, and assign lower-ranked roles.' },
+            { key: 'create_invites', label: 'Create Invites', desc: 'Generate and share group invite links.' },
+            { key: 'view_audit_log', label: 'View Audit Log', desc: 'Review moderation history, bans, and warnings.' }
+        ]
+    },
+    {
+        id: 'moderation',
+        title: 'Moderation',
+        perms: [
+            { key: 'warn_members', label: 'Warn Members', desc: 'Issue and clear formal member warnings.' },
+            { key: 'mute_members', label: 'Mute Members', desc: 'Temporarily mute lower-ranked members.' },
+            { key: 'kick_members', label: 'Kick Members', desc: 'Remove members from the group (can rejoin via invite).' },
+            { key: 'ban_members', label: 'Ban Members', desc: 'Ban members from channels or the entire group.' },
+            { key: 'manage_messages', label: 'Manage Messages', desc: 'Delete messages sent by other members.' },
+            { key: 'pin_messages', label: 'Pin Messages', desc: 'Pin and unpin messages inside channels.' },
+            { key: 'manage_slowmode', label: 'Manage Slowmode', desc: 'Change per-channel slowmode timers.' }
+        ]
+    },
+    {
+        id: 'chat',
+        title: 'Chat & Media',
+        perms: [
+            { key: 'send_messages', label: 'Send Messages', desc: 'Post text messages inside group channels.' },
+            { key: 'attach_media', label: 'Attach Media', desc: 'Upload images, videos, and files.' },
+            { key: 'add_reactions', label: 'Add Reactions', desc: 'React to messages with emojis and stickers.' },
+            { key: 'mention_everyone', label: 'Mention Everyone', desc: 'Use @everyone to notify all members.' },
+            { key: 'bypass_slowmode', label: 'Bypass Slowmode', desc: 'Send messages without slowmode cooldowns.' }
+        ]
+    },
+    {
+        id: 'voice',
+        title: 'Voice & Games',
+        perms: [
+            { key: 'connect_voice', label: 'Connect to Voice', desc: 'Join voice channels in this group.' },
+            { key: 'speak_voice', label: 'Speak in Voice', desc: 'Transmit microphone audio in voice calls.' },
+            { key: 'mute_voice_others', label: 'Mute Others in Voice', desc: 'Server-mute lower-ranked users in voice.' },
+            { key: 'manage_voice_channels', label: 'Manage Voice Channels', desc: 'Create and remove voice channels.' },
+            { key: 'host_games', label: 'Host Games', desc: 'Start and manage mini-game lobbies.' }
+        ]
+    }
+];
+
+export const ORION_ALL_PERM_KEYS = ORION_PERMISSION_CATEGORIES.flatMap(c => c.perms.map(p => p.key));
+
+const ALL_TRUE_PERMS = Object.fromEntries(ORION_ALL_PERM_KEYS.map(k => [k, true]));
+const RESTRICTED_FALSE_KEYS = new Set([
+    'send_messages', 'attach_media', 'add_reactions', 'mention_everyone',
+    'connect_voice', 'speak_voice', 'host_games'
+]);
+const DEFAULT_MEMBER_PERMS = {
+    send_messages: true,
+    attach_media: true,
+    add_reactions: true,
+    connect_voice: true,
+    speak_voice: true,
+    create_invites: true,
+    host_games: true
+};
+
+export const ORION_ROLE_PRESETS = [
+    {
+        id: 'co_admin',
+        name: 'Co-Admin',
+        color: '#ff4d6d',
+        icon: '👑',
+        position: 90,
+        hoist: true,
+        desc: 'Full permissions across the entire group.',
+        permissions: { ...ALL_TRUE_PERMS }
+    },
+    {
+        id: 'moderator',
+        name: 'Moderator',
+        color: '#38ef7d',
+        icon: '🛡️',
+        position: 70,
+        hoist: true,
+        desc: 'Warnings, mutes, kicks, bans, message & voice moderation.',
+        permissions: {
+            ...DEFAULT_MEMBER_PERMS,
+            warn_members: true,
+            mute_members: true,
+            kick_members: true,
+            ban_members: true,
+            manage_messages: true,
+            pin_messages: true,
+            manage_slowmode: true,
+            mute_voice_others: true
+        }
+    },
+    {
+        id: 'helper',
+        name: 'Helper / Jr. Mod',
+        color: '#38bdf8',
+        icon: '⚡',
+        position: 50,
+        hoist: true,
+        desc: 'Warnings, mutes, message cleanup, pins & game hosting.',
+        permissions: {
+            ...DEFAULT_MEMBER_PERMS,
+            warn_members: true,
+            mute_members: true,
+            manage_messages: true,
+            pin_messages: true,
+            host_games: true
+        }
+    },
+    {
+        id: 'game_host',
+        name: 'Game / Event Host',
+        color: '#a855f7',
+        icon: '🎮',
+        position: 40,
+        hoist: true,
+        desc: 'Host games, pin messages, manage voice & @everyone.',
+        permissions: {
+            ...DEFAULT_MEMBER_PERMS,
+            host_games: true,
+            pin_messages: true,
+            manage_voice_channels: true,
+            mention_everyone: true
+        }
+    },
+    {
+        id: 'vip',
+        name: 'VIP / Trusted',
+        color: '#ffd700',
+        icon: '⭐',
+        position: 30,
+        hoist: true,
+        desc: 'Hoisted VIP badge, bypass slowmode & manage voice channels.',
+        permissions: {
+            ...DEFAULT_MEMBER_PERMS,
+            bypass_slowmode: true,
+            attach_media: true,
+            add_reactions: true,
+            manage_voice_channels: true
+        }
+    },
+    {
+        id: 'restricted',
+        name: 'Restricted',
+        color: '#64748b',
+        icon: '🔒',
+        position: 5,
+        hoist: false,
+        desc: 'Disables sending, media, reactions & voice access.',
+        permissions: Object.fromEntries(ORION_ALL_PERM_KEYS.map(k => [k, false]))
+    },
+    {
+        id: 'custom',
+        name: 'Custom Role',
+        color: '#94a3b8',
+        icon: '',
+        position: 20,
+        hoist: false,
+        desc: 'Start with a blank slate and customize freely.',
+        permissions: {}
+    }
+];
+
+const ROLE_COLOR_SWATCHES = ['#ff4d6d', '#f97316', '#ffd700', '#38ef7d', '#14b8a6', '#38bdf8', '#6366f1', '#a855f7', '#ec4899', '#94a3b8'];
+
+// Live caches for instant sync permission, role, and ban lookups
+const groupRolesCache = new Map();       // groupId -> { roles: {roleId: defObj}, memberRoles: {uid: {roleId: true}}, legacyRoles: {uid: 'admin'|'mod'}, groupMeta: {} }
+const groupBansCache = new Map();        // groupId -> { bans: {uid: banObj}, channelBans: {channelId: {uid: banObj}} }
+const groupWarningsCache = new Map();    // groupId -> { uid: { warnId: warnObj } }
+const groupCacheUnsubs = new Map();      // groupId -> [unsubFns]
+
+function extractRoleDefinitions(rawRoles) {
+    const defs = {};
+    const legacy = {};
+    if (!rawRoles || typeof rawRoles !== 'object') return { defs, legacy };
+    for (const [key, val] of Object.entries(rawRoles)) {
+        if (val && typeof val === 'object' && val.name) {
+            defs[key] = {
+                id: val.id || key,
+                name: String(val.name),
+                color: String(val.color || '#94a3b8'),
+                icon: String(val.icon || ''),
+                position: Number.isFinite(Number(val.position)) ? Number(val.position) : 10,
+                hoist: Boolean(val.hoist),
+                preset: String(val.preset || 'custom'),
+                permissions: (val.permissions && typeof val.permissions === 'object') ? { ...val.permissions } : {}
+            };
+        } else if (typeof val === 'string') {
+            legacy[key] = val.trim().toLowerCase();
+        }
+    }
+    return { defs, legacy };
+}
+
+export function isActiveBanEntry(banEntry, now = Date.now()) {
+    if (!banEntry || typeof banEntry !== 'object') return false;
+    const exp = Number(banEntry.expiresAt || 0);
+    if (!exp || exp <= 0) return true; // permanent
+    return exp > now;
+}
+
+export function getMemberRoleObjects(groupId, uid, groupDataOverride = null) {
+    if (!groupId || !uid) return [];
+    const cached = groupRolesCache.get(groupId);
+    const sourceRoles = groupDataOverride?.roles ?? cached?.rawRoles;
+    const sourceMemberRoles = groupDataOverride?.memberRoles ?? cached?.memberRoles;
+    const { defs } = extractRoleDefinitions(sourceRoles);
+    const assignedMap = sourceMemberRoles?.[uid];
+    if (!assignedMap || typeof assignedMap !== 'object') return [];
+    return Object.keys(assignedMap)
+        .filter((rid) => Boolean(assignedMap[rid]) && defs[rid])
+        .map((rid) => defs[rid])
+        .sort((a, b) => (b.position || 0) - (a.position || 0));
+}
+
+export function getMemberHighestRole(groupId, uid, groupDataOverride = null) {
+    const roles = getMemberRoleObjects(groupId, uid, groupDataOverride);
+    return roles.length > 0 ? roles[0] : null;
+}
+
+export function getMemberRolePosition(groupId, uid, groupDataOverride = null) {
+    if (!uid) return -1;
+    const cached = groupRolesCache.get(groupId);
+    const meta = groupDataOverride || cached?.groupMeta || (orionState.currentChatData?.groupId === groupId ? orionState.currentChatData : null);
+    if (uid === auth.currentUser?.uid && window.isGlobalAdmin()) return 10000;
+    if (window.globalAdminUids?.has?.(uid)) return 10000;
+    if (meta && (meta.creatorId === uid || meta.owner === uid || meta.createdBy === uid)) return 999;
+
+    const roles = getMemberRoleObjects(groupId, uid, groupDataOverride);
+    let maxPos = roles.length > 0 ? Number(roles[0].position || 0) : 0;
+
+    // Legacy fallback positions
+    const legacyRole = (groupDataOverride?.roles && typeof groupDataOverride.roles[uid] === 'string'
+        ? groupDataOverride.roles[uid]
+        : cached?.legacyRoles?.[uid]) ||
+        orionState.currentChatMemberData?.[uid]?.role ||
+        meta?.members?.[uid]?.role || '';
+    const lr = String(legacyRole).trim().toLowerCase();
+    if (lr === 'admin' || lr === 'owner') maxPos = Math.max(maxPos, 95);
+    else if (lr === 'mod' || lr === 'moderator') maxPos = Math.max(maxPos, 70);
+    return maxPos;
+}
+
+export function hasGroupPerm(groupId, permKey, uid = auth.currentUser?.uid) {
+    if (!uid || !permKey) return false;
+    // 1. Global Orion Admin & Group Creator always return true
+    if (uid === auth.currentUser?.uid && window.isGlobalAdmin()) return true;
+    if (window.globalAdminUids?.has?.(uid)) return true;
+
+    const cached = groupRolesCache.get(groupId);
+    const meta = cached?.groupMeta ||
+        (window.currentActiveGroupData?.id === groupId ? window.currentActiveGroupData : null) ||
+        (orionState.currentChatData?.groupId === groupId ? orionState.currentChatData : null) ||
+        (orionState.currentChatId === groupId ? orionState.currentChatData : null);
+
+    if (meta && (meta.creatorId === uid || meta.owner === uid || meta.createdBy === uid)) {
+        return true;
+    }
+
+    // 2. Check assigned Discord-style roles
+    const assignedRoles = getMemberRoleObjects(groupId, uid);
+    if (assignedRoles.length > 0) {
+        for (const role of assignedRoles) {
+            if (role.permissions?.[permKey] === true) return true;
+        }
+        // If member has a Restricted-style role explicitly denying this key, block it
+        const explicitlyDenied = assignedRoles.some((r) => r.permissions?.[permKey] === false);
+        if (explicitlyDenied && RESTRICTED_FALSE_KEYS.has(permKey)) {
+            return false;
+        }
+    }
+
+    // 3. Legacy admin / mod fallback so existing groups never lose access
+    const legacyRole = cached?.legacyRoles?.[uid] ||
+        (window.currentActiveGroupData?.roles && typeof window.currentActiveGroupData.roles[uid] === 'string'
+            ? window.currentActiveGroupData.roles[uid]
+            : '') ||
+        orionState.currentChatMemberData?.[uid]?.role ||
+        meta?.members?.[uid]?.role || '';
+    const lr = String(legacyRole).trim().toLowerCase();
+    if (lr === 'admin' || lr === 'owner' || meta?.admins?.[uid]) return true;
+    if (lr === 'mod' || lr === 'moderator') {
+        const modPerms = new Set([
+            'warn_members', 'mute_members', 'kick_members', 'ban_members',
+            'manage_messages', 'pin_messages', 'manage_slowmode', 'mute_voice_others',
+            'manage_channels', 'manage_voice_channels', 'create_invites', 'host_games',
+            'send_messages', 'attach_media', 'add_reactions', 'connect_voice', 'speak_voice', 'bypass_slowmode'
+        ]);
+        if (modPerms.has(permKey)) return true;
+    }
+
+    // Default baseline for standard members on basic chat/voice keys
+    return Boolean(DEFAULT_MEMBER_PERMS[permKey]);
+}
+
+export function canModerateTarget(groupId, targetUid, actorUid = auth.currentUser?.uid) {
+    if (!actorUid || !targetUid || actorUid === targetUid) return false;
+    if (actorUid === auth.currentUser?.uid && window.isGlobalAdmin()) return true;
+    if (window.globalAdminUids?.has?.(targetUid)) return false;
+    const actorPos = getMemberRolePosition(groupId, actorUid);
+    const targetPos = getMemberRolePosition(groupId, targetUid);
+    return actorPos > targetPos;
+}
+
+export function getUserBanForChannel(groupId, channelId = null, uid = auth.currentUser?.uid) {
+    if (!groupId || !uid) return null;
+    if (uid === auth.currentUser?.uid && window.isGlobalAdmin()) return null;
+    const cached = groupBansCache.get(groupId);
+    if (!cached) return null;
+    const gBan = cached.bans?.[uid];
+    if (isActiveBanEntry(gBan)) {
+        return { ...gBan, scope: 'group', groupId };
+    }
+    if (channelId) {
+        const cBan = cached.channelBans?.[channelId]?.[uid];
+        if (isActiveBanEntry(cBan)) {
+            return { ...cBan, scope: 'channel', groupId, channelId };
+        }
+    }
+    return null;
+}
+
+export function applyBannedVisualsToSidebar() {
+    const myUid = auth.currentUser?.uid;
+    if (!myUid) return;
+    document.querySelectorAll('[data-chat-id]').forEach((el) => {
+        const cid = el.getAttribute('data-chat-id');
+        if (!cid) return;
+        const cData = allChatsStore.get(cid);
+        const gid = el.getAttribute('data-group-id') || cData?.groupId || cid;
+        const ban = getUserBanForChannel(gid, cid, myUid);
+        const isBanned = Boolean(ban);
+        el.classList.toggle('is-banned-blocked', isBanned);
+        if (isBanned) {
+            el.setAttribute('aria-disabled', 'true');
+            el.setAttribute('title', `Access Blocked — ${ban.reason || 'Banned'}`);
+            if (!el.querySelector('.orion-ban-lock-icon')) {
+                const icon = document.createElement('span');
+                icon.className = 'orion-ban-lock-icon';
+                icon.textContent = '🚫';
+                icon.title = `Banned: ${ban.reason || 'No reason provided'}`;
+                el.appendChild(icon);
+            }
+        } else {
+            el.removeAttribute('aria-disabled');
+            el.querySelector('.orion-ban-lock-icon')?.remove();
+        }
+    });
+}
+
+export function showBannedChannelNotice(channelName, banObj) {
+    const reason = banObj?.reason ? String(banObj.reason) : 'No reason specified';
+    const label = channelName ? `#${channelName}` : 'this channel';
+    showNotification(`🚫 Access Blocked — You are banned from ${label}. Reason: ${reason}`, 'error');
+}
+
+export function watchGroupRolesAndBans(groupId) {
+    if (!groupId || groupCacheUnsubs.has(groupId)) return;
+    const unsubs = [];
+    const ensureRolesEntry = () => {
+        if (!groupRolesCache.has(groupId)) {
+            groupRolesCache.set(groupId, { rawRoles: {}, defs: {}, legacyRoles: {}, memberRoles: {}, groupMeta: {} });
+        }
+        return groupRolesCache.get(groupId);
+    };
+    const ensureBansEntry = () => {
+        if (!groupBansCache.has(groupId)) {
+            groupBansCache.set(groupId, { bans: {}, channelBans: {} });
+        }
+        return groupBansCache.get(groupId);
+    };
+
+    unsubs.push(onValue(ref(db, `groups/${groupId}/roles`), (snap) => {
+        const entry = ensureRolesEntry();
+        const raw = snap.val() || {};
+        entry.rawRoles = raw;
+        const { defs, legacy } = extractRoleDefinitions(raw);
+        entry.defs = defs;
+        entry.legacyRoles = legacy;
+    }, () => {}));
+
+    unsubs.push(onValue(ref(db, `groups/${groupId}/memberRoles`), (snap) => {
+        const entry = ensureRolesEntry();
+        entry.memberRoles = snap.val() || {};
+    }, () => {}));
+
+    unsubs.push(onValue(ref(db, `groups/${groupId}/creatorId`), (snap) => {
+        const entry = ensureRolesEntry();
+        entry.groupMeta = { ...(entry.groupMeta || {}), creatorId: snap.val() || null };
+    }, () => {}));
+
+    unsubs.push(onValue(ref(db, `groups/${groupId}/bans`), (snap) => {
+        const entry = ensureBansEntry();
+        entry.bans = snap.val() || {};
+        applyBannedVisualsToSidebar();
+        checkKickActiveUserOutIfBanned(groupId);
+    }, () => {}));
+
+    unsubs.push(onValue(ref(db, `groups/${groupId}/channelBans`), (snap) => {
+        const entry = ensureBansEntry();
+        entry.channelBans = snap.val() || {};
+        applyBannedVisualsToSidebar();
+        checkKickActiveUserOutIfBanned(groupId);
+    }, () => {}));
+
+    groupCacheUnsubs.set(groupId, unsubs);
+}
+
+function checkKickActiveUserOutIfBanned(groupId) {
+    const myUid = auth.currentUser?.uid;
+    const curChatId = orionState.currentChatId;
+    if (!myUid || !curChatId) return;
+    const curChat = orionState.currentChatData || allChatsStore.get(curChatId);
+    const curGid = curChat?.groupId || curChatId;
+    if (curGid !== groupId) return;
+    const activeBan = getUserBanForChannel(groupId, curChatId, myUid);
+    if (!activeBan) return;
+
+    const chName = curChat?.channelName || curChat?.title || 'this channel';
+    showBannedChannelNotice(chName, activeBan);
+
+    // Find an accessible fallback channel in another group or clear active view
+    let fallbackChatId = null;
+    for (const [cid, cd] of allChatsStore.entries()) {
+        if (cid === curChatId) continue;
+        const fg = cd?.groupId || cid;
+        if (!getUserBanForChannel(fg, cid, myUid)) {
+            fallbackChatId = cid;
+            break;
+        }
+    }
+    if (fallbackChatId && typeof Orion.fn.openChat === 'function') {
+        Orion.fn.openChat(fallbackChatId);
+    } else {
+        const msgEl = document.getElementById('messages-container');
+        if (msgEl) msgEl.innerHTML = '';
+        const titleEl = document.getElementById('chat-title-text');
+        if (titleEl) titleEl.textContent = 'Access Blocked';
+    }
+}
+
+export async function issueMemberWarning(groupId, targetUid, reason) {
+    const myUid = auth.currentUser?.uid;
+    if (!myUid || !groupId || !targetUid) return false;
+    if (!hasGroupPerm(groupId, 'warn_members', myUid)) {
+        showNotification('You do not have permission to warn members.', 'error');
+        return false;
+    }
+    if (!canModerateTarget(groupId, targetUid, myUid)) {
+        showNotification('You can only warn members with a strictly lower role rank.', 'error');
+        return false;
+    }
+    const cleanReason = String(reason || 'Rule violation').trim().slice(0, 240);
+    const myName = getDisplayName(window.currentUserData || {}) || 'Moderator';
+    const warnRef = push(ref(db, `groups/${groupId}/warnings/${targetUid}`));
+    await set(warnRef, {
+        id: warnRef.key,
+        reason: cleanReason,
+        byUid: myUid,
+        byName: myName,
+        timestamp: Date.now()
+    });
+
+    // Notify inside current group channel
+    const targetName = window.currentChatMemberNames?.get?.(targetUid) || 'Member';
+    const msgBase = getChatMessagesBasePath(orionState.currentChatId || groupId, myUid);
+    if (msgBase) {
+        push(ref(db, msgBase)).then((r) => set(r, {
+            sender_id: 'system',
+            sender_name: 'Moderation',
+            text: `⚠️ **${targetName}** received a formal warning from **${myName}** — Reason: ${cleanReason}`,
+            createdAt: serverTimestamp(),
+            timestamp: Date.now()
+        })).catch(() => {});
+    }
+    showNotification(`Warning issued to ${targetName}.`, 'success');
+    return true;
+}
+
+export async function clearMemberWarning(groupId, targetUid, warnId) {
+    const myUid = auth.currentUser?.uid;
+    if (!myUid || !groupId || !targetUid || !warnId) return false;
+    if (!hasGroupPerm(groupId, 'warn_members', myUid)) {
+        showNotification('You do not have permission to clear warnings.', 'error');
+        return false;
+    }
+    await remove(ref(db, `groups/${groupId}/warnings/${targetUid}/${warnId}`));
+    showNotification('Warning cleared.', 'success');
+    return true;
+}
+
+export async function getMemberWarnings(groupId, targetUid) {
+    if (!groupId || !targetUid) return [];
+    const snap = await get(ref(db, `groups/${groupId}/warnings/${targetUid}`));
+    const raw = snap.val() || {};
+    return Object.entries(raw)
+        .map(([id, w]) => ({ id, ...(w || {}) }))
+        .sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+}
+
+export async function banMemberFromScope({ groupId, channelId = null, targetUid, targetName = 'Member', reason = '', durationMs = 0 }) {
+    const myUid = auth.currentUser?.uid;
+    if (!myUid || !groupId || !targetUid) return false;
+    if (!hasGroupPerm(groupId, 'ban_members', myUid)) {
+        showNotification('You do not have permission to ban members.', 'error');
+        return false;
+    }
+    if (!canModerateTarget(groupId, targetUid, myUid)) {
+        showNotification('You can only ban members with a strictly lower role rank.', 'error');
+        return false;
+    }
+    const cleanReason = String(reason || 'Banned by moderator').trim().slice(0, 240);
+    const myName = getDisplayName(window.currentUserData || {}) || 'Moderator';
+    const now = Date.now();
+    const payload = {
+        uid: targetUid,
+        name: targetName,
+        reason: cleanReason,
+        byUid: myUid,
+        byName: myName,
+        timestamp: now,
+        expiresAt: durationMs > 0 ? (now + durationMs) : 0
+    };
+    const path = channelId
+        ? `groups/${groupId}/channelBans/${channelId}/${targetUid}`
+        : `groups/${groupId}/bans/${targetUid}`;
+    await set(ref(db, path), payload);
+
+    const scopeLabel = channelId ? `#${allChatsStore.get(channelId)?.channelName || 'channel'}` : 'the group';
+    const msgBase = getChatMessagesBasePath(channelId || orionState.currentChatId || groupId, myUid);
+    if (msgBase) {
+        push(ref(db, msgBase)).then((r) => set(r, {
+            sender_id: 'system',
+            sender_name: 'Moderation',
+            text: `🚫 **${targetName}** was banned from ${scopeLabel} by **${myName}** — Reason: ${cleanReason}`,
+            createdAt: serverTimestamp(),
+            timestamp: now
+        })).catch(() => {});
+    }
+    showNotification(`Banned ${targetName} from ${scopeLabel}.`, 'success');
+    return true;
+}
+
+export async function unbanMemberFromScope(groupId, targetUid, channelId = null) {
+    const myUid = auth.currentUser?.uid;
+    if (!myUid || !groupId || !targetUid) return false;
+    if (!hasGroupPerm(groupId, 'ban_members', myUid)) {
+        showNotification('You do not have permission to unban members.', 'error');
+        return false;
+    }
+    const path = channelId
+        ? `groups/${groupId}/channelBans/${channelId}/${targetUid}`
+        : `groups/${groupId}/bans/${targetUid}`;
+    await remove(ref(db, path));
+    showNotification('Member unbanned.', 'success');
+    return true;
+}
+
+function createOrionOverlayModal(id, title, bodyHtml, extraClass = '') {
+    document.getElementById(id)?.remove();
+    const backdrop = document.createElement('div');
+    backdrop.id = id;
+    backdrop.className = `orion-mod-modal-backdrop ${extraClass}`.trim();
+    backdrop.innerHTML = `
+        <div class="orion-mod-modal-card" role="dialog" aria-modal="true">
+            <div class="orion-mod-modal-head">
+                <h3>${escapeHTML(title)}</h3>
+                <button type="button" class="orion-mod-close-btn" aria-label="Close">×</button>
+            </div>
+            <div class="orion-mod-modal-body">${bodyHtml}</div>
+        </div>
+    `;
+    document.body.appendChild(backdrop);
+    const close = () => backdrop.remove();
+    backdrop.querySelector('.orion-mod-close-btn')?.addEventListener('click', close);
+    backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) close();
+    });
+    return { backdrop, close };
+}
+
+export function openWarnModal(groupId, targetUid, targetName = 'Member') {
+    if (!groupId || !targetUid) return;
+    const presets = ['Spam', 'Disrespect', 'Off-topic', 'Inappropriate Content', 'Ignoring Moderators'];
+    const { backdrop, close } = createOrionOverlayModal(
+        'orion-warn-modal',
+        `Warn ${targetName}`,
+        `
+            <p class="orion-mod-sub">Select a preset reason or enter a custom warning message:</p>
+            <div class="orion-preset-pills">
+                ${presets.map((p) => `<button type="button" class="orion-preset-pill" data-warn-preset="${escapeHTML(p)}">${escapeHTML(p)}</button>`).join('')}
+            </div>
+            <textarea id="orion-warn-reason-input" class="orion-mod-textarea" rows="3" placeholder="Warning reason..."></textarea>
+            <div class="orion-mod-actions">
+                <button type="button" class="glass-btn-secondary" id="orion-warn-cancel-btn">Cancel</button>
+                <button type="button" class="glass-btn-primary orion-btn-warn" id="orion-warn-submit-btn">Issue Warning</button>
+            </div>
+        `
+    );
+    const input = backdrop.querySelector('#orion-warn-reason-input');
+    backdrop.querySelectorAll('[data-warn-preset]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            if (input) input.value = btn.dataset.warnPreset;
+            backdrop.querySelectorAll('[data-warn-preset]').forEach((b) => b.classList.remove('active'));
+            btn.classList.add('active');
+        });
+    });
+    backdrop.querySelector('#orion-warn-cancel-btn')?.addEventListener('click', close);
+    backdrop.querySelector('#orion-warn-submit-btn')?.addEventListener('click', async () => {
+        const ok = await issueMemberWarning(groupId, targetUid, input?.value || 'Rule violation');
+        if (ok) close();
+    });
+}
+
+export async function openBanModal(groupId, targetUid, targetName = 'Member', defaultChannelId = null) {
+    if (!groupId || !targetUid) return;
+    // Collect channels belonging to this group
+    const channels = [];
+    for (const [cid, cd] of allChatsStore.entries()) {
+        if (cd && (cd.groupId === groupId || cid === groupId)) {
+            channels.push({ id: cid, name: cd.channelName || cd.title || 'general' });
+        }
+    }
+    const { backdrop, close } = createOrionOverlayModal(
+        'orion-ban-modal',
+        `Ban ${targetName}`,
+        `
+            <label class="orion-mod-label">Ban Scope</label>
+            <select id="orion-ban-scope" class="orion-mod-select">
+                <option value="__group__">Entire Group (all channels)</option>
+                ${channels.map((ch) => `<option value="${escapeHTML(ch.id)}" ${ch.id === defaultChannelId ? 'selected' : ''}>#${escapeHTML(ch.name)}</option>`).join('')}
+            </select>
+            <label class="orion-mod-label">Duration</label>
+            <select id="orion-ban-duration" class="orion-mod-select">
+                <option value="0">Permanent</option>
+                <option value="3600000">1 Hour</option>
+                <option value="86400000">24 Hours</option>
+                <option value="604800000">7 Days</option>
+                <option value="2592000000">30 Days</option>
+            </select>
+            <label class="orion-mod-label">Reason</label>
+            <textarea id="orion-ban-reason-input" class="orion-mod-textarea" rows="3" placeholder="Explain why this user is banned..."></textarea>
+            <div class="orion-mod-actions">
+                <button type="button" class="glass-btn-secondary" id="orion-ban-cancel-btn">Cancel</button>
+                <button type="button" class="glass-btn-primary orion-btn-danger" id="orion-ban-submit-btn">Ban User</button>
+            </div>
+        `
+    );
+    backdrop.querySelector('#orion-ban-cancel-btn')?.addEventListener('click', close);
+    backdrop.querySelector('#orion-ban-submit-btn')?.addEventListener('click', async () => {
+        const scopeVal = backdrop.querySelector('#orion-ban-scope')?.value || '__group__';
+        const durationMs = Number(backdrop.querySelector('#orion-ban-duration')?.value || 0);
+        const reason = backdrop.querySelector('#orion-ban-reason-input')?.value || '';
+        const ok = await banMemberFromScope({
+            groupId,
+            channelId: scopeVal === '__group__' ? null : scopeVal,
+            targetUid,
+            targetName,
+            reason,
+            durationMs
+        });
+        if (ok) close();
+    });
+}
+
+export async function openGroupRolesModal(groupId, initialTab = 'roles') {
+    if (!groupId) return;
+    watchGroupRolesAndBans(groupId);
+    const myUid = auth.currentUser?.uid;
+    const canManageRoles = hasGroupPerm(groupId, 'manage_roles', myUid);
+    const canManageBans = hasGroupPerm(groupId, 'ban_members', myUid);
+
+    let activeTopTab = initialTab === 'bans' ? 'bans' : 'roles';
+    let activeRoleTab = 'display'; // 'display' | 'permissions' | 'members'
+    let selectedRoleId = null;
+    let memberSearch = '';
+
+    const [rolesSnap, memberRolesSnap, membersSnap, bansSnap, chBansSnap] = await Promise.all([
+        get(ref(db, `groups/${groupId}/roles`)),
+        get(ref(db, `groups/${groupId}/memberRoles`)),
+        get(ref(db, `groups/${groupId}/members`)),
+        get(ref(db, `groups/${groupId}/bans`)),
+        get(ref(db, `groups/${groupId}/channelBans`))
+    ]);
+
+    let { defs: roleDefs } = extractRoleDefinitions(rolesSnap.val() || {});
+    let memberRoles = memberRolesSnap.val() || {};
+    const groupMembersRaw = membersSnap.val() || {};
+    const memberUids = Object.keys(groupMembersRaw);
+    const memberProfiles = {};
+    await Promise.all(memberUids.map(async (uid) => {
+        const cached = window.orionUserProfileCache?.get?.(uid);
+        if (cached) {
+            memberProfiles[uid] = cached;
+            return;
+        }
+        try {
+            const us = await get(ref(db, `users/${uid}`));
+            memberProfiles[uid] = us.val() || { username: currentChatMemberNames?.get?.(uid) || 'Member' };
+        } catch (_) {
+            memberProfiles[uid] = { username: 'Member' };
+        }
+    }));
+
+    let bansMap = bansSnap.val() || {};
+    let chBansMap = chBansSnap.val() || {};
+
+    const getSortedRoles = () => Object.values(roleDefs).sort((a, b) => (b.position || 0) - (a.position || 0));
+    const countMembersInRole = (rid) => Object.values(memberRoles).filter((m) => Boolean(m?.[rid])).length;
+
+    const { backdrop, close } = createOrionOverlayModal(
+        'orion-roles-modal',
+        'Roles & Moderation',
+        `<div id="orion-roles-modal-root" class="orion-roles-root"></div>`,
+        'orion-roles-modal-wrap'
+    );
+    const root = backdrop.querySelector('#orion-roles-modal-root');
+
+    const saveRole = async (roleObj) => {
+        if (!canManageRoles) return;
+        roleDefs[roleObj.id] = roleObj;
+        await set(ref(db, `groups/${groupId}/roles/${roleObj.id}`), roleObj);
+    };
+
+    const showPresetPicker = () => {
+        if (!canManageRoles) return;
+        const { backdrop: pBack, close: pClose } = createOrionOverlayModal(
+            'orion-role-preset-modal',
+            'Choose a Role Preset',
+            `
+                <p class="orion-mod-sub">Pick a 1-click preset. You can customize every setting and permission afterwards.</p>
+                <div class="orion-role-preset-grid">
+                    ${ORION_ROLE_PRESETS.map((pr) => `
+                        <button type="button" class="orion-role-preset-card" data-preset-id="${pr.id}">
+                            <span class="orion-rp-dot" style="background:${pr.color};">${escapeHTML(pr.icon || '●')}</span>
+                            <div class="orion-rp-meta">
+                                <strong>${escapeHTML(pr.name)}</strong>
+                                <span>${escapeHTML(pr.desc)}</span>
+                            </div>
+                        </button>
+                    `).join('')}
+                </div>
+            `
+        );
+        pBack.querySelectorAll('[data-preset-id]').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                const pr = ORION_ROLE_PRESETS.find((x) => x.id === btn.dataset.presetId) || ORION_ROLE_PRESETS[6];
+                const newRef = push(ref(db, `groups/${groupId}/roles`));
+                const newRole = {
+                    id: newRef.key,
+                    name: pr.name,
+                    color: pr.color,
+                    icon: pr.icon,
+                    position: pr.position,
+                    hoist: Boolean(pr.hoist),
+                    preset: pr.id,
+                    permissions: { ...pr.permissions }
+                };
+                await saveRole(newRole);
+                selectedRoleId = newRole.id;
+                activeTopTab = 'roles';
+                activeRoleTab = 'display';
+                pClose();
+                render();
+            });
+        });
+    };
+
+    const render = () => {
+        if (!root) return;
+        const sortedRoles = getSortedRoles();
+        if (!selectedRoleId && sortedRoles.length > 0) selectedRoleId = sortedRoles[0].id;
+        const activeRole = selectedRoleId ? roleDefs[selectedRoleId] : null;
+
+        const topTabsHtml = `
+            <div class="orion-roles-top-tabs">
+                <button type="button" class="orion-rtab${activeTopTab === 'roles' ? ' active' : ''}" data-top-tab="roles">Roles (${sortedRoles.length})</button>
+                <button type="button" class="orion-rtab${activeTopTab === 'bans' ? ' active' : ''}" data-top-tab="bans">Bans</button>
+            </div>
+        `;
+
+        if (activeTopTab === 'bans') {
+            const rows = [];
+            Object.entries(bansMap).forEach(([uid, b]) => {
+                if (!isActiveBanEntry(b)) return;
+                rows.push({ scope: 'Entire Group', channelId: null, uid, ...b });
+            });
+            Object.entries(chBansMap).forEach(([cid, users]) => {
+                const chName = allChatsStore.get(cid)?.channelName || cid;
+                Object.entries(users || {}).forEach(([uid, b]) => {
+                    if (!isActiveBanEntry(b)) return;
+                    rows.push({ scope: `#${chName}`, channelId: cid, uid, ...b });
+                });
+            });
+
+            root.innerHTML = `
+                ${topTabsHtml}
+                <div class="orion-bans-list">
+                    ${rows.length === 0 ? `<div class="orion-roles-empty">No active bans in this group.</div>` : rows.map((r) => `
+                        <div class="orion-ban-row">
+                            <div class="orion-ban-meta">
+                                <strong>${escapeHTML(r.name || memberProfiles[r.uid]?.username || r.uid)}</strong>
+                                <span class="orion-ban-scope">${escapeHTML(r.scope)} · ${r.expiresAt > 0 ? `Until ${new Date(r.expiresAt).toLocaleString()}` : 'Permanent'}</span>
+                                <span class="orion-ban-reason">Reason: ${escapeHTML(r.reason || 'No reason')} (by ${escapeHTML(r.byName || 'Mod')})</span>
+                            </div>
+                            ${canManageBans ? `<button type="button" class="glass-btn-secondary orion-unban-btn" data-unban-uid="${escapeHTML(r.uid)}" data-unban-ch="${escapeHTML(r.channelId || '')}">Unban</button>` : ''}
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+            root.querySelectorAll('[data-top-tab]').forEach((b) => b.addEventListener('click', () => { activeTopTab = b.dataset.topTab; render(); }));
+            root.querySelectorAll('.orion-unban-btn').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    const u = btn.dataset.unbanUid;
+                    const ch = btn.dataset.unbanCh || null;
+                    const ok = await unbanMemberFromScope(groupId, u, ch);
+                    if (ok) {
+                        if (ch) delete chBansMap[ch]?.[u];
+                        else delete bansMap[u];
+                        render();
+                    }
+                });
+            });
+            return;
+        }
+
+        let editorHtml = `<div class="orion-roles-empty">No custom roles yet. Click <strong>+ Create Role</strong> to add one using a preset!</div>`;
+        if (activeRole) {
+            let tabBody = '';
+            if (activeRoleTab === 'display') {
+                tabBody = `
+                    <div class="orion-role-field">
+                        <label>Role Name</label>
+                        <input type="text" id="orion-role-name-inp" value="${escapeHTML(activeRole.name)}" ${canManageRoles ? '' : 'disabled'}>
+                    </div>
+                    <div class="orion-role-field">
+                        <label>Role Color</label>
+                        <div class="orion-color-swatches">
+                            ${ROLE_COLOR_SWATCHES.map((c) => `<button type="button" class="orion-swatch${activeRole.color === c ? ' active' : ''}" data-role-swatch="${c}" style="background:${c};" ${canManageRoles ? '' : 'disabled'}></button>`).join('')}
+                            <input type="color" id="orion-role-color-inp" value="${escapeHTML(activeRole.color || '#94a3b8')}" ${canManageRoles ? '' : 'disabled'}>
+                        </div>
+                    </div>
+                    <div class="orion-role-field">
+                        <label>Emoji / Icon (optional)</label>
+                        <input type="text" id="orion-role-icon-inp" maxlength="4" value="${escapeHTML(activeRole.icon || '')}" placeholder="e.g. 🛡️" ${canManageRoles ? '' : 'disabled'}>
+                    </div>
+                    <label class="orion-toggle-row">
+                        <div>
+                            <strong>Hoist in Members List</strong>
+                            <span>Display members with this role in their own uppercase section.</span>
+                        </div>
+                        <input type="checkbox" class="orion-ios-toggle" id="orion-role-hoist-chk" ${activeRole.hoist ? 'checked' : ''} ${canManageRoles ? '' : 'disabled'}>
+                    </label>
+                    ${canManageRoles ? `
+                        <div class="orion-mod-actions" style="justify-content:space-between; margin-top:16px;">
+                            <button type="button" class="glass-btn-secondary orion-btn-danger-outline" id="orion-role-delete-btn">Delete Role</button>
+                            <button type="button" class="glass-btn-primary" id="orion-role-save-display-btn">Save Changes</button>
+                        </div>
+                    ` : ''}
+                `;
+            } else if (activeRoleTab === 'permissions') {
+                tabBody = ORION_PERMISSION_CATEGORIES.map((cat) => `
+                    <div class="orion-perm-category">
+                        <h4>${escapeHTML(cat.title)}</h4>
+                        ${cat.perms.map((p) => {
+                            const checked = Boolean(activeRole.permissions?.[p.key]);
+                            return `
+                                <label class="orion-toggle-row">
+                                    <div>
+                                        <strong>${escapeHTML(p.label)}</strong>
+                                        <span>${escapeHTML(p.desc)}</span>
+                                    </div>
+                                    <input type="checkbox" class="orion-ios-toggle" data-perm-key="${p.key}" ${checked ? 'checked' : ''} ${canManageRoles ? '' : 'disabled'}>
+                                </label>
+                            `;
+                        }).join('')}
+                    </div>
+                `).join('');
+            } else {
+                const q = memberSearch.trim().toLowerCase();
+                const filtered = memberUids.filter((u) => {
+                    const name = getDisplayName(memberProfiles[u] || {}).toLowerCase();
+                    return !q || name.includes(q);
+                });
+                tabBody = `
+                    <input type="text" id="orion-role-member-search" class="orion-mod-input" placeholder="Search members..." value="${escapeHTML(memberSearch)}">
+                    <div class="orion-role-members-list">
+                        ${filtered.map((uid) => {
+                            const name = getDisplayName(memberProfiles[uid] || {}) || 'Member';
+                            const hasRole = Boolean(memberRoles?.[uid]?.[activeRole.id]);
+                            return `
+                                <label class="orion-role-member-row">
+                                    <span>${escapeHTML(name)}</span>
+                                    <input type="checkbox" data-assign-uid="${escapeHTML(uid)}" ${hasRole ? 'checked' : ''} ${canManageRoles ? '' : 'disabled'}>
+                                </label>
+                            `;
+                        }).join('')}
+                    </div>
+                `;
+            }
+
+            editorHtml = `
+                <div class="orion-role-editor-head">
+                    <span class="orion-role-badge-preview" style="color:${escapeHTML(activeRole.color)}; border-color:${escapeHTML(activeRole.color)}55; background:${escapeHTML(activeRole.color)}1a;">
+                        ${escapeHTML(activeRole.icon ? `${activeRole.icon} ` : '')}${escapeHTML(activeRole.name)}
+                    </span>
+                    <div class="orion-role-subtabs">
+                        <button type="button" class="orion-rstab${activeRoleTab === 'display' ? ' active' : ''}" data-role-tab="display">Display</button>
+                        <button type="button" class="orion-rstab${activeRoleTab === 'permissions' ? ' active' : ''}" data-role-tab="permissions">Permissions</button>
+                        <button type="button" class="orion-rstab${activeRoleTab === 'members' ? ' active' : ''}" data-role-tab="members">Members</button>
+                    </div>
+                </div>
+                <div class="orion-role-editor-body">${tabBody}</div>
+            `;
+        }
+
+        root.innerHTML = `
+            ${topTabsHtml}
+            <div class="orion-roles-layout">
+                <div class="orion-roles-sidebar">
+                    ${canManageRoles ? `<button type="button" class="glass-btn-primary orion-create-role-btn" id="orion-create-role-btn">+ Create Role</button>` : ''}
+                    <div class="orion-roles-list">
+                        ${sortedRoles.map((r, idx) => `
+                            <div class="orion-role-list-item${r.id === selectedRoleId ? ' active' : ''}" data-select-role="${escapeHTML(r.id)}">
+                                <span class="orion-role-dot" style="background:${escapeHTML(r.color)};"></span>
+                                <span class="orion-role-li-name">${escapeHTML(r.icon ? `${r.icon} ` : '')}${escapeHTML(r.name)}</span>
+                                <span class="orion-role-li-count">${countMembersInRole(r.id)}</span>
+                                ${canManageRoles ? `
+                                    <span class="orion-role-move-btns">
+                                        <button type="button" data-move-role="${escapeHTML(r.id)}" data-move-dir="up" ${idx === 0 ? 'disabled' : ''} title="Move Up">▲</button>
+                                        <button type="button" data-move-role="${escapeHTML(r.id)}" data-move-dir="down" ${idx === sortedRoles.length - 1 ? 'disabled' : ''} title="Move Down">▼</button>
+                                    </span>
+                                ` : ''}
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+                <div class="orion-roles-editor">${editorHtml}</div>
+            </div>
+        `;
+
+        root.querySelectorAll('[data-top-tab]').forEach((b) => b.addEventListener('click', () => { activeTopTab = b.dataset.topTab; render(); }));
+        root.querySelector('#orion-create-role-btn')?.addEventListener('click', showPresetPicker);
+        root.querySelectorAll('[data-select-role]').forEach((el) => {
+            el.addEventListener('click', (e) => {
+                if (e.target.closest('[data-move-role]')) return;
+                selectedRoleId = el.dataset.selectRole;
+                render();
+            });
+        });
+        root.querySelectorAll('[data-move-role]').forEach((btn) => {
+            btn.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                const rid = btn.dataset.moveRole;
+                const dir = btn.dataset.moveDir;
+                const list = getSortedRoles();
+                const idx = list.findIndex((x) => x.id === rid);
+                const swapIdx = dir === 'up' ? idx - 1 : idx + 1;
+                if (idx < 0 || swapIdx < 0 || swapIdx >= list.length) return;
+                const a = list[idx];
+                const b = list[swapIdx];
+                const tmp = a.position;
+                a.position = b.position === tmp ? (dir === 'up' ? tmp + 1 : tmp - 1) : b.position;
+                b.position = tmp;
+                await Promise.all([saveRole(a), saveRole(b)]);
+                render();
+            });
+        });
+        root.querySelectorAll('[data-role-tab]').forEach((b) => b.addEventListener('click', () => { activeRoleTab = b.dataset.roleTab; render(); }));
+
+        if (activeRole) {
+            root.querySelectorAll('[data-role-swatch]').forEach((sw) => {
+                sw.addEventListener('click', () => {
+                    const inp = root.querySelector('#orion-role-color-inp');
+                    if (inp) inp.value = sw.dataset.roleSwatch;
+                    root.querySelectorAll('[data-role-swatch]').forEach((x) => x.classList.remove('active'));
+                    sw.classList.add('active');
+                });
+            });
+            root.querySelector('#orion-role-save-display-btn')?.addEventListener('click', async () => {
+                activeRole.name = (root.querySelector('#orion-role-name-inp')?.value || activeRole.name).trim().slice(0, 32);
+                activeRole.color = root.querySelector('#orion-role-color-inp')?.value || activeRole.color;
+                activeRole.icon = (root.querySelector('#orion-role-icon-inp')?.value || '').trim().slice(0, 4);
+                activeRole.hoist = Boolean(root.querySelector('#orion-role-hoist-chk')?.checked);
+                await saveRole(activeRole);
+                showNotification(`Saved role "${activeRole.name}".`, 'success');
+                render();
+            });
+            root.querySelector('#orion-role-delete-btn')?.addEventListener('click', async () => {
+                await remove(ref(db, `groups/${groupId}/roles/${activeRole.id}`));
+                delete roleDefs[activeRole.id];
+                selectedRoleId = getSortedRoles()[0]?.id || null;
+                showNotification('Role deleted.', 'success');
+                render();
+            });
+            root.querySelectorAll('[data-perm-key]').forEach((chk) => {
+                chk.addEventListener('change', async () => {
+                    activeRole.permissions = activeRole.permissions || {};
+                    activeRole.permissions[chk.dataset.permKey] = Boolean(chk.checked);
+                    await saveRole(activeRole);
+                });
+            });
+            const sInp = root.querySelector('#orion-role-member-search');
+            if (sInp) {
+                sInp.addEventListener('input', () => {
+                    memberSearch = sInp.value;
+                    render();
+                });
+            }
+            root.querySelectorAll('[data-assign-uid]').forEach((chk) => {
+                chk.addEventListener('change', async () => {
+                    const uid = chk.dataset.assignUid;
+                    if (!memberRoles[uid]) memberRoles[uid] = {};
+                    if (chk.checked) {
+                        memberRoles[uid][activeRole.id] = true;
+                        await set(ref(db, `groups/${groupId}/memberRoles/${uid}/${activeRole.id}`), true);
+                    } else {
+                        delete memberRoles[uid][activeRole.id];
+                        await remove(ref(db, `groups/${groupId}/memberRoles/${uid}/${activeRole.id}`));
+                    }
+                });
+            });
+        }
+    };
+
+    render();
+}
+
+// Expose unified API on window.Orion
+Orion.hasGroupPerm = hasGroupPerm;
+Orion.canModerateTarget = canModerateTarget;
+Orion.getMemberRoleObjects = getMemberRoleObjects;
+Orion.getMemberHighestRole = getMemberHighestRole;
+Orion.getMemberRolePosition = getMemberRolePosition;
+Orion.getUserBanForChannel = getUserBanForChannel;
+Orion.watchGroupRolesAndBans = watchGroupRolesAndBans;
+Orion.applyBannedVisualsToSidebar = applyBannedVisualsToSidebar;
+Orion.showBannedChannelNotice = showBannedChannelNotice;
+Orion.openGroupRolesModal = openGroupRolesModal;
+Orion.openWarnModal = openWarnModal;
+Orion.openBanModal = openBanModal;
+Orion.issueMemberWarning = issueMemberWarning;
+Orion.clearMemberWarning = clearMemberWarning;
+Orion.getMemberWarnings = getMemberWarnings;
+Orion.unbanMemberFromScope = unbanMemberFromScope;
+Orion.ROLE_PRESETS = ORION_ROLE_PRESETS;
+Orion.PERMISSION_CATEGORIES = ORION_PERMISSION_CATEGORIES;
+window.Orion = Orion;

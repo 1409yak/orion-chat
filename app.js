@@ -1210,7 +1210,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.77';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.78';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -6260,6 +6260,18 @@ async function openChat(chatId, title) {
         showNotification('Beta Tests is only accessible to Admin and invited Beta Testers.', 'error');
         return;
     }
+    const targetChatMeta = allChatsStore.get(chatId);
+    const targetGroupId = targetChatMeta?.groupId || chatId;
+    if (targetGroupId && typeof window.Orion?.watchGroupRolesAndBans === 'function') {
+        window.Orion.watchGroupRolesAndBans(targetGroupId);
+    }
+    const activeChannelBan = targetGroupId && typeof window.Orion?.getUserBanForChannel === 'function'
+        ? window.Orion.getUserBanForChannel(targetGroupId, chatId, auth.currentUser?.uid)
+        : null;
+    if (activeChannelBan) {
+        window.Orion.showBannedChannelNotice(targetChatMeta?.channelName || targetChatMeta?.title || title || 'this channel', activeChannelBan);
+        return;
+    }
     const existingFeedEl = document.getElementById('messages-container');
     if (chatId && chatId === orionState.currentChatId && existingFeedEl && existingFeedEl.children.length > 0) {
         document.body.classList.add('chat-open');
@@ -9786,10 +9798,15 @@ async function renderMembersList(msnap, groupCreatorId) {
 
     const groupId = orionState.currentChatData?.groupId || orionState.currentChatId;
     let mutedUsers = {};
+    let groupSnapshotData = null;
     if (groupId) {
         try {
+            if (typeof window.Orion?.watchGroupRolesAndBans === 'function') {
+                window.Orion.watchGroupRolesAndBans(groupId);
+            }
             const gSnap = await get(ref(db, `groups/${groupId}`));
-            mutedUsers = gSnap.val()?.mutedUsers || {};
+            groupSnapshotData = gSnap.val() || null;
+            mutedUsers = groupSnapshotData?.mutedUsers || {};
         } catch (e) {}
     }
 
@@ -9858,90 +9875,135 @@ async function renderMembersList(msnap, groupCreatorId) {
         return (a.username || a.displayName || '').localeCompare(b.username || b.displayName || '');
     });
 
+    // Group members by hoisted roles (Discord-style uppercase sections)
+    const sectionBuckets = new Map(); // key -> { label, order, members: [] }
+    const addToBucket = (key, label, order, member) => {
+        if (!sectionBuckets.has(key)) {
+            sectionBuckets.set(key, { key, label, order, members: [] });
+        }
+        sectionBuckets.get(key).members.push(member);
+    };
+
     for (const member of memberDetails) {
-        const div = document.createElement('div');
-        div.className = 'member-item';
-        
-        // Real-time profile listener for this specific member (status, name, nameplate)
-        const userRef = ref(db, `users/${member.uid}`);
-        const userOff = onValue(userRef, (uSnap) => {
-            const uData = uSnap.val() || {};
-            const isAdmin = uData.isAdmin === true || String(uData.isAdmin).toLowerCase() === "true";
-            const isPremium = isAdmin || uData.type === "Premium";
-            const resolvedPlate = resolveNameplateId(uData.nameplate);
-            userNameplateCache.set(member.uid, resolvedPlate);
-            const hasHat = window.userHasSantaHat(member.uid, resolvedPlate);
-            div.classList.toggle('has-santa-hat', hasHat);
-            const memberRole = membersMap[member.uid]?.role || member.role || 'member';
-            const isCreator = member.uid === groupCreatorId;
-            const displayUsername = (getDisplayName(uData) || "Unknown").substring(0, 15);
-            const status = uData.status;
-            const pfp = uData.profilePic ? window.toDisplayableDriveImageUrl(uData.profilePic) : '';
+        const assignedRoles = (groupId && typeof window.Orion?.getMemberRoleObjects === 'function')
+            ? window.Orion.getMemberRoleObjects(groupId, member.uid, groupSnapshotData)
+            : [];
+        const highestHoisted = assignedRoles.find((r) => Boolean(r.hoist)) || null;
+        const highestColored = assignedRoles.find((r) => r.color && r.color !== '#888888') || assignedRoles[0] || null;
+        member._highestRole = highestColored;
+        if (member.isCreator) {
+            addToBucket('__creator__', 'GROUP CREATOR', 10000, member);
+        } else if (highestHoisted) {
+            addToBucket(`role_${highestHoisted.id}`, String(highestHoisted.name).toUpperCase(), Number(highestHoisted.position || 50), member);
+        } else if (member.role === 'admin') {
+            addToBucket('__legacy_admin__', 'ADMIN', 95, member);
+        } else if (member.role === 'mod' || member.role === 'moderator') {
+            addToBucket('__legacy_mod__', 'MODERATOR', 70, member);
+        } else {
+            addToBucket('__members__', 'MEMBERS', 0, member);
+        }
+    }
 
-            let roleIcon = "";
-            let roleSubtitleHtml = "";
-            if (isCreator) {
-                roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#ffd700; flex-shrink:0;" title="Creator / Admin">${window.getOrionSvg('crown', 13)}</span>`;
-                roleSubtitleHtml = `<span class="member-role-subtitle is-creator">Group Creator</span>`;
-            } else if (memberRole === 'admin') {
-                roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#ffd700; flex-shrink:0;" title="Admin">${window.getOrionSvg('crown', 13)}</span>`;
-                roleSubtitleHtml = `<span class="member-role-subtitle is-admin">Admin</span>`;
-            } else if (memberRole === 'mod' || memberRole === 'moderator') {
-                roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#38ef7d; flex-shrink:0;" title="Moderator">${window.getOrionSvg('shield', 13)}</span>`;
-                roleSubtitleHtml = `<span class="member-role-subtitle is-mod">Moderator</span>`;
-            }
+    const sortedSections = Array.from(sectionBuckets.values()).sort((a, b) => b.order - a.order);
+    const shouldShowHeaders = sortedSections.length > 1 || (sortedSections[0]?.key !== '__members__');
 
-            const sidebarCsHtml = typeof window.formatOrionCustomStatusHtml === 'function'
-                ? window.formatOrionCustomStatusHtml(uData.customStatus, 'member-custom-status')
-                : '';
-
-            div.innerHTML = `
-                <span class="orion-nameplate-clip" aria-hidden="true"></span>
-                <div class="member-item-content">
-                    <div class="member-avatar-container">
-                        <div class="avatar-wrap">
-                            ${pfp ? `<img src="${escapeHTML(pfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
-                            ${hasHat ? window.getSantaHatSvgHtml() : ''}
-                        </div>
-                        <span class="status-dot ${status === 'online' ? 'online' : ''}"></span>
-                    </div>
-                    <div class="member-text-stack">
-                        <div class="member-name-row">
-                            <span class="member-name">${escapeHTML(displayUsername)}</span>${roleIcon}
-                        </div>
-                        ${roleSubtitleHtml}
-                        ${sidebarCsHtml}
-                    </div>
-                </div>
-            `;
-            applyNameplateToElement(div, uData.nameplate, isPremium);
-            twemoji.parse(div);
+    for (const section of sortedSections) {
+        if (shouldShowHeaders) {
+            const headerEl = document.createElement('div');
+            headerEl.className = 'role-section-header';
+            headerEl.textContent = `${section.label} — ${section.members.length}`;
+            mList.appendChild(headerEl);
+        }
+        for (const member of section.members) {
+            const div = document.createElement('div');
+            div.className = 'member-item';
             
-            // Update cache for tooltips
-            currentChatMemberNames.set(member.uid, displayUsername);
-            currentChatMemberPics.set(member.uid, pfp);
-            currentChatMemberBadges.set(member.uid, memberRole);
-            updateMessageAvatarsForUser(member.uid, pfp); // Update avatars in existing messages
-            window.updateMessageSantaHatsForUser(member.uid);
-            updateMessageBadgesForUser(member.uid, memberRole); // Update badges in existing messages
-        });
-        activeMemberStatusOffs.set(member.uid, userOff);
-        window.registerChatCleanup(userOff);
+            // Real-time profile listener for this specific member (status, name, nameplate)
+            const userRef = ref(db, `users/${member.uid}`);
+            const userOff = onValue(userRef, (uSnap) => {
+                const uData = uSnap.val() || {};
+                const isAdmin = uData.isAdmin === true || String(uData.isAdmin).toLowerCase() === "true";
+                const isPremium = isAdmin || uData.type === "Premium";
+                const resolvedPlate = resolveNameplateId(uData.nameplate);
+                userNameplateCache.set(member.uid, resolvedPlate);
+                const hasHat = window.userHasSantaHat(member.uid, resolvedPlate);
+                div.classList.toggle('has-santa-hat', hasHat);
+                const memberRole = membersMap[member.uid]?.role || member.role || 'member';
+                const isCreator = member.uid === groupCreatorId;
+                const displayUsername = (getDisplayName(uData) || "Unknown").substring(0, 15);
+                const status = uData.status;
+                const pfp = uData.profilePic ? window.toDisplayableDriveImageUrl(uData.profilePic) : '';
+                const roleObj = member._highestRole || null;
+                const roleColorStyle = roleObj?.color ? ` style="color:${escapeHTML(roleObj.color)};"` : '';
 
-        div.onclick = (e) => {
-            e.stopPropagation(); // Prevent the global "click outside" listener from closing the panel
-            if (typeof window.openMiniProfilePopover === 'function') {
-                window.openMiniProfilePopover({
-                    targetUid: member.uid,
-                    anchorEl: div,
-                    chatId: orionState.currentChatId,
-                    groupCreatorId
-                });
-            } else {
-                showUserProfile(member.uid, orionState.currentChatId, groupCreatorId);
-            }
-        };
-        mList.appendChild(div);
+                let roleIcon = "";
+                let roleSubtitleHtml = "";
+                if (isCreator) {
+                    roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#ffd700; flex-shrink:0;" title="Creator / Admin">${window.getOrionSvg('crown', 13)}</span>`;
+                    roleSubtitleHtml = `<span class="member-role-subtitle is-creator">Group Creator</span>`;
+                } else if (roleObj) {
+                    roleIcon = roleObj.icon ? `<span style="margin-left:5px; font-size:12px; flex-shrink:0;" title="${escapeHTML(roleObj.name)}">${escapeHTML(roleObj.icon)}</span>` : '';
+                    roleSubtitleHtml = `<span class="member-role-subtitle" style="color:${escapeHTML(roleObj.color)};">${escapeHTML(roleObj.name)}</span>`;
+                } else if (memberRole === 'admin') {
+                    roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#ffd700; flex-shrink:0;" title="Admin">${window.getOrionSvg('crown', 13)}</span>`;
+                    roleSubtitleHtml = `<span class="member-role-subtitle is-admin">Admin</span>`;
+                } else if (memberRole === 'mod' || memberRole === 'moderator') {
+                    roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#38ef7d; flex-shrink:0;" title="Moderator">${window.getOrionSvg('shield', 13)}</span>`;
+                    roleSubtitleHtml = `<span class="member-role-subtitle is-mod">Moderator</span>`;
+                }
+
+                const sidebarCsHtml = typeof window.formatOrionCustomStatusHtml === 'function'
+                    ? window.formatOrionCustomStatusHtml(uData.customStatus, 'member-custom-status')
+                    : '';
+
+                div.innerHTML = `
+                    <span class="orion-nameplate-clip nameplate-bg" aria-hidden="true"></span>
+                    <div class="member-item-content">
+                        <div class="member-avatar-container">
+                            <div class="avatar-wrap">
+                                ${pfp ? `<img src="${escapeHTML(pfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
+                                ${hasHat ? window.getSantaHatSvgHtml() : ''}
+                            </div>
+                            <span class="status-dot ${status === 'online' ? 'online' : ''}"></span>
+                        </div>
+                        <div class="member-text-stack">
+                            <div class="member-name-row">
+                                <span class="member-name"${roleColorStyle}>${escapeHTML(displayUsername)}</span>${roleIcon}
+                            </div>
+                            ${roleSubtitleHtml}
+                            ${sidebarCsHtml}
+                        </div>
+                    </div>
+                `;
+                applyNameplateToElement(div, uData.nameplate, isPremium);
+                twemoji.parse(div);
+                
+                // Update cache for tooltips
+                currentChatMemberNames.set(member.uid, displayUsername);
+                currentChatMemberPics.set(member.uid, pfp);
+                currentChatMemberBadges.set(member.uid, memberRole);
+                updateMessageAvatarsForUser(member.uid, pfp); // Update avatars in existing messages
+                window.updateMessageSantaHatsForUser(member.uid);
+                updateMessageBadgesForUser(member.uid, memberRole); // Update badges in existing messages
+            });
+            activeMemberStatusOffs.set(member.uid, userOff);
+            window.registerChatCleanup(userOff);
+
+            div.onclick = (e) => {
+                e.stopPropagation(); // Prevent the global "click outside" listener from closing the panel
+                if (typeof window.openMiniProfilePopover === 'function') {
+                    window.openMiniProfilePopover({
+                        targetUid: member.uid,
+                        anchorEl: div,
+                        chatId: orionState.currentChatId,
+                        groupCreatorId
+                    });
+                } else {
+                    showUserProfile(member.uid, orionState.currentChatId, groupCreatorId);
+                }
+            };
+            mList.appendChild(div);
+        }
     }
 }
 
@@ -12908,7 +12970,14 @@ async function openGroupInfoModal(chatId, chatData) {
         const lbGroupBtn = document.getElementById('group-info-leaderboard-btn');
         if (lbGroupBtn) lbGroupBtn.style.display = 'none';
         if (navGroupEl) navGroupEl.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'flex';
-        const betaTestersDrawerSec = document.getElementById('group-info-beta-testers-section');
+        if (navGroupEl) {
+        const rolesBtnDm = document.getElementById('group-info-roles-btn');
+        const bansBtnDm = document.getElementById('group-info-bans-btn');
+        if (rolesBtnDm) rolesBtnDm.style.display = 'none';
+        if (bansBtnDm) bansBtnDm.style.display = 'none';
+    }
+
+    const betaTestersDrawerSec = document.getElementById('group-info-beta-testers-section');
         const betaTestersDrawerCont = document.getElementById('group-info-beta-testers-container');
         if (betaTestersDrawerCont) cleanupBetaTestersManager(betaTestersDrawerCont);
         if (betaTestersDrawerSec) betaTestersDrawerSec.style.display = 'none';
@@ -12968,6 +13037,45 @@ async function openGroupInfoModal(chatId, chatData) {
     } else if (infoBetaPill) {
         infoBetaPill.remove();
     }
+    if (navGroupEl) {
+        const gInfoId = chatData.groupId || chatId;
+        let rolesNavRow = document.getElementById('group-info-roles-btn');
+        if (!rolesNavRow) {
+            rolesNavRow = document.createElement('button');
+            rolesNavRow.type = 'button';
+            rolesNavRow.id = 'group-info-roles-btn';
+            rolesNavRow.className = 'group-info-nav-row';
+            rolesNavRow.innerHTML = `<span class="group-info-nav-left"><span class="orion-ui-icon">🛡️</span><span>Roles & Permissions</span></span><span class="group-info-nav-chevron">›</span>`;
+            navGroupEl.appendChild(rolesNavRow);
+        }
+        rolesNavRow.style.display = 'flex';
+        rolesNavRow.onclick = () => {
+            closeAnimatedModal(modal, () => {
+                if (typeof window.Orion?.openGroupRolesModal === 'function') {
+                    window.Orion.openGroupRolesModal(gInfoId, 'roles');
+                }
+            });
+        };
+
+        let bansNavRow = document.getElementById('group-info-bans-btn');
+        if (!bansNavRow) {
+            bansNavRow = document.createElement('button');
+            bansNavRow.type = 'button';
+            bansNavRow.id = 'group-info-bans-btn';
+            bansNavRow.className = 'group-info-nav-row';
+            bansNavRow.innerHTML = `<span class="group-info-nav-left"><span class="orion-ui-icon">🚫</span><span>Bans & Moderation</span></span><span class="group-info-nav-chevron">›</span>`;
+            navGroupEl.appendChild(bansNavRow);
+        }
+        bansNavRow.style.display = 'flex';
+        bansNavRow.onclick = () => {
+            closeAnimatedModal(modal, () => {
+                if (typeof window.Orion?.openGroupRolesModal === 'function') {
+                    window.Orion.openGroupRolesModal(gInfoId, 'bans');
+                }
+            });
+        };
+    }
+
     const betaTestersDrawerSec = document.getElementById('group-info-beta-testers-section');
     const betaTestersDrawerCont = document.getElementById('group-info-beta-testers-container');
     if (betaTestersDrawerSec && betaTestersDrawerCont) {

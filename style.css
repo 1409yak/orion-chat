@@ -12115,7 +12115,7 @@ body.liquid-glass .user-profile-btn.has-nameplate {
 }
 
 .user-profile-btn.has-nameplate.nameplate-seasonal-christmas {
-    padding-top: 20px;
+    padding-top: 8px;
 }
 
 /* =====================================================================
@@ -14418,7 +14418,7 @@ body.orion-beta .member-row.has-nameplate.nameplate-seasonal-christmas {
 }
 
 body.orion-beta .sidebar-top-bar .user-profile-btn.has-nameplate.nameplate-seasonal-christmas {
-    padding-top: 20px;
+    padding-top: 8px;
 }
 
 /* Orion 2.0 Scroll Containment, Chrome Non-Select & Tactile Touch Feel */
@@ -25496,8 +25496,96 @@ body.orion-beta #message-input::placeholder {
 }
 
 /* =====================================================================
-   TRANSPARENT COMPOSER BACKDROP + FLOATING FROSTED PILL (DESKTOP & MOBILE)
+   UNCLIPPED NAMEPLATE SANTA HATS (BACKGROUND-ONLY CLIPPING, NO RESIZE)
    ===================================================================== */
+.orion-nameplate-clip,
+.nameplate-bg {
+    position: absolute !important;
+    inset: 0 !important;
+    border-radius: inherit !important;
+    overflow: hidden !important;
+    pointer-events: none !important;
+    z-index: 0 !important;
+}
+
+.user-profile-btn.has-nameplate,
+body.liquid-glass .user-profile-btn.has-nameplate,
+body.orion-beta .sidebar-top-bar .user-profile-btn.has-nameplate,
+.user-profile-card.has-nameplate,
+.sidebar-user-card.has-nameplate,
+.member-item.has-nameplate,
+.member-row.has-nameplate {
+    position: relative !important;
+    overflow: visible !important;
+}
+
+.user-profile-btn.has-nameplate:has(> .orion-nameplate-clip),
+body.liquid-glass .user-profile-btn.has-nameplate:has(> .orion-nameplate-clip),
+body.orion-beta .sidebar-top-bar .user-profile-btn.has-nameplate:has(> .orion-nameplate-clip),
+.user-profile-card.has-nameplate:has(> .nameplate-bg),
+.sidebar-user-card.has-nameplate:has(> .nameplate-bg) {
+    background: transparent !important;
+    animation: none !important;
+}
+
+.user-profile-btn.has-nameplate:has(> .orion-nameplate-clip)::before,
+.user-profile-btn.has-nameplate:has(> .orion-nameplate-clip)::after,
+body.liquid-glass .user-profile-btn.has-nameplate:has(> .orion-nameplate-clip)::before,
+body.liquid-glass .user-profile-btn.has-nameplate:has(> .orion-nameplate-clip)::after {
+    content: none !important;
+    display: none !important;
+}
+
+.user-profile-btn.has-nameplate .avatar-wrap,
+.user-profile-btn .avatar-wrapper,
+.member-item .avatar-wrap,
+.member-item .avatar-wrapper {
+    position: relative !important;
+    overflow: visible !important;
+}
+
+.sidebar-top-bar,
+.sidebar-footer {
+    overflow: visible !important;
+}
+
+#members-list-content > .member-item:first-child,
+#members-list-content > .role-section-header:first-child + .member-item {
+    margin-top: 8px;
+}
+
+.avatar-santa-hat {
+    z-index: 5 !important;
+    pointer-events: none !important;
+}
+
+/* =====================================================================
+   SEAMLESS FLOATING MESSAGE BOX OVER ONE CONTINUOUS CHAT BACKGROUND
+   ===================================================================== */
+.chat-main,
+#chat-area,
+.glass-main {
+    position: relative;
+}
+
+#messages-container,
+#messages,
+body.orion-beta #messages-container,
+body.theme-christmas #messages-container {
+    background: transparent !important;
+    background-image: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    height: 100%;
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
+    box-sizing: border-box;
+}
+
+body.orion-beta .glass-main.o2-has-docked-preview #messages-container,
+body.orion-beta .glass-main.o2-has-staged-attachments #messages-container {
+    padding-bottom: calc(158px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
 .glass-input-area,
 .chat-input-bar,
 .chat-input-container,
@@ -25509,14 +25597,38 @@ body.liquid-glass .glass-input-area,
 body.liquid-glass .chat-input-bar,
 body[class*="theme-"] .glass-input-area,
 body[class*="theme-"] .chat-input-bar {
+    position: absolute !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    z-index: 20 !important;
     background: transparent !important;
     background-image: none !important;
+    border: none !important;
     border-top: none !important;
     box-shadow: none !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
+    pointer-events: none !important;
     padding: 6px 12px calc(10px + env(safe-area-inset-bottom, 0px)) 12px !important;
     margin: 0 !important;
+}
+
+.glass-input-area .input-wrapper,
+.chat-input-bar .input-wrapper,
+.glass-input-area #message-input-wrapper,
+.chat-input-bar #message-input-wrapper,
+.glass-input-area #typing-indicator,
+.chat-input-bar #typing-indicator,
+.glass-input-area #reply-preview-bar,
+.chat-input-bar #reply-preview-bar,
+.glass-input-area #edit-preview-bar,
+.chat-input-bar #edit-preview-bar,
+.glass-input-area .composer-attachment-tray,
+.chat-input-bar .composer-attachment-tray,
+.glass-input-area button,
+.chat-input-bar button {
+    pointer-events: auto !important;
 }
 
 .glass-input-area.orion-xmas-footer,
@@ -25539,7 +25651,7 @@ body.orion-beta #message-input-wrapper,
 body.orion-beta .input-wrapper,
 body.liquid-glass #message-input-wrapper,
 body.liquid-glass .input-wrapper {
-    background: rgba(16, 28, 24, 0.86) !important;
+    background: rgba(14, 24, 21, 0.88) !important;
     backdrop-filter: blur(12px) !important;
     -webkit-backdrop-filter: blur(12px) !important;
     border: 1px solid rgba(255, 255, 255, 0.1) !important;
@@ -25550,6 +25662,632 @@ body.liquid-glass .input-wrapper {
 body.orion-beta .glass-main.o2-has-docked-preview .input-wrapper {
     border-top-left-radius: 14px !important;
     border-top-right-radius: 14px !important;
+}
+
+/* =====================================================================
+   DISCORD-STYLE ROLES, PERMISSIONS, WARNINGS & VISIBLE-BUT-BLOCKED BANS
+   ===================================================================== */
+.role-section-header {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.52);
+    padding: 12px 10px 4px;
+    user-select: none;
+}
+
+.is-banned-blocked,
+[data-chat-id].is-banned-blocked {
+    opacity: 0.5 !important;
+    cursor: not-allowed !important;
+}
+
+.orion-ban-lock-icon {
+    margin-left: auto;
+    font-size: 12px;
+    opacity: 0.9;
+    flex-shrink: 0;
+}
+
+.orion-mod-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 9800;
+    background: rgba(6, 9, 14, 0.78);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.orion-mod-modal-card {
+    width: min(460px, 100%);
+    max-height: 90dvh;
+    background: rgba(17, 23, 30, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 18px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+}
+
+.orion-roles-modal-wrap .orion-mod-modal-card {
+    width: min(860px, 100%);
+    height: min(680px, 90dvh);
+}
+
+.orion-mod-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.orion-mod-modal-head h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 800;
+    color: #fff;
+}
+
+.orion-mod-close-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    font-size: 20px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.orion-mod-modal-body {
+    padding: 16px 18px;
+    overflow-y: auto;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.orion-mod-sub {
+    margin: 0;
+    font-size: 12.5px;
+    color: rgba(255, 255, 255, 0.68);
+}
+
+.orion-mod-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: rgba(255, 255, 255, 0.62);
+}
+
+.orion-mod-select,
+.orion-mod-input,
+.orion-mod-textarea,
+.orion-role-field input[type="text"] {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    font-size: 13px;
+}
+
+.orion-preset-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.orion-preset-pill {
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #e2e8f0;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.orion-preset-pill.active {
+    background: rgba(245, 158, 11, 0.25);
+    border-color: rgba(245, 158, 11, 0.65);
+    color: #fde68a;
+}
+
+.orion-mod-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.orion-btn-warn {
+    background: linear-gradient(135deg, #f59e0b, #d97706) !important;
+}
+
+.orion-btn-danger {
+    background: linear-gradient(135deg, #ef4444, #b91c1c) !important;
+}
+
+.orion-btn-danger-outline {
+    color: #fca5a5 !important;
+    border-color: rgba(239, 68, 68, 0.45) !important;
+}
+
+.orion-roles-root {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    gap: 12px;
+}
+
+.orion-roles-top-tabs,
+.orion-role-subtabs {
+    display: flex;
+    gap: 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    padding-bottom: 8px;
+}
+
+.orion-rtab,
+.orion-rstab {
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: none;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.65);
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.orion-rtab.active,
+.orion-rstab.active {
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+}
+
+.orion-roles-layout {
+    display: grid;
+    grid-template-columns: 230px 1fr;
+    gap: 14px;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.orion-roles-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+    border-right: 1px solid rgba(255, 255, 255, 0.08);
+    padding-right: 10px;
+}
+
+.orion-create-role-btn {
+    width: 100%;
+    font-size: 12.5px;
+    padding: 8px 10px;
+}
+
+.orion-roles-list {
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.orion-role-list-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: 9px;
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.8);
+}
+
+.orion-role-list-item:hover {
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.orion-role-list-item.active {
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+}
+
+.orion-role-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.orion-role-li-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.orion-role-li-count {
+    font-size: 11px;
+    opacity: 0.55;
+}
+
+.orion-role-move-btns {
+    display: flex;
+    gap: 2px;
+}
+
+.orion-role-move-btns button {
+    border: none;
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    width: 18px;
+    height: 18px;
+    border-radius: 4px;
+    font-size: 9px;
+    cursor: pointer;
+    padding: 0;
+}
+
+.orion-role-move-btns button:disabled {
+    opacity: 0.25;
+    cursor: default;
+}
+
+.orion-roles-editor {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.orion-role-editor-head {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.orion-role-badge-preview {
+    align-self: flex-start;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid;
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.orion-role-editor-body {
+    overflow-y: auto;
+    flex: 1;
+    padding-top: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.orion-role-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 12px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.72);
+}
+
+.orion-color-swatches {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.orion-swatch {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+}
+
+.orion-swatch.active {
+    border-color: #fff;
+    transform: scale(1.1);
+}
+
+.orion-toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    cursor: pointer;
+}
+
+.orion-toggle-row strong {
+    display: block;
+    font-size: 12.5px;
+    color: #fff;
+}
+
+.orion-toggle-row span {
+    display: block;
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.56);
+}
+
+.orion-ios-toggle {
+    appearance: none;
+    -webkit-appearance: none;
+    width: 38px;
+    height: 22px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.2);
+    position: relative;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.18s ease;
+}
+
+.orion-ios-toggle::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    transition: transform 0.18s ease;
+}
+
+.orion-ios-toggle:checked {
+    background: #22c55e;
+}
+
+.orion-ios-toggle:checked::after {
+    transform: translateX(16px);
+}
+
+.orion-perm-category h4 {
+    margin: 6px 0;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: rgba(255, 255, 255, 0.52);
+}
+
+.orion-role-members-list,
+.orion-bans-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    overflow-y: auto;
+}
+
+.orion-role-member-row,
+.orion-ban-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.04);
+    font-size: 12.5px;
+    color: #fff;
+}
+
+.orion-ban-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.orion-ban-scope,
+.orion-ban-reason {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.62);
+}
+
+.orion-role-preset-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.orion-role-preset-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.04);
+    color: #fff;
+    text-align: left;
+    cursor: pointer;
+}
+
+.orion-role-preset-card:hover {
+    background: rgba(255, 255, 255, 0.09);
+}
+
+.orion-rp-dot {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+    flex-shrink: 0;
+}
+
+.orion-rp-meta strong {
+    display: block;
+    font-size: 13px;
+}
+
+.orion-rp-meta span {
+    display: block;
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, 0.6);
+}
+
+.orion-roles-empty {
+    padding: 20px;
+    text-align: center;
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 13px;
+}
+
+/* Mini Profile Role Pills & Warnings */
+.orion-mp-roles-warn-slot {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.orion-mp-roles-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    align-items: center;
+}
+
+.orion-mp-role-pill {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid;
+}
+
+.orion-mp-add-role-btn {
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.orion-mp-warnings-badge {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #fde68a;
+    cursor: pointer;
+}
+
+.orion-mp-warnings-list {
+    margin-top: 5px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.orion-mp-warn-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 8px;
+    background: rgba(245, 158, 11, 0.1);
+    font-size: 11px;
+}
+
+.orion-mp-warn-item strong {
+    display: block;
+    color: #fef3c7;
+}
+
+.orion-mp-warn-item span {
+    display: block;
+    color: rgba(255, 255, 255, 0.58);
+}
+
+.orion-mp-clear-warn-btn {
+    border: none;
+    border-radius: 6px;
+    padding: 2px 7px;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    font-size: 10.5px;
+    cursor: pointer;
+}
+
+.orion-mp-mod-btns {
+    display: flex;
+    gap: 6px;
+}
+
+.orion-mp-mod-btn {
+    flex: 1;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    color: #fff;
+}
+
+.orion-mp-mod-btn.is-warn {
+    background: rgba(245, 158, 11, 0.22);
+    border-color: rgba(245, 158, 11, 0.5);
+}
+
+.orion-mp-mod-btn.is-ban {
+    background: rgba(239, 68, 68, 0.22);
+    border-color: rgba(239, 68, 68, 0.5);
+}
+
+@media (max-width: 720px) {
+    .orion-roles-layout {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+    }
+    .orion-roles-sidebar {
+        border-right: none;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+        padding-right: 0;
+        padding-bottom: 8px;
+        max-height: 180px;
+    }
 }
 
 /* Video native controls & touch isolation */
