@@ -1777,8 +1777,11 @@ export function applyBannedVisualsToSidebar() {
 
 export function showBannedChannelNotice(channelName, banObj) {
     const reason = banObj?.reason ? String(banObj.reason) : 'No reason specified';
-    const label = channelName ? `#${channelName}` : 'this channel';
-    showNotification(`🚫 Access Blocked — You are banned from ${label}. Reason: ${reason}`, 'error');
+    const gName = (banObj?.groupId && allChatsStore.get(banObj.groupId)?.groupTitle) || allChatsStore.get(banObj?.groupId)?.title || '';
+    const label = banObj?.scope === 'group'
+        ? (gName || channelName || 'this group')
+        : (channelName ? `#${channelName}` : 'this channel');
+    showNotification(`🚫 You are banned from ${label}. Reason: ${reason}`, 'error');
 }
 
 export function watchGroupRolesAndBans(groupId) {
@@ -2875,13 +2878,26 @@ export async function openChannelSettingsModal({ groupId, channelId, isVoice = f
         showNotification('Channel settings saved', 'success');
     };
 
+    const DISAPPEAR_PRESETS = [
+        { val: 'inherit', label: 'Inherit' },
+        { val: '0', label: 'Off' },
+        { val: '1', label: '24h' },
+        { val: '3', label: '3d' },
+        { val: '7', label: '7d' },
+        { val: '30', label: '30d' }
+    ];
+    const NOTIF_PRESETS = [
+        { val: 'all', label: 'All Messages' },
+        { val: 'mentions', label: 'Only @mentions' },
+        { val: 'none', label: 'Muted' }
+    ];
+
     const render = () => {
         if (!root) return;
         const tabsHtml = `
             <div class="orion-roles-top-tabs">
                 <button type="button" class="orion-rtab${activeTab === 'overview' ? ' active' : ''}" data-cs-tab="overview">Overview</button>
                 ${!isVoice ? `<button type="button" class="orion-rtab${activeTab === 'permissions' ? ' active' : ''}" data-cs-tab="permissions">Permissions</button>` : ''}
-                ${!isVoice ? `<button type="button" class="orion-rtab${activeTab === 'bans' ? ' active' : ''}" data-cs-tab="bans">Bans</button>` : ''}
             </div>
         `;
 
@@ -2938,14 +2954,9 @@ export async function openChannelSettingsModal({ groupId, channelId, isVoice = f
                     </label>
                     <div class="orion-role-field">
                         <label>Disappearing Messages Override</label>
-                        <select id="orion-cs-disappear-sel" class="orion-mod-select" ${canManageChannels ? '' : 'disabled'}>
-                            <option value="inherit" ${draft.disappearingDays === 'inherit' ? 'selected' : ''}>Inherit Group Default</option>
-                            <option value="0" ${draft.disappearingDays === '0' ? 'selected' : ''}>Off</option>
-                            <option value="1" ${draft.disappearingDays === '1' ? 'selected' : ''}>24 Hours</option>
-                            <option value="3" ${draft.disappearingDays === '3' ? 'selected' : ''}>3 Days</option>
-                            <option value="7" ${draft.disappearingDays === '7' ? 'selected' : ''}>7 Days</option>
-                            <option value="30" ${draft.disappearingDays === '30' ? 'selected' : ''}>30 Days</option>
-                        </select>
+                        <div class="orion-cs-pills">
+                            ${DISAPPEAR_PRESETS.map((p) => `<button type="button" class="orion-preset-pill${draft.disappearingDays === p.val ? ' active' : ''}" data-disappear-val="${p.val}" ${canManageChannels ? '' : 'disabled'}>${p.label}</button>`).join('')}
+                        </div>
                     </div>
                     <label class="orion-toggle-row">
                         <div>
@@ -2972,11 +2983,9 @@ export async function openChannelSettingsModal({ groupId, channelId, isVoice = f
                         </label>
                         <div class="orion-role-field">
                             <label>Default Notifications</label>
-                            <select id="orion-cs-notifs-sel" class="orion-mod-select" ${canManageChannels ? '' : 'disabled'}>
-                                <option value="all" ${draft.defaultNotifs === 'all' ? 'selected' : ''}>All Messages</option>
-                                <option value="mentions" ${draft.defaultNotifs === 'mentions' ? 'selected' : ''}>Only @mentions</option>
-                                <option value="none" ${draft.defaultNotifs === 'none' ? 'selected' : ''}>Muted by Default</option>
-                            </select>
+                            <div class="orion-cs-pills">
+                                ${NOTIF_PRESETS.map((p) => `<button type="button" class="orion-preset-pill${draft.defaultNotifs === p.val ? ' active' : ''}" data-notif-val="${p.val}" ${canManageChannels ? '' : 'disabled'}>${p.label}</button>`).join('')}
+                            </div>
                         </div>
                         <label class="orion-toggle-row">
                             <div>
@@ -3103,11 +3112,25 @@ export async function openChannelSettingsModal({ groupId, channelId, isVoice = f
             });
         });
         root.querySelector('#orion-cs-readonly-chk')?.addEventListener('change', (e) => { draft.readOnly = Boolean(e.target.checked); markDirty(); });
-        root.querySelector('#orion-cs-disappear-sel')?.addEventListener('change', (e) => { draft.disappearingDays = e.target.value; markDirty(); });
+        root.querySelectorAll('[data-disappear-val]').forEach((b) => {
+            b.addEventListener('click', () => {
+                draft.disappearingDays = b.dataset.disappearVal;
+                root.querySelectorAll('[data-disappear-val]').forEach((x) => x.classList.remove('active'));
+                b.classList.add('active');
+                markDirty();
+            });
+        });
         root.querySelector('#orion-cs-media-chk')?.addEventListener('change', (e) => { draft.allowMedia = Boolean(e.target.checked); markDirty(); });
         root.querySelector('#orion-cs-games-chk')?.addEventListener('change', (e) => { draft.allowGames = Boolean(e.target.checked); markDirty(); });
         root.querySelector('#orion-cs-private-chk')?.addEventListener('change', (e) => { draft.isPrivate = Boolean(e.target.checked); markDirty(); });
-        root.querySelector('#orion-cs-notifs-sel')?.addEventListener('change', (e) => { draft.defaultNotifs = e.target.value; markDirty(); });
+        root.querySelectorAll('[data-notif-val]').forEach((b) => {
+            b.addEventListener('click', () => {
+                draft.defaultNotifs = b.dataset.notifVal;
+                root.querySelectorAll('[data-notif-val]').forEach((x) => x.classList.remove('active'));
+                b.classList.add('active');
+                markDirty();
+            });
+        });
         root.querySelector('#orion-cs-reactions-chk')?.addEventListener('change', (e) => { draft.allowReactions = Boolean(e.target.checked); markDirty(); });
         root.querySelector('#orion-cs-links-chk')?.addEventListener('change', (e) => { draft.allowLinks = Boolean(e.target.checked); markDirty(); });
         root.querySelector('#orion-cs-everyone-chk')?.addEventListener('change', (e) => { draft.allowEveryone = Boolean(e.target.checked); markDirty(); });

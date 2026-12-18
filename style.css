@@ -27210,6 +27210,25 @@ body.orion-beta .glass-main.o2-has-docked-preview .input-wrapper {
     }
 }
 
+/* =====================================================================
+   GLOBAL DARK SELECT / OPTION FIX (WINDOWS, CHROME, EDGE, WEBVIEW)
+   ===================================================================== */
+:root {
+    color-scheme: dark;
+}
+
+select {
+    color-scheme: dark;
+    background-color: #101b17;
+    color: #f4f6f8;
+}
+
+select option,
+select optgroup {
+    background-color: #101b17;
+    color: #f4f6f8;
+}
+
 /* Video native controls & touch isolation */
 .chat-video-wrapper,
 .chat-video-player,

@@ -5648,7 +5648,7 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         const isRegularMuted = (isMutedInGroup && !Boolean(window.isSystemMuteEntry?.(mVal))) ||
             (hasMemberMute && !Boolean(window.isSystemMuteEntry?.(targetMemberData)));
         const existingBan = (isGroupChat && groupId && typeof window.Orion?.getUserBanForChannel === 'function')
-            ? window.Orion.getUserBanForChannel(groupId, chatId, targetUid)
+            ? window.Orion.getUserBanForChannel(groupId, null, targetUid)
             : null;
 
         // Collect all assignable group role definitions below viewer's position
@@ -5957,27 +5957,26 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
             } else if (kind === 'ban') {
                 if (existingBan) {
                     drawerEl.innerHTML = `
-                        <div class="orion-pop-drawer-note">Banned: ${escapeHTML(existingBan.reason || 'No reason')}</div>
-                        <button type="button" class="orion-pop-drawer-submit is-ban" id="orion-pop-unban-go">Unban Member</button>
+                        <div class="orion-pop-drawer-note">Banned from group: ${escapeHTML(existingBan.reason || 'No reason')}</div>
+                        <button type="button" class="orion-pop-drawer-submit is-ban" id="orion-pop-unban-go">Unban</button>
                     `;
                     drawerEl.querySelector('#orion-pop-unban-go')?.addEventListener('click', async () => {
-                        await window.Orion.unbanMemberFromScope?.(groupId, targetUid, existingBan.scope === 'channel' ? chatId : null);
+                        await window.Orion.unbanMemberFromScope?.(groupId, targetUid, null);
                         closePopover();
                     });
                 } else {
-                    let banScope = 'channel';
+                    let banDurMs = 0;
                     drawerEl.innerHTML = `
                         <div class="orion-pop-drawer-chips">
-                            <button type="button" class="orion-pop-dchip active" data-bscope="channel">This Channel</button>
-                            <button type="button" class="orion-pop-dchip" data-bscope="group">Entire Group</button>
+                            ${[['1h', 3600000], ['24h', 86400000], ['7d', 604800000], ['Permanent', 0]].map(([lbl, ms]) => `<button type="button" class="orion-pop-dchip${ms === 0 ? ' active' : ''}" data-bdur-ms="${ms}">${lbl}</button>`).join('')}
                         </div>
-                        <input type="text" class="orion-pop-drawer-input" id="orion-pop-ban-reason" placeholder="Ban reason...">
+                        <input type="text" class="orion-pop-drawer-input" id="orion-pop-ban-reason" placeholder="Optional ban reason...">
                         <button type="button" class="orion-pop-drawer-submit is-ban" id="orion-pop-ban-go">Confirm Ban</button>
                     `;
-                    drawerEl.querySelectorAll('[data-bscope]').forEach((b) => {
+                    drawerEl.querySelectorAll('[data-bdur-ms]').forEach((b) => {
                         b.addEventListener('click', () => {
-                            banScope = b.dataset.bscope;
-                            drawerEl.querySelectorAll('[data-bscope]').forEach((x) => x.classList.remove('active'));
+                            banDurMs = Number(b.dataset.bdurMs || 0);
+                            drawerEl.querySelectorAll('[data-bdur-ms]').forEach((x) => x.classList.remove('active'));
                             b.classList.add('active');
                         });
                     });
@@ -5985,11 +5984,11 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
                         const r = drawerEl.querySelector('#orion-pop-ban-reason')?.value || 'Banned by moderator';
                         await window.Orion.banMemberFromScope?.({
                             groupId,
-                            channelId: banScope === 'channel' ? chatId : null,
+                            channelId: null,
                             targetUid,
                             targetName: displayName,
                             reason: r,
-                            durationMs: 0
+                            durationMs: banDurMs
                         });
                         closePopover();
                     });
