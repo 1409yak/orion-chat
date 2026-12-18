@@ -2449,6 +2449,7 @@ Orion.showBannedChannelNotice = showBannedChannelNotice;
 Orion.openGroupRolesModal = openGroupRolesModal;
 Orion.openWarnModal = openWarnModal;
 Orion.openBanModal = openBanModal;
+Orion.banMemberFromScope = banMemberFromScope;
 Orion.issueMemberWarning = issueMemberWarning;
 Orion.clearMemberWarning = clearMemberWarning;
 Orion.getMemberWarnings = getMemberWarnings;

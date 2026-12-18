@@ -21825,7 +21825,8 @@ body.orion-beta .sidebar-top-bar #open-profile-modal.user-profile-btn {
     align-items: center;
     gap: 10px;
     padding: 8px 10px;
-    overflow: hidden;
+    overflow: visible !important;
+    contain: none !important;
     min-width: 0;
     width: 100%;
     box-sizing: border-box;
@@ -21837,7 +21838,8 @@ body.orion-beta #open-profile-modal .profile-brief {
     display: flex;
     align-items: center;
     gap: 10px;
-    overflow: hidden;
+    overflow: visible !important;
+    contain: none !important;
 }
 
 body.orion-beta .my-dock-avatar-wrap {
@@ -21845,6 +21847,8 @@ body.orion-beta .my-dock-avatar-wrap {
     width: 36px;
     height: 36px;
     flex-shrink: 0;
+    overflow: visible !important;
+    contain: none !important;
 }
 
 body.orion-beta .my-dock-avatar-wrap .avatar-sm {
@@ -25496,7 +25500,7 @@ body.orion-beta #message-input::placeholder {
 }
 
 /* =====================================================================
-   UNCLIPPED NAMEPLATE SANTA HATS (BACKGROUND-ONLY CLIPPING, NO RESIZE)
+   TRUE UNCLIPPED SANTA HATS PROTRUDING ABOVE NAMEPLATES (ZERO RESIZE)
    ===================================================================== */
 .orion-nameplate-clip,
 .nameplate-bg {
@@ -25511,12 +25515,20 @@ body.orion-beta #message-input::placeholder {
 .user-profile-btn.has-nameplate,
 body.liquid-glass .user-profile-btn.has-nameplate,
 body.orion-beta .sidebar-top-bar .user-profile-btn.has-nameplate,
+body.orion-beta .sidebar-top-bar #open-profile-modal.user-profile-btn,
+body.orion-beta #open-profile-modal .profile-brief,
 .user-profile-card.has-nameplate,
 .sidebar-user-card.has-nameplate,
 .member-item.has-nameplate,
-.member-row.has-nameplate {
+.member-row.has-nameplate,
+.member-item-content,
+.member-avatar-container,
+.my-dock-avatar-wrap,
+.orion-pop-avatar-row,
+.orion-pop-avatar-wrap {
     position: relative !important;
     overflow: visible !important;
+    contain: none !important;
 }
 
 .user-profile-btn.has-nameplate:has(> .orion-nameplate-clip),
@@ -25536,27 +25548,54 @@ body.liquid-glass .user-profile-btn.has-nameplate:has(> .orion-nameplate-clip)::
     display: none !important;
 }
 
-.user-profile-btn.has-nameplate .avatar-wrap,
-.user-profile-btn .avatar-wrapper,
-.member-item .avatar-wrap,
-.member-item .avatar-wrapper {
-    position: relative !important;
-    overflow: visible !important;
+.user-profile-btn .avatar-sm,
+.member-item .avatar-sm,
+.member-item .member-avatar-img,
+.avatar-image-clip,
+.orion-pop-avatar {
+    border-radius: 50%;
+    overflow: hidden;
 }
 
 .sidebar-top-bar,
 .sidebar-footer {
     overflow: visible !important;
+    contain: none !important;
+}
+
+.members-list,
+#members-list-content {
+    padding-top: 10px;
+}
+
+.member-item.has-nameplate {
+    margin-top: 6px;
+}
+
+.avatar-santa-hat {
+    position: absolute !important;
+    top: -11px !important;
+    z-index: 15 !important;
+    pointer-events: none !important;
+}
+
+.my-dock-avatar-wrap > .avatar-santa-hat,
+#chat-members-sidebar .member-item .avatar-santa-hat,
+.members-list .member-item .avatar-santa-hat {
+    top: -11px !important;
+    width: 108% !important;
+    z-index: 15 !important;
+}
+
+.orion-pop-avatar-wrap > .avatar-santa-hat {
+    top: -22px !important;
+    width: 106% !important;
+    z-index: 15 !important;
 }
 
 #members-list-content > .member-item:first-child,
 #members-list-content > .role-section-header:first-child + .member-item {
     margin-top: 8px;
-}
-
-.avatar-santa-hat {
-    z-index: 5 !important;
-    pointer-events: none !important;
 }
 
 /* =====================================================================
@@ -26287,6 +26326,550 @@ body.orion-beta .glass-main.o2-has-docked-preview .input-wrapper {
         padding-right: 0;
         padding-bottom: 8px;
         max-height: 180px;
+    }
+}
+
+/* =====================================================================
+   DISCORD-STYLE REDESIGNED GROUP PLAYER MENU (#orion-profile-popover)
+   ===================================================================== */
+#orion-profile-popover.orion-profile-popover {
+    width: 320px !important;
+    max-width: calc(100vw - 24px) !important;
+    border-radius: 18px !important;
+    background: #101b17 !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6) !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    box-sizing: border-box !important;
+}
+
+#orion-profile-popover .orion-pop-banner {
+    position: relative !important;
+    height: 68px !important;
+    border-radius: 17px 17px 0 0 !important;
+    overflow: hidden !important;
+    background: linear-gradient(135deg, rgba(224, 62, 79, 0.36), rgba(16, 46, 38, 0.92));
+}
+
+#orion-profile-popover .orion-pop-close-btn {
+    position: absolute !important;
+    top: 10px !important;
+    right: 10px !important;
+    left: auto !important;
+    width: 28px !important;
+    height: 28px !important;
+    border-radius: 50% !important;
+    border: none !important;
+    background: rgba(0, 0, 0, 0.45) !important;
+    backdrop-filter: blur(6px) !important;
+    -webkit-backdrop-filter: blur(6px) !important;
+    color: #fff !important;
+    font-size: 18px !important;
+    line-height: 1 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    cursor: pointer !important;
+    z-index: 12 !important;
+    padding: 0 !important;
+}
+
+#orion-profile-popover .orion-pop-close-btn:hover {
+    background: rgba(0, 0, 0, 0.68) !important;
+}
+
+#orion-profile-popover .orion-pop-avatar-row {
+    display: flex !important;
+    align-items: flex-end !important;
+    justify-content: space-between !important;
+    padding: 0 16px !important;
+    margin-top: -32px !important;
+    margin-bottom: 8px !important;
+    position: relative !important;
+    z-index: 6 !important;
+    overflow: visible !important;
+}
+
+#orion-profile-popover .orion-pop-avatar-wrap {
+    position: relative !important;
+    width: 64px !important;
+    height: 64px !important;
+    overflow: visible !important;
+    flex-shrink: 0 !important;
+}
+
+#orion-profile-popover .orion-pop-avatar {
+    width: 64px !important;
+    height: 64px !important;
+    border-radius: 50% !important;
+    border: 4px solid #101b17 !important;
+    overflow: hidden !important;
+    background: #172721 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-sizing: border-box !important;
+}
+
+#orion-profile-popover .orion-pop-avatar img {
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: cover !important;
+}
+
+#orion-profile-popover .orion-pop-presence {
+    position: absolute !important;
+    right: 2px !important;
+    bottom: 2px !important;
+    width: 14px !important;
+    height: 14px !important;
+    border-radius: 50% !important;
+    border: 3px solid #101b17 !important;
+    background: #64748b !important;
+    z-index: 16 !important;
+}
+
+#orion-profile-popover .orion-pop-presence.online { background: #22c55e !important; }
+#orion-profile-popover .orion-pop-presence.idle { background: #f59e0b !important; }
+
+.orion-pop-presence-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.72);
+    margin-bottom: 4px;
+}
+
+.orion-pop-presence-pill .orion-pop-presence-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #64748b;
+}
+
+.orion-pop-presence-pill.online { color: #86efac; }
+.orion-pop-presence-pill.online .orion-pop-presence-dot { background: #22c55e; }
+.orion-pop-presence-pill.idle { color: #fde68a; }
+.orion-pop-presence-pill.idle .orion-pop-presence-dot { background: #f59e0b; }
+
+#orion-profile-popover .orion-pop-body {
+    padding: 4px 16px 16px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+    min-width: 0 !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+}
+
+#orion-profile-popover .orion-pop-username {
+    font-size: 18px !important;
+    font-weight: 800 !important;
+    line-height: 1.2 !important;
+    color: #fff;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+#orion-profile-popover .orion-pop-badges {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 5px !important;
+}
+
+#orion-profile-popover .orion-pop-badge {
+    font-size: 10.5px !important;
+    font-weight: 700 !important;
+    padding: 2px 7px !important;
+    border-radius: 6px !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    background: rgba(255, 255, 255, 0.06) !important;
+    color: #e2e8f0;
+    line-height: 1.3 !important;
+}
+
+#orion-profile-popover .orion-pop-status-box {
+    background: rgba(255, 255, 255, 0.04) !important;
+    border: 1px solid rgba(255, 255, 255, 0.07) !important;
+    border-radius: 10px !important;
+    padding: 8px 10px !important;
+    font-size: 12.5px !important;
+    line-height: 1.35 !important;
+    color: rgba(255, 255, 255, 0.88) !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+}
+
+#orion-profile-popover .orion-pop-custom-status,
+#orion-profile-popover .orion-pop-status-box > * {
+    max-width: 100% !important;
+    overflow: hidden !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+    white-space: normal !important;
+    display: -webkit-box !important;
+    -webkit-line-clamp: 2 !important;
+    -webkit-box-orient: vertical !important;
+}
+
+#orion-profile-popover .orion-pop-bio {
+    font-size: 12.5px !important;
+    line-height: 1.4 !important;
+    color: rgba(255, 255, 255, 0.65) !important;
+    overflow: hidden !important;
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+    display: -webkit-box !important;
+    -webkit-line-clamp: 3 !important;
+    -webkit-box-orient: vertical !important;
+}
+
+.orion-pop-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.orion-pop-section-label {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.48);
+}
+
+.orion-pop-roles-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    align-items: center;
+}
+
+.orion-pop-muted-inline {
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, 0.4);
+}
+
+.orion-pop-role-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+.orion-pop-role-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.orion-pop-role-remove {
+    border: none;
+    background: transparent;
+    color: currentColor;
+    font-size: 13px;
+    line-height: 1;
+    padding: 0 0 0 2px;
+    cursor: pointer;
+    opacity: 0.7;
+}
+
+.orion-pop-role-remove:hover { opacity: 1; }
+
+.orion-pop-role-add-btn {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.orion-pop-role-dropdown {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px;
+    border-radius: 10px;
+    background: rgba(8, 14, 12, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    max-height: 160px;
+    overflow-y: auto;
+}
+
+.orion-pop-role-dropdown[hidden] { display: none !important; }
+
+.orion-pop-dd-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 6px;
+    border-radius: 7px;
+    font-size: 12px;
+    color: #e2e8f0;
+    cursor: pointer;
+}
+
+.orion-pop-dd-item:hover { background: rgba(255, 255, 255, 0.07); }
+.orion-pop-dd-empty { font-size: 11.5px; color: rgba(255, 255, 255, 0.5); padding: 4px; }
+
+.orion-pop-warn-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.18);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    color: #fde68a;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+    list-style: none;
+}
+
+.orion-pop-warn-list {
+    margin-top: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.orion-pop-warn-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: rgba(245, 158, 11, 0.1);
+    font-size: 11px;
+}
+
+.orion-pop-warn-item strong { display: block; color: #fef3c7; }
+.orion-pop-warn-item span { display: block; color: rgba(255, 255, 255, 0.56); }
+
+.orion-pop-warn-clear {
+    border: none;
+    border-radius: 6px;
+    padding: 2px 7px;
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    font-size: 10.5px;
+    cursor: pointer;
+}
+
+#orion-profile-popover .orion-pop-quick-dm-form {
+    position: relative !important;
+    display: flex !important;
+    align-items: center !important;
+    margin: 0 !important;
+}
+
+#orion-profile-popover .orion-pop-quick-dm-input {
+    width: 100% !important;
+    box-sizing: border-box !important;
+    padding: 9px 38px 9px 12px !important;
+    border-radius: 11px !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+    background: rgba(255, 255, 255, 0.05) !important;
+    color: #fff !important;
+    font-size: 12.5px !important;
+    outline: none !important;
+}
+
+#orion-profile-popover .orion-pop-quick-dm-input:focus {
+    border-color: rgba(224, 62, 79, 0.55) !important;
+}
+
+.orion-pop-quick-dm-send {
+    position: absolute;
+    right: 6px;
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    border: none;
+    background: rgba(224, 62, 79, 0.85);
+    color: #fff;
+    font-size: 12px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.orion-pop-quick-dm-send:disabled { opacity: 0.45; }
+
+#orion-profile-popover .orion-pop-cta-row {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 8px !important;
+}
+
+#orion-profile-popover .orion-pop-cta-row.is-single {
+    grid-template-columns: 1fr !important;
+}
+
+#orion-profile-popover .orion-pop-btn {
+    height: 36px !important;
+    border-radius: 10px !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+    background: rgba(255, 255, 255, 0.07) !important;
+    color: #fff !important;
+    font-size: 12.5px !important;
+    font-weight: 700 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 6px !important;
+    cursor: pointer !important;
+}
+
+#orion-profile-popover .orion-pop-btn.is-primary {
+    background: linear-gradient(135deg, #e03e4f, #be123c) !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+.orion-pop-mod-section {
+    padding-top: 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.orion-pop-mod-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+}
+
+.orion-pop-mod-tile {
+    height: 36px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    font-size: 11px;
+    font-weight: 700;
+    color: #fff;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 0 4px;
+}
+
+.orion-pop-mod-tile.is-warn { background: rgba(245, 158, 11, 0.18); border-color: rgba(245, 158, 11, 0.42); color: #fde68a; }
+.orion-pop-mod-tile.is-mute { background: rgba(249, 115, 22, 0.18); border-color: rgba(249, 115, 22, 0.42); color: #fed7aa; }
+.orion-pop-mod-tile.is-kick { background: rgba(244, 63, 94, 0.18); border-color: rgba(244, 63, 94, 0.42); color: #fecdd3; }
+.orion-pop-mod-tile.is-ban  { background: rgba(220, 38, 38, 0.24); border-color: rgba(239, 68, 68, 0.5); color: #fecaca; }
+
+.orion-pop-mod-tile.active {
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.45);
+}
+
+.orion-pop-mod-drawer {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.28);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.orion-pop-mod-drawer[hidden] { display: none !important; }
+
+.orion-pop-drawer-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.orion-pop-dchip {
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #e2e8f0;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.orion-pop-dchip.active {
+    background: rgba(255, 255, 255, 0.2);
+    border-color: rgba(255, 255, 255, 0.45);
+    color: #fff;
+}
+
+.orion-pop-drawer-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 6px 9px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    font-size: 12px;
+}
+
+.orion-pop-drawer-note {
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, 0.72);
+}
+
+.orion-pop-drawer-submit {
+    height: 32px;
+    border-radius: 8px;
+    border: none;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.orion-pop-drawer-submit.is-warn { background: #d97706; }
+.orion-pop-drawer-submit.is-mute { background: #ea580c; }
+.orion-pop-drawer-submit.is-kick { background: #e11d48; }
+.orion-pop-drawer-submit.is-ban  { background: #dc2626; }
+
+@media (max-width: 768px) {
+    #orion-profile-popover.orion-profile-popover {
+        position: fixed !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        top: auto !important;
+        width: 100vw !important;
+        max-width: 100vw !important;
+        border-radius: 20px 20px 0 0 !important;
+        padding-bottom: env(safe-area-inset-bottom, 12px) !important;
+        max-height: 88dvh !important;
+    }
+    #orion-profile-popover .orion-pop-body {
+        max-height: calc(88dvh - 110px);
+        overflow-y: auto !important;
     }
 }
 
