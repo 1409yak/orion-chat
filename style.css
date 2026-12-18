@@ -26873,6 +26873,264 @@ body.orion-beta .glass-main.o2-has-docked-preview .input-wrapper {
     }
 }
 
+/* =====================================================================
+   DISCORD-STYLE CHANNEL SETTINGS, GEAR ICON, SLOWMODE & READ-ONLY BAR
+   ===================================================================== */
+.sidebar-channel-rename-btn {
+    display: none !important;
+}
+
+.chat-item,
+.voice-channel-row {
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.chat-item.active strong,
+.chat-item.active .chat-title-row strong,
+.chat-item.active .chat-title-row,
+.voice-channel-row.is-active .vc-name {
+    color: #ffffff !important;
+    font-weight: 600 !important;
+}
+
+.sidebar-channel-settings-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    border: none;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.52);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    flex-shrink: 0;
+    transition: opacity 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.sidebar-channel-settings-btn:hover {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.12);
+}
+
+@media (hover: hover) and (pointer: fine) {
+    .chat-item .sidebar-channel-settings-btn,
+    .voice-channel-row .sidebar-channel-settings-btn {
+        opacity: 0;
+        pointer-events: none;
+    }
+    .chat-item:hover .sidebar-channel-settings-btn,
+    .chat-item.active .sidebar-channel-settings-btn,
+    .voice-channel-row:hover .sidebar-channel-settings-btn,
+    .voice-channel-row.is-active .sidebar-channel-settings-btn {
+        opacity: 1;
+        pointer-events: auto;
+    }
+}
+
+@media (max-width: 768px) {
+    .sidebar-channel-settings-btn {
+        display: none !important;
+    }
+}
+
+.orion-cs-modal-wrap .orion-mod-modal-card {
+    width: min(560px, 100%);
+    max-height: 88dvh;
+    border-radius: 16px;
+}
+
+.orion-cs-root {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 0;
+    flex: 1;
+}
+
+.orion-cs-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+    flex: 1;
+    min-height: 0;
+    padding-bottom: 8px;
+}
+
+.orion-cs-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.orion-cs-danger-zone {
+    margin-top: 8px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(239, 68, 68, 0.25);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.orion-cs-danger-zone h4 {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: #fca5a5;
+}
+
+.orion-cs-danger-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.orion-cs-ov-card {
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.orion-cs-ov-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: #fff;
+}
+
+.orion-cs-ov-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.orion-cs-ov-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.orion-tri-toggle {
+    display: inline-flex;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.orion-tri-toggle .tri-btn {
+    width: 30px;
+    height: 26px;
+    border: none;
+    background: rgba(255, 255, 255, 0.04);
+    color: rgba(255, 255, 255, 0.55);
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+.orion-tri-toggle .tri-btn.is-deny.active { background: #dc2626; color: #fff; }
+.orion-tri-toggle .tri-btn.is-default.active { background: rgba(255, 255, 255, 0.22); color: #fff; }
+.orion-tri-toggle .tri-btn.is-allow.active { background: #16a34a; color: #fff; }
+
+.orion-cs-ban-adder {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.orion-cs-ban-adder h4 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 800;
+    color: #fff;
+}
+
+.orion-cs-save-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(16, 28, 24, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    opacity: 0.45;
+    pointer-events: none;
+    transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.orion-cs-save-bar.is-dirty {
+    opacity: 1;
+    pointer-events: auto;
+    border-color: rgba(34, 197, 94, 0.55);
+}
+
+.orion-cs-save-bar span {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.orion-slowmode-pill {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    margin-bottom: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(245, 158, 11, 0.2);
+    border: 1px solid rgba(245, 158, 11, 0.5);
+    color: #fde68a;
+    font-size: 11.5px;
+    font-weight: 700;
+    pointer-events: auto;
+}
+
+.orion-readonly-bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 11px 16px;
+    border-radius: 16px;
+    background: rgba(14, 24, 21, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: rgba(255, 255, 255, 0.78);
+    font-size: 12.5px;
+    font-weight: 700;
+    pointer-events: auto;
+}
+
+@media (max-width: 768px) {
+    .orion-cs-modal-wrap {
+        padding: 0 !important;
+    }
+    .orion-cs-modal-wrap .orion-mod-modal-card {
+        width: 100vw !important;
+        height: 100dvh !important;
+        max-height: 100dvh !important;
+        border-radius: 0 !important;
+        padding-top: env(safe-area-inset-top, 0px);
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+}
+
 /* Video native controls & touch isolation */
 .chat-video-wrapper,
 .chat-video-player,

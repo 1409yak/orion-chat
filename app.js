@@ -1210,7 +1210,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.79';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.80';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -5840,8 +5840,17 @@ async function renderChatLink(chatId, data, myUid) {
         }
         const isBetaChat = isBetaChatOrGroup(chatId, data);
         const betaBadgeHtml = (!isSubChannel && isBetaChat) ? `<span class="orion-beta-pill">BETA</span>` : '';
-        const renameBtnHtml = isSubChannel
-            ? `<button type="button" class="sidebar-channel-rename-btn" title="Rename Text Channel" aria-label="Rename Text Channel">${window.getOrionSvg('edit', 12)}</button>`
+        const chGroupId = gid || data?.groupId || chatId;
+        const canOpenChSettings = Boolean(
+            (isSubChannel || data?.isGroup || data?.isChannel) &&
+            chGroupId &&
+            (window.Orion?.hasGroupPerm?.(chGroupId, 'manage_channels') ||
+             window.Orion?.hasGroupPerm?.(chGroupId, 'manage_slowmode') ||
+             canManageTextChannel(chatId, data))
+        );
+        const settingsGearSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"></path></svg>`;
+        const settingsBtnHtml = (isSubChannel && canOpenChSettings)
+            ? `<button type="button" class="sidebar-channel-settings-btn" title="Channel Settings" aria-label="Channel Settings">${settingsGearSvg}</button>`
             : '';
 
         div.innerHTML = `
@@ -5849,27 +5858,74 @@ async function renderChatLink(chatId, data, myUid) {
             <div class="chat-info">
                 <div style="display: flex; justify-content: space-between; align-items: center; gap: 4px;">
                     <span class="chat-title-row"><strong>${escapeHTML(displayTitle)}</strong>${betaBadgeHtml}${notifBadgeHtml}</span>
-                    <span class="chat-item-meta-right">${renameBtnHtml}${timePreview ? `<span class="chat-item-time">${timePreview}</span>` : ''}</span>
+                    <span class="chat-item-meta-right">${settingsBtnHtml}${timePreview ? `<span class="chat-item-time">${timePreview}</span>` : ''}</span>
                 </div>
                 ${snippetHtml}
             </div>
             ${indicator}
         `;
         if (isSubChannel) {
-            const renameBtn = div.querySelector('.sidebar-channel-rename-btn');
-            if (renameBtn) {
-                renameBtn.onclick = (e) => {
-                    e.stopPropagation();
-                    openRenameChannelModal(chatId, displayTitle);
-                };
-            }
-            div.oncontextmenu = (e) => {
-                if (canManageTextChannel(chatId, data) || document.getElementById(`group-container-${gid}`)?.classList.contains('can-manage-group-channels')) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    openRenameChannelModal(chatId, displayTitle);
+            const triggerChannelSettings = () => {
+                if (typeof window.Orion?.openChannelSettingsModal === 'function') {
+                    window.Orion.openChannelSettingsModal({
+                        groupId: chGroupId,
+                        channelId: chatId,
+                        isVoice: false,
+                        initialName: displayTitle
+                    });
                 }
             };
+            const settingsBtn = div.querySelector('.sidebar-channel-settings-btn');
+            if (settingsBtn) {
+                settingsBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    triggerChannelSettings();
+                };
+            }
+            div.ondblclick = (e) => {
+                if (!canOpenChSettings) return;
+                e.stopPropagation();
+                triggerChannelSettings();
+            };
+            div.oncontextmenu = (e) => {
+                if (canOpenChSettings || document.getElementById(`group-container-${gid}`)?.classList.contains('can-manage-group-channels')) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    triggerChannelSettings();
+                }
+            };
+            // Mobile 450ms press-and-hold (long-press) trigger
+            let lpTimer = null;
+            let lpStartX = 0;
+            let lpStartY = 0;
+            let lpFired = false;
+            const cancelLp = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } };
+            div.addEventListener('touchstart', (ev) => {
+                if (!canOpenChSettings || !ev.touches || ev.touches.length !== 1) return;
+                lpFired = false;
+                lpStartX = ev.touches[0].clientX;
+                lpStartY = ev.touches[0].clientY;
+                cancelLp();
+                lpTimer = setTimeout(() => {
+                    lpFired = true;
+                    try { navigator.vibrate?.(10); } catch (_) {}
+                    triggerChannelSettings();
+                }, 450);
+            }, { passive: true });
+            div.addEventListener('touchmove', (ev) => {
+                if (!lpTimer || !ev.touches || !ev.touches[0]) return;
+                const dx = Math.abs(ev.touches[0].clientX - lpStartX);
+                const dy = Math.abs(ev.touches[0].clientY - lpStartY);
+                if (dx >= 10 || dy >= 10) cancelLp();
+            }, { passive: true });
+            div.addEventListener('touchend', () => {
+                cancelLp();
+                if (lpFired) {
+                    div.dataset.suppressNextClick = '1';
+                    setTimeout(() => { delete div.dataset.suppressNextClick; }, 350);
+                }
+            });
+            div.addEventListener('touchcancel', cancelLp);
         }
         twemoji.parse(div);
     };
@@ -6042,7 +6098,13 @@ async function renderChatLink(chatId, data, myUid) {
         activeMentionListeners.set(chatId, mentionOff);
     }
 
-    div.onclick = () => openChat(chatId, displayTitle);
+    div.onclick = () => {
+        if (div.dataset.suppressNextClick === '1') {
+            delete div.dataset.suppressNextClick;
+            return;
+        }
+        openChat(chatId, displayTitle);
+    };
 
     // --- Unified Grouping Logic ---
     if (data.groupId) {
@@ -6264,6 +6326,9 @@ async function openChat(chatId, title) {
     const targetGroupId = targetChatMeta?.groupId || chatId;
     if (targetGroupId && typeof window.Orion?.watchGroupRolesAndBans === 'function') {
         window.Orion.watchGroupRolesAndBans(targetGroupId);
+    }
+    if (targetGroupId && typeof window.Orion?.watchGroupChannelSettings === 'function') {
+        window.Orion.watchGroupChannelSettings(targetGroupId);
     }
     const activeChannelBan = targetGroupId && typeof window.Orion?.getUserBanForChannel === 'function'
         ? window.Orion.getUserBanForChannel(targetGroupId, chatId, auth.currentUser?.uid)
@@ -10113,6 +10178,26 @@ async function sendMessage(eventOrUnused = null, options = null) {
         const reasonStr = window.currentGroupMuteData.reason ? ` Reason: ${window.currentGroupMuteData.reason}` : '';
         showNotification(`You are muted.${reasonStr}`, "error");
         return;
+    }
+
+    // Channel Settings Guards: Read-Only, Role Override & Live Slowmode
+    const sendChatId = orionState.currentChatId;
+    const sendGroupId = orionState.currentChatData?.groupId || sendChatId;
+    if (sendChatId && sendGroupId && (orionState.currentChatData?.isGroup || orionState.currentChatData?.isChannel)) {
+        if (window.Orion?.isChannelReadOnlyForUser?.(sendGroupId, sendChatId, myUid)) {
+            showNotification('🔒 Read-only channel — only staff can post here.', 'error');
+            return;
+        }
+        if (window.Orion?.canUserAccessChannelPerm && !window.Orion.canUserAccessChannelPerm(sendGroupId, sendChatId, 'send_messages', myUid)) {
+            showNotification('🔒 You do not have permission to send messages in this channel.', 'error');
+            return;
+        }
+        const slowRem = window.Orion?.getRemainingSlowmodeSec?.(sendGroupId, sendChatId, myUid) || 0;
+        if (slowRem > 0) {
+            showNotification(`⏱ Slowmode active: please wait ${slowRem}s before sending again.`, 'info');
+            return;
+        }
+        window.Orion?.recordChannelSendNow?.(sendChatId, myUid);
     }
 
     let stickerToSend = null;

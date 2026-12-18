@@ -2457,3 +2457,636 @@ Orion.unbanMemberFromScope = unbanMemberFromScope;
 Orion.ROLE_PRESETS = ORION_ROLE_PRESETS;
 Orion.PERMISSION_CATEGORIES = ORION_PERMISSION_CATEGORIES;
 window.Orion = Orion;
+
+/* =====================================================================
+   DISCORD-STYLE CHANNEL SETTINGS, SLOWMODE, READ-ONLY & OVERRIDES
+   ===================================================================== */
+
+const SLOWMODE_PRESETS = [
+    { sec: 0, label: 'Off' },
+    { sec: 5, label: '5s' },
+    { sec: 10, label: '10s' },
+    { sec: 15, label: '15s' },
+    { sec: 30, label: '30s' },
+    { sec: 60, label: '1m' },
+    { sec: 120, label: '2m' },
+    { sec: 300, label: '5m' },
+    { sec: 600, label: '10m' },
+    { sec: 900, label: '15m' },
+    { sec: 1800, label: '30m' },
+    { sec: 3600, label: '1h' }
+];
+
+const VOICE_CAP_PRESETS = [
+    { val: 0, label: 'Unlimited' },
+    { val: 2, label: '2' },
+    { val: 4, label: '4' },
+    { val: 6, label: '6' },
+    { val: 8, label: '8' },
+    { val: 10, label: '10' },
+    { val: 16, label: '16' },
+    { val: 25, label: '25' }
+];
+
+const CHANNEL_OVERRIDE_PERMS = [
+    { key: 'view_channel', label: 'View Channel' },
+    { key: 'send_messages', label: 'Send Messages' },
+    { key: 'attach_media', label: 'Attach Media' },
+    { key: 'host_games', label: 'Host Games' }
+];
+
+const groupChannelSettingsCache = new Map(); // groupId -> { channelId: settingsObj }
+const channelSettingsUnsubs = new Map();     // groupId -> unsubFn
+const channelLastSentMap = new Map();        // `${channelId}:${uid}` -> timestampMs
+let slowmodeTickerId = null;
+
+export function watchGroupChannelSettings(groupId) {
+    if (!groupId || channelSettingsUnsubs.has(groupId)) return;
+    const unsub = onValue(ref(db, `groups/${groupId}/channels`), (snap) => {
+        groupChannelSettingsCache.set(groupId, snap.val() || {});
+        applyChannelTopicAndComposerGuards();
+        applyChannelVisibilityOverrides(groupId);
+    }, () => {});
+    channelSettingsUnsubs.set(groupId, unsub);
+}
+
+export function getChannelSettings(groupId, channelId) {
+    if (!groupId || !channelId) return {};
+    const map = groupChannelSettingsCache.get(groupId);
+    return (map && map[channelId] && typeof map[channelId] === 'object') ? map[channelId] : {};
+}
+
+export function canUserAccessChannelPerm(groupId, channelId, permKey, uid = auth.currentUser?.uid) {
+    if (!uid || !groupId || !channelId) return true;
+    if (uid === auth.currentUser?.uid && window.isGlobalAdmin?.()) return true;
+    if (window.globalAdminUids?.has?.(uid)) return true;
+
+    const cached = groupRolesCache.get(groupId);
+    const meta = cached?.groupMeta || (orionState.currentChatData?.groupId === groupId ? orionState.currentChatData : null);
+    if (meta && (meta.creatorId === uid || meta.owner === uid || meta.createdBy === uid)) return true;
+
+    const chSettings = getChannelSettings(groupId, channelId);
+    const overrides = chSettings?.roleOverrides;
+    if (overrides && typeof overrides === 'object') {
+        const myRoles = getMemberRoleObjects(groupId, uid);
+        let allowHit = false;
+        let denyHit = false;
+        for (const r of myRoles) {
+            const val = overrides[r.id]?.[permKey];
+            if (val === true) allowHit = true;
+            else if (val === false) denyHit = true;
+        }
+        if (allowHit) return true;
+        if (denyHit) return false;
+
+        const everyoneVal = overrides['@everyone']?.[permKey];
+        if (everyoneVal === true) return true;
+        if (everyoneVal === false) return false;
+    }
+
+    if (permKey === 'view_channel') return true;
+    return hasGroupPerm(groupId, permKey, uid);
+}
+
+export function applyChannelVisibilityOverrides(groupId) {
+    const myUid = auth.currentUser?.uid;
+    if (!myUid || !groupId) return;
+    document.querySelectorAll(`[data-group-id="${groupId}"][data-chat-id], .chat-item[data-chat-id]`).forEach((el) => {
+        const cid = el.getAttribute('data-chat-id');
+        if (!cid) return;
+        const cData = allChatsStore.get(cid);
+        const cg = el.getAttribute('data-group-id') || cData?.groupId;
+        if (cg !== groupId) return;
+        const canView = canUserAccessChannelPerm(groupId, cid, 'view_channel', myUid);
+        el.style.display = canView ? '' : 'none';
+    });
+}
+
+export function isChannelReadOnlyForUser(groupId, channelId, uid = auth.currentUser?.uid) {
+    if (!uid || !groupId || !channelId) return false;
+    const ch = getChannelSettings(groupId, channelId);
+    if (!ch?.readOnly) return false;
+    if (uid === auth.currentUser?.uid && window.isGlobalAdmin?.()) return false;
+    if (hasGroupPerm(groupId, 'manage_channels', uid) || hasGroupPerm(groupId, 'manage_messages', uid)) {
+        return false;
+    }
+    return true;
+}
+
+export function isUserExemptFromSlowmode(groupId, uid = auth.currentUser?.uid) {
+    if (!uid || !groupId) return true;
+    if (uid === auth.currentUser?.uid && window.isGlobalAdmin?.()) return true;
+    return hasGroupPerm(groupId, 'bypass_slowmode', uid) || hasGroupPerm(groupId, 'manage_slowmode', uid);
+}
+
+export function getRemainingSlowmodeSec(groupId, channelId, uid = auth.currentUser?.uid) {
+    if (!uid || !groupId || !channelId) return 0;
+    const ch = getChannelSettings(groupId, channelId);
+    const sec = Number(ch?.slowmodeSec || 0);
+    if (!sec || sec <= 0) return 0;
+    if (isUserExemptFromSlowmode(groupId, uid)) return 0;
+    const lastTs = Number(channelLastSentMap.get(`${channelId}:${uid}`) || 0);
+    if (!lastTs) return 0;
+    const elapsed = (Date.now() - lastTs) / 1000;
+    return elapsed < sec ? Math.ceil(sec - elapsed) : 0;
+}
+
+export function recordChannelSendNow(channelId, uid = auth.currentUser?.uid) {
+    if (!channelId || !uid) return;
+    channelLastSentMap.set(`${channelId}:${uid}`, Date.now());
+    applyChannelTopicAndComposerGuards();
+    ensureSlowmodeTicker();
+}
+
+function ensureSlowmodeTicker() {
+    if (slowmodeTickerId) return;
+    slowmodeTickerId = setInterval(() => {
+        const curChatId = orionState.currentChatId;
+        const groupId = orionState.currentChatData?.groupId || curChatId;
+        if (!curChatId || !groupId) return;
+        const rem = getRemainingSlowmodeSec(groupId, curChatId);
+        renderComposerSlowmodePill(rem);
+        if (rem <= 0) {
+            clearInterval(slowmodeTickerId);
+            slowmodeTickerId = null;
+        }
+    }, 500);
+}
+
+function renderComposerSlowmodePill(remSec) {
+    const inputArea = document.querySelector('.glass-input-area, .chat-input-bar');
+    if (!inputArea) return;
+    let pill = document.getElementById('orion-slowmode-pill');
+    const sendBtn = document.getElementById('send-btn');
+    if (remSec > 0) {
+        if (!pill) {
+            pill = document.createElement('div');
+            pill.id = 'orion-slowmode-pill';
+            pill.className = 'orion-slowmode-pill';
+            inputArea.prepend(pill);
+        }
+        pill.textContent = `⏱ Slowmode: ${remSec}s remaining`;
+        pill.style.display = 'inline-flex';
+        if (sendBtn) sendBtn.disabled = true;
+    } else {
+        if (pill) pill.style.display = 'none';
+        if (sendBtn) sendBtn.disabled = false;
+    }
+}
+
+export function applyChannelTopicAndComposerGuards() {
+    const curChatId = orionState.currentChatId;
+    const chatData = orionState.currentChatData;
+    const groupId = chatData?.groupId || curChatId;
+    if (!curChatId || !groupId || !(chatData?.isGroup || chatData?.isChannel)) {
+        document.getElementById('orion-readonly-bar')?.remove();
+        document.getElementById('orion-slowmode-pill')?.remove();
+        return;
+    }
+
+    const ch = getChannelSettings(groupId, curChatId);
+
+    // Subtle channel topic under chat header title
+    const descEl = document.getElementById('chat-description-text');
+    if (descEl && ch.topic !== undefined) {
+        const cleanTopic = String(ch.topic || '').trim();
+        descEl.textContent = cleanTopic;
+        descEl.style.display = cleanTopic ? 'block' : 'none';
+    }
+
+    // Read-only / Send Messages override bar
+    const inputArea = document.querySelector('.glass-input-area, .chat-input-bar');
+    const inputWrap = document.getElementById('message-input-wrapper') || document.querySelector('.input-wrapper');
+    const isReadOnlyBlocked = isChannelReadOnlyForUser(groupId, curChatId);
+    const isOverrideSendBlocked = !canUserAccessChannelPerm(groupId, curChatId, 'send_messages');
+    const blocked = isReadOnlyBlocked || isOverrideSendBlocked;
+
+    let roBar = document.getElementById('orion-readonly-bar');
+    if (blocked && inputArea) {
+        if (!roBar) {
+            roBar = document.createElement('div');
+            roBar.id = 'orion-readonly-bar';
+            roBar.className = 'orion-readonly-bar';
+            inputArea.appendChild(roBar);
+        }
+        roBar.textContent = isReadOnlyBlocked
+            ? '🔒 Read-only channel — only staff can post here'
+            : '🔒 You do not have permission to send messages in this channel';
+        roBar.style.display = 'flex';
+        if (inputWrap) inputWrap.style.display = 'none';
+    } else {
+        if (roBar) roBar.style.display = 'none';
+        if (inputWrap) inputWrap.style.display = '';
+    }
+
+    const rem = getRemainingSlowmodeSec(groupId, curChatId);
+    renderComposerSlowmodePill(rem);
+    if (rem > 0) ensureSlowmodeTicker();
+}
+
+export async function openChannelSettingsModal({ groupId, channelId, isVoice = false, vcId = null, initialName = '' } = {}) {
+    if (!groupId || !channelId) return;
+    const myUid = auth.currentUser?.uid;
+    const canManageChannels = hasGroupPerm(groupId, 'manage_channels', myUid) || hasGroupPerm(groupId, 'manage_voice_channels', myUid);
+    const canManageSlowmode = hasGroupPerm(groupId, 'manage_slowmode', myUid);
+    const canManageBans = hasGroupPerm(groupId, 'ban_members', myUid);
+    if (!canManageChannels && !canManageSlowmode && !canManageBans) {
+        showNotification('You do not have permission to edit channel settings.', 'error');
+        return;
+    }
+
+    watchGroupRolesAndBans(groupId);
+    watchGroupChannelSettings(groupId);
+
+    const settingsPath = isVoice
+        ? `groups/${groupId}/voiceChannels/${vcId || channelId}`
+        : `groups/${groupId}/channels/${channelId}`;
+
+    const [chSnap, rolesSnap, bansSnap, membersSnap, chatSnap] = await Promise.all([
+        get(ref(db, settingsPath)),
+        get(ref(db, `groups/${groupId}/roles`)),
+        get(ref(db, `groups/${groupId}/channelBans/${channelId}`)),
+        get(ref(db, `groups/${groupId}/members`)),
+        isVoice ? Promise.resolve(null) : get(ref(db, `chats/${channelId}`))
+    ]);
+
+    const raw = chSnap.val() || {};
+    const chatRaw = chatSnap?.val?.() || allChatsStore.get(channelId) || {};
+    const isDefaultGeneral = !isVoice && (channelId === groupId || String(raw.name || chatRaw.channelName || initialName).trim().toLowerCase() === 'general');
+
+    const draft = {
+        name: String(raw.name || chatRaw.channelName || chatRaw.title || initialName || (isVoice ? 'Voice Channel' : 'channel')).replace(/^#\s*/, ''),
+        topic: String(raw.topic || chatRaw.description || ''),
+        slowmodeSec: Number(raw.slowmodeSec || 0),
+        readOnly: Boolean(raw.readOnly),
+        disappearingDays: raw.disappearingDays === undefined ? 'inherit' : String(raw.disappearingDays),
+        allowMedia: raw.allowMedia === undefined ? true : Boolean(raw.allowMedia),
+        allowGames: raw.allowGames === undefined ? true : Boolean(raw.allowGames),
+        maxMembers: Number(raw.maxMembers || 0),
+        autoDeleteEmpty: raw.autoDeleteEmpty === undefined ? true : Boolean(raw.autoDeleteEmpty),
+        roleOverrides: raw.roleOverrides && typeof raw.roleOverrides === 'object' ? JSON.parse(JSON.stringify(raw.roleOverrides)) : {}
+    };
+
+    const { defs: roleDefs } = extractRoleDefinitions(rolesSnap.val() || {});
+    const roleList = [
+        { id: '@everyone', name: '@everyone', color: '#94a3b8', icon: '👥' },
+        ...Object.values(roleDefs).sort((a, b) => Number(b.position || 0) - Number(a.position || 0))
+    ];
+    let chBans = bansSnap.val() || {};
+    const groupMembers = Object.keys(membersSnap.val() || {});
+    const memberNameMap = {};
+    await Promise.all(groupMembers.map(async (uid) => {
+        const cached = window.orionUserProfileCache?.get?.(uid);
+        if (cached) {
+            memberNameMap[uid] = getDisplayName(cached) || 'Member';
+            return;
+        }
+        try {
+            const us = await get(ref(db, `users/${uid}`));
+            memberNameMap[uid] = getDisplayName(us.val() || {}) || currentChatMemberNames?.get?.(uid) || 'Member';
+        } catch (_) {
+            memberNameMap[uid] = currentChatMemberNames?.get?.(uid) || 'Member';
+        }
+    }));
+
+    let activeTab = 'overview';
+    let isDirty = false;
+
+    const headerTitle = isVoice ? `🔊 ${draft.name}` : `⚙️ #${draft.name}`;
+    const { backdrop, close } = createOrionOverlayModal(
+        'orion-channel-settings-modal',
+        headerTitle,
+        `<div id="orion-cs-root" class="orion-cs-root"></div>`,
+        'orion-cs-modal-wrap'
+    );
+    const root = backdrop.querySelector('#orion-cs-root');
+
+    const markDirty = () => {
+        isDirty = true;
+        const bar = root?.querySelector('#orion-cs-save-bar');
+        if (bar) bar.classList.add('is-dirty');
+    };
+
+    const saveChanges = async () => {
+        const trimmedName = String(draft.name || '').trim().slice(0, 48);
+        if (!trimmedName) {
+            showNotification('Channel name cannot be empty.', 'error');
+            return;
+        }
+        if (isVoice) {
+            await update(ref(db, settingsPath), {
+                name: trimmedName,
+                maxMembers: Number(draft.maxMembers || 0),
+                autoDeleteEmpty: Boolean(draft.autoDeleteEmpty),
+                updatedAt: Date.now()
+            });
+        } else {
+            const payload = {
+                name: trimmedName,
+                topic: String(draft.topic || '').trim().slice(0, 160),
+                slowmodeSec: Number(draft.slowmodeSec || 0),
+                readOnly: Boolean(draft.readOnly),
+                disappearingDays: draft.disappearingDays === 'inherit' ? null : Number(draft.disappearingDays),
+                allowMedia: Boolean(draft.allowMedia),
+                allowGames: Boolean(draft.allowGames),
+                roleOverrides: draft.roleOverrides || {},
+                updatedAt: Date.now()
+            };
+            await update(ref(db, settingsPath), payload);
+            await update(ref(db, `chats/${channelId}`), {
+                channelName: trimmedName,
+                title: `# ${trimmedName}`,
+                description: payload.topic
+            }).catch(() => {});
+
+            if (orionState.currentChatId === channelId) {
+                const titleEl = document.getElementById('chat-title-text');
+                if (titleEl) titleEl.textContent = `# ${trimmedName}`;
+                const dEl = document.getElementById('chat-description-text');
+                if (dEl) {
+                    dEl.textContent = payload.topic;
+                    dEl.style.display = payload.topic ? 'block' : 'none';
+                }
+            }
+        }
+        isDirty = false;
+        const headTitle = backdrop.querySelector('.orion-mod-modal-head h3');
+        if (headTitle) headTitle.textContent = isVoice ? `🔊 ${trimmedName}` : `⚙️ #${trimmedName}`;
+        const bar = root?.querySelector('#orion-cs-save-bar');
+        if (bar) bar.classList.remove('is-dirty');
+        applyChannelTopicAndComposerGuards();
+        showNotification('Channel settings saved', 'success');
+    };
+
+    const render = () => {
+        if (!root) return;
+        const tabsHtml = `
+            <div class="orion-roles-top-tabs">
+                <button type="button" class="orion-rtab${activeTab === 'overview' ? ' active' : ''}" data-cs-tab="overview">Overview</button>
+                ${!isVoice ? `<button type="button" class="orion-rtab${activeTab === 'permissions' ? ' active' : ''}" data-cs-tab="permissions">Permissions</button>` : ''}
+                ${!isVoice ? `<button type="button" class="orion-rtab${activeTab === 'bans' ? ' active' : ''}" data-cs-tab="bans">Bans</button>` : ''}
+            </div>
+        `;
+
+        let bodyHtml = '';
+        if (activeTab === 'overview') {
+            if (isVoice) {
+                bodyHtml = `
+                    <div class="orion-role-field">
+                        <label>Voice Channel Name</label>
+                        <input type="text" id="orion-cs-name-inp" maxlength="48" value="${escapeHTML(draft.name)}">
+                    </div>
+                    <div class="orion-role-field">
+                        <label>Max Member Cap</label>
+                        <div class="orion-cs-pills">
+                            ${VOICE_CAP_PRESETS.map((p) => `<button type="button" class="orion-preset-pill${draft.maxMembers === p.val ? ' active' : ''}" data-vc-cap="${p.val}">${p.label}</button>`).join('')}
+                        </div>
+                    </div>
+                    <label class="orion-toggle-row">
+                        <div>
+                            <strong>Auto-Delete When Empty (1 min)</strong>
+                            <span>Automatically remove this voice channel after 60 seconds with no members.</span>
+                        </div>
+                        <input type="checkbox" class="orion-ios-toggle" id="orion-cs-autodel-chk" ${draft.autoDeleteEmpty ? 'checked' : ''}>
+                    </label>
+                    ${canManageChannels ? `
+                        <div class="orion-cs-danger-zone">
+                            <h4>Danger Zone</h4>
+                            <button type="button" class="glass-btn-secondary orion-btn-danger-outline" id="orion-cs-delete-vc-btn">Delete Voice Channel</button>
+                        </div>
+                    ` : ''}
+                `;
+            } else {
+                bodyHtml = `
+                    <div class="orion-role-field">
+                        <label>Channel Name</label>
+                        <input type="text" id="orion-cs-name-inp" maxlength="48" value="${escapeHTML(draft.name)}" ${canManageChannels ? '' : 'disabled'}>
+                    </div>
+                    <div class="orion-role-field">
+                        <label>Channel Topic / Description (${draft.topic.length}/160)</label>
+                        <textarea id="orion-cs-topic-inp" class="orion-mod-textarea" rows="2" maxlength="160" placeholder="What is this channel about?" ${canManageChannels ? '' : 'disabled'}>${escapeHTML(draft.topic)}</textarea>
+                    </div>
+                    <div class="orion-role-field">
+                        <label>Slowmode</label>
+                        <div class="orion-cs-pills">
+                            ${SLOWMODE_PRESETS.map((p) => `<button type="button" class="orion-preset-pill${draft.slowmodeSec === p.sec ? ' active' : ''}" data-slowmode-sec="${p.sec}" ${(canManageChannels || canManageSlowmode) ? '' : 'disabled'}>${p.label}</button>`).join('')}
+                        </div>
+                    </div>
+                    <label class="orion-toggle-row">
+                        <div>
+                            <strong>Read-Only / Announcements Mode</strong>
+                            <span>Only Admins, Creators, and roles with Manage Channels/Messages can post.</span>
+                        </div>
+                        <input type="checkbox" class="orion-ios-toggle" id="orion-cs-readonly-chk" ${draft.readOnly ? 'checked' : ''} ${canManageChannels ? '' : 'disabled'}>
+                    </label>
+                    <div class="orion-role-field">
+                        <label>Disappearing Messages Override</label>
+                        <select id="orion-cs-disappear-sel" class="orion-mod-select" ${canManageChannels ? '' : 'disabled'}>
+                            <option value="inherit" ${draft.disappearingDays === 'inherit' ? 'selected' : ''}>Inherit Group Default</option>
+                            <option value="0" ${draft.disappearingDays === '0' ? 'selected' : ''}>Off</option>
+                            <option value="1" ${draft.disappearingDays === '1' ? 'selected' : ''}>24 Hours</option>
+                            <option value="3" ${draft.disappearingDays === '3' ? 'selected' : ''}>3 Days</option>
+                            <option value="7" ${draft.disappearingDays === '7' ? 'selected' : ''}>7 Days</option>
+                            <option value="30" ${draft.disappearingDays === '30' ? 'selected' : ''}>30 Days</option>
+                        </select>
+                    </div>
+                    <label class="orion-toggle-row">
+                        <div>
+                            <strong>Allow Media & Files</strong>
+                            <span>Allow images, videos, and file uploads in this channel.</span>
+                        </div>
+                        <input type="checkbox" class="orion-ios-toggle" id="orion-cs-media-chk" ${draft.allowMedia ? 'checked' : ''} ${canManageChannels ? '' : 'disabled'}>
+                    </label>
+                    <label class="orion-toggle-row">
+                        <div>
+                            <strong>Allow Mini-Games</strong>
+                            <span>Allow UNO, Spy, Word Rush, and other game lobbies here.</span>
+                        </div>
+                        <input type="checkbox" class="orion-ios-toggle" id="orion-cs-games-chk" ${draft.allowGames ? 'checked' : ''} ${canManageChannels ? '' : 'disabled'}>
+                    </label>
+                    ${canManageChannels ? `
+                        <div class="orion-cs-danger-zone">
+                            <h4>Danger Zone</h4>
+                            <div class="orion-cs-danger-btns">
+                                <button type="button" class="glass-btn-secondary orion-btn-danger-outline" id="orion-cs-clear-msgs-btn">Clear Channel Messages</button>
+                                <button type="button" class="glass-btn-secondary orion-btn-danger-outline" id="orion-cs-delete-ch-btn" ${isDefaultGeneral ? 'disabled title="Cannot delete default #general channel"' : ''}>Delete Channel</button>
+                            </div>
+                        </div>
+                    ` : ''}
+                `;
+            }
+        } else if (activeTab === 'permissions') {
+            bodyHtml = roleList.map((r) => `
+                <div class="orion-cs-ov-card">
+                    <div class="orion-cs-ov-head">
+                        <span class="orion-role-dot" style="background:${escapeHTML(r.color || '#94a3b8')};"></span>
+                        <strong>${escapeHTML(r.icon ? `${r.icon} ` : '')}${escapeHTML(r.name)}</strong>
+                    </div>
+                    <div class="orion-cs-ov-list">
+                        ${CHANNEL_OVERRIDE_PERMS.map((p) => {
+                            const val = draft.roleOverrides?.[r.id]?.[p.key];
+                            const state = val === false ? 'deny' : (val === true ? 'allow' : 'default');
+                            return `
+                                <div class="orion-cs-ov-row">
+                                    <span>${escapeHTML(p.label)}</span>
+                                    <div class="orion-tri-toggle" data-ov-role="${escapeHTML(r.id)}" data-ov-perm="${p.key}">
+                                        <button type="button" class="tri-btn is-deny${state === 'deny' ? ' active' : ''}" data-tri="deny" title="Deny">✕</button>
+                                        <button type="button" class="tri-btn is-default${state === 'default' ? ' active' : ''}" data-tri="default" title="Default">/</button>
+                                        <button type="button" class="tri-btn is-allow${state === 'allow' ? ' active' : ''}" data-tri="allow" title="Allow">✓</button>
+                                    </div>
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+                </div>
+            `).join('');
+        } else {
+            const activeBanEntries = Object.entries(chBans).filter(([, b]) => isActiveBanEntry(b));
+            bodyHtml = `
+                ${canManageBans ? `
+                    <div class="orion-cs-ban-adder">
+                        <h4>+ Ban Member from Channel</h4>
+                        <select id="orion-cs-ban-uid" class="orion-mod-select">
+                            <option value="">Select a member...</option>
+                            ${groupMembers.filter((u) => u !== myUid && canModerateTarget(groupId, u, myUid)).map((u) => `<option value="${escapeHTML(u)}">${escapeHTML(memberNameMap[u] || u)}</option>`).join('')}
+                        </select>
+                        <input type="text" id="orion-cs-ban-reason" class="orion-mod-input" placeholder="Reason for channel ban...">
+                        <button type="button" class="glass-btn-primary orion-btn-danger" id="orion-cs-ban-submit">Ban from Channel</button>
+                    </div>
+                ` : ''}
+                <div class="orion-bans-list">
+                    ${activeBanEntries.length === 0 ? `<div class="orion-roles-empty">No members are currently banned from this channel.</div>` : activeBanEntries.map(([uid, b]) => `
+                        <div class="orion-ban-row">
+                            <div class="orion-ban-meta">
+                                <strong>${escapeHTML(b.name || memberNameMap[uid] || uid)}</strong>
+                                <span class="orion-ban-reason">Reason: ${escapeHTML(b.reason || 'No reason')} (by ${escapeHTML(b.byName || 'Mod')})</span>
+                            </div>
+                            ${canManageBans ? `<button type="button" class="glass-btn-secondary orion-unban-btn" data-cs-unban="${escapeHTML(uid)}">Unban</button>` : ''}
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        root.innerHTML = `
+            ${tabsHtml}
+            <div class="orion-cs-body">${bodyHtml}</div>
+            <div id="orion-cs-save-bar" class="orion-cs-save-bar${isDirty ? ' is-dirty' : ''}">
+                <span>Unsaved changes</span>
+                <button type="button" class="glass-btn-primary" id="orion-cs-save-btn">Save Changes</button>
+            </div>
+        `;
+
+        root.querySelectorAll('[data-cs-tab]').forEach((b) => b.addEventListener('click', () => { activeTab = b.dataset.csTab; render(); }));
+        root.querySelector('#orion-cs-save-btn')?.addEventListener('click', saveChanges);
+
+        // Overview bindings
+        root.querySelector('#orion-cs-name-inp')?.addEventListener('input', (e) => { draft.name = e.target.value; markDirty(); });
+        root.querySelector('#orion-cs-topic-inp')?.addEventListener('input', (e) => { draft.topic = e.target.value; markDirty(); });
+        root.querySelectorAll('[data-slowmode-sec]').forEach((b) => {
+            b.addEventListener('click', () => {
+                draft.slowmodeSec = Number(b.dataset.slowmodeSec || 0);
+                root.querySelectorAll('[data-slowmode-sec]').forEach((x) => x.classList.remove('active'));
+                b.classList.add('active');
+                markDirty();
+            });
+        });
+        root.querySelectorAll('[data-vc-cap]').forEach((b) => {
+            b.addEventListener('click', () => {
+                draft.maxMembers = Number(b.dataset.vcCap || 0);
+                root.querySelectorAll('[data-vc-cap]').forEach((x) => x.classList.remove('active'));
+                b.classList.add('active');
+                markDirty();
+            });
+        });
+        root.querySelector('#orion-cs-readonly-chk')?.addEventListener('change', (e) => { draft.readOnly = Boolean(e.target.checked); markDirty(); });
+        root.querySelector('#orion-cs-disappear-sel')?.addEventListener('change', (e) => { draft.disappearingDays = e.target.value; markDirty(); });
+        root.querySelector('#orion-cs-media-chk')?.addEventListener('change', (e) => { draft.allowMedia = Boolean(e.target.checked); markDirty(); });
+        root.querySelector('#orion-cs-games-chk')?.addEventListener('change', (e) => { draft.allowGames = Boolean(e.target.checked); markDirty(); });
+        root.querySelector('#orion-cs-autodel-chk')?.addEventListener('change', (e) => { draft.autoDeleteEmpty = Boolean(e.target.checked); markDirty(); });
+
+        // Danger Zone
+        root.querySelector('#orion-cs-clear-msgs-btn')?.addEventListener('click', async () => {
+            if (!window.confirm(`Delete ALL messages in #${draft.name}? This cannot be undone.`)) return;
+            await remove(ref(db, `messages/${channelId}`));
+            showNotification(`Cleared all messages in #${draft.name}.`, 'success');
+        });
+        root.querySelector('#orion-cs-delete-ch-btn')?.addEventListener('click', async () => {
+            if (isDefaultGeneral) return;
+            if (!window.confirm(`Delete #${draft.name} permanently?`)) return;
+            await remove(ref(db, `groups/${groupId}/channels/${channelId}`));
+            await remove(ref(db, `chats/${channelId}`));
+            showNotification(`Deleted #${draft.name}.`, 'success');
+            close();
+        });
+        root.querySelector('#orion-cs-delete-vc-btn')?.addEventListener('click', async () => {
+            if (!window.confirm(`Delete voice channel "${draft.name}"?`)) return;
+            await remove(ref(db, settingsPath));
+            showNotification(`Deleted "${draft.name}".`, 'success');
+            close();
+        });
+
+        // 3-state Permission Overrides
+        root.querySelectorAll('.orion-tri-toggle').forEach((tg) => {
+            const rid = tg.dataset.ovRole;
+            const perm = tg.dataset.ovPerm;
+            tg.querySelectorAll('.tri-btn').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const tri = btn.dataset.tri;
+                    if (!draft.roleOverrides[rid]) draft.roleOverrides[rid] = {};
+                    if (tri === 'allow') draft.roleOverrides[rid][perm] = true;
+                    else if (tri === 'deny') draft.roleOverrides[rid][perm] = false;
+                    else delete draft.roleOverrides[rid][perm];
+                    tg.querySelectorAll('.tri-btn').forEach((x) => x.classList.remove('active'));
+                    btn.classList.add('active');
+                    markDirty();
+                });
+            });
+        });
+
+        // Channel Bans Tab
+        root.querySelector('#orion-cs-ban-submit')?.addEventListener('click', async () => {
+            const uid = root.querySelector('#orion-cs-ban-uid')?.value;
+            const reason = root.querySelector('#orion-cs-ban-reason')?.value || 'Banned from channel';
+            if (!uid) {
+                showNotification('Select a member to ban.', 'info');
+                return;
+            }
+            const ok = await banMemberFromScope({
+                groupId,
+                channelId,
+                targetUid: uid,
+                targetName: memberNameMap[uid] || 'Member',
+                reason,
+                durationMs: 0
+            });
+            if (ok) {
+                const snap = await get(ref(db, `groups/${groupId}/channelBans/${channelId}`));
+                chBans = snap.val() || {};
+                render();
+            }
+        });
+        root.querySelectorAll('[data-cs-unban]').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                const uid = btn.dataset.csUnban;
+                const ok = await unbanMemberFromScope(groupId, uid, channelId);
+                if (ok) {
+                    delete chBans[uid];
+                    render();
+                }
+            });
+        });
+    };
+
+    render();
+}
+
+Orion.watchGroupChannelSettings = watchGroupChannelSettings;
+Orion.getChannelSettings = getChannelSettings;
+Orion.canUserAccessChannelPerm = canUserAccessChannelPerm;
+Orion.isChannelReadOnlyForUser = isChannelReadOnlyForUser;
+Orion.isUserExemptFromSlowmode = isUserExemptFromSlowmode;
+Orion.getRemainingSlowmodeSec = getRemainingSlowmodeSec;
+Orion.recordChannelSendNow = recordChannelSendNow;
+Orion.applyChannelTopicAndComposerGuards = applyChannelTopicAndComposerGuards;
+Orion.openChannelSettingsModal = openChannelSettingsModal;

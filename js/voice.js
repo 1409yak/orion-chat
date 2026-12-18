@@ -1876,14 +1876,87 @@ function renderGroupVoiceChannels(groupId) {
             capHtml = `<span class="vc-cap-pill">${count}</span>`;
         }
 
+        const canManageVc = Boolean(
+            window.Orion?.hasGroupPerm?.(groupId, 'manage_voice_channels') ||
+            window.Orion?.hasGroupPerm?.(groupId, 'manage_channels') ||
+            window.isGlobalAdmin?.()
+        );
+        const vcGearSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"></path></svg>`;
+        const vcSettingsBtnHtml = canManageVc
+            ? `<button type="button" class="sidebar-channel-settings-btn vc-settings-btn" title="Voice Channel Settings" aria-label="Voice Channel Settings">${vcGearSvg}</button>`
+            : '';
+
         row.innerHTML = `
             <span class="vc-speaker-icon orion-ui-icon" aria-hidden="true">${window.getOrionSvg ? window.getOrionSvg('volume2', 14) : '🔊'}</span>
             <span class="vc-name">${escapeHTML(vc.name)}</span>
-            <span class="vc-pills">${countdownHtml}${capHtml}</span>
+            <span class="vc-pills">${countdownHtml}${capHtml}${vcSettingsBtnHtml}</span>
         `;
+
+        const openVcSettings = () => {
+            window.Orion?.openChannelSettingsModal?.({
+                groupId,
+                channelId: vcId,
+                isVoice: true,
+                vcId,
+                initialName: vc.name
+            });
+        };
+
+        const vcGearBtn = row.querySelector('.vc-settings-btn');
+        if (vcGearBtn) {
+            vcGearBtn.onclick = (ev) => {
+                ev.stopPropagation();
+                openVcSettings();
+            };
+        }
+        row.ondblclick = (ev) => {
+            if (!canManageVc) return;
+            ev.stopPropagation();
+            openVcSettings();
+        };
+        row.oncontextmenu = (ev) => {
+            if (!canManageVc) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            openVcSettings();
+        };
+        // Mobile 450ms press-and-hold (long-press) trigger
+        let vcLpTimer = null;
+        let vcStartX = 0;
+        let vcStartY = 0;
+        let vcLpFired = false;
+        const cancelVcLp = () => { if (vcLpTimer) { clearTimeout(vcLpTimer); vcLpTimer = null; } };
+        row.addEventListener('touchstart', (ev) => {
+            if (!canManageVc || !ev.touches || ev.touches.length !== 1) return;
+            vcLpFired = false;
+            vcStartX = ev.touches[0].clientX;
+            vcStartY = ev.touches[0].clientY;
+            cancelVcLp();
+            vcLpTimer = setTimeout(() => {
+                vcLpFired = true;
+                try { navigator.vibrate?.(10); } catch (_) {}
+                openVcSettings();
+            }, 450);
+        }, { passive: true });
+        row.addEventListener('touchmove', (ev) => {
+            if (!vcLpTimer || !ev.touches || !ev.touches[0]) return;
+            if (Math.abs(ev.touches[0].clientX - vcStartX) >= 10 || Math.abs(ev.touches[0].clientY - vcStartY) >= 10) cancelVcLp();
+        }, { passive: true });
+        row.addEventListener('touchend', () => {
+            cancelVcLp();
+            if (vcLpFired) {
+                row.dataset.suppressNextClick = '1';
+                setTimeout(() => { delete row.dataset.suppressNextClick; }, 350);
+            }
+        });
+        row.addEventListener('touchcancel', cancelVcLp);
 
         row.onclick = (e) => {
             e.stopPropagation();
+            if (row.dataset.suppressNextClick === '1') {
+                delete row.dataset.suppressNextClick;
+                return;
+            }
             if (voiceState.activeRoomId === roomId) {
                 voiceState.stageCollapsed = !voiceState.stageCollapsed;
                 renderVoiceStage();
