@@ -1210,7 +1210,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.84';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.85';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -4085,6 +4085,7 @@ function fetchMyProfile(uid) {
             return;
         }
         window.currentUserData = { ...data, username: getDisplayName(data) };
+        window.enforcePremiumEntitlement?.(user.uid, data);
         window.cacheOrionUserProfile(uid, data);
         if (window.OrionSavedAccounts?.updateProfileMetadata) {
             window.OrionSavedAccounts.updateProfileMetadata(uid, {
@@ -5867,7 +5868,20 @@ async function renderChatLink(chatId, data, myUid) {
             ? `<button type="button" class="sidebar-channel-settings-btn" title="Channel Settings" aria-label="Channel Settings">${settingsGearSvg}</button>`
             : '';
 
-        div.innerHTML = `
+        div.innerHTML = isSubChannel ? `
+            ${iconHtml}
+            <div class="chat-info">
+                <div class="chat-item-top-row">
+                    <span class="chat-title-row">${privateLockHtml}<strong>${escapeHTML(cleanDisplayTitle)}</strong>${betaBadgeHtml}${notifBadgeHtml}</span>
+                    ${settingsBtnHtml}
+                </div>
+                <div class="chat-item-bottom-row">
+                    ${snippetHtml}
+                    ${timePreview ? `<span class="chat-item-time">${timePreview}</span>` : ''}
+                </div>
+            </div>
+            ${indicator}
+        ` : `
             ${iconHtml}
             <div class="chat-info">
                 <div class="chat-item-top-row">
@@ -7169,7 +7183,19 @@ async function openChat(chatId, title) {
             Object.entries(allGames).forEach(([gId, gData]) => {
                 if (!gData || typeof gData !== 'object') return;
                 if (gData.status === 'lobby') {
-                    if (gData.emptySince && (now - gData.emptySince > 5 * 60 * 1000)) return;
+                    const pCount = Object.keys(gData.players || {}).length;
+                    const createdAt = Number(gData.createdAt || gData.updatedAt || 0);
+                    const isStale = createdAt > 0 && (now - createdAt > 2 * 60 * 60 * 1000);
+                    const emptyExpired = Boolean(gData.emptySince && (now - gData.emptySince > 5 * 60 * 1000));
+                    if (pCount === 0 || isStale || emptyExpired) {
+                        if (pCount === 0 || isStale) {
+                            update(ref(db, `games/${chatId}/${gId}`), {
+                                status: 'closed',
+                                closedAt: serverTimestamp()
+                            }).catch(() => {});
+                        }
+                        return;
+                    }
                     openLobbies.push({ gameId: gId, ...gData });
                     return;
                 }
@@ -8700,6 +8726,16 @@ function formatOrionMentionsInHtml(htmlContent) {
     if (currentChatMemberNames && currentChatMemberNames.size > 0) {
         currentChatMemberNames.forEach((name, uid) => {
             const cleanName = String(name || '').trim();
+            if (!cleanName) return;
+            const lower = cleanName.toLowerCase();
+            if (seenLower.has(lower)) return;
+            seenLower.add(lower);
+            memberEntries.push({ name: cleanName, escapedHtml: escapeHTML(cleanName), uid: String(uid) });
+        });
+    }
+    if (window.orionUserProfileCache && typeof window.orionUserProfileCache.forEach === 'function') {
+        window.orionUserProfileCache.forEach((prof, uid) => {
+            const cleanName = String(prof?.username || prof?.displayName || prof?.name || '').trim();
             if (!cleanName) return;
             const lower = cleanName.toLowerCase();
             if (seenLower.has(lower)) return;
@@ -10644,10 +10680,10 @@ if (sendBtn) {
     let touchStartedOnSend = false;
     let lastTouchSentAt = 0;
     const preserveFocusOnSendPress = (e) => {
+        e.preventDefault();
         const inp = document.getElementById('message-input');
         if (inp && document.activeElement === inp) {
             orionState.keepComposerFocusOnSend = true;
-            e.preventDefault();
         } else {
             orionState.keepComposerFocusOnSend = false;
         }
@@ -15700,19 +15736,28 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
 
             const isSaved = isSavedMessagesChatId(chatId);
             const isGroupOrChannel = Boolean(chat.isGroup || chat.isChannel || chat.groupId);
+            const isGroupSubChannel = Boolean(chat.groupId && chat.groupId !== chatId && !chat.isChannel);
             let title = chat.title || chat.name || chat.displayName || '';
             if (isSaved) {
                 title = title || 'Saved Messages';
             } else if (!title) {
                 title = isGroupOrChannel ? 'Group Channel' : 'Direct Message';
             }
-            const photo = chat.photoUrl || chat.photo || chat.avatar || groupProfilePics?.get?.(chatId) || '';
+            let subtitle = isSaved ? 'Personal notes & media' : (isGroupOrChannel ? (chat.isChannel ? 'Channel' : 'Group') : 'Direct Message');
+            if (isGroupSubChannel) {
+                const parentGroup = allChatsStore.get(chat.groupId);
+                const groupName = chat.groupTitle || chat.groupName || parentGroup?.title || parentGroup?.name || 'Group';
+                title = title.startsWith('#') ? title : `# ${title}`;
+                subtitle = groupName;
+            }
+            const photo = chat.photoUrl || chat.photo || chat.avatar || groupProfilePics?.get?.(chatId) || (chat.groupId ? groupProfilePics?.get?.(chat.groupId) : '') || '';
             const item = {
                 chatId,
                 title,
-                subtitle: isSaved ? 'Personal notes & media' : (isGroupOrChannel ? (chat.isChannel ? 'Channel' : 'Group') : 'Direct Message'),
+                subtitle,
                 photo,
                 isGroup: isGroupOrChannel,
+                isGroupSubChannel,
                 isSaved,
                 timestamp: Number(chat.timestamp || chat.lastMessageTime || 0)
             };
@@ -15889,7 +15934,7 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
                 ? `<img src="${escapeHTML(item.photo)}" alt="" onerror="this.remove();" />`
                 : (item.isSaved ? '🔖' : initial);
             return `
-                <button type="button" class="orion-share-row${isSelected ? ' is-selected' : ''}" data-chat-id="${escapeHTML(item.chatId)}" data-chat-title="${escapeHTML(item.title)}">
+                <button type="button" class="orion-share-row${isSelected ? ' is-selected' : ''}${item.isGroupSubChannel ? ' is-group-channel' : ''}" data-chat-id="${escapeHTML(item.chatId)}" data-chat-title="${escapeHTML(item.title)}">
                     <div class="orion-share-avatar">${avatarInner}</div>
                     <div class="orion-share-meta">
                         <div class="orion-share-name">${escapeHTML(item.title)}</div>
@@ -16109,4 +16154,39 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         checkNativePendingShare();
     }
     setTimeout(checkNativePendingShare, 1200);
+})();
+
+/* Dynamic composer height observer so messages & typing indicator never overlap */
+(() => {
+    function initComposerHeightObserver() {
+        const composer = document.querySelector('.glass-input-area, .chat-input-bar');
+        const main = document.querySelector('.glass-main, .chat-main');
+        const msgContainer = document.getElementById('messages-container');
+        if (!composer || !main || typeof ResizeObserver === 'undefined') return;
+
+        let lastHeight = 0;
+        const applyHeight = () => {
+            const h = Math.ceil(composer.getBoundingClientRect().height || 0);
+            if (h > 0 && h !== lastHeight) {
+                const wasNearBottom = msgContainer
+                    ? (msgContainer.scrollHeight - msgContainer.scrollTop - msgContainer.clientHeight) < 120
+                    : false;
+                lastHeight = h;
+                main.style.setProperty('--composer-height', `${h}px`);
+                if (wasNearBottom && msgContainer) {
+                    msgContainer.scrollTop = msgContainer.scrollHeight;
+                }
+            }
+        };
+
+        const ro = new ResizeObserver(() => applyHeight());
+        ro.observe(composer);
+        applyHeight();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initComposerHeightObserver, { once: true });
+    } else {
+        initComposerHeightObserver();
+    }
 })();

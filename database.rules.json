@@ -84,6 +84,12 @@
             ".validate": "newData.val() == null || (data.parent().parent().child('creatorId').val() !== $mutedUid && data.parent().parent().child('owner').val() !== $mutedUid && data.parent().parent().child('createdBy').val() !== $mutedUid && root.child('chats').child($groupId).child('creatorId').val() !== $mutedUid && !data.parent().parent().child('admins').child($mutedUid).exists() && data.parent().parent().child('roles').child($mutedUid).val() !== 'admin' && data.parent().parent().child('roles').child($mutedUid).val() !== 'owner' && data.parent().parent().child('members').child($mutedUid).child('role').val() !== 'admin' && data.parent().parent().child('members').child($mutedUid).child('role').val() !== 'owner' && root.child('members').child($groupId).child($mutedUid).child('role').val() !== 'admin' && root.child('members').child($groupId).child($mutedUid).child('role').val() !== 'owner' && root.child('users').child($mutedUid).child('role').val() !== 'admin' && root.child('users').child($mutedUid).child('isAdmin').val() !== true && root.child('users').child($mutedUid).child('isAdmin').val() !== 'true')"
           }
         },
+        "mutes": {
+          "$mutedUid": {
+            ".read": "auth != null",
+            ".write": "auth != null && (data.parent().parent().child('creatorId').val() === auth.uid || data.parent().parent().child('createdBy').val() === auth.uid || root.child('chats').child($groupId).child('creatorId').val() === auth.uid || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true' || root.child('groups').child($groupId).child('roles').child(auth.uid).val() === 'admin' || root.child('groups').child($groupId).child('roles').child(auth.uid).val() === 'mod')"
+          }
+        },
         "members": {
           ".write": "data.parent().child('roles').child(auth.uid).val() === 'admin' || data.parent().child('roles').child(auth.uid).val() === 'mod' || root.child('users').child(auth.uid).child('role').val() === 'mod' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true",
           "$memberUid": {

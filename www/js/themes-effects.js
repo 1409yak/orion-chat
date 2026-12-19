@@ -1393,6 +1393,58 @@ window.resolveNameplateId = resolveNameplateId;
 
 window.applyNameplateToElement = applyNameplateToElement;
 
+export async function enforcePremiumEntitlement(uid, userData) {
+    if (!uid || !userData) return false;
+    const isAdmin = Boolean(
+        userData.role === 'admin' ||
+        userData.isAdmin === true ||
+        String(userData.isAdmin).toLowerCase() === 'true'
+    );
+    const hasPremium = isAdmin || Boolean(
+        userData.type === 'Premium' ||
+        userData.isPremium === true ||
+        String(userData.isPremium).toLowerCase() === 'true'
+    );
+    if (hasPremium) return true;
+
+    const currentTheme = userData.theme || '';
+    const currentPlate = userData.nameplate || null;
+    const resolvedPlate = resolveNameplateId(currentPlate);
+    const keepSeasonalPlate = resolvedPlate === 'seasonal-christmas' && window.isChristmasSeason?.();
+    const isDefaultTheme = !currentTheme || currentTheme === 'default' || currentTheme === 'classic' || currentTheme === 'dark';
+
+    const updates = {};
+    if (!isDefaultTheme) {
+        updates.theme = 'default';
+    }
+    if (currentPlate && !keepSeasonalPlate) {
+        updates.nameplate = null;
+    }
+
+    if (Object.keys(updates).length > 0) {
+        try {
+            if (typeof window.applyTheme === 'function' && updates.theme) {
+                window.applyTheme('default');
+            }
+            if (updates.nameplate === null) {
+                userNameplateCache.delete(uid);
+                try {
+                    const card = document.querySelector('#open-profile-modal');
+                    if (card) applyNameplateToElement(card, null, false);
+                } catch (_) {}
+            }
+            const myUid = auth?.currentUser?.uid;
+            if (myUid && myUid === uid) {
+                const { ref, update } = await import('https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js');
+                await update(ref(db, `users/${uid}`), updates).catch(() => {});
+            }
+        } catch (_) {}
+    }
+    return false;
+}
+window.enforcePremiumEntitlement = enforcePremiumEntitlement;
+Orion.enforcePremiumEntitlement = enforcePremiumEntitlement;
+
 const DEFAULT_NOTIF_SETTINGS = {
     inAppSounds: true,
     dmNotifications: 'all',    // 'all' | 'mentions' | 'none'

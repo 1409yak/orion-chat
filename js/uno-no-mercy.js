@@ -225,6 +225,12 @@ function getEffectiveRequiredStackValue(match) {
 
 function isSingleLeadCardLegal(card, match, hand = null) {
     if (!card || !match) return false;
+    if (match.phase === 'color_roulette' && match.pendingChoiceUid) {
+        if (!selectedCards.every((c) => c.value === 'wild_roulette')) {
+            return { valid: false, reason: 'Only a Wild Color Roulette card can pass this Roulette' };
+        }
+        return { valid: true, isRoulettePass: true };
+    }
     if (match.pendingSkip && match.pendingSkip.targetUid) {
         return card.value === 'skip';
     }
@@ -248,6 +254,12 @@ function isSingleLeadCardLegal(card, match, hand = null) {
 function canPlaySelectedCards(selectedCards, match) {
     if (!Array.isArray(selectedCards) || selectedCards.length === 0 || !match) {
         return { valid: false, reason: 'Select a card' };
+    }
+    if (match.phase === 'color_roulette' && match.pendingChoiceUid) {
+        if (!selectedCards.every((c) => c.value === 'wild_roulette')) {
+            return { valid: false, reason: 'Only a Wild Color Roulette card can pass this Roulette' };
+        }
+        return { valid: true, isRoulettePass: true };
     }
     if (match.pendingSkip && match.pendingSkip.targetUid) {
         if (!selectedCards.every((c) => c.value === 'skip')) {
@@ -627,9 +639,11 @@ function executeCardPlayOnMatch(match, actorUid, cardIds, chosenWildColor = null
         match.activeColor = lastPlayed.color;
     }
 
-    // Discard All removes all cards in player's hand matching the played Discard All color(s)
+    // Discard All rule:
+    // - 1 Discard All card: discards it + all other cards of that same color from hand
+    // - 2+ Discard All cards together: plays ONLY those selected Discard All cards
     let extraDiscardedCount = 0;
-    if (!isStackingContext && lastPlayed.value === 'discard_all') {
+    if (!isStackingContext && lastPlayed.value === 'discard_all' && playedCards.length === 1) {
         const colorsToPurge = new Set(playedCards.map((c) => c.color).filter((c) => COLOR_LIST.includes(c)));
         const matchingExtras = player.hand.filter((c) => colorsToPurge.has(c.color));
         if (matchingExtras.length > 0) {
@@ -663,7 +677,9 @@ function executeCardPlayOnMatch(match, actorUid, cardIds, chosenWildColor = null
             : `${playedCards.length}× ${getCardName(lastPlayed)}`)
         : getCardName(lastPlayed);
 
-    if (wasSkipBlock) {
+    if (legality.isRoulettePass) {
+        pushMatchLog(match, `🔄 ${actorName} passed the Wild Color Roulette!`);
+    } else if (wasSkipBlock) {
         pushMatchLog(match, `🛡️ ${actorName} blocked the Skip with ${summaryLabel}!`);
     } else if (extraDiscardedCount > 0) {
         pushMatchLog(match, `${actorName} played ${summaryLabel} and dumped ${extraDiscardedCount} matching card${extraDiscardedCount === 1 ? '' : 's'}!`);
@@ -744,7 +760,9 @@ function executeCardPlayOnMatch(match, actorUid, cardIds, chosenWildColor = null
             };
             match.turnIndex = nextTargetIdx;
             match.phase = 'turn';
-            if (wasSkipBlock) {
+            if (legality.isRoulettePass) {
+        pushMatchLog(match, `🔄 ${actorName} passed the Wild Color Roulette!`);
+    } else if (wasSkipBlock) {
                 pushMatchLog(match, `🚫 Skip deflected (×${chainCount}) to ${nextTargetPlayer.name || 'Player'} — they can block it too!`);
             } else {
                 pushMatchLog(match, `🚫 Incoming Skip on ${nextTargetPlayer.name || 'Player'} — they can block with a Skip!`);

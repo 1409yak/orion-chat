@@ -2093,10 +2093,27 @@ export async function openBanModal(groupId, targetUid, targetName = 'Member', de
     });
 }
 
+export function isAdminRole(role) {
+    if (!role || typeof role !== 'object') return false;
+    if (role.preset === 'co_admin' || role.id === 'co_admin') return true;
+    const perms = role.permissions || {};
+    return Boolean(perms.manage_group || perms.manage_roles);
+}
+
+export function isGroupCreatorOrGlobalAdmin(groupId, uid = auth.currentUser?.uid) {
+    if (!uid) return false;
+    if (typeof window.isGlobalAdmin === 'function' && window.isGlobalAdmin()) return true;
+    const chat = allChatsStore.get(groupId);
+    const creator = chat?.creatorId || chat?.owner || chat?.createdBy || null;
+    if (creator && creator === uid) return true;
+    return false;
+}
+
 export async function openGroupRolesModal(groupId, initialTab = 'roles') {
     if (!groupId) return;
     watchGroupRolesAndBans(groupId);
     const myUid = auth.currentUser?.uid;
+    const isCreatorOrGlobal = isGroupCreatorOrGlobalAdmin(groupId, myUid);
     const canManageRoles = hasGroupPerm(groupId, 'manage_roles', myUid);
     const canManageBans = hasGroupPerm(groupId, 'ban_members', myUid);
 
@@ -2148,6 +2165,10 @@ export async function openGroupRolesModal(groupId, initialTab = 'roles') {
 
     const saveRole = async (roleObj) => {
         if (!canManageRoles) return;
+        if (isAdminRole(roleObj) && !isCreatorOrGlobal) {
+            showNotification('Only the Group Creator can manage admin-power roles.', 'error');
+            return;
+        }
         roleDefs[roleObj.id] = roleObj;
         await set(ref(db, `groups/${groupId}/roles/${roleObj.id}`), roleObj);
     };
@@ -2160,7 +2181,7 @@ export async function openGroupRolesModal(groupId, initialTab = 'roles') {
             `
                 <p class="orion-mod-sub">Pick a 1-click preset. You can customize every setting and permission afterwards.</p>
                 <div class="orion-role-preset-grid">
-                    ${ORION_ROLE_PRESETS.map((pr) => `
+                    ${ORION_ROLE_PRESETS.filter((pr) => isCreatorOrGlobal || pr.id !== 'co_admin').map((pr) => `
                         <button type="button" class="orion-role-preset-card" data-preset-id="${pr.id}">
                             <span class="orion-rp-dot" style="background:${pr.color};">${escapeHTML(pr.icon || '●')}</span>
                             <div class="orion-rp-meta">
@@ -2201,6 +2222,8 @@ export async function openGroupRolesModal(groupId, initialTab = 'roles') {
         const sortedRoles = getSortedRoles();
         if (!selectedRoleId && sortedRoles.length > 0) selectedRoleId = sortedRoles[0].id;
         const activeRole = selectedRoleId ? roleDefs[selectedRoleId] : null;
+        const activeIsAdminLocked = Boolean(activeRole && isAdminRole(activeRole) && !isCreatorOrGlobal);
+        const canEditActiveRole = Boolean(canManageRoles && !activeIsAdminLocked);
 
         const topTabsHtml = `
             <div class="orion-roles-top-tabs">
@@ -2300,7 +2323,7 @@ export async function openGroupRolesModal(groupId, initialTab = 'roles') {
                                         <strong>${escapeHTML(p.label)}</strong>
                                         <span>${escapeHTML(p.desc)}</span>
                                     </div>
-                                    <input type="checkbox" class="orion-ios-toggle" data-perm-key="${p.key}" ${checked ? 'checked' : ''} ${canManageRoles ? '' : 'disabled'}>
+                                    <input type="checkbox" class="orion-ios-toggle" data-perm-key="${p.key}" ${checked ? 'checked' : ''} ${canEditActiveRole ? '' : 'disabled'}>
                                 </label>
                             `;
                         }).join('')}
@@ -2321,7 +2344,7 @@ export async function openGroupRolesModal(groupId, initialTab = 'roles') {
                             return `
                                 <label class="orion-role-member-row">
                                     <span>${escapeHTML(name)}</span>
-                                    <input type="checkbox" data-assign-uid="${escapeHTML(uid)}" ${hasRole ? 'checked' : ''} ${canManageRoles ? '' : 'disabled'}>
+                                    <input type="checkbox" data-assign-uid="${escapeHTML(uid)}" ${hasRole ? 'checked' : ''} ${canEditActiveRole ? '' : 'disabled'}>
                                 </label>
                             `;
                         }).join('')}
@@ -2334,6 +2357,7 @@ export async function openGroupRolesModal(groupId, initialTab = 'roles') {
                     <span class="orion-role-badge-preview" style="color:${escapeHTML(activeRole.color)}; border-color:${escapeHTML(activeRole.color)}55; background:${escapeHTML(activeRole.color)}1a;">
                         ${escapeHTML(activeRole.icon ? `${activeRole.icon} ` : '')}${escapeHTML(activeRole.name)}
                     </span>
+                    ${activeIsAdminLocked ? `<span class="orion-creator-only-pill" style="font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(245,158,11,0.18);color:#fde68a;border:1px solid rgba(245,158,11,0.4);">🔒 Creator Only</span>` : ''}
                     <div class="orion-role-subtabs">
                         <button type="button" class="orion-rstab${activeRoleTab === 'display' ? ' active' : ''}" data-role-tab="display">Display</button>
                         <button type="button" class="orion-rstab${activeRoleTab === 'permissions' ? ' active' : ''}" data-role-tab="permissions">Permissions</button>
@@ -2439,6 +2463,11 @@ export async function openGroupRolesModal(groupId, initialTab = 'roles') {
             }
             root.querySelectorAll('[data-assign-uid]').forEach((chk) => {
                 chk.addEventListener('change', async () => {
+                    if (isAdminRole(activeRole) && !isCreatorOrGlobal) {
+                        chk.checked = !chk.checked;
+                        showNotification('Only the Group Creator can assign or remove admin-power roles.', 'error');
+                        return;
+                    }
                     const uid = chk.dataset.assignUid;
                     if (!memberRoles[uid]) memberRoles[uid] = {};
                     if (chk.checked) {
@@ -2458,6 +2487,8 @@ export async function openGroupRolesModal(groupId, initialTab = 'roles') {
 
 // Expose unified API on window.Orion
 Orion.hasGroupPerm = hasGroupPerm;
+Orion.isAdminRole = isAdminRole;
+Orion.isGroupCreatorOrGlobalAdmin = isGroupCreatorOrGlobalAdmin;
 Orion.canModerateTarget = canModerateTarget;
 Orion.getMemberRoleObjects = getMemberRoleObjects;
 Orion.getMemberHighestRole = getMemberHighestRole;
