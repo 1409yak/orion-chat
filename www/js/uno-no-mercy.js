@@ -215,13 +215,28 @@ function drawCardsFromDeck(match, count) {
     return drawn;
 }
 
+function getEffectiveRequiredStackValue(match) {
+    const req = Number(match?.requiredStackValue || 0);
+    if (req > 0) return req;
+    const discard = Array.isArray(match?.discardPile) ? match.discardPile : [];
+    const top = discard.length > 0 ? discard[discard.length - 1] : null;
+    return getCardDrawAmount(top);
+}
+
 function isSingleLeadCardLegal(card, match, hand = null) {
     if (!card || !match) return false;
+    if (match.pendingSkip && match.pendingSkip.targetUid) {
+        return card.value === 'skip';
+    }
     const pendingDraw = Number(match.pendingDraw || 0);
     if (pendingDraw > 0) {
         return isDrawCard(card);
     }
     if (isWildCard(card)) return true;
+    // Attacking on a normal turn with a colored + card MUST match the active deck color
+    if (isDrawCard(card)) {
+        return card.color === match.activeColor;
+    }
     const topCard = Array.isArray(match.discardPile) && match.discardPile.length > 0
         ? match.discardPile[match.discardPile.length - 1]
         : null;
@@ -234,6 +249,12 @@ function canPlaySelectedCards(selectedCards, match) {
     if (!Array.isArray(selectedCards) || selectedCards.length === 0 || !match) {
         return { valid: false, reason: 'Select a card' };
     }
+    if (match.pendingSkip && match.pendingSkip.targetUid) {
+        if (!selectedCards.every((c) => c.value === 'skip')) {
+            return { valid: false, reason: 'Only a Skip card can block an incoming Skip' };
+        }
+        return { valid: true, isSkipBlock: true };
+    }
     const pendingDraw = Number(match.pendingDraw || 0);
 
     if (pendingDraw > 0) {
@@ -241,11 +262,24 @@ function canPlaySelectedCards(selectedCards, match) {
             return { valid: false, reason: 'Only draw cards (+2/+4/+6/+10) can stack' };
         }
         const sum = selectedCards.reduce((acc, c) => acc + getCardDrawAmount(c), 0);
-        return { valid: true, stackSum: sum, isStack: true };
+        const reqStack = getEffectiveRequiredStackValue(match);
+        if (reqStack > 0 && sum < reqStack) {
+            return {
+                valid: false,
+                reason: `Need at least +${reqStack} (Selected: +${sum})`,
+                stackSum: sum,
+                required: reqStack,
+                isStack: true
+            };
+        }
+        return { valid: true, stackSum: sum, required: reqStack, isStack: true };
     }
 
     const first = selectedCards[0];
     if (!isSingleLeadCardLegal(first, match)) {
+        if (isDrawCard(first) && !isWildCard(first)) {
+            return { valid: false, reason: `Lead colored + card must match active color (${COLOR_LABEL[match.activeColor] || match.activeColor})` };
+        }
         return { valid: false, reason: 'First card must match active color, symbol, or be Wild' };
     }
     if (isDrawCard(first)) {
@@ -398,7 +432,7 @@ function renderCardCenterArtwork(card) {
     return `<span class="uno-card-center-num">${escapeHTML(getCardBadgeLabel(card))}</span>`;
 }
 
-function renderUnoCardHtml(card, { interactive = false, playable = false, selected = false, orderIndex = -1, small = false, disabledDim = false, justDrawn = false } = {}) {
+function renderUnoCardHtml(card, { interactive = false, playable = false, selected = false, orderIndex = -1, isTopSelected = false, small = false, disabledDim = false, justDrawn = false } = {}) {
     const corner = escapeHTML(getCardBadgeLabel(card));
     const isWild = isWildCard(card);
     const classes = [
@@ -421,7 +455,8 @@ function renderUnoCardHtml(card, { interactive = false, playable = false, select
                 <div class="uno-card-center">${renderCardCenterArtwork(card)}</div>
                 <span class="uno-card-corner uno-corner-br">${corner}</span>
                 ${justDrawn ? '<span class="uno-card-drawn-tag">NEW</span>' : ''}
-                ${orderIndex >= 0 ? `<span class="uno-card-select-order">${orderIndex + 1}</span>` : ''}
+                ${orderIndex >= 0 ? `<span class="uno-card-select-order${isTopSelected ? ' is-top-card' : ''}">${orderIndex + 1}</span>` : ''}
+                ${isTopSelected ? '<span class="uno-card-top-tag">TOP</span>' : ''}
             </div>
         </div>
     `;
@@ -475,6 +510,19 @@ function checkAndFinalizeWinner(match) {
     const ordered = getOrderedSeats(match);
     const active = ordered.filter((u) => !match.players?.[u]?.eliminated);
 
+    const clearPendingState = () => {
+        match.pendingDraw = 0;
+        match.requiredStackValue = 0;
+        match.pendingSkip = null;
+        match.pendingChoiceUid = null;
+        match.lastAttackUid = null;
+        match.unoVulnerableUid = null;
+        match.drawnPlayableCardId = null;
+        match.drawnPlayableUid = null;
+        match.drawnPlayableAt = null;
+        match.phase = 'finished';
+    };
+
     // 1. Anyone emptied hand?
     const emptyWinner = active.find((u) => !Array.isArray(match.players[u].hand) || match.players[u].hand.length === 0);
     if (emptyWinner) {
@@ -482,6 +530,7 @@ function checkAndFinalizeWinner(match) {
         match.winnerUid = emptyWinner;
         match.winReason = 'emptied_hand';
         match.finishedAt = Date.now();
+        clearPendingState();
         pushMatchLog(match, `🏆 ${match.players[emptyWinner].name} emptied their hand and won UNO No Mercy!`);
         return true;
     }
@@ -493,6 +542,7 @@ function checkAndFinalizeWinner(match) {
         match.winnerUid = survivor;
         match.winReason = 'last_standing';
         match.finishedAt = Date.now();
+        clearPendingState();
         pushMatchLog(match, `🏆 ${match.players[survivor].name} is the last player standing and won UNO No Mercy!`);
         return true;
     }
@@ -540,17 +590,25 @@ function executeCardPlayOnMatch(match, actorUid, cardIds, chosenWildColor = null
     const legality = canPlaySelectedCards(playedCards, match);
     if (!legality.valid) return { ok: false, error: legality.reason || 'Illegal play.' };
 
-    const includesWildColorChoice = requiresWildColorChoice(playedCards);
+    const playedIdSet = new Set(cardIds);
+    const remainingAfterSelected = hand.filter((c) => !playedIdSet.has(c.id));
+    const isGoingOut = remainingAfterSelected.length === 0;
+
+    // Never block a player from going out on a Wild card by prompting for a color choice
+    const includesWildColorChoice = !isGoingOut && requiresWildColorChoice(playedCards);
     if (includesWildColorChoice && (!chosenWildColor || !COLOR_LIST.includes(chosenWildColor))) {
         return { ok: false, needColor: true };
     }
 
-    // Remove played cards from hand cleanly
-    const playedIdSet = new Set(cardIds);
-    player.hand = hand.filter((c) => !playedIdSet.has(c.id));
+    const wasSkipBlock = Boolean(match.pendingSkip && match.pendingSkip.targetUid === actorUid);
+    const incomingSkipChain = wasSkipBlock ? Number(match.pendingSkip.chainCount || 1) : 0;
+
+    // Remove played cards from hand cleanly (exact selection order preserved so last card lands on top)
+    player.hand = remainingAfterSelected;
     match.drawnPlayableCardId = null;
     match.drawnPlayableUid = null;
     match.drawnPlayableAt = null;
+    match.pendingSkip = null;
 
     if (!Array.isArray(match.discardPile)) match.discardPile = [];
     playedCards.forEach((c) => match.discardPile.push(c));
@@ -605,9 +663,11 @@ function executeCardPlayOnMatch(match, actorUid, cardIds, chosenWildColor = null
             : `${playedCards.length}× ${getCardName(lastPlayed)}`)
         : getCardName(lastPlayed);
 
-    if (extraDiscardedCount > 0) {
+    if (wasSkipBlock) {
+        pushMatchLog(match, `🛡️ ${actorName} blocked the Skip with ${summaryLabel}!`);
+    } else if (extraDiscardedCount > 0) {
         pushMatchLog(match, `${actorName} played ${summaryLabel} and dumped ${extraDiscardedCount} matching card${extraDiscardedCount === 1 ? '' : 's'}!`);
-    } else if (lastPlayed.value === 'wild_roulette') {
+    } else if (lastPlayed.value === 'wild_roulette' && player.hand.length > 0) {
         pushMatchLog(match, `${actorName} played ${summaryLabel} — next player spins Color Roulette!`);
     } else if (includesWildColorChoice) {
         pushMatchLog(match, `${actorName} played ${summaryLabel} → Color: ${COLOR_LABEL[match.activeColor]}`);
@@ -615,7 +675,7 @@ function executeCardPlayOnMatch(match, actorUid, cardIds, chosenWildColor = null
         pushMatchLog(match, `${actorName} played ${summaryLabel}`);
     }
 
-    // Check immediate win (0 cards left)
+    // Check immediate win (0 cards left) BEFORE any follow-up prompts, stacks, roulette, or skips
     if (player.hand.length === 0) {
         checkAndFinalizeWinner(match);
         return { ok: true };
@@ -663,8 +723,37 @@ function executeCardPlayOnMatch(match, actorUid, cardIds, chosenWildColor = null
         }
     }
 
-    // Action turns (Skip, Skip Everyone, Reverse)
+    // Action turns (Skip with Skip-blocking, Skip Everyone, Reverse)
     if (lastPlayed.value === 'skip') {
+        const nextTargetIdx = stepSeatIndex(ordered, match.players, match.turnIndex || 0, match.direction || 1, 1);
+        const nextTargetUid = ordered[nextTargetIdx];
+        const nextTargetPlayer = match.players?.[nextTargetUid];
+        const nextHasSkip = Boolean(
+            nextTargetPlayer &&
+            !nextTargetPlayer.eliminated &&
+            Array.isArray(nextTargetPlayer.hand) &&
+            nextTargetPlayer.hand.some((c) => c.value === 'skip')
+        );
+
+        if (nextHasSkip) {
+            const chainCount = wasSkipBlock ? incomingSkipChain + 1 : 1;
+            match.pendingSkip = {
+                targetUid: nextTargetUid,
+                chainCount,
+                fromUid: actorUid
+            };
+            match.turnIndex = nextTargetIdx;
+            match.phase = 'turn';
+            if (wasSkipBlock) {
+                pushMatchLog(match, `🚫 Skip deflected (×${chainCount}) to ${nextTargetPlayer.name || 'Player'} — they can block it too!`);
+            } else {
+                pushMatchLog(match, `🚫 Incoming Skip on ${nextTargetPlayer.name || 'Player'} — they can block with a Skip!`);
+            }
+            return { ok: true };
+        }
+
+        // Targeted player has no Skip card -> auto-resolve immediately
+        pushMatchLog(match, `🚫 ${nextTargetPlayer?.name || 'Player'} was skipped!`);
         finalizeTurnAdvance(match, { skipSteps: 1 + playedCards.length });
         return { ok: true };
     }
@@ -748,7 +837,11 @@ function getUnoSessionStatusPayload() {
         statusText = 'Match Finished';
     } else if (isMyTurn) {
         const pd = Number(match.pendingDraw || 0);
-        statusText = pd > 0 ? `Your Turn! (+${pd} Stack)` : 'Your Turn!';
+        if (match.pendingSkip?.targetUid === myUid) {
+            statusText = 'Your Turn! (Incoming Skip)';
+        } else {
+            statusText = pd > 0 ? `Your Turn! (+${pd} Stack)` : 'Your Turn!';
+        }
     } else {
         const turnName = match.players?.[curUid]?.name || 'Opponent';
         statusText = `${turnName}'s Turn`;
@@ -825,6 +918,7 @@ async function requestLeaveUnoMatch() {
                 p.eliminatedAt = Date.now();
                 p.eliminatedReason = 'left';
                 if (next.unoVulnerableUid === myUid) next.unoVulnerableUid = null;
+                if (next.pendingSkip?.targetUid === myUid) next.pendingSkip = null;
                 pushMatchLog(next, `🚪 ${p.name || 'Player'} left the UNO match.`);
                 if (!checkAndFinalizeWinner(next) && wasMyTurn) {
                     next.phase = 'turn';
@@ -1124,6 +1218,7 @@ async function startMatchFromLobby() {
         next.activeColor = startCard?.color && COLOR_LIST.includes(startCard.color) ? startCard.color : 'red';
         next.pendingDraw = 0;
         next.requiredStackValue = 0;
+        next.pendingSkip = null;
         next.pendingChoiceUid = null;
         next.unoCalled = {};
         next.unoVulnerableUid = null;
@@ -1176,6 +1271,7 @@ async function restartNewRoundInSameLobby() {
         next.activeColor = startCard?.color && COLOR_LIST.includes(startCard.color) ? startCard.color : 'red';
         next.pendingDraw = 0;
         next.requiredStackValue = 0;
+        next.pendingSkip = null;
         next.pendingChoiceUid = null;
         next.unoCalled = {};
         next.unoVulnerableUid = null;
@@ -1218,7 +1314,9 @@ async function submitSelectedCardsPlay(chosenWildColor = null) {
         return;
     }
 
-    const needsWild = requiresWildColorChoice(selectedCards);
+    const playedIdSet = new Set(candidateIds);
+    const isGoingOut = hand.filter((c) => !playedIdSet.has(c.id)).length === 0;
+    const needsWild = !isGoingOut && requiresWildColorChoice(selectedCards);
     if (needsWild && !chosenWildColor) {
         unoUiState.pendingWildChoice = { cardIds: [...candidateIds] };
         renderUnoOverlay();
@@ -1242,6 +1340,26 @@ async function submitSelectedCardsPlay(chosenWildColor = null) {
     if (!res?.committed) {
         showNotification(txError || 'Move could not be completed (table state changed).', 'info');
     }
+}
+
+async function acceptPendingSkip() {
+    const myUid = getMyUid();
+    const match = unoUiState.matchData;
+    if (!match || match.status !== 'playing' || !match.pendingSkip || match.pendingSkip.targetUid !== myUid) return;
+
+    unoUiState.selectedCardIds = [];
+    unoUiState.pendingWildChoice = null;
+
+    await runAtomicMatchUpdate((next) => {
+        if (next.status !== 'playing' || !next.pendingSkip || next.pendingSkip.targetUid !== myUid) return false;
+        const player = next.players?.[myUid];
+        next.pendingSkip = null;
+        next.phase = 'turn';
+        next.pendingChoiceUid = null;
+        pushMatchLog(next, `🚫 ${player?.name || 'Player'} was skipped!`);
+        finalizeTurnAdvance(next, { skipSteps: 1 });
+        return true;
+    });
 }
 
 async function passAfterSingleDraw() {
@@ -1558,14 +1676,18 @@ async function catchUnprotectedUno() {
     });
 }
 
-function computeUnoHandCardUiState(card, { match, myHand, isMyTurn, myPlayer, pendingDraw, reqStack, selectedCards }) {
+function computeUnoHandCardUiState(card, { match, myHand, isMyTurn, myPlayer, pendingDraw, reqStack, selectedCards, hasIncomingSkip }) {
     const orderIndex = unoUiState.selectedCardIds.indexOf(card.id);
     const isSelected = orderIndex >= 0;
+    const isTopSelected = isSelected && unoUiState.selectedCardIds.length > 1 && orderIndex === unoUiState.selectedCardIds.length - 1;
     let playable = false;
     let dimmed = !isMyTurn || Boolean(myPlayer.eliminated);
 
     if (isMyTurn && !myPlayer.eliminated) {
-        if (pendingDraw > 0) {
+        if (hasIncomingSkip) {
+            playable = card.value === 'skip';
+            dimmed = !playable && !isSelected;
+        } else if (pendingDraw > 0) {
             playable = isDrawCard(card);
             dimmed = !playable && !isSelected;
         } else if (selectedCards.length === 0) {
@@ -1580,24 +1702,39 @@ function computeUnoHandCardUiState(card, { match, myHand, isMyTurn, myPlayer, pe
             dimmed = !playable && !isSelected;
         }
     }
-    return { orderIndex, isSelected, playable, dimmed };
+    return { orderIndex, isSelected, isTopSelected, playable, dimmed };
 }
 
-function buildUnoActionBarHtml({ match, myUid, myPlayer, isMyTurn, pendingDraw, reqStack, hasDrawnPlayable, hasAnyLegalSingle, selectedCards, playValidation, currentTurnUid }) {
+function buildUnoActionBarHtml({ match, myUid, myPlayer, isMyTurn, pendingDraw, reqStack, hasIncomingSkip, hasDrawnPlayable, hasAnyLegalSingle, selectedCards, playValidation, currentTurnUid }) {
     const selectedStackSum = selectedCards.reduce((acc, c) => acc + getCardDrawAmount(c), 0);
     if (myPlayer.eliminated) {
         return `<div class="uno-status-pill is-ko">💀 You were eliminated by the 25-card Mercy Rule</div>`;
     }
     if (match.status === 'playing' && isMyTurn) {
+        if (hasIncomingSkip) {
+            const skipReady = selectedCards.length > 0 && Boolean(playValidation?.valid);
+            return `
+                <div class="uno-action-group">
+                    <button type="button" id="uno-play-selected-btn" class="uno-play-btn${skipReady ? ' is-skip-block' : ''}" ${skipReady ? '' : 'disabled'}>
+                        Block &amp; Pass Skip${selectedCards.length > 1 ? ` (×${selectedCards.length})` : ''}
+                    </button>
+                    <button type="button" id="uno-accept-skip-btn" class="uno-draw-cta is-penalty">Accept Skip</button>
+                </div>
+            `;
+        }
         if (pendingDraw > 0) {
             const stackReady = selectedCards.length > 0 && Boolean(playValidation?.valid);
+            const effReq = reqStack > 0 ? reqStack : getEffectiveRequiredStackValue(match);
+            const btnLabel = stackReady
+                ? `Play Stack (+${selectedStackSum}) ✓`
+                : `Need +${effReq} (Selected: +${selectedStackSum})`;
             return `
                 <div class="uno-action-group">
                     <span class="uno-stack-calc${stackReady ? ' is-ready' : ''}">
-                        ${stackReady ? `Stacking: +${selectedStackSum} ready ✓` : 'Select any + card(s) to stack'}
+                        ${stackReady ? `Defending: +${selectedStackSum} ≥ +${effReq} ✓` : `Need ≥ +${effReq} · Selected: +${selectedStackSum}`}
                     </span>
                     <button type="button" id="uno-play-selected-btn" class="uno-play-btn${stackReady ? ' is-stack-hot' : ''}" ${stackReady ? '' : 'disabled'}>
-                        Play Stack (+${selectedStackSum})
+                        ${btnLabel}
                     </button>
                     <button type="button" id="uno-draw-btn" class="uno-draw-cta is-penalty">Draw +${pendingDraw}</button>
                 </div>
@@ -1625,13 +1762,15 @@ function buildUnoActionBarHtml({ match, myUid, myPlayer, isMyTurn, pendingDraw, 
     }
     if (match.status === 'playing') {
         const turnName = match.players?.[currentTurnUid]?.name || 'Opponent';
-        const phaseNote = match.phase === 'zero_choice'
-            ? `${match.players?.[match.pendingChoiceUid]?.name || 'Player'} is deciding 0 hand rotation...`
-            : (match.phase === 'seven_choice'
-                ? `${match.players?.[match.pendingChoiceUid]?.name || 'Player'} is choosing a 7 hand swap...`
-                : (isRoulettePhase(match.phase)
-                    ? `${match.players?.[match.pendingChoiceUid]?.name || 'Player'} is spinning Color Roulette...`
-                    : `Waiting on ${turnName}'s turn...`));
+        const phaseNote = match.pendingSkip?.targetUid
+            ? `${match.players?.[match.pendingSkip.targetUid]?.name || 'Player'} is deciding whether to block an incoming Skip...`
+            : (match.phase === 'zero_choice'
+                ? `${match.players?.[match.pendingChoiceUid]?.name || 'Player'} is deciding 0 hand rotation...`
+                : (match.phase === 'seven_choice'
+                    ? `${match.players?.[match.pendingChoiceUid]?.name || 'Player'} is choosing a 7 hand swap...`
+                    : (isRoulettePhase(match.phase)
+                        ? `${match.players?.[match.pendingChoiceUid]?.name || 'Player'} is spinning Color Roulette...`
+                        : `Waiting on ${turnName}'s turn...`)));
         return `<div class="uno-status-pill">${escapeHTML(phaseNote)}</div>`;
     }
     return '';
@@ -1640,12 +1779,13 @@ function buildUnoActionBarHtml({ match, myUid, myPlayer, isMyTurn, pendingDraw, 
 function bindUnoActionBarEvents(container) {
     if (!container) return;
     container.querySelector('#uno-draw-btn')?.addEventListener('click', handleDeckDrawClick);
+    container.querySelector('#uno-accept-skip-btn')?.addEventListener('click', acceptPendingSkip);
     container.querySelector('#uno-pass-turn-btn')?.addEventListener('click', passAfterSingleDraw);
     container.querySelector('#uno-play-selected-btn')?.addEventListener('click', () => submitSelectedCardsPlay(null));
 }
 
 function syncUnoHandSelectionInPlace(shell, ctx) {
-    const { match, myUid, myPlayer, myHand, isMyTurn, pendingDraw, reqStack, hasDrawnPlayable, hasAnyLegalSingle, currentTurnUid } = ctx;
+    const { match, myUid, myPlayer, myHand, isMyTurn, pendingDraw, reqStack, hasIncomingSkip, hasDrawnPlayable, hasAnyLegalSingle, currentTurnUid } = ctx;
     unoUiState.selectedCardIds = unoUiState.selectedCardIds.filter((id) => myHand.some((c) => c.id === id));
     const selectedCards = unoUiState.selectedCardIds.map((id) => myHand.find((c) => c.id === id)).filter(Boolean);
     const playValidation = selectedCards.length > 0 ? canPlaySelectedCards(selectedCards, match) : null;
@@ -1655,14 +1795,15 @@ function syncUnoHandSelectionInPlace(shell, ctx) {
         const cid = cardEl.dataset.cardId;
         const card = myHand.find((c) => c.id === cid);
         if (!card) return;
-        const { orderIndex, isSelected, playable, dimmed } = computeUnoHandCardUiState(card, {
+        const { orderIndex, isSelected, isTopSelected, playable, dimmed } = computeUnoHandCardUiState(card, {
             match,
             myHand,
             isMyTurn,
             myPlayer,
             pendingDraw,
             reqStack,
-            selectedCards
+            selectedCards,
+            hasIncomingSkip
         });
         cardEl.classList.toggle('selected', isSelected);
         cardEl.classList.toggle('is-selected', isSelected);
@@ -1679,8 +1820,21 @@ function syncUnoHandSelectionInPlace(shell, ctx) {
                     inner.appendChild(badge);
                 }
                 badge.textContent = String(orderIndex + 1);
+                badge.classList.toggle('is-top-card', isTopSelected);
             } else if (badge) {
                 badge.remove();
+            }
+
+            let topTag = inner.querySelector('.uno-card-top-tag');
+            if (isTopSelected) {
+                if (!topTag) {
+                    topTag = document.createElement('span');
+                    topTag.className = 'uno-card-top-tag';
+                    topTag.textContent = 'TOP';
+                    inner.appendChild(topTag);
+                }
+            } else if (topTag) {
+                topTag.remove();
             }
         }
     });
@@ -1694,6 +1848,7 @@ function syncUnoHandSelectionInPlace(shell, ctx) {
             isMyTurn,
             pendingDraw,
             reqStack,
+            hasIncomingSkip,
             hasDrawnPlayable,
             hasAnyLegalSingle,
             selectedCards,
@@ -1784,7 +1939,8 @@ function renderUnoOverlay() {
     const myHand = Array.isArray(myPlayer.hand) ? myPlayer.hand : [];
     const activeColor = COLOR_LIST.includes(match.activeColor) ? match.activeColor : 'red';
     const pendingDraw = Number(match.pendingDraw || 0);
-    const reqStack = Number(match.requiredStackValue || 0);
+    const reqStack = getEffectiveRequiredStackValue(match);
+    const hasIncomingSkip = Boolean(match.status === 'playing' && match.pendingSkip && match.pendingSkip.targetUid === myUid);
     const dir = (match.direction || 1) >= 0 ? 1 : -1;
 
     // Opponents & player strip
@@ -1836,14 +1992,15 @@ function renderUnoOverlay() {
 
     // Hand cards
     const handHtml = myHand.map((card) => {
-        const { orderIndex, isSelected, playable, dimmed } = computeUnoHandCardUiState(card, {
+        const { orderIndex, isSelected, isTopSelected, playable, dimmed } = computeUnoHandCardUiState(card, {
             match,
             myHand,
             isMyTurn,
             myPlayer,
             pendingDraw,
             reqStack,
-            selectedCards
+            selectedCards,
+            hasIncomingSkip
         });
         const isJustDrawn = Boolean(hasDrawnPlayable && card.id === match.drawnPlayableCardId);
 
@@ -1852,6 +2009,7 @@ function renderUnoOverlay() {
             playable,
             selected: isSelected,
             orderIndex,
+            isTopSelected,
             disabledDim: dimmed,
             justDrawn: isJustDrawn
         });
@@ -1865,6 +2023,7 @@ function renderUnoOverlay() {
         isMyTurn,
         pendingDraw,
         reqStack,
+        hasIncomingSkip,
         hasDrawnPlayable,
         hasAnyLegalSingle,
         selectedCards,
@@ -1882,9 +2041,26 @@ function renderUnoOverlay() {
     const showKoBanner = match.lastKoBanner && (now - Number(match.lastKoBanner.at || 0) < 6000);
     const showRouletteBanner = match.rouletteReveal && (now - Number(match.rouletteReveal.at || 0) < 6500);
 
-    // Modals inside table (Wild Color Picker, 0 Rotate, 7 Swap, Roulette, Victory)
+    // Modals inside table (Victory takes highest priority so match never hangs on follow-up prompts)
     let subModalHtml = '';
-    if (unoUiState.pendingWildChoice && isMyTurn) {
+    if (match.status === 'finished') {
+        const winPlayer = match.players?.[match.winnerUid] || { name: 'Winner' };
+        const isHost = match.hostUid === myUid;
+        const winReasonLabel = match.winReason === 'last_standing' ? 'Last Player Standing (NO MERCY KO!)' : 'First to 0 Cards!';
+        subModalHtml = `
+            <div class="uno-submodal-backdrop">
+                <div class="uno-submodal-card uno-victory-card">
+                    <div class="uno-victory-trophy">🏆</div>
+                    <h2>${escapeHTML(winPlayer.name || 'Winner')} Wins!</h2>
+                    <p>${escapeHTML(winReasonLabel)}</p>
+                    <div class="uno-submodal-actions">
+                        ${isHost ? '<button type="button" id="uno-rematch-btn" class="glass-btn-primary">Play Again</button>' : ''}
+                        <button type="button" id="uno-finish-close-btn" class="glass-btn-secondary">Close Table</button>
+                    </div>
+                </div>
+            </div>
+        `;
+    } else if (unoUiState.pendingWildChoice && isMyTurn) {
         subModalHtml = `
             <div class="uno-submodal-backdrop">
                 <div class="uno-submodal-card">
@@ -1941,23 +2117,6 @@ function renderUnoOverlay() {
                 </div>
             </div>
         `;
-    } else if (match.status === 'finished') {
-        const winPlayer = match.players?.[match.winnerUid] || { name: 'Winner' };
-        const isHost = match.hostUid === myUid;
-        const winReasonLabel = match.winReason === 'last_standing' ? 'Last Player Standing (NO MERCY KO!)' : 'First to 0 Cards!';
-        subModalHtml = `
-            <div class="uno-submodal-backdrop">
-                <div class="uno-submodal-card uno-victory-card">
-                    <div class="uno-victory-trophy">🏆</div>
-                    <h2>${escapeHTML(winPlayer.name || 'Winner')} Wins!</h2>
-                    <p>${escapeHTML(winReasonLabel)}</p>
-                    <div class="uno-submodal-actions">
-                        ${isHost ? '<button type="button" id="uno-rematch-btn" class="glass-btn-primary">Play Again</button>' : ''}
-                        <button type="button" id="uno-finish-close-btn" class="glass-btn-secondary">Close Table</button>
-                    </div>
-                </div>
-            </div>
-        `;
     }
 
     const latestLogs = Array.isArray(match.logs) ? match.logs.slice(-4).reverse() : [];
@@ -2000,11 +2159,15 @@ function renderUnoOverlay() {
                 <div class="uno-discard-pile">${discardHtml}</div>
             </div>
 
-            ${pendingDraw > 0 ? `
-                <div class="uno-stack-alert">
-                    🔥 STACK: <strong>+${pendingDraw}</strong> <span>· Play any + card(s) or Draw +${pendingDraw}</span>
+            ${hasIncomingSkip ? `
+                <div class="uno-skip-alert">
+                    🚫 <strong>Incoming Skip!</strong> <span>Block with a Skip card to deflect${Number(match.pendingSkip?.chainCount || 1) > 1 ? ` (×${Number(match.pendingSkip.chainCount)})` : ''}, or Accept Skip</span>
                 </div>
-            ` : ''}
+            ` : (pendingDraw > 0 ? `
+                <div class="uno-stack-alert">
+                    🔥 STACK: <strong>+${pendingDraw}</strong> <span>· Defend with ≥ +${reqStack} (or Draw +${pendingDraw})</span>
+                </div>
+            ` : '')}
 
             <div class="uno-feed-log">${logsHtml}</div>
         </div>
@@ -2054,6 +2217,7 @@ function renderUnoOverlay() {
         isMyTurn,
         pendingDraw,
         reqStack,
+        hasIncomingSkip,
         hasDrawnPlayable,
         hasAnyLegalSingle,
         currentTurnUid
@@ -2068,6 +2232,26 @@ function renderUnoOverlay() {
             if (!clickedCard) return;
 
             const existingIdx = unoUiState.selectedCardIds.indexOf(cid);
+
+            // During incoming Skip: only Skip cards are selectable/playable
+            if (hasIncomingSkip) {
+                if (clickedCard.value !== 'skip') {
+                    unoUiState.selectedCardIds = [];
+                    syncUnoHandSelectionInPlace(shell, selectionCtx);
+                    return;
+                }
+                if (unoUiState.selectedCardIds.length === 1 && unoUiState.selectedCardIds[0] === cid) {
+                    submitSelectedCardsPlay(null);
+                    return;
+                }
+                if (existingIdx >= 0) {
+                    unoUiState.selectedCardIds.splice(existingIdx, 1);
+                } else {
+                    unoUiState.selectedCardIds.push(cid);
+                }
+                syncUnoHandSelectionInPlace(shell, selectionCtx);
+                return;
+            }
 
             // During active draw stacking (pendingDraw > 0): strictly single-tap toggle selection
             if (pendingDraw > 0) {

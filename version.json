@@ -1,9 +1,9 @@
 {
-  "version": "2.0.83",
-  "notes": "Orion v2.0.83 is out! You can now share photos, videos, files, and links straight into Orion from your phone's Gallery or any other app via the Android Share menu. Download and install Orion-v2.0.83.apk below to enable system Share menu support.",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.83/bundle.zip?v=2.0.83",
-  "checksum": "77e1628cef7060ab85451c4d65aad01d48704f96b96e5aec62ba8abade1374a0",
-  "postToUpdates": true,
+  "version": "2.0.84",
+  "notes": "Added Watch Together (synchronized YouTube player) inside voice calls with shared queue, Host Lock toggle, local volume control, and minimizable full-screen overlay.",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.84/bundle.zip",
+  "checksum": "af8cf0b1b415417d9c22935281570bcfac07ad3b3377f147a04eb7a4a0950327",
+  "postToUpdates": false,
   "androidApk": {
     "version": "2.0.83",
     "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.83/Orion-v2.0.83.apk",

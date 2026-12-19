@@ -1210,7 +1210,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.76';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.84';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -1483,7 +1483,7 @@ function syncAndroidApkDownloadUi(manifestArg = null) {
     const cleanVer = apk?.version ? String(apk.version).replace(/^v+/i, '').trim() : '';
     const noteText = apk?.note ? String(apk.note).trim() : '';
     const sizeText = apk?.size ? String(apk.size).trim() : '';
-    const subtitleParts = [noteText || 'Includes native microphone support for Mobile Voice Calls', sizeText].filter(Boolean);
+    const subtitleParts = [noteText || 'Includes Android Share menu support & Mobile Voice Calls', sizeText].filter(Boolean);
 
     const bannerEl = document.getElementById('updates-apk-banner');
     if (bannerEl) {
@@ -3866,6 +3866,11 @@ syncVisualViewport();
                 }
                 return true;
             }
+            const wtModal = document.getElementById('orion-watch-together-modal');
+            if ((wtModal && wtModal.classList.contains('is-open')) || window.OrionWatchTogether?.isOpen?.()) {
+                window.OrionWatchTogether?.minimize?.();
+                return true;
+            }
         }
 
         // 2. Open Modal or Bottom Sheet
@@ -5616,7 +5621,7 @@ function openRenameChannelModal(chatId, currentName = '') {
                     }
                     const descElem = document.getElementById('chat-description-text');
                     if (descElem) {
-                        descElem.innerText = `# ${newName}`;
+                        descElem.innerText = `# ${String(newName || '').replace(/^[#\s]+/, '').trim()}`;
                         descElem.style.display = 'block';
                     }
                 }
@@ -5840,36 +5845,101 @@ async function renderChatLink(chatId, data, myUid) {
         }
         const isBetaChat = isBetaChatOrGroup(chatId, data);
         const betaBadgeHtml = (!isSubChannel && isBetaChat) ? `<span class="orion-beta-pill">BETA</span>` : '';
-        const renameBtnHtml = isSubChannel
-            ? `<button type="button" class="sidebar-channel-rename-btn" title="Rename Text Channel" aria-label="Rename Text Channel">${window.getOrionSvg('edit', 12)}</button>`
+        const chGroupId = gid || data?.groupId || chatId;
+        const cleanDisplayTitle = (isSubChannel && typeof window.Orion?.cleanChannelName === 'function')
+            ? window.Orion.cleanChannelName(displayTitle)
+            : (isSubChannel ? String(displayTitle || '').replace(/^[#\s]+/, '').trim() : displayTitle);
+        const chSettingsObj = (isSubChannel && chGroupId && typeof window.Orion?.getChannelSettings === 'function')
+            ? window.Orion.getChannelSettings(chGroupId, chatId)
+            : {};
+        const privateLockHtml = (isSubChannel && chSettingsObj?.isPrivate)
+            ? `<span class="orion-ch-private-lock" title="Private / Staff-Only Channel">🔒</span>`
+            : '';
+        const canOpenChSettings = Boolean(
+            (isSubChannel || data?.isGroup || data?.isChannel) &&
+            chGroupId &&
+            (window.Orion?.hasGroupPerm?.(chGroupId, 'manage_channels') ||
+             window.Orion?.hasGroupPerm?.(chGroupId, 'manage_slowmode') ||
+             canManageTextChannel(chatId, data))
+        );
+        const settingsGearSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"></path></svg>`;
+        const settingsBtnHtml = (isSubChannel && canOpenChSettings)
+            ? `<button type="button" class="sidebar-channel-settings-btn" title="Channel Settings" aria-label="Channel Settings">${settingsGearSvg}</button>`
             : '';
 
         div.innerHTML = `
             ${iconHtml}
             <div class="chat-info">
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 4px;">
-                    <span class="chat-title-row"><strong>${escapeHTML(displayTitle)}</strong>${betaBadgeHtml}${notifBadgeHtml}</span>
-                    <span class="chat-item-meta-right">${renameBtnHtml}${timePreview ? `<span class="chat-item-time">${timePreview}</span>` : ''}</span>
+                <div class="chat-item-top-row">
+                    <span class="chat-title-row">${privateLockHtml}<strong>${escapeHTML(cleanDisplayTitle)}</strong>${betaBadgeHtml}${notifBadgeHtml}</span>
+                    <span class="chat-item-meta-right">${timePreview ? `<span class="chat-item-time">${timePreview}</span>` : ''}${settingsBtnHtml}</span>
                 </div>
                 ${snippetHtml}
             </div>
             ${indicator}
         `;
         if (isSubChannel) {
-            const renameBtn = div.querySelector('.sidebar-channel-rename-btn');
-            if (renameBtn) {
-                renameBtn.onclick = (e) => {
-                    e.stopPropagation();
-                    openRenameChannelModal(chatId, displayTitle);
-                };
-            }
-            div.oncontextmenu = (e) => {
-                if (canManageTextChannel(chatId, data) || document.getElementById(`group-container-${gid}`)?.classList.contains('can-manage-group-channels')) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    openRenameChannelModal(chatId, displayTitle);
+            const triggerChannelSettings = () => {
+                if (typeof window.Orion?.openChannelSettingsModal === 'function') {
+                    window.Orion.openChannelSettingsModal({
+                        groupId: chGroupId,
+                        channelId: chatId,
+                        isVoice: false,
+                        initialName: displayTitle
+                    });
                 }
             };
+            const settingsBtn = div.querySelector('.sidebar-channel-settings-btn');
+            if (settingsBtn) {
+                settingsBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    triggerChannelSettings();
+                };
+            }
+            div.ondblclick = (e) => {
+                if (!canOpenChSettings) return;
+                e.stopPropagation();
+                triggerChannelSettings();
+            };
+            div.oncontextmenu = (e) => {
+                if (canOpenChSettings || document.getElementById(`group-container-${gid}`)?.classList.contains('can-manage-group-channels')) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    triggerChannelSettings();
+                }
+            };
+            // Mobile 450ms press-and-hold (long-press) trigger
+            let lpTimer = null;
+            let lpStartX = 0;
+            let lpStartY = 0;
+            let lpFired = false;
+            const cancelLp = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } };
+            div.addEventListener('touchstart', (ev) => {
+                if (!canOpenChSettings || !ev.touches || ev.touches.length !== 1) return;
+                lpFired = false;
+                lpStartX = ev.touches[0].clientX;
+                lpStartY = ev.touches[0].clientY;
+                cancelLp();
+                lpTimer = setTimeout(() => {
+                    lpFired = true;
+                    try { navigator.vibrate?.(10); } catch (_) {}
+                    triggerChannelSettings();
+                }, 450);
+            }, { passive: true });
+            div.addEventListener('touchmove', (ev) => {
+                if (!lpTimer || !ev.touches || !ev.touches[0]) return;
+                const dx = Math.abs(ev.touches[0].clientX - lpStartX);
+                const dy = Math.abs(ev.touches[0].clientY - lpStartY);
+                if (dx >= 10 || dy >= 10) cancelLp();
+            }, { passive: true });
+            div.addEventListener('touchend', () => {
+                cancelLp();
+                if (lpFired) {
+                    div.dataset.suppressNextClick = '1';
+                    setTimeout(() => { delete div.dataset.suppressNextClick; }, 350);
+                }
+            });
+            div.addEventListener('touchcancel', cancelLp);
         }
         twemoji.parse(div);
     };
@@ -6042,7 +6112,13 @@ async function renderChatLink(chatId, data, myUid) {
         activeMentionListeners.set(chatId, mentionOff);
     }
 
-    div.onclick = () => openChat(chatId, displayTitle);
+    div.onclick = () => {
+        if (div.dataset.suppressNextClick === '1') {
+            delete div.dataset.suppressNextClick;
+            return;
+        }
+        openChat(chatId, displayTitle);
+    };
 
     // --- Unified Grouping Logic ---
     if (data.groupId) {
@@ -6258,6 +6334,21 @@ function startChat(me, them, name) {
 async function openChat(chatId, title) {
     if (isBetaChatOrGroup(chatId, allChatsStore.get(chatId)) && !Orion.isBetaUser?.()) {
         showNotification('Beta Tests is only accessible to Admin and invited Beta Testers.', 'error');
+        return;
+    }
+    const targetChatMeta = allChatsStore.get(chatId);
+    const targetGroupId = targetChatMeta?.groupId || chatId;
+    if (targetGroupId && typeof window.Orion?.watchGroupRolesAndBans === 'function') {
+        window.Orion.watchGroupRolesAndBans(targetGroupId);
+    }
+    if (targetGroupId && typeof window.Orion?.watchGroupChannelSettings === 'function') {
+        window.Orion.watchGroupChannelSettings(targetGroupId);
+    }
+    const activeChannelBan = targetGroupId && typeof window.Orion?.getUserBanForChannel === 'function'
+        ? window.Orion.getUserBanForChannel(targetGroupId, chatId, auth.currentUser?.uid)
+        : null;
+    if (activeChannelBan) {
+        window.Orion.showBannedChannelNotice(targetChatMeta?.channelName || targetChatMeta?.title || title || 'this channel', activeChannelBan);
         return;
     }
     const existingFeedEl = document.getElementById('messages-container');
@@ -6767,7 +6858,7 @@ async function openChat(chatId, title) {
                 ? "Private bugs & suggestions — only you and The Admin can see your messages here."
                 : "Official system updates and announcements";
             const defaultGroupDesc = (isGroup && chatData.groupId)
-                ? `# ${resolveTextChannelName(chatId, chatData)}`
+                ? `# ${String(resolveTextChannelName(chatId, chatData) || '').replace(/^[#\s]+/, '').trim()}`
                 : (chatData.description || '');
             const nextDesc = chatId === 'channel_bug_reports'
                 ? defaultSysDesc
@@ -9786,10 +9877,15 @@ async function renderMembersList(msnap, groupCreatorId) {
 
     const groupId = orionState.currentChatData?.groupId || orionState.currentChatId;
     let mutedUsers = {};
+    let groupSnapshotData = null;
     if (groupId) {
         try {
+            if (typeof window.Orion?.watchGroupRolesAndBans === 'function') {
+                window.Orion.watchGroupRolesAndBans(groupId);
+            }
             const gSnap = await get(ref(db, `groups/${groupId}`));
-            mutedUsers = gSnap.val()?.mutedUsers || {};
+            groupSnapshotData = gSnap.val() || null;
+            mutedUsers = groupSnapshotData?.mutedUsers || {};
         } catch (e) {}
     }
 
@@ -9858,90 +9954,135 @@ async function renderMembersList(msnap, groupCreatorId) {
         return (a.username || a.displayName || '').localeCompare(b.username || b.displayName || '');
     });
 
+    // Group members by hoisted roles (Discord-style uppercase sections)
+    const sectionBuckets = new Map(); // key -> { label, order, members: [] }
+    const addToBucket = (key, label, order, member) => {
+        if (!sectionBuckets.has(key)) {
+            sectionBuckets.set(key, { key, label, order, members: [] });
+        }
+        sectionBuckets.get(key).members.push(member);
+    };
+
     for (const member of memberDetails) {
-        const div = document.createElement('div');
-        div.className = 'member-item';
-        
-        // Real-time profile listener for this specific member (status, name, nameplate)
-        const userRef = ref(db, `users/${member.uid}`);
-        const userOff = onValue(userRef, (uSnap) => {
-            const uData = uSnap.val() || {};
-            const isAdmin = uData.isAdmin === true || String(uData.isAdmin).toLowerCase() === "true";
-            const isPremium = isAdmin || uData.type === "Premium";
-            const resolvedPlate = resolveNameplateId(uData.nameplate);
-            userNameplateCache.set(member.uid, resolvedPlate);
-            const hasHat = window.userHasSantaHat(member.uid, resolvedPlate);
-            div.classList.toggle('has-santa-hat', hasHat);
-            const memberRole = membersMap[member.uid]?.role || member.role || 'member';
-            const isCreator = member.uid === groupCreatorId;
-            const displayUsername = (getDisplayName(uData) || "Unknown").substring(0, 15);
-            const status = uData.status;
-            const pfp = uData.profilePic ? window.toDisplayableDriveImageUrl(uData.profilePic) : '';
+        const assignedRoles = (groupId && typeof window.Orion?.getMemberRoleObjects === 'function')
+            ? window.Orion.getMemberRoleObjects(groupId, member.uid, groupSnapshotData)
+            : [];
+        const highestHoisted = assignedRoles.find((r) => Boolean(r.hoist)) || null;
+        const highestColored = assignedRoles.find((r) => r.color && r.color !== '#888888') || assignedRoles[0] || null;
+        member._highestRole = highestColored;
+        if (member.isCreator) {
+            addToBucket('__creator__', 'GROUP CREATOR', 10000, member);
+        } else if (highestHoisted) {
+            addToBucket(`role_${highestHoisted.id}`, String(highestHoisted.name).toUpperCase(), Number(highestHoisted.position || 50), member);
+        } else if (member.role === 'admin') {
+            addToBucket('__legacy_admin__', 'ADMIN', 95, member);
+        } else if (member.role === 'mod' || member.role === 'moderator') {
+            addToBucket('__legacy_mod__', 'MODERATOR', 70, member);
+        } else {
+            addToBucket('__members__', 'MEMBERS', 0, member);
+        }
+    }
 
-            let roleIcon = "";
-            let roleSubtitleHtml = "";
-            if (isCreator) {
-                roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#ffd700; flex-shrink:0;" title="Creator / Admin">${window.getOrionSvg('crown', 13)}</span>`;
-                roleSubtitleHtml = `<span class="member-role-subtitle is-creator">Group Creator</span>`;
-            } else if (memberRole === 'admin') {
-                roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#ffd700; flex-shrink:0;" title="Admin">${window.getOrionSvg('crown', 13)}</span>`;
-                roleSubtitleHtml = `<span class="member-role-subtitle is-admin">Admin</span>`;
-            } else if (memberRole === 'mod' || memberRole === 'moderator') {
-                roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#38ef7d; flex-shrink:0;" title="Moderator">${window.getOrionSvg('shield', 13)}</span>`;
-                roleSubtitleHtml = `<span class="member-role-subtitle is-mod">Moderator</span>`;
-            }
+    const sortedSections = Array.from(sectionBuckets.values()).sort((a, b) => b.order - a.order);
+    const shouldShowHeaders = sortedSections.length > 1 || (sortedSections[0]?.key !== '__members__');
 
-            const sidebarCsHtml = typeof window.formatOrionCustomStatusHtml === 'function'
-                ? window.formatOrionCustomStatusHtml(uData.customStatus, 'member-custom-status')
-                : '';
-
-            div.innerHTML = `
-                <span class="orion-nameplate-clip" aria-hidden="true"></span>
-                <div class="member-item-content">
-                    <div class="member-avatar-container">
-                        <div class="avatar-wrap">
-                            ${pfp ? `<img src="${escapeHTML(pfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
-                            ${hasHat ? window.getSantaHatSvgHtml() : ''}
-                        </div>
-                        <span class="status-dot ${status === 'online' ? 'online' : ''}"></span>
-                    </div>
-                    <div class="member-text-stack">
-                        <div class="member-name-row">
-                            <span class="member-name">${escapeHTML(displayUsername)}</span>${roleIcon}
-                        </div>
-                        ${roleSubtitleHtml}
-                        ${sidebarCsHtml}
-                    </div>
-                </div>
-            `;
-            applyNameplateToElement(div, uData.nameplate, isPremium);
-            twemoji.parse(div);
+    for (const section of sortedSections) {
+        if (shouldShowHeaders) {
+            const headerEl = document.createElement('div');
+            headerEl.className = 'role-section-header';
+            headerEl.textContent = `${section.label} — ${section.members.length}`;
+            mList.appendChild(headerEl);
+        }
+        for (const member of section.members) {
+            const div = document.createElement('div');
+            div.className = 'member-item';
             
-            // Update cache for tooltips
-            currentChatMemberNames.set(member.uid, displayUsername);
-            currentChatMemberPics.set(member.uid, pfp);
-            currentChatMemberBadges.set(member.uid, memberRole);
-            updateMessageAvatarsForUser(member.uid, pfp); // Update avatars in existing messages
-            window.updateMessageSantaHatsForUser(member.uid);
-            updateMessageBadgesForUser(member.uid, memberRole); // Update badges in existing messages
-        });
-        activeMemberStatusOffs.set(member.uid, userOff);
-        window.registerChatCleanup(userOff);
+            // Real-time profile listener for this specific member (status, name, nameplate)
+            const userRef = ref(db, `users/${member.uid}`);
+            const userOff = onValue(userRef, (uSnap) => {
+                const uData = uSnap.val() || {};
+                const isAdmin = uData.isAdmin === true || String(uData.isAdmin).toLowerCase() === "true";
+                const isPremium = isAdmin || uData.type === "Premium";
+                const resolvedPlate = resolveNameplateId(uData.nameplate);
+                userNameplateCache.set(member.uid, resolvedPlate);
+                const hasHat = window.userHasSantaHat(member.uid, resolvedPlate);
+                div.classList.toggle('has-santa-hat', hasHat);
+                const memberRole = membersMap[member.uid]?.role || member.role || 'member';
+                const isCreator = member.uid === groupCreatorId;
+                const displayUsername = (getDisplayName(uData) || "Unknown").substring(0, 15);
+                const status = uData.status;
+                const pfp = uData.profilePic ? window.toDisplayableDriveImageUrl(uData.profilePic) : '';
+                const roleObj = member._highestRole || null;
+                const roleColorStyle = roleObj?.color ? ` style="color:${escapeHTML(roleObj.color)};"` : '';
 
-        div.onclick = (e) => {
-            e.stopPropagation(); // Prevent the global "click outside" listener from closing the panel
-            if (typeof window.openMiniProfilePopover === 'function') {
-                window.openMiniProfilePopover({
-                    targetUid: member.uid,
-                    anchorEl: div,
-                    chatId: orionState.currentChatId,
-                    groupCreatorId
-                });
-            } else {
-                showUserProfile(member.uid, orionState.currentChatId, groupCreatorId);
-            }
-        };
-        mList.appendChild(div);
+                let roleIcon = "";
+                let roleSubtitleHtml = "";
+                if (isCreator) {
+                    roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#ffd700; flex-shrink:0;" title="Creator / Admin">${window.getOrionSvg('crown', 13)}</span>`;
+                    roleSubtitleHtml = `<span class="member-role-subtitle is-creator">Group Creator</span>`;
+                } else if (roleObj) {
+                    roleIcon = roleObj.icon ? `<span style="margin-left:5px; font-size:12px; flex-shrink:0;" title="${escapeHTML(roleObj.name)}">${escapeHTML(roleObj.icon)}</span>` : '';
+                    roleSubtitleHtml = `<span class="member-role-subtitle" style="color:${escapeHTML(roleObj.color)};">${escapeHTML(roleObj.name)}</span>`;
+                } else if (memberRole === 'admin') {
+                    roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#ffd700; flex-shrink:0;" title="Admin">${window.getOrionSvg('crown', 13)}</span>`;
+                    roleSubtitleHtml = `<span class="member-role-subtitle is-admin">Admin</span>`;
+                } else if (memberRole === 'mod' || memberRole === 'moderator') {
+                    roleIcon = `<span class="orion-ui-icon" style="margin-left:5px; color:#38ef7d; flex-shrink:0;" title="Moderator">${window.getOrionSvg('shield', 13)}</span>`;
+                    roleSubtitleHtml = `<span class="member-role-subtitle is-mod">Moderator</span>`;
+                }
+
+                const sidebarCsHtml = typeof window.formatOrionCustomStatusHtml === 'function'
+                    ? window.formatOrionCustomStatusHtml(uData.customStatus, 'member-custom-status')
+                    : '';
+
+                div.innerHTML = `
+                    <span class="orion-nameplate-clip nameplate-bg" aria-hidden="true"></span>
+                    <div class="member-item-content">
+                        <div class="member-avatar-container">
+                            <div class="avatar-wrap">
+                                ${pfp ? `<img src="${escapeHTML(pfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
+                                ${hasHat ? window.getSantaHatSvgHtml() : ''}
+                            </div>
+                            <span class="status-dot ${status === 'online' ? 'online' : ''}"></span>
+                        </div>
+                        <div class="member-text-stack">
+                            <div class="member-name-row">
+                                <span class="member-name"${roleColorStyle}>${escapeHTML(displayUsername)}</span>${roleIcon}
+                            </div>
+                            ${roleSubtitleHtml}
+                            ${sidebarCsHtml}
+                        </div>
+                    </div>
+                `;
+                applyNameplateToElement(div, uData.nameplate, isPremium);
+                twemoji.parse(div);
+                
+                // Update cache for tooltips
+                currentChatMemberNames.set(member.uid, displayUsername);
+                currentChatMemberPics.set(member.uid, pfp);
+                currentChatMemberBadges.set(member.uid, memberRole);
+                updateMessageAvatarsForUser(member.uid, pfp); // Update avatars in existing messages
+                window.updateMessageSantaHatsForUser(member.uid);
+                updateMessageBadgesForUser(member.uid, memberRole); // Update badges in existing messages
+            });
+            activeMemberStatusOffs.set(member.uid, userOff);
+            window.registerChatCleanup(userOff);
+
+            div.onclick = (e) => {
+                e.stopPropagation(); // Prevent the global "click outside" listener from closing the panel
+                if (typeof window.openMiniProfilePopover === 'function') {
+                    window.openMiniProfilePopover({
+                        targetUid: member.uid,
+                        anchorEl: div,
+                        chatId: orionState.currentChatId,
+                        groupCreatorId
+                    });
+                } else {
+                    showUserProfile(member.uid, orionState.currentChatId, groupCreatorId);
+                }
+            };
+            mList.appendChild(div);
+        }
     }
 }
 
@@ -10051,6 +10192,41 @@ async function sendMessage(eventOrUnused = null, options = null) {
         const reasonStr = window.currentGroupMuteData.reason ? ` Reason: ${window.currentGroupMuteData.reason}` : '';
         showNotification(`You are muted.${reasonStr}`, "error");
         return;
+    }
+
+    // Channel Settings Guards: Muted Role, Read-Only, Role Override, Links, @everyone & Live Slowmode
+    const sendChatId = orionState.currentChatId;
+    const sendGroupId = orionState.currentChatData?.groupId || sendChatId;
+    if (sendChatId && sendGroupId && (orionState.currentChatData?.isGroup || orionState.currentChatData?.isChannel)) {
+        if (window.Orion?.hasGroupPerm && !window.Orion.hasGroupPerm(sendGroupId, 'send_messages', myUid)) {
+            showNotification('🔇 You are muted in this group.', 'error');
+            return;
+        }
+        if (window.Orion?.isChannelReadOnlyForUser?.(sendGroupId, sendChatId, myUid)) {
+            showNotification('🔒 Read-only channel — only staff can post here.', 'error');
+            return;
+        }
+        if (window.Orion?.canUserAccessChannelPerm && !window.Orion.canUserAccessChannelPerm(sendGroupId, sendChatId, 'send_messages', myUid)) {
+            showNotification('🔒 You do not have permission to send messages in this channel.', 'error');
+            return;
+        }
+        const chSettingsSend = window.Orion?.getChannelSettings?.(sendGroupId, sendChatId) || {};
+        const isStaffExempt = window.isGlobalAdmin?.() || window.Orion?.hasGroupPerm?.(sendGroupId, 'manage_channels', myUid);
+        const draftTxtCheck = hasOverrideText ? options.overrideText : (input ? input.value : '');
+        if (!isStaffExempt && chSettingsSend.allowLinks === false && /https?:\/\/|www\./i.test(draftTxtCheck)) {
+            showNotification('Links are disabled in this channel.', 'error');
+            return;
+        }
+        if (!isStaffExempt && chSettingsSend.allowEveryone === false && /@(everyone|here)\b/i.test(draftTxtCheck)) {
+            showNotification('@everyone / @here mentions are disabled in this channel.', 'error');
+            return;
+        }
+        const slowRem = window.Orion?.getRemainingSlowmodeSec?.(sendGroupId, sendChatId, myUid) || 0;
+        if (slowRem > 0) {
+            showNotification(`⏱ Slowmode active: please wait ${slowRem}s before sending again.`, 'info');
+            return;
+        }
+        window.Orion?.recordChannelSendNow?.(sendChatId, myUid);
     }
 
     let stickerToSend = null;
@@ -12908,7 +13084,14 @@ async function openGroupInfoModal(chatId, chatData) {
         const lbGroupBtn = document.getElementById('group-info-leaderboard-btn');
         if (lbGroupBtn) lbGroupBtn.style.display = 'none';
         if (navGroupEl) navGroupEl.style.display = isSavedMessagesChatId(chatId) ? 'none' : 'flex';
-        const betaTestersDrawerSec = document.getElementById('group-info-beta-testers-section');
+        if (navGroupEl) {
+        const rolesBtnDm = document.getElementById('group-info-roles-btn');
+        const bansBtnDm = document.getElementById('group-info-bans-btn');
+        if (rolesBtnDm) rolesBtnDm.style.display = 'none';
+        if (bansBtnDm) bansBtnDm.style.display = 'none';
+    }
+
+    const betaTestersDrawerSec = document.getElementById('group-info-beta-testers-section');
         const betaTestersDrawerCont = document.getElementById('group-info-beta-testers-container');
         if (betaTestersDrawerCont) cleanupBetaTestersManager(betaTestersDrawerCont);
         if (betaTestersDrawerSec) betaTestersDrawerSec.style.display = 'none';
@@ -12968,6 +13151,45 @@ async function openGroupInfoModal(chatId, chatData) {
     } else if (infoBetaPill) {
         infoBetaPill.remove();
     }
+    if (navGroupEl) {
+        const gInfoId = chatData.groupId || chatId;
+        let rolesNavRow = document.getElementById('group-info-roles-btn');
+        if (!rolesNavRow) {
+            rolesNavRow = document.createElement('button');
+            rolesNavRow.type = 'button';
+            rolesNavRow.id = 'group-info-roles-btn';
+            rolesNavRow.className = 'group-info-nav-row';
+            rolesNavRow.innerHTML = `<span class="group-info-nav-left"><span class="orion-ui-icon">🛡️</span><span>Roles & Permissions</span></span><span class="group-info-nav-chevron">›</span>`;
+            navGroupEl.appendChild(rolesNavRow);
+        }
+        rolesNavRow.style.display = 'flex';
+        rolesNavRow.onclick = () => {
+            closeAnimatedModal(modal, () => {
+                if (typeof window.Orion?.openGroupRolesModal === 'function') {
+                    window.Orion.openGroupRolesModal(gInfoId, 'roles');
+                }
+            });
+        };
+
+        let bansNavRow = document.getElementById('group-info-bans-btn');
+        if (!bansNavRow) {
+            bansNavRow = document.createElement('button');
+            bansNavRow.type = 'button';
+            bansNavRow.id = 'group-info-bans-btn';
+            bansNavRow.className = 'group-info-nav-row';
+            bansNavRow.innerHTML = `<span class="group-info-nav-left"><span class="orion-ui-icon">🚫</span><span>Bans & Moderation</span></span><span class="group-info-nav-chevron">›</span>`;
+            navGroupEl.appendChild(bansNavRow);
+        }
+        bansNavRow.style.display = 'flex';
+        bansNavRow.onclick = () => {
+            closeAnimatedModal(modal, () => {
+                if (typeof window.Orion?.openGroupRolesModal === 'function') {
+                    window.Orion.openGroupRolesModal(gInfoId, 'bans');
+                }
+            });
+        };
+    }
+
     const betaTestersDrawerSec = document.getElementById('group-info-beta-testers-section');
     const betaTestersDrawerCont = document.getElementById('group-info-beta-testers-container');
     if (betaTestersDrawerSec && betaTestersDrawerCont) {
@@ -13365,7 +13587,7 @@ document.getElementById('save-group-details-btn').onclick = async () => {
             const descElem = document.getElementById('chat-description-text');
             if (descElem) {
                 const nextSubtitle = (chatData.isGroup && chatData.groupId)
-                    ? `# ${effectiveChannelName}`
+                    ? `# ${String(effectiveChannelName || '').replace(/^[#\s]+/, '').trim()}`
                     : (newDescription || '');
                 descElem.innerText = nextSubtitle;
                 descElem.style.display = nextSubtitle ? 'block' : 'none';
@@ -15343,3 +15565,548 @@ Orion.fn.isMessageCurrentlyPinned = isMessageCurrentlyPinned;
 Orion.fn.renderEmojiPicker = renderEmojiPicker;
 Orion.fn.exitChat = exitChat;
 Orion.fn.openSidebarDrawer = openSidebarDrawer;
+
+
+/* =====================================================================
+   ANDROID SYSTEM SHARE TARGET BRIDGE & "SHARE TO ORION" PICKER MODAL
+   ===================================================================== */
+(() => {
+    const shareState = {
+        pendingPayload: null,
+        selectedChatId: null,
+        isSending: false,
+        modalEl: null,
+        waitTimer: null,
+        touchStartY: null
+    };
+
+    function convertNativeFilePathToUrl(fileMeta) {
+        if (!fileMeta) return '';
+        if (fileMeta.dataUrl) return fileMeta.dataUrl;
+        const cap = window.Capacitor;
+        if (fileMeta.path && typeof cap?.convertFileSrc === 'function') {
+            return cap.convertFileSrc(fileMeta.path);
+        }
+        if (fileMeta.uri && typeof cap?.convertFileSrc === 'function') {
+            return cap.convertFileSrc(fileMeta.uri);
+        }
+        return fileMeta.dataUrlOrUri || fileMeta.uri || '';
+    }
+
+    async function materializeSharedFiles(rawFiles) {
+        const list = Array.isArray(rawFiles) ? rawFiles : [];
+        const resolved = [];
+        for (const f of list) {
+            if (!f) continue;
+            try {
+                const srcUrl = convertNativeFilePathToUrl(f);
+                if (!srcUrl) continue;
+                const resp = await fetch(srcUrl);
+                if (!resp.ok) continue;
+                const blob = await resp.blob();
+                const mimeType = f.mimeType || blob.type || 'application/octet-stream';
+                const name = f.name || `shared_${Date.now()}`;
+                const fileObj = new File([blob], name, { type: mimeType, lastModified: Date.now() });
+                let previewUrl = '';
+                if (mimeType.startsWith('image/') || mimeType.startsWith('video/')) {
+                    try { previewUrl = URL.createObjectURL(fileObj); } catch (_) { previewUrl = ''; }
+                }
+                resolved.push({
+                    file: fileObj,
+                    name,
+                    mimeType,
+                    size: fileObj.size || Number(f.size) || 0,
+                    previewUrl,
+                    isImage: mimeType.startsWith('image/'),
+                    isVideo: mimeType.startsWith('video/')
+                });
+            } catch (err) {
+                console.warn('[SHARE] Failed reading shared file:', f?.name, err);
+            }
+        }
+        return resolved;
+    }
+
+    function clearPendingShareState() {
+        if (shareState.pendingPayload?.files) {
+            for (const f of shareState.pendingPayload.files) {
+                if (f.previewUrl && f.previewUrl.startsWith('blob:')) {
+                    try { URL.revokeObjectURL(f.previewUrl); } catch (_) {}
+                }
+            }
+        }
+        shareState.pendingPayload = null;
+        shareState.selectedChatId = null;
+        shareState.isSending = false;
+        window.__orionPendingShareRaw = null;
+        try {
+            window.OrionNativeShare?.clearPendingShare?.();
+        } catch (_) {}
+    }
+
+    function closeShareModal(clearData = true) {
+        if (shareState.modalEl) {
+            shareState.modalEl.classList.remove('is-open');
+        }
+        if (clearData) {
+            clearPendingShareState();
+        }
+    }
+
+    function canShareToChat(chatId, chatData, myUid) {
+        if (!chatId || !chatData || !myUid) return false;
+        if (isSystemChannelId(chatId)) return false;
+        if (chatData.deleted === true) return false;
+
+        // Check group/channel ban & mute & read-only
+        const isGroupOrChannel = Boolean(chatData.isGroup || chatData.isChannel || chatData.groupId);
+        if (isGroupOrChannel) {
+            if (chatData.bannedUsers?.[myUid] || chatData.bans?.[myUid]) return false;
+            const myMember = chatData.members?.[myUid];
+            if (myMember && typeof myMember === 'object') {
+                if (myMember.banned === true) return false;
+                if (Number(myMember.mutedUntil) > Date.now()) return false;
+            }
+            const groupId = chatData.groupId || chatId;
+            if (window.Orion?.isChannelReadOnlyForUser?.(groupId, chatId, myUid)) {
+                return false;
+            }
+            const hasMedia = Boolean(shareState.pendingPayload?.files?.length);
+            if (hasMedia && chatData.allowMedia === false) {
+                const isAdmin = window.isGlobalAdmin?.() || window.isGroupAdmin?.(window.currentActiveGroupData, myUid, { chatData });
+                if (!isAdmin) return false;
+            }
+        }
+
+        // Check global system mute
+        if (!window.isGlobalAdmin?.() && window.isActiveMuteEntry?.(window.currentSystemMuteData)) {
+            return false;
+        }
+        return true;
+    }
+
+    function collectShareDestinations() {
+        const myUid = auth?.currentUser?.uid;
+        if (!myUid) return { dms: [], groups: [] };
+
+        const dms = [];
+        const groups = [];
+        const seen = new Set();
+
+        for (const [chatId, chat] of allChatsStore.entries()) {
+            if (!chatId || seen.has(chatId) || !chat) continue;
+            seen.add(chatId);
+            if (!canShareToChat(chatId, chat, myUid)) continue;
+
+            const isSaved = isSavedMessagesChatId(chatId);
+            const isGroupOrChannel = Boolean(chat.isGroup || chat.isChannel || chat.groupId);
+            let title = chat.title || chat.name || chat.displayName || '';
+            if (isSaved) {
+                title = title || 'Saved Messages';
+            } else if (!title) {
+                title = isGroupOrChannel ? 'Group Channel' : 'Direct Message';
+            }
+            const photo = chat.photoUrl || chat.photo || chat.avatar || groupProfilePics?.get?.(chatId) || '';
+            const item = {
+                chatId,
+                title,
+                subtitle: isSaved ? 'Personal notes & media' : (isGroupOrChannel ? (chat.isChannel ? 'Channel' : 'Group') : 'Direct Message'),
+                photo,
+                isGroup: isGroupOrChannel,
+                isSaved,
+                timestamp: Number(chat.timestamp || chat.lastMessageTime || 0)
+            };
+            if (isGroupOrChannel) groups.push(item);
+            else dms.push(item);
+        }
+
+        const sorter = (a, b) => {
+            if (a.isSaved !== b.isSaved) return a.isSaved ? -1 : 1;
+            return b.timestamp - a.timestamp;
+        };
+        dms.sort(sorter);
+        groups.sort(sorter);
+        return { dms, groups };
+    }
+
+    function ensureShareModal() {
+        if (shareState.modalEl && document.body.contains(shareState.modalEl)) {
+            return shareState.modalEl;
+        }
+
+        const overlay = document.createElement('div');
+        overlay.id = 'orion-share-modal';
+        overlay.className = 'orion-share-overlay';
+        overlay.innerHTML = `
+            <div class="orion-share-sheet" role="dialog" aria-modal="true" aria-label="Share to Orion">
+                <div class="orion-share-handle"></div>
+                <div class="orion-share-header">
+                    <h3 class="orion-share-title">Share to Orion</h3>
+                    <button type="button" class="orion-share-close" id="orion-share-close-btn" aria-label="Close">&times;</button>
+                </div>
+                <div class="orion-share-preview" id="orion-share-preview"></div>
+                <div class="orion-share-search-wrap">
+                    <input type="text" class="orion-share-search" id="orion-share-search-input" placeholder="Search DMs or channels..." autocomplete="off" />
+                </div>
+                <div class="orion-share-list" id="orion-share-list"></div>
+                <div class="orion-share-footer">
+                    <div class="orion-share-progress-wrap" id="orion-share-progress-wrap">
+                        <div class="orion-share-progress-label">
+                            <span id="orion-share-progress-text">Sending...</span>
+                            <span id="orion-share-progress-pct">0%</span>
+                        </div>
+                        <div class="orion-share-progress-track">
+                            <div class="orion-share-progress-fill" id="orion-share-progress-fill"></div>
+                        </div>
+                    </div>
+                    <button type="button" class="orion-share-send-btn" id="orion-share-send-btn" disabled>Select a chat to send</button>
+                </div>
+            </div>
+        `;
+
+        document.body.appendChild(overlay);
+        shareState.modalEl = overlay;
+
+        const sheet = overlay.querySelector('.orion-share-sheet');
+        overlay.addEventListener('click', (e) => {
+            if (e.target === overlay && !shareState.isSending) {
+                closeShareModal(true);
+            }
+        });
+        overlay.querySelector('#orion-share-close-btn').addEventListener('click', () => {
+            if (!shareState.isSending) closeShareModal(true);
+        });
+        overlay.querySelector('#orion-share-search-input').addEventListener('input', (e) => {
+            renderShareDestinationList(e.target.value || '');
+        });
+        overlay.querySelector('#orion-share-send-btn').addEventListener('click', () => {
+            if (shareState.selectedChatId && !shareState.isSending) {
+                executeShareSend(shareState.selectedChatId);
+            }
+        });
+
+        // Swipe-down to dismiss on mobile
+        sheet.addEventListener('touchstart', (e) => {
+            if (shareState.isSending) return;
+            const target = e.target;
+            const listEl = overlay.querySelector('#orion-share-list');
+            if (listEl && listEl.contains(target) && listEl.scrollTop > 0) return;
+            shareState.touchStartY = e.touches?.[0]?.clientY ?? null;
+        }, { passive: true });
+        sheet.addEventListener('touchmove', (e) => {
+            if (shareState.touchStartY === null || shareState.isSending) return;
+            const dy = (e.touches?.[0]?.clientY ?? shareState.touchStartY) - shareState.touchStartY;
+            if (dy > 0) {
+                sheet.style.transform = `translateY(${Math.min(dy, 260)}px)`;
+            }
+        }, { passive: true });
+        sheet.addEventListener('touchend', (e) => {
+            if (shareState.touchStartY === null) return;
+            const endY = e.changedTouches?.[0]?.clientY ?? shareState.touchStartY;
+            const dy = endY - shareState.touchStartY;
+            shareState.touchStartY = null;
+            sheet.style.transform = '';
+            if (dy > 95 && !shareState.isSending) {
+                closeShareModal(true);
+            }
+        }, { passive: true });
+
+        return overlay;
+    }
+
+    function renderSharePreview() {
+        const overlay = ensureShareModal();
+        const previewEl = overlay.querySelector('#orion-share-preview');
+        const payload = shareState.pendingPayload;
+        if (!previewEl || !payload) return;
+
+        const parts = [];
+        const files = payload.files || [];
+        if (files.length > 0) {
+            parts.push('<div class="orion-share-media-strip">');
+            for (const f of files) {
+                if (f.isImage && f.previewUrl) {
+                    parts.push(`<div class="orion-share-thumb"><img src="${escapeHTML(f.previewUrl)}" alt="${escapeHTML(f.name)}" /></div>`);
+                } else if (f.isVideo && f.previewUrl) {
+                    parts.push(`<div class="orion-share-thumb"><video src="${escapeHTML(f.previewUrl)}" muted playsinline></video><span class="orion-share-thumb-badge">VID</span></div>`);
+                } else {
+                    const sizeStr = typeof formatStorageBytes === 'function' ? formatStorageBytes(f.size) : '';
+                    parts.push(`<div class="orion-share-file-chip"><span>📎</span><span class="orion-share-file-chip-name">${escapeHTML(f.name)}</span>${sizeStr ? `<span style="opacity:.6;font-size:11px;">${escapeHTML(sizeStr)}</span>` : ''}</div>`);
+                }
+            }
+            parts.push('</div>');
+        }
+
+        if (payload.text) {
+            parts.push(`<div class="orion-share-text-box">${escapeHTML(payload.text)}</div>`);
+        }
+
+        parts.push(`<input type="text" class="orion-share-caption" id="orion-share-caption-input" placeholder="Add a message..." />`);
+        previewEl.innerHTML = parts.join('');
+    }
+
+    function updateShareSendButton() {
+        const overlay = shareState.modalEl;
+        if (!overlay) return;
+        const btn = overlay.querySelector('#orion-share-send-btn');
+        if (!btn) return;
+        if (shareState.isSending) {
+            btn.disabled = true;
+            btn.textContent = 'Sending...';
+            return;
+        }
+        if (shareState.selectedChatId) {
+            const chat = allChatsStore.get(shareState.selectedChatId);
+            const name = chat?.title || chat?.name || 'selected chat';
+            btn.disabled = false;
+            btn.textContent = `Send to ${name}`;
+        } else {
+            btn.disabled = true;
+            btn.textContent = 'Select a chat to send';
+        }
+    }
+
+    function renderShareDestinationList(filterText = '') {
+        const overlay = ensureShareModal();
+        const listEl = overlay.querySelector('#orion-share-list');
+        if (!listEl) return;
+
+        const q = String(filterText || '').trim().toLowerCase();
+        const { dms, groups } = collectShareDestinations();
+        const match = (item) => !q || item.title.toLowerCase().includes(q) || item.subtitle.toLowerCase().includes(q);
+        const filteredDms = dms.filter(match);
+        const filteredGroups = groups.filter(match);
+
+        if (filteredDms.length === 0 && filteredGroups.length === 0) {
+            listEl.innerHTML = `<div class="orion-share-empty">${q ? 'No matching chats found.' : 'No eligible chats available.'}</div>`;
+            return;
+        }
+
+        const renderRow = (item) => {
+            const isSelected = shareState.selectedChatId === item.chatId;
+            const initial = escapeHTML((item.title || '?').charAt(0).toUpperCase());
+            const avatarInner = item.photo
+                ? `<img src="${escapeHTML(item.photo)}" alt="" onerror="this.remove();" />`
+                : (item.isSaved ? '🔖' : initial);
+            return `
+                <button type="button" class="orion-share-row${isSelected ? ' is-selected' : ''}" data-chat-id="${escapeHTML(item.chatId)}" data-chat-title="${escapeHTML(item.title)}">
+                    <div class="orion-share-avatar">${avatarInner}</div>
+                    <div class="orion-share-meta">
+                        <div class="orion-share-name">${escapeHTML(item.title)}</div>
+                        <div class="orion-share-sub">${escapeHTML(item.subtitle)}</div>
+                    </div>
+                    <span class="orion-share-send-pill">Send</span>
+                </button>
+            `;
+        };
+
+        const html = [];
+        if (filteredDms.length > 0) {
+            html.push('<div class="orion-share-section-label">Direct Messages</div>');
+            html.push(...filteredDms.map(renderRow));
+        }
+        if (filteredGroups.length > 0) {
+            html.push('<div class="orion-share-section-label">Groups & Channels</div>');
+            html.push(...filteredGroups.map(renderRow));
+        }
+        listEl.innerHTML = html.join('');
+
+        listEl.querySelectorAll('.orion-share-row').forEach((row) => {
+            row.addEventListener('click', () => {
+                if (shareState.isSending) return;
+                const cid = row.dataset.chatId;
+                shareState.selectedChatId = cid;
+                listEl.querySelectorAll('.orion-share-row').forEach((r) => r.classList.toggle('is-selected', r.dataset.chatId === cid));
+                updateShareSendButton();
+                executeShareSend(cid);
+            });
+        });
+    }
+
+    async function sendSharedTextMessage(destChatId, text) {
+        const myUid = auth.currentUser?.uid;
+        if (!myUid || !destChatId || !text) return;
+        const msgBasePath = getChatMessagesBasePath(destChatId);
+        if (!msgBasePath) throw new Error('Invalid destination chat');
+
+        const chatData = allChatsStore.get(destChatId) || {};
+        const senderName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User';
+        const identityName = chatData.isChannel ? (chatData.title || senderName) : senderName;
+        const localTimestamp = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+
+        const msgRef = push(ref(db, msgBasePath));
+        await set(msgRef, {
+            sender: myUid,
+            sender_id: myUid,
+            sender_name: identityName,
+            text,
+            timestamp: localTimestamp,
+            createdAt: serverTimestamp()
+        });
+
+        if (!isSavedMessagesChatId(destChatId)) {
+            const preview = text.length > 100 ? text.slice(0, 97) + '...' : text;
+            await update(ref(db, `chats/${destChatId}`), {
+                last_message: preview,
+                timestamp: localTimestamp
+            }).catch(() => {});
+        }
+    }
+
+    async function executeShareSend(destChatId) {
+        const payload = shareState.pendingPayload;
+        if (!payload || !destChatId || shareState.isSending) return;
+
+        const overlay = ensureShareModal();
+        const caption = (overlay.querySelector('#orion-share-caption-input')?.value || '').trim();
+        const combinedText = [caption, payload.text].filter(Boolean).join(caption && payload.text ? '\n' : '');
+        const files = payload.files || [];
+
+        const progressWrap = overlay.querySelector('#orion-share-progress-wrap');
+        const progressText = overlay.querySelector('#orion-share-progress-text');
+        const progressPct = overlay.querySelector('#orion-share-progress-pct');
+        const progressFill = overlay.querySelector('#orion-share-progress-fill');
+
+        shareState.isSending = true;
+        updateShareSendButton();
+        progressWrap.classList.add('is-active');
+        progressText.textContent = files.length > 0 ? `Uploading ${files.length} file${files.length > 1 ? 's' : ''}...` : 'Sending message...';
+        progressPct.textContent = files.length > 0 ? '0%' : '50%';
+        progressFill.style.width = files.length > 0 ? '6%' : '50%';
+
+        try {
+            if (files.length > 0) {
+                for (let i = 0; i < files.length; i++) {
+                    const item = files[i];
+                    const itemCaption = i === 0 ? combinedText : '';
+                    progressText.textContent = files.length > 1
+                        ? `Uploading ${i + 1} of ${files.length}: ${item.name}`
+                        : `Uploading ${item.name}...`;
+                    await sendStagedAttachmentMessage(item, {
+                        destChatId,
+                        captionText: itemCaption,
+                        onProgress: (pct, statusLabel, barPct) => {
+                            const rawPct = typeof barPct === 'number' ? barPct : (typeof pct === 'number' ? pct : 0);
+                            const overall = Math.min(100, Math.round(((i + rawPct / 100) / files.length) * 100));
+                            progressPct.textContent = `${overall}%`;
+                            progressFill.style.width = `${Math.max(4, overall)}%`;
+                            if (statusLabel) progressText.textContent = statusLabel;
+                        }
+                    });
+                }
+            } else if (combinedText) {
+                await sendSharedTextMessage(destChatId, combinedText);
+            }
+
+            progressPct.textContent = '100%';
+            progressFill.style.width = '100%';
+            const chatTitle = allChatsStore.get(destChatId)?.title || allChatsStore.get(destChatId)?.name || 'Chat';
+            closeShareModal(true);
+            try {
+                await openChat(destChatId, chatTitle);
+            } catch (_) {}
+            showNotification('Shared!', 'success');
+        } catch (err) {
+            console.error('[SHARE] Failed to send shared payload:', err);
+            showNotification(err?.message ? `Share failed: ${err.message}` : 'Could not send shared content.', 'error');
+            shareState.isSending = false;
+            progressWrap.classList.remove('is-active');
+            updateShareSendButton();
+        }
+    }
+
+    function openShareModalWhenReady() {
+        if (!shareState.pendingPayload) return;
+        const myUid = auth?.currentUser?.uid;
+        if (!myUid) {
+            if (!shareState.waitTimer) {
+                shareState.waitTimer = setInterval(() => {
+                    if (auth?.currentUser?.uid && allChatsStore.size > 0) {
+                        clearInterval(shareState.waitTimer);
+                        shareState.waitTimer = null;
+                        openShareModalWhenReady();
+                    }
+                }, 400);
+            }
+            return;
+        }
+        if (allChatsStore.size === 0) {
+            if (!shareState.waitTimer) {
+                let attempts = 0;
+                shareState.waitTimer = setInterval(() => {
+                    attempts++;
+                    if (allChatsStore.size > 0 || attempts >= 25) {
+                        clearInterval(shareState.waitTimer);
+                        shareState.waitTimer = null;
+                        openShareModalWhenReady();
+                    }
+                }, 300);
+            }
+            return;
+        }
+
+        const overlay = ensureShareModal();
+        const searchInput = overlay.querySelector('#orion-share-search-input');
+        const progressWrap = overlay.querySelector('#orion-share-progress-wrap');
+        if (searchInput) searchInput.value = '';
+        if (progressWrap) progressWrap.classList.remove('is-active');
+        shareState.selectedChatId = null;
+        renderSharePreview();
+        renderShareDestinationList('');
+        updateShareSendButton();
+        overlay.classList.add('is-open');
+    }
+
+    async function handleIncomingSharePayload(rawPayload) {
+        if (!rawPayload) return;
+        let parsed = rawPayload;
+        if (typeof rawPayload === 'string') {
+            try { parsed = JSON.parse(rawPayload); } catch (_) { return; }
+        }
+        const text = typeof parsed.text === 'string' ? parsed.text.trim() : '';
+        const files = await materializeSharedFiles(parsed.files || []);
+        if (!text && files.length === 0) return;
+
+        clearPendingShareState();
+        shareState.pendingPayload = {
+            id: parsed.id || `share_${Date.now()}`,
+            text,
+            files
+        };
+        openShareModalWhenReady();
+    }
+
+    window.handleIncomingSharePayload = handleIncomingSharePayload;
+
+    window.addEventListener('orion:share-received', (e) => {
+        if (e?.detail) {
+            handleIncomingSharePayload(e.detail);
+        }
+    });
+
+    function checkNativePendingShare() {
+        try {
+            if (window.OrionNativeShare && typeof window.OrionNativeShare.consumePendingShare === 'function') {
+                const raw = window.OrionNativeShare.consumePendingShare();
+                if (raw) {
+                    handleIncomingSharePayload(raw);
+                    return;
+                }
+            }
+            if (window.__orionPendingShareRaw) {
+                const raw = window.__orionPendingShareRaw;
+                window.__orionPendingShareRaw = null;
+                handleIncomingSharePayload(raw);
+            }
+        } catch (err) {
+            console.warn('[SHARE] Failed checking pending native share:', err);
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', checkNativePendingShare, { once: true });
+    } else {
+        checkNativePendingShare();
+    }
+    setTimeout(checkNativePendingShare, 1200);
+})();

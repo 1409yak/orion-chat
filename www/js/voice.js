@@ -871,6 +871,39 @@ function renderVoiceStage() {
     if (titleEl) titleEl.textContent = roomName;
     if (countEl) countEl.textContent = `${participants.length} connected`;
 
+    const headerActions = stage.querySelector('.voice-stage-header-actions');
+    if (headerActions) {
+        let wtStageBtn = headerActions.querySelector('#voice-stage-wt-btn');
+        if (!wtStageBtn) {
+            wtStageBtn = document.createElement('button');
+            wtStageBtn.type = 'button';
+            wtStageBtn.id = 'voice-stage-wt-btn';
+            wtStageBtn.className = 'voice-stage-wt-btn';
+            if (actionBtn && actionBtn.parentElement === headerActions) {
+                headerActions.insertBefore(wtStageBtn, actionBtn);
+            } else {
+                headerActions.prepend(wtStageBtn);
+            }
+        }
+        if (isInThisRoom) {
+            const wtSummary = window.OrionWatchTogether?.getActiveSummary?.();
+            wtStageBtn.style.display = 'inline-flex';
+            if (wtSummary && wtSummary.active) {
+                wtStageBtn.classList.add('is-live');
+                const shortTitle = wtSummary.title ? wtSummary.title.slice(0, 20) + (wtSummary.title.length > 20 ? '…' : '') : 'Live';
+                wtStageBtn.textContent = `📺 Watching: ${shortTitle} · Open`;
+                wtStageBtn.title = `Open Watch Together (${wtSummary.title || 'Live'})`;
+            } else {
+                wtStageBtn.classList.remove('is-live');
+                wtStageBtn.textContent = '📺 Watch Together';
+                wtStageBtn.title = 'Start Watch Together';
+            }
+            wtStageBtn.onclick = () => window.OrionWatchTogether?.open?.();
+        } else {
+            wtStageBtn.style.display = 'none';
+        }
+    }
+
     if (actionBtn) {
         actionBtn.textContent = voiceState.joining ? 'Connecting...' : (isInThisRoom ? 'Leave' : 'Join Voice');
         actionBtn.disabled = voiceState.joining;
@@ -1224,6 +1257,32 @@ function renderVoiceConnectedBars() {
         const muteBtn = bar.querySelector('.voice-bar-mute-btn');
         const deafenBtn = bar.querySelector('.voice-bar-deafen-btn');
         const leaveBtn = bar.querySelector('.voice-bar-leave-btn');
+
+        let wtBarBtn = bar.querySelector('.voice-bar-wt-btn');
+        if (!wtBarBtn && controls) {
+            wtBarBtn = document.createElement('button');
+            wtBarBtn.type = 'button';
+            wtBarBtn.className = 'voice-bar-icon-btn voice-bar-wt-btn';
+            wtBarBtn.setAttribute('aria-label', 'Watch Together');
+            wtBarBtn.title = 'Watch Together';
+            if (muteBtn && muteBtn.parentElement === controls) {
+                controls.insertBefore(wtBarBtn, muteBtn);
+            } else {
+                controls.prepend(wtBarBtn);
+            }
+        }
+        if (wtBarBtn) {
+            const wtSummary = window.OrionWatchTogether?.getActiveSummary?.();
+            wtBarBtn.classList.toggle('is-live', Boolean(wtSummary && wtSummary.active));
+            wtBarBtn.textContent = '📺';
+            wtBarBtn.title = (wtSummary && wtSummary.active)
+                ? `Watching: ${wtSummary.title || 'Live'} · Click to open`
+                : 'Watch Together';
+            wtBarBtn.onclick = (e) => {
+                e.stopPropagation();
+                window.OrionWatchTogether?.open?.();
+            };
+        }
 
         let settingsBtn = bar.querySelector('.voice-bar-settings-btn');
         if (!settingsBtn && controls) {
@@ -1876,14 +1935,87 @@ function renderGroupVoiceChannels(groupId) {
             capHtml = `<span class="vc-cap-pill">${count}</span>`;
         }
 
+        const canManageVc = Boolean(
+            window.Orion?.hasGroupPerm?.(groupId, 'manage_voice_channels') ||
+            window.Orion?.hasGroupPerm?.(groupId, 'manage_channels') ||
+            window.isGlobalAdmin?.()
+        );
+        const vcGearSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"></path></svg>`;
+        const vcSettingsBtnHtml = canManageVc
+            ? `<button type="button" class="sidebar-channel-settings-btn vc-settings-btn" title="Voice Channel Settings" aria-label="Voice Channel Settings">${vcGearSvg}</button>`
+            : '';
+
         row.innerHTML = `
             <span class="vc-speaker-icon orion-ui-icon" aria-hidden="true">${window.getOrionSvg ? window.getOrionSvg('volume2', 14) : '🔊'}</span>
             <span class="vc-name">${escapeHTML(vc.name)}</span>
-            <span class="vc-pills">${countdownHtml}${capHtml}</span>
+            <span class="vc-pills">${countdownHtml}${capHtml}${vcSettingsBtnHtml}</span>
         `;
+
+        const openVcSettings = () => {
+            window.Orion?.openChannelSettingsModal?.({
+                groupId,
+                channelId: vcId,
+                isVoice: true,
+                vcId,
+                initialName: vc.name
+            });
+        };
+
+        const vcGearBtn = row.querySelector('.vc-settings-btn');
+        if (vcGearBtn) {
+            vcGearBtn.onclick = (ev) => {
+                ev.stopPropagation();
+                openVcSettings();
+            };
+        }
+        row.ondblclick = (ev) => {
+            if (!canManageVc) return;
+            ev.stopPropagation();
+            openVcSettings();
+        };
+        row.oncontextmenu = (ev) => {
+            if (!canManageVc) return;
+            ev.preventDefault();
+            ev.stopPropagation();
+            openVcSettings();
+        };
+        // Mobile 450ms press-and-hold (long-press) trigger
+        let vcLpTimer = null;
+        let vcStartX = 0;
+        let vcStartY = 0;
+        let vcLpFired = false;
+        const cancelVcLp = () => { if (vcLpTimer) { clearTimeout(vcLpTimer); vcLpTimer = null; } };
+        row.addEventListener('touchstart', (ev) => {
+            if (!canManageVc || !ev.touches || ev.touches.length !== 1) return;
+            vcLpFired = false;
+            vcStartX = ev.touches[0].clientX;
+            vcStartY = ev.touches[0].clientY;
+            cancelVcLp();
+            vcLpTimer = setTimeout(() => {
+                vcLpFired = true;
+                try { navigator.vibrate?.(10); } catch (_) {}
+                openVcSettings();
+            }, 450);
+        }, { passive: true });
+        row.addEventListener('touchmove', (ev) => {
+            if (!vcLpTimer || !ev.touches || !ev.touches[0]) return;
+            if (Math.abs(ev.touches[0].clientX - vcStartX) >= 10 || Math.abs(ev.touches[0].clientY - vcStartY) >= 10) cancelVcLp();
+        }, { passive: true });
+        row.addEventListener('touchend', () => {
+            cancelVcLp();
+            if (vcLpFired) {
+                row.dataset.suppressNextClick = '1';
+                setTimeout(() => { delete row.dataset.suppressNextClick; }, 350);
+            }
+        });
+        row.addEventListener('touchcancel', cancelVcLp);
 
         row.onclick = (e) => {
             e.stopPropagation();
+            if (row.dataset.suppressNextClick === '1') {
+                delete row.dataset.suppressNextClick;
+                return;
+            }
             if (voiceState.activeRoomId === roomId) {
                 voiceState.stageCollapsed = !voiceState.stageCollapsed;
                 renderVoiceStage();
@@ -2421,6 +2553,7 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
             if (isVcRoom) {
                 renderGroupVoiceChannels(parsedVc.groupId);
             }
+            window.OrionWatchTogether?.onParticipantsChanged?.(roomId, val);
         });
 
         voiceState.joining = false;
@@ -2431,6 +2564,7 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
         if (isVcRoom) {
             renderGroupVoiceChannels(parsedVc.groupId);
         }
+        window.OrionWatchTogether?.attachVoiceRoom?.(roomId, voiceState.activeRoomName || 'Voice Room', voiceState.activeGroupId || null);
 
         if (voiceState.activeRoomIsDm && voiceState.activePartnerUid) {
             ringBetaDmPartner(roomId, voiceState.activePartnerUid);
@@ -2493,6 +2627,7 @@ export async function leaveVoiceRoom(options = {}) {
     voiceState.audioCtx = null;
 
     if (roomId && myUid) {
+        window.OrionWatchTogether?.onVoiceLeave?.(roomId);
         await Promise.allSettled([
             remove(ref(db, `voiceRooms/${roomId}/participants/${myUid}`)),
             remove(ref(db, `voiceRooms/${roomId}/signals/${myUid}`))
@@ -2912,6 +3047,10 @@ const OrionVoice = {
     mountGroupVoiceSidebar,
     openCreateVoiceChannelModal,
     syncAccess,
+    refreshWatchTogetherButtons: () => {
+        renderVoiceStage();
+        renderVoiceConnectedBars();
+    },
     forceDisconnect: (reason) => leaveVoiceRoom({ reason: reason || 'Disconnected from voice.' }),
     isConnected: () => Boolean(voiceState.activeRoomId),
     getAllVoiceChannelsForSwitcher: () => {

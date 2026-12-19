@@ -871,6 +871,39 @@ function renderVoiceStage() {
     if (titleEl) titleEl.textContent = roomName;
     if (countEl) countEl.textContent = `${participants.length} connected`;
 
+    const headerActions = stage.querySelector('.voice-stage-header-actions');
+    if (headerActions) {
+        let wtStageBtn = headerActions.querySelector('#voice-stage-wt-btn');
+        if (!wtStageBtn) {
+            wtStageBtn = document.createElement('button');
+            wtStageBtn.type = 'button';
+            wtStageBtn.id = 'voice-stage-wt-btn';
+            wtStageBtn.className = 'voice-stage-wt-btn';
+            if (actionBtn && actionBtn.parentElement === headerActions) {
+                headerActions.insertBefore(wtStageBtn, actionBtn);
+            } else {
+                headerActions.prepend(wtStageBtn);
+            }
+        }
+        if (isInThisRoom) {
+            const wtSummary = window.OrionWatchTogether?.getActiveSummary?.();
+            wtStageBtn.style.display = 'inline-flex';
+            if (wtSummary && wtSummary.active) {
+                wtStageBtn.classList.add('is-live');
+                const shortTitle = wtSummary.title ? wtSummary.title.slice(0, 20) + (wtSummary.title.length > 20 ? '…' : '') : 'Live';
+                wtStageBtn.textContent = `📺 Watching: ${shortTitle} · Open`;
+                wtStageBtn.title = `Open Watch Together (${wtSummary.title || 'Live'})`;
+            } else {
+                wtStageBtn.classList.remove('is-live');
+                wtStageBtn.textContent = '📺 Watch Together';
+                wtStageBtn.title = 'Start Watch Together';
+            }
+            wtStageBtn.onclick = () => window.OrionWatchTogether?.open?.();
+        } else {
+            wtStageBtn.style.display = 'none';
+        }
+    }
+
     if (actionBtn) {
         actionBtn.textContent = voiceState.joining ? 'Connecting...' : (isInThisRoom ? 'Leave' : 'Join Voice');
         actionBtn.disabled = voiceState.joining;
@@ -1224,6 +1257,32 @@ function renderVoiceConnectedBars() {
         const muteBtn = bar.querySelector('.voice-bar-mute-btn');
         const deafenBtn = bar.querySelector('.voice-bar-deafen-btn');
         const leaveBtn = bar.querySelector('.voice-bar-leave-btn');
+
+        let wtBarBtn = bar.querySelector('.voice-bar-wt-btn');
+        if (!wtBarBtn && controls) {
+            wtBarBtn = document.createElement('button');
+            wtBarBtn.type = 'button';
+            wtBarBtn.className = 'voice-bar-icon-btn voice-bar-wt-btn';
+            wtBarBtn.setAttribute('aria-label', 'Watch Together');
+            wtBarBtn.title = 'Watch Together';
+            if (muteBtn && muteBtn.parentElement === controls) {
+                controls.insertBefore(wtBarBtn, muteBtn);
+            } else {
+                controls.prepend(wtBarBtn);
+            }
+        }
+        if (wtBarBtn) {
+            const wtSummary = window.OrionWatchTogether?.getActiveSummary?.();
+            wtBarBtn.classList.toggle('is-live', Boolean(wtSummary && wtSummary.active));
+            wtBarBtn.textContent = '📺';
+            wtBarBtn.title = (wtSummary && wtSummary.active)
+                ? `Watching: ${wtSummary.title || 'Live'} · Click to open`
+                : 'Watch Together';
+            wtBarBtn.onclick = (e) => {
+                e.stopPropagation();
+                window.OrionWatchTogether?.open?.();
+            };
+        }
 
         let settingsBtn = bar.querySelector('.voice-bar-settings-btn');
         if (!settingsBtn && controls) {
@@ -2494,6 +2553,7 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
             if (isVcRoom) {
                 renderGroupVoiceChannels(parsedVc.groupId);
             }
+            window.OrionWatchTogether?.onParticipantsChanged?.(roomId, val);
         });
 
         voiceState.joining = false;
@@ -2504,6 +2564,7 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
         if (isVcRoom) {
             renderGroupVoiceChannels(parsedVc.groupId);
         }
+        window.OrionWatchTogether?.attachVoiceRoom?.(roomId, voiceState.activeRoomName || 'Voice Room', voiceState.activeGroupId || null);
 
         if (voiceState.activeRoomIsDm && voiceState.activePartnerUid) {
             ringBetaDmPartner(roomId, voiceState.activePartnerUid);
@@ -2566,6 +2627,7 @@ export async function leaveVoiceRoom(options = {}) {
     voiceState.audioCtx = null;
 
     if (roomId && myUid) {
+        window.OrionWatchTogether?.onVoiceLeave?.(roomId);
         await Promise.allSettled([
             remove(ref(db, `voiceRooms/${roomId}/participants/${myUid}`)),
             remove(ref(db, `voiceRooms/${roomId}/signals/${myUid}`))
@@ -2985,6 +3047,10 @@ const OrionVoice = {
     mountGroupVoiceSidebar,
     openCreateVoiceChannelModal,
     syncAccess,
+    refreshWatchTogetherButtons: () => {
+        renderVoiceStage();
+        renderVoiceConnectedBars();
+    },
     forceDisconnect: (reason) => leaveVoiceRoom({ reason: reason || 'Disconnected from voice.' }),
     isConnected: () => Boolean(voiceState.activeRoomId),
     getAllVoiceChannelsForSwitcher: () => {

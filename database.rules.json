@@ -314,6 +314,10 @@
               ".write": "auth != null && (auth.uid === $targetUid || (newData.exists() && newData.child('from').val() === auth.uid))"
             }
           }
+        },
+        "watchTogether": {
+          ".read": "auth != null",
+          ".write": "auth != null"
         }
       }
     },

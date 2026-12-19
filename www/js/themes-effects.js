@@ -1369,18 +1369,18 @@ export function applyNameplateToElement(el, rawId, isEligible = true) {
         el.classList.add('has-nameplate', `nameplate-${plateId}`);
     }
 
-    if (el.classList.contains('member-item') || el.classList.contains('member-row')) {
+    if (el.classList.contains('member-item') || el.classList.contains('member-row') || el.classList.contains('user-profile-btn') || el.classList.contains('user-profile-card') || el.classList.contains('sidebar-user-card')) {
         let clipEl = el.querySelector(':scope > .orion-nameplate-clip');
         if (plateId) {
             if (!clipEl) {
                 clipEl = document.createElement('span');
-                clipEl.className = 'orion-nameplate-clip';
+                clipEl.className = 'orion-nameplate-clip nameplate-bg';
                 clipEl.setAttribute('aria-hidden', 'true');
                 el.prepend(clipEl);
             }
-            clipEl.className = `orion-nameplate-clip has-nameplate nameplate-${plateId}`;
+            clipEl.className = `orion-nameplate-clip nameplate-bg has-nameplate nameplate-${plateId}`;
         } else if (clipEl) {
-            clipEl.className = 'orion-nameplate-clip';
+            clipEl.className = 'orion-nameplate-clip nameplate-bg';
         }
     }
 

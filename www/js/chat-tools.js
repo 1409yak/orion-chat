@@ -5561,7 +5561,12 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         const displayName = getDisplayName(userData) || currentChatMemberNames.get(targetUid) || 'User';
         const rawPfp = userData?.profilePic || currentChatMemberPics.get(targetUid) || '';
         const pfp = rawPfp ? window.toDisplayableDriveImageUrl(rawPfp) : '';
-        const isOnline = userData?.status === 'online';
+        const rawStatus = String(userData?.status || '').toLowerCase();
+        const isOnline = rawStatus === 'online';
+        const isIdle = rawStatus === 'idle' || rawStatus === 'away';
+        const presenceText = isOnline ? 'Online' : (isIdle ? 'Idle' : 'Offline');
+        const presenceCls = isOnline ? 'online' : (isIdle ? 'idle' : 'offline');
+
         const isAdmin = userData?.isAdmin === true || String(userData?.isAdmin).toLowerCase() === 'true' || userData?.role === 'admin';
         const isPremium = isAdmin || userData?.type === 'Premium';
         const isUserVip = Boolean(
@@ -5585,132 +5590,177 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
             : null) || 'member';
         const groupRoleInfo = isGroupChat ? getGroupRoleInfo(targetRole) : null;
 
+        // Custom Discord-style roles
+        const assignedGroupRoles = (isGroupChat && groupId && typeof window.Orion?.getMemberRoleObjects === 'function')
+            ? window.Orion.getMemberRoleObjects(groupId, targetUid, groupData)
+            : [];
+        const highestColoredRole = assignedGroupRoles.find((r) => r.color && r.color !== '#888888') || assignedGroupRoles[0] || null;
+        const usernameColorStyle = highestColoredRole?.color ? ` style="color: ${escapeHTML(highestColoredRole.color)};"` : '';
+
+        // Uniform badges row
         const badges = [];
         if (isAdmin) badges.push({ label: 'Admin', cls: 'is-admin' });
-        else if (isGroupChat && targetIsCreator) badges.push({ label: 'Group Creator', cls: 'is-creator' });
-        else if (isGroupChat && (targetRole === 'admin' || targetRole === 'owner')) badges.push({ label: 'Group Admin', cls: 'is-admin' });
+        else if (isGroupChat && targetIsCreator) badges.push({ label: 'Creator', cls: 'is-creator' });
+        else if (isGroupChat && (targetRole === 'admin' || targetRole === 'owner')) badges.push({ label: 'Admin', cls: 'is-admin' });
         else if (isGroupChat && (targetRole === 'mod' || targetRole === 'moderator')) badges.push({ label: 'Mod', cls: 'is-mod' });
         else if (isGroupChat && groupRoleInfo && groupRoleInfo.badge) {
-            if (groupRoleInfo.id === 'vip') {
-                badges.push({ label: groupRoleInfo.badge, cls: 'is-vip', icon: groupRoleInfo.icon || 'crown' });
-            } else {
-                badges.push({ label: groupRoleInfo.badge, cls: 'is-role', icon: groupRoleInfo.icon, color: groupRoleInfo.color });
-            }
+            badges.push({ label: groupRoleInfo.badge, cls: groupRoleInfo.id === 'vip' ? 'is-vip' : 'is-role', color: groupRoleInfo.color });
         }
-
         if ((isUserVip || (isGroupChat && String(targetRole).toLowerCase() === 'vip')) && !badges.some((b) => b.cls === 'is-vip')) {
-            badges.push({ label: 'VIP', cls: 'is-vip', icon: 'crown' });
+            badges.push({ label: 'VIP', cls: 'is-vip' });
         }
         if (isPremium && !isAdmin) badges.push({ label: 'Premium', cls: 'is-premium' });
         if (isTargetBeta) badges.push({ label: 'BETA', cls: 'is-beta' });
 
         const badgesHtml = badges.map((b) => {
-            const iconHtml = b.icon && window.getOrionSvg ? `<span class="orion-ui-icon">${window.getOrionSvg(b.icon, 11)}</span>` : '';
-            const styleAttr = b.color ? ` style="border-color: ${escapeHTML(b.color)}55; color: ${escapeHTML(b.color)}; background: ${escapeHTML(b.color)}22;"` : '';
-            return `<span class="orion-pop-badge ${b.cls}"${styleAttr}>${iconHtml}<span>${escapeHTML(b.label)}</span></span>`;
+            const styleAttr = b.color ? ` style="border-color: ${escapeHTML(b.color)}55; color: ${escapeHTML(b.color)}; background: ${escapeHTML(b.color)}1f;"` : '';
+            return `<span class="orion-pop-badge ${b.cls}"${styleAttr}>${escapeHTML(b.label)}</span>`;
         }).join('');
 
+        // Overflow-proof Custom Status & Bio
         const hasActiveCs = typeof window.isOrionCustomStatusActive === 'function' && window.isOrionCustomStatusActive(userData?.customStatus);
         const customStatusHtml = hasActiveCs && typeof window.formatOrionCustomStatusHtml === 'function'
             ? `<div class="orion-pop-status-box">${window.formatOrionCustomStatusHtml(userData.customStatus, 'orion-pop-custom-status')}</div>`
             : '';
 
         const bioText = String(userData?.bio ?? userData?.description ?? '').trim();
-        const bioHtml = bioText ? `<div class="orion-pop-bio">${escapeHTML(bioText.slice(0, 140))}</div>` : '';
+        const bioHtml = bioText ? `<div class="orion-pop-bio">${escapeHTML(bioText.slice(0, 240))}</div>` : '';
 
-        // Permission calculation for inline Mod/Admin actions
-        let modActionsHtml = '';
-        let canMute = false;
-        let canLiftSysMute = false;
-        let isRegularMuted = false;
-        let isSystemMuted = false;
-        let canKick = false;
+        // Permission calculation using unified hasGroupPerm + hierarchy
+        const canManageRoles = Boolean(isGroupChat && groupId && window.Orion?.hasGroupPerm?.(groupId, 'manage_roles', myUid));
+        const outranksTarget = Boolean(!isSelf && isGroupChat && groupId && window.Orion?.canModerateTarget?.(groupId, targetUid, myUid));
+        const canWarn = Boolean(outranksTarget && window.Orion?.hasGroupPerm?.(groupId, 'warn_members', myUid));
+        const canMutePerm = Boolean(outranksTarget && window.Orion?.hasGroupPerm?.(groupId, 'mute_members', myUid));
+        const canKick = Boolean(outranksTarget && window.Orion?.hasGroupPerm?.(groupId, 'kick_members', myUid));
+        const canBan = Boolean(outranksTarget && window.Orion?.hasGroupPerm?.(groupId, 'ban_members', myUid));
+        const canViewWarns = Boolean(isGroupChat && groupId && (
+            isSelf ||
+            window.Orion?.hasGroupPerm?.(groupId, 'warn_members', myUid) ||
+            window.Orion?.hasGroupPerm?.(groupId, 'view_audit_log', myUid)
+        ));
 
-        if (!isSelf && chatId && isGroupChat) {
-            const amICreator = Boolean(resolvedCreatorId && myUid === resolvedCreatorId);
-            const amIGlobalAdmin = Boolean(window.isGlobalAdmin?.());
-            const amIGlobalMod = Boolean(window.isGlobalModOrAdmin?.());
-            const myRole = myMemberData?.role || orionState.currentChatMemberData?.[myUid]?.role || groupData?.roles?.[myUid] || 'member';
-            const amIAdmin = myRole === 'admin' || myRole === 'owner' || amIGlobalAdmin;
-            const amIMod = myRole === 'mod' || myRole === 'moderator' || amIGlobalMod;
+        const mVal = groupData?.mutedUsers?.[targetUid];
+        const isMutedInGroup = Boolean(window.isActiveMuteEntry?.(mVal));
+        const hasMemberMute = Boolean(targetMemberData && Number(targetMemberData.mutedUntil) > Date.now());
+        const isSystemMuted = Boolean(window.isActiveMuteEntry?.(sysMuteData)) ||
+            (isMutedInGroup && Boolean(window.isSystemMuteEntry?.(mVal))) ||
+            (hasMemberMute && Boolean(window.isSystemMuteEntry?.(targetMemberData)));
+        const isRegularMuted = (isMutedInGroup && !Boolean(window.isSystemMuteEntry?.(mVal))) ||
+            (hasMemberMute && !Boolean(window.isSystemMuteEntry?.(targetMemberData)));
+        const existingBan = (isGroupChat && groupId && typeof window.Orion?.getUserBanForChannel === 'function')
+            ? window.Orion.getUserBanForChannel(groupId, null, targetUid)
+            : null;
 
-            if ((amICreator || amIAdmin || amIMod) && !targetIsCreator) {
-                const targetIsProtectedGroupAdmin = Boolean(window.isGroupAdmin?.(groupData, targetUid, {
-                    creatorId: resolvedCreatorId,
-                    chatData: chatInfo || orionState.currentChatData,
-                    memberData: orionState.currentChatMemberData,
-                    memberRole: targetRole
-                }));
-                const mVal = groupData?.mutedUsers?.[targetUid];
-                const isMutedInGroup = Boolean(window.isActiveMuteEntry?.(mVal));
-                const hasMemberMute = Boolean(targetMemberData && Number(targetMemberData.mutedUntil) > Date.now());
-                isSystemMuted = Boolean(window.isActiveMuteEntry?.(sysMuteData)) ||
-                    (isMutedInGroup && Boolean(window.isSystemMuteEntry?.(mVal))) ||
-                    (hasMemberMute && Boolean(window.isSystemMuteEntry?.(targetMemberData)));
-                isRegularMuted = (isMutedInGroup && !Boolean(window.isSystemMuteEntry?.(mVal))) ||
-                    (hasMemberMute && !Boolean(window.isSystemMuteEntry?.(targetMemberData)));
-
-                if (!isAdmin && !targetIsProtectedGroupAdmin) {
-                    if (isSystemMuted) {
-                        canLiftSysMute = amIGlobalAdmin;
-                    } else {
-                        canMute = true;
-                    }
-                }
-                const targetIsGroupAdmin = targetRole === 'admin' || targetRole === 'owner';
-                canKick = Boolean(!isAdmin && (amICreator || amIAdmin || (amIMod && !targetIsGroupAdmin)));
-
-                if (canMute || canLiftSysMute || canKick || amICreator || amIAdmin) {
-                    modActionsHtml = `
-                        <div class="orion-pop-mod-row">
-                            ${canLiftSysMute ? `<button type="button" class="orion-pop-mod-btn" data-pop-action="lift-sys-mute">${window.getOrionSvg('volume2', 13)}<span>Lift Mute</span></button>` : ''}
-                            ${canMute ? `<button type="button" class="orion-pop-mod-btn" data-pop-action="mute">${window.getOrionSvg(isRegularMuted ? 'volume2' : 'volumeX', 13)}<span>${isRegularMuted ? 'Unmute' : 'Mute'}</span></button>` : ''}
-                            ${(amICreator || amIAdmin) ? `<button type="button" class="orion-pop-mod-btn" data-pop-action="role">${window.getOrionSvg('tag', 13)}<span>Role</span></button>` : ''}
-                            ${canKick ? `<button type="button" class="orion-pop-mod-btn is-danger" data-pop-action="kick">${window.getOrionSvg('ban', 13)}<span>Kick</span></button>` : ''}
-                        </div>
-                    `;
+        // Collect all assignable group role definitions below viewer's position
+        const allRoleDefs = [];
+        if (isGroupChat && groupData?.roles && typeof groupData.roles === 'object') {
+            for (const [rk, rv] of Object.entries(groupData.roles)) {
+                if (rv && typeof rv === 'object' && rv.name) {
+                    allRoleDefs.push({ id: rv.id || rk, ...rv });
                 }
             }
+            allRoleDefs.sort((a, b) => Number(b.position || 0) - Number(a.position || 0));
         }
+        const myPos = (isGroupChat && groupId && typeof window.Orion?.getMemberRolePosition === 'function')
+            ? window.Orion.getMemberRolePosition(groupId, myUid, groupData)
+            : 0;
+        const assignableRoles = allRoleDefs.filter((r) => window.isGlobalAdmin?.() || Number(r.position || 0) < myPos);
 
+        // Inline ROLES section (groups only)
+        const rolePillsHtml = assignedGroupRoles.map((r) => `
+            <span class="orion-pop-role-pill" data-role-id="${escapeHTML(r.id)}" style="color:${escapeHTML(r.color || '#cbd5e1')}; border-color:${escapeHTML(r.color || '#94a3b8')}55; background:${escapeHTML(r.color || '#94a3b8')}1a;">
+                <span class="orion-pop-role-dot" style="background:${escapeHTML(r.color || '#94a3b8')};"></span>
+                <span>${escapeHTML(r.icon ? `${r.icon} ` : '')}${escapeHTML(r.name)}</span>
+                ${canManageRoles ? `<button type="button" class="orion-pop-role-remove" data-remove-role="${escapeHTML(r.id)}" title="Remove role">×</button>` : ''}
+            </span>
+        `).join('');
+
+        const rolesSectionHtml = (isGroupChat && (rolePillsHtml || canManageRoles || canViewWarns)) ? `
+            <div class="orion-pop-section">
+                <div class="orion-pop-section-label">ROLES</div>
+                <div class="orion-pop-roles-wrap">
+                    ${rolePillsHtml || `<span class="orion-pop-muted-inline">No roles</span>`}
+                    ${canManageRoles ? `<button type="button" class="orion-pop-role-add-btn" id="orion-pop-role-add-toggle" title="Assign Role">+</button>` : ''}
+                </div>
+                ${canManageRoles ? `
+                    <div class="orion-pop-role-dropdown" id="orion-pop-role-dropdown" hidden>
+                        ${assignableRoles.length === 0
+                            ? `<div class="orion-pop-dd-empty">No assignable roles yet.</div>`
+                            : assignableRoles.map((r) => {
+                                const checked = assignedGroupRoles.some((ar) => ar.id === r.id);
+                                return `
+                                    <label class="orion-pop-dd-item">
+                                        <input type="checkbox" data-toggle-role-id="${escapeHTML(r.id)}" ${checked ? 'checked' : ''}>
+                                        <span class="orion-pop-role-dot" style="background:${escapeHTML(r.color || '#94a3b8')};"></span>
+                                        <span>${escapeHTML(r.icon ? `${r.icon} ` : '')}${escapeHTML(r.name)}</span>
+                                    </label>
+                                `;
+                            }).join('')}
+                    </div>
+                ` : ''}
+                <div class="orion-pop-warnings-slot"></div>
+            </div>
+        ` : '';
+
+        // Streamlined Quick DM + 2-button Primary Row
         const quickDmHtml = !isSelf ? `
             <form class="orion-pop-quick-dm-form" autocomplete="off">
                 <input type="text" class="orion-pop-quick-dm-input" placeholder="Message @${escapeHTML(displayName)}..." maxlength="500" aria-label="Message ${escapeHTML(displayName)}">
+                <button type="submit" class="orion-pop-quick-dm-send" aria-label="Send message" title="Send">➤</button>
             </form>
             <div class="orion-pop-cta-row">
-                <button type="button" class="orion-pop-btn is-primary" data-pop-action="open-dm">${window.getOrionSvg('message', 14)}<span>Open DM</span></button>
-                <button type="button" class="orion-pop-btn" data-pop-action="full-profile">${window.getOrionSvg('user', 14)}<span>View Profile</span></button>
+                <button type="button" class="orion-pop-btn is-primary" data-pop-action="open-dm">${window.getOrionSvg?.('message', 14) || ''}<span>Open DM</span></button>
+                <button type="button" class="orion-pop-btn" data-pop-action="full-profile">${window.getOrionSvg?.('user', 14) || ''}<span>Full Profile</span></button>
             </div>
         ` : `
-            <div class="orion-pop-cta-row">
-                <button type="button" class="orion-pop-btn is-primary" data-pop-action="full-profile">${window.getOrionSvg('user', 14)}<span>Edit Profile</span></button>
+            <div class="orion-pop-cta-row is-single">
+                <button type="button" class="orion-pop-btn is-primary" data-pop-action="full-profile">${window.getOrionSvg?.('user', 14) || ''}<span>Edit Profile</span></button>
             </div>
         `;
 
+        // Dedicated Moderation Bar (4-column grid + inline quick-forms)
+        const hasModButtons = Boolean(canWarn || canMutePerm || canKick || canBan);
+        const modSectionHtml = hasModButtons ? `
+            <div class="orion-pop-mod-section">
+                <div class="orion-pop-section-label">MODERATION</div>
+                <div class="orion-pop-mod-grid">
+                    ${canWarn ? `<button type="button" class="orion-pop-mod-tile is-warn" data-mod-drawer="warn"><span>⚠️</span><span>Warn</span></button>` : ''}
+                    ${canMutePerm ? `<button type="button" class="orion-pop-mod-tile is-mute" data-mod-drawer="mute"><span>${isRegularMuted ? '🔊' : '🔇'}</span><span>${isRegularMuted ? 'Unmute' : 'Mute'}</span></button>` : ''}
+                    ${canKick ? `<button type="button" class="orion-pop-mod-tile is-kick" data-mod-drawer="kick"><span>👢</span><span>Kick</span></button>` : ''}
+                    ${canBan ? `<button type="button" class="orion-pop-mod-tile is-ban" data-mod-drawer="ban"><span>${existingBan ? '✅' : '🚫'}</span><span>${existingBan ? 'Unban' : 'Ban'}</span></button>` : ''}
+                </div>
+                <div class="orion-pop-mod-drawer" id="orion-pop-mod-drawer" hidden></div>
+            </div>
+        ` : '';
+
         popoverEl.innerHTML = `
             <div class="orion-pop-banner">
-                <span class="orion-nameplate-clip" aria-hidden="true"></span>
-                <button type="button" class="orion-pop-close-btn" aria-label="Close">&times;</button>
+                <span class="orion-nameplate-clip nameplate-bg" aria-hidden="true"></span>
+                <button type="button" class="orion-pop-close-btn" aria-label="Close">×</button>
             </div>
             <div class="orion-pop-avatar-row">
                 <div class="orion-pop-avatar-wrap avatar-wrap">
                     <div class="orion-pop-avatar">
-                        ${pfp ? `<img src="${escapeHTML(pfp)}" alt="${escapeHTML(displayName)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">` : `<span class="orion-ui-icon">${window.getOrionSvg('user', 28)}</span>`}
+                        ${pfp ? `<img src="${escapeHTML(pfp)}" alt="${escapeHTML(displayName)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">` : `<span class="orion-ui-icon">${window.getOrionSvg?.('user', 28) || ''}</span>`}
                     </div>
                     ${hasHat ? window.getSantaHatSvgHtml?.() || '' : ''}
-                    <span class="orion-pop-presence ${isOnline ? 'online' : ''}" title="${isOnline ? 'Online' : 'Offline'}"></span>
+                    <span class="orion-pop-presence ${presenceCls}" title="${presenceText}"></span>
                 </div>
-                <span class="orion-pop-presence-label ${isOnline ? 'online' : ''}">${isOnline ? 'Online' : 'Offline'}</span>
+                <span class="orion-pop-presence-pill ${presenceCls}">
+                    <span class="orion-pop-presence-dot"></span>
+                    <span>${presenceText}</span>
+                </span>
             </div>
             <div class="orion-pop-body">
                 <div class="orion-pop-name-row">
-                    <strong class="orion-pop-username">${escapeHTML(displayName)}</strong>
+                    <strong class="orion-pop-username"${usernameColorStyle}>${escapeHTML(displayName)}</strong>
                 </div>
                 ${badgesHtml ? `<div class="orion-pop-badges">${badgesHtml}</div>` : ''}
                 ${customStatusHtml}
                 ${bioHtml}
+                ${rolesSectionHtml}
                 ${quickDmHtml}
-                ${modActionsHtml}
+                ${modSectionHtml}
             </div>
         `;
 
@@ -5724,6 +5774,7 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         }
         if (window.twemoji) window.twemoji.parse(popoverEl);
 
+        // Close / Open DM / Full Profile
         popoverEl.querySelector('.orion-pop-close-btn')?.addEventListener('click', closePopover);
         popoverEl.querySelector('[data-pop-action="open-dm"]')?.addEventListener('click', () => {
             closePopover();
@@ -5735,49 +5786,223 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
             closePopover();
             showUserProfile(targetUid, chatId, resolvedCreatorId);
         });
-        popoverEl.querySelector('[data-pop-action="mute"]')?.addEventListener('click', async () => {
-            closePopover();
-            if (isRegularMuted) {
-                await window.unmuteUser?.(groupId, targetUid, chatId);
-            } else {
-                window.openMuteModal?.(groupId, targetUid, displayName);
-            }
-        });
-        popoverEl.querySelector('[data-pop-action="lift-sys-mute"]')?.addEventListener('click', async () => {
-            closePopover();
-            await window.liftSystemMute?.(targetUid, groupId, chatId);
-        });
-        popoverEl.querySelector('[data-pop-action="role"]')?.addEventListener('click', () => {
-            closePopover();
-            openGroupRoleModal(targetUid, chatId, targetRole || 'member', displayName);
-        });
-        popoverEl.querySelector('[data-pop-action="kick"]')?.addEventListener('click', async () => {
-            closePopover();
-            await removeMemberFromGroup(chatId, targetUid);
-        });
 
+        // Quick DM (stays in place & shows toast)
         const dmForm = popoverEl.querySelector('.orion-pop-quick-dm-form');
         const dmInput = popoverEl.querySelector('.orion-pop-quick-dm-input');
+        const dmSendBtn = popoverEl.querySelector('.orion-pop-quick-dm-send');
         if (dmForm && dmInput) {
             dmForm.addEventListener('submit', async (e) => {
                 e.preventDefault();
                 const val = dmInput.value.trim();
                 if (!val) return;
                 dmInput.disabled = true;
+                if (dmSendBtn) dmSendBtn.disabled = true;
                 try {
-                    const res = await sendQuickDmMessage(targetUid, displayName, val);
-                    closePopover();
-                    if (res && res.dmChatId) {
-                        openChatFn(res.dmChatId, displayName);
-                        showNotification(`Message sent to @${displayName}`, 'success');
-                    }
+                    await sendQuickDmMessage(targetUid, displayName, val);
+                    dmInput.value = '';
+                    showNotification(`Sent to @${displayName}`, 'success');
                 } catch (err) {
                     console.error('[ProfilePopover] Quick DM failed:', err);
                     showNotification('Could not send DM.', 'error');
+                } finally {
                     dmInput.disabled = false;
+                    if (dmSendBtn) dmSendBtn.disabled = false;
                 }
             });
         }
+
+        // Inline Role Assignment Dropdown + One-Click Remove
+        const roleAddToggle = popoverEl.querySelector('#orion-pop-role-add-toggle');
+        const roleDropdown = popoverEl.querySelector('#orion-pop-role-dropdown');
+        if (roleAddToggle && roleDropdown) {
+            roleAddToggle.addEventListener('click', (e) => {
+                e.stopPropagation();
+                roleDropdown.hidden = !roleDropdown.hidden;
+                requestAnimationFrame(() => positionPopover(popoverEl._lastAnchorEl));
+            });
+            roleDropdown.querySelectorAll('[data-toggle-role-id]').forEach((chk) => {
+                chk.addEventListener('change', async () => {
+                    const rid = chk.dataset.toggleRoleId;
+                    if (!rid) return;
+                    if (chk.checked) {
+                        await set(ref(db, `groups/${groupId}/memberRoles/${targetUid}/${rid}`), true);
+                    } else {
+                        await remove(ref(db, `groups/${groupId}/memberRoles/${targetUid}/${rid}`));
+                    }
+                    // Refresh role pills live
+                    if (!groupData.memberRoles) groupData.memberRoles = {};
+                    if (!groupData.memberRoles[targetUid]) groupData.memberRoles[targetUid] = {};
+                    if (chk.checked) groupData.memberRoles[targetUid][rid] = true;
+                    else delete groupData.memberRoles[targetUid][rid];
+                    renderPopoverContent({ targetUid, userData, chatId, groupCreatorId, isTargetBeta, groupData, sysMuteData, targetMemberData, myMemberData, senderRole });
+                });
+            });
+        }
+        popoverEl.querySelectorAll('[data-remove-role]').forEach((btn) => {
+            btn.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                const rid = btn.dataset.removeRole;
+                if (!rid) return;
+                await remove(ref(db, `groups/${groupId}/memberRoles/${targetUid}/${rid}`));
+                if (groupData?.memberRoles?.[targetUid]) delete groupData.memberRoles[targetUid][rid];
+                renderPopoverContent({ targetUid, userData, chatId, groupCreatorId, isTargetBeta, groupData, sysMuteData, targetMemberData, myMemberData, senderRole });
+            });
+        });
+
+        // Warnings expandable pill (async)
+        if (canViewWarns && typeof window.Orion?.getMemberWarnings === 'function') {
+            window.Orion.getMemberWarnings(groupId, targetUid).then((warns) => {
+                const wSlot = popoverEl.querySelector('.orion-pop-warnings-slot');
+                if (!wSlot || !warns.length) return;
+                wSlot.innerHTML = `
+                    <details class="orion-pop-warn-details">
+                        <summary class="orion-pop-warn-pill">⚠️ ${warns.length} Warning${warns.length === 1 ? '' : 's'}</summary>
+                        <div class="orion-pop-warn-list">
+                            ${warns.map((w) => `
+                                <div class="orion-pop-warn-item">
+                                    <div>
+                                        <strong>${escapeHTML(w.reason || 'Rule violation')}</strong>
+                                        <span>${escapeHTML(w.byName || 'Mod')} · ${new Date(Number(w.timestamp || 0)).toLocaleDateString()}</span>
+                                    </div>
+                                    ${window.Orion?.hasGroupPerm?.(groupId, 'warn_members', myUid) ? `<button type="button" class="orion-pop-warn-clear" data-clear-warn="${escapeHTML(w.id)}">Clear</button>` : ''}
+                                </div>
+                            `).join('')}
+                        </div>
+                    </details>
+                `;
+                wSlot.querySelectorAll('[data-clear-warn]').forEach((btn) => {
+                    btn.addEventListener('click', async (ev) => {
+                        ev.stopPropagation();
+                        const wid = btn.dataset.clearWarn;
+                        const ok = await window.Orion.clearMemberWarning?.(groupId, targetUid, wid);
+                        if (ok) btn.closest('.orion-pop-warn-item')?.remove();
+                    });
+                });
+            }).catch(() => {});
+        }
+
+        // Inline Moderation Quick-Forms (zero browser prompt())
+        const drawerEl = popoverEl.querySelector('#orion-pop-mod-drawer');
+        let activeDrawer = null;
+        const openModDrawer = (kind) => {
+            if (!drawerEl) return;
+            if (activeDrawer === kind) {
+                drawerEl.hidden = true;
+                activeDrawer = null;
+                popoverEl.querySelectorAll('[data-mod-drawer]').forEach((b) => b.classList.remove('active'));
+                return;
+            }
+            activeDrawer = kind;
+            popoverEl.querySelectorAll('[data-mod-drawer]').forEach((b) => b.classList.toggle('active', b.dataset.modDrawer === kind));
+            drawerEl.hidden = false;
+
+            if (kind === 'warn') {
+                drawerEl.innerHTML = `
+                    <div class="orion-pop-drawer-chips">
+                        ${['Spam', 'Disrespect', 'Off-topic'].map((r) => `<button type="button" class="orion-pop-dchip" data-dchip="${r}">${r}</button>`).join('')}
+                    </div>
+                    <input type="text" class="orion-pop-drawer-input" id="orion-pop-warn-inp" placeholder="Custom warning reason...">
+                    <button type="button" class="orion-pop-drawer-submit is-warn" id="orion-pop-warn-go">Send Warning</button>
+                `;
+                const inp = drawerEl.querySelector('#orion-pop-warn-inp');
+                drawerEl.querySelectorAll('[data-dchip]').forEach((c) => {
+                    c.addEventListener('click', () => { if (inp) inp.value = c.dataset.dchip; });
+                });
+                drawerEl.querySelector('#orion-pop-warn-go')?.addEventListener('click', async () => {
+                    const ok = await window.Orion.issueMemberWarning?.(groupId, targetUid, inp?.value || 'Rule violation');
+                    if (ok) closePopover();
+                });
+            } else if (kind === 'mute') {
+                if (isRegularMuted) {
+                    drawerEl.innerHTML = `
+                        <div class="orion-pop-drawer-note">This member is currently muted.</div>
+                        <button type="button" class="orion-pop-drawer-submit is-mute" id="orion-pop-unmute-go">Unmute Member</button>
+                    `;
+                    drawerEl.querySelector('#orion-pop-unmute-go')?.addEventListener('click', async () => {
+                        await window.unmuteUser?.(groupId, targetUid, chatId);
+                        closePopover();
+                    });
+                } else {
+                    let selectedMin = 15;
+                    drawerEl.innerHTML = `
+                        <div class="orion-pop-drawer-chips">
+                            ${[['5m', 5], ['15m', 15], ['1h', 60], ['24h', 1440], ['Perm', 525600]].map(([lbl, min]) => `<button type="button" class="orion-pop-dchip${min === 15 ? ' active' : ''}" data-dur-min="${min}">${lbl}</button>`).join('')}
+                        </div>
+                        <input type="text" class="orion-pop-drawer-input" id="orion-pop-mute-reason" placeholder="Optional reason...">
+                        <button type="button" class="orion-pop-drawer-submit is-mute" id="orion-pop-mute-go">Confirm Mute</button>
+                    `;
+                    drawerEl.querySelectorAll('[data-dur-min]').forEach((b) => {
+                        b.addEventListener('click', () => {
+                            selectedMin = Number(b.dataset.durMin || 15);
+                            drawerEl.querySelectorAll('[data-dur-min]').forEach((x) => x.classList.remove('active'));
+                            b.classList.add('active');
+                        });
+                    });
+                    drawerEl.querySelector('#orion-pop-mute-go')?.addEventListener('click', async () => {
+                        const r = drawerEl.querySelector('#orion-pop-mute-reason')?.value || 'Muted by moderator';
+                        await applyMute(chatId, targetUid, selectedMin, r, targetMemberData);
+                        closePopover();
+                    });
+                }
+            } else if (kind === 'kick') {
+                drawerEl.innerHTML = `
+                    <input type="text" class="orion-pop-drawer-input" id="orion-pop-kick-reason" placeholder="Optional kick reason...">
+                    <button type="button" class="orion-pop-drawer-submit is-kick" id="orion-pop-kick-go">Confirm Kick</button>
+                `;
+                drawerEl.querySelector('#orion-pop-kick-go')?.addEventListener('click', async () => {
+                    await removeMemberFromGroup(chatId, targetUid);
+                    closePopover();
+                });
+            } else if (kind === 'ban') {
+                if (existingBan) {
+                    drawerEl.innerHTML = `
+                        <div class="orion-pop-drawer-note">Banned from group: ${escapeHTML(existingBan.reason || 'No reason')}</div>
+                        <button type="button" class="orion-pop-drawer-submit is-ban" id="orion-pop-unban-go">Unban</button>
+                    `;
+                    drawerEl.querySelector('#orion-pop-unban-go')?.addEventListener('click', async () => {
+                        await window.Orion.unbanMemberFromScope?.(groupId, targetUid, null);
+                        closePopover();
+                    });
+                } else {
+                    let banDurMs = 0;
+                    drawerEl.innerHTML = `
+                        <div class="orion-pop-drawer-chips">
+                            ${[['1h', 3600000], ['24h', 86400000], ['7d', 604800000], ['Permanent', 0]].map(([lbl, ms]) => `<button type="button" class="orion-pop-dchip${ms === 0 ? ' active' : ''}" data-bdur-ms="${ms}">${lbl}</button>`).join('')}
+                        </div>
+                        <input type="text" class="orion-pop-drawer-input" id="orion-pop-ban-reason" placeholder="Optional ban reason...">
+                        <button type="button" class="orion-pop-drawer-submit is-ban" id="orion-pop-ban-go">Confirm Ban</button>
+                    `;
+                    drawerEl.querySelectorAll('[data-bdur-ms]').forEach((b) => {
+                        b.addEventListener('click', () => {
+                            banDurMs = Number(b.dataset.bdurMs || 0);
+                            drawerEl.querySelectorAll('[data-bdur-ms]').forEach((x) => x.classList.remove('active'));
+                            b.classList.add('active');
+                        });
+                    });
+                    drawerEl.querySelector('#orion-pop-ban-go')?.addEventListener('click', async () => {
+                        const r = drawerEl.querySelector('#orion-pop-ban-reason')?.value || 'Banned by moderator';
+                        await window.Orion.banMemberFromScope?.({
+                            groupId,
+                            channelId: null,
+                            targetUid,
+                            targetName: displayName,
+                            reason: r,
+                            durationMs: banDurMs
+                        });
+                        closePopover();
+                    });
+                }
+            }
+            requestAnimationFrame(() => positionPopover(popoverEl._lastAnchorEl));
+        };
+
+        popoverEl.querySelectorAll('[data-mod-drawer]').forEach((btn) => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                openModDrawer(btn.dataset.modDrawer);
+            });
+        });
     }
 
     window.openMiniProfilePopover = async function({ targetUid, anchorEl = null, chatId = null, groupCreatorId = null, senderRole = null } = {}) {
@@ -5787,6 +6012,7 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
             Orion.fn.dismissKeyboard();
         }
         ensureDom();
+        if (popoverEl) popoverEl._lastAnchorEl = anchorEl;
         Orion.pushMobileNavState?.('orion-profile-popover');
         const token = ++activeToken;
 
@@ -5838,13 +6064,14 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
             userNameplateCache.set(targetUid, resolvedPlate);
 
             const membersMap = mSnap?.val?.() || orionState.currentChatMemberData || {};
+            const hydratedGroupData = gSnap?.exists?.() ? gSnap.val() : (window.currentActiveGroupData || null);
             renderPopoverContent({
                 targetUid,
                 userData,
                 chatId: resolvedChatId,
                 groupCreatorId: groupCreatorId || orionState.currentChatCreatorId,
                 isTargetBeta: Boolean(bOk),
-                groupData: gSnap?.exists?.() ? gSnap.val() : (window.currentActiveGroupData || null),
+                groupData: hydratedGroupData,
                 sysMuteData: sysSnap?.exists?.() ? sysSnap.val() : null,
                 targetMemberData: membersMap[targetUid] || null,
                 myMemberData: membersMap[myUid] || null,
