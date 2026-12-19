@@ -24,6 +24,7 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Fixed `user is not defined` Profile Listener Crash & Empty-State UI:* Fixed undefined `user` reference inside the `onValue` listener at `app.js:4088` that froze profile/theme loading on `Loading...`, and hid the floating message composer, disappearing-messages badge, and empty `MEMBERS` panel when no chat is selected.
 - *Major Multi-Bug Fix Pass:* Fixed sidebar search spacing, full channel name visibility, Share-to-Orion channel/group hierarchy, typing indicator & upload loader z-order/lift, mobile keyboard retention on send, legacy role removal, Group Creator lock on admin-power roles, global mute enforcement, automatic non-Premium theme/nameplate reset, `@mentions` with spaces, zombie 0-player lobby cleanup, and UNO No Mercy multi-`Discard All` & special-card pass/deflect rules.
 - *Voice Call Watch Together (Synced YouTube Player):* Added a synchronized YouTube player inside voice calls with RTDB timestamp/drift sync, shared Up Next queue, independent local volume control, mobile Tap-to-Sync autoplay handling, a Host Lock (`Everyone` vs `Host Only`) toggle with automatic host handoff, and a full-screen minimizable overlay that persists across chat switching.
 - *Android Share Target & Renamed APK Release (`Orion-v2.0.83.apk`):* Added native `ACTION_SEND` / `ACTION_SEND_MULTIPLE` intent filters and an in-app Share to Orion chat picker, renamed the built APK from debug naming to `Orion-v2.0.83.apk`, updated all in-app APK download links, and published the release to the Updates channel.

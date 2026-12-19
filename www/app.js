@@ -1210,7 +1210,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.85';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.86';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -4085,7 +4085,7 @@ function fetchMyProfile(uid) {
             return;
         }
         window.currentUserData = { ...data, username: getDisplayName(data) };
-        window.enforcePremiumEntitlement?.(user.uid, data);
+        window.enforcePremiumEntitlement?.(uid, data);
         window.cacheOrionUserProfile(uid, data);
         if (window.OrionSavedAccounts?.updateProfileMetadata) {
             window.OrionSavedAccounts.updateProfileMetadata(uid, {
@@ -4096,7 +4096,7 @@ function fetchMyProfile(uid) {
         }
 
         // Ensure email is in the database record if it's missing (helps others see the correct nickname)
-        if (!data.email && auth.currentUser.email) {
+        if (!data.email && auth.currentUser?.email) {
             update(ref(db, `users/${uid}`), { email: auth.currentUser.email.toLowerCase() });
             return; // onValue will trigger again after update
         }
@@ -16158,7 +16158,17 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
 
 /* Dynamic composer height observer so messages & typing indicator never overlap */
 (() => {
+    function syncEmptyChatState() {
+        const hasActiveChat = Boolean(orionState.currentChatId);
+        document.body.classList.toggle('no-active-chat', !hasActiveChat);
+        const mainEl = document.querySelector('.glass-main, .chat-main');
+        if (mainEl) mainEl.classList.toggle('no-active-chat', !hasActiveChat);
+    }
+    window.syncEmptyChatState = syncEmptyChatState;
+
     function initComposerHeightObserver() {
+        syncEmptyChatState();
+        setInterval(syncEmptyChatState, 250);
         const composer = document.querySelector('.glass-input-area, .chat-input-bar');
         const main = document.querySelector('.glass-main, .chat-main');
         const msgContainer = document.getElementById('messages-container');

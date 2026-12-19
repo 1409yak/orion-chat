@@ -1396,6 +1396,7 @@ window.applyNameplateToElement = applyNameplateToElement;
 export async function enforcePremiumEntitlement(uid, userData) {
     if (!uid || !userData) return false;
     const isAdmin = Boolean(
+        (typeof window.isGlobalAdmin === 'function' && window.isGlobalAdmin(userData)) ||
         userData.role === 'admin' ||
         userData.isAdmin === true ||
         String(userData.isAdmin).toLowerCase() === 'true'

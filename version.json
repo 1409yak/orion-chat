@@ -1,8 +1,8 @@
 {
-  "version": "2.0.85",
-  "notes": "Bug fix pass: sidebar search & channel names, Share-to-Orion hierarchy, typing indicator & upload loader lift, mobile keyboard retention, Creator-locked admin roles, global mute rules, non-Premium reset, spaced @mentions, stale lobby cleanup, and UNO No Mercy Discard All/Roulette fixes.",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.85/bundle.zip",
-  "checksum": "7bdf4017f0ba7e8b52c774c2fbd4de81bca88dc7e1f870785e58e150a77ae7b1",
+  "version": "2.0.86",
+  "notes": "Hotfix: resolved ReferenceError in profile listener and hid composer, disappearing badge, and empty Members panel when no chat is selected.",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.86/bundle.zip",
+  "checksum": "3ce7fdeb73bac2a96219aeb9d05b66d6e87464a08b8d855e03d9e156d432ac29",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.83",

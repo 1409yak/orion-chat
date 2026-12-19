@@ -28718,3 +28718,34 @@ select optgroup {
         max-width: 52vw;
     }
 }
+
+/* =====================================================================
+ * Empty-State UI Cleanup (Hide Composer, Disappearing Pill & Members)
+ * ===================================================================== */
+
+body.no-active-chat .glass-input-area,
+body.no-active-chat .chat-input-bar,
+body.no-active-chat .composer-wrapper,
+body.no-active-chat .chat-input-container,
+body.no-active-chat #typing-indicator,
+body.no-active-chat #bugs-suggestions-composer-bar,
+body.no-active-chat #reply-preview-bar,
+body.no-active-chat #edit-preview-bar,
+body.no-active-chat #chat-retention-badge,
+body.no-active-chat .chat-retention-badge,
+body.no-active-chat .chat-header-actions,
+.glass-main.no-active-chat .glass-input-area,
+.glass-main.no-active-chat .chat-input-bar,
+.glass-main.no-active-chat #typing-indicator,
+.glass-main.no-active-chat #chat-retention-badge,
+.glass-main.no-active-chat .chat-retention-badge,
+.glass-main.no-active-chat .chat-header-actions {
+    display: none !important;
+}
+
+@media (min-width: 769px) {
+    body.no-active-chat #chat-members-sidebar,
+    body.orion-beta.no-active-chat #chat-members-sidebar {
+        display: none !important;
+    }
+}
