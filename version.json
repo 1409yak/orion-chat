@@ -1,13 +1,13 @@
 {
-  "version": "2.0.72",
-  "notes": "Mobile header coordination, unified full-screen panel close buttons, and Bugs & Suggestions composer overlap fixes (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.72/bundle.zip?v=2.0.72",
-  "checksum": "c3cd3e10ce58202f18d3174276d4bc97dd6d92c32f9e59bd79c29e91ddbb8278",
-  "postToUpdates": false,
+  "version": "2.0.83",
+  "notes": "Orion v2.0.83 is out! You can now share photos, videos, files, and links straight into Orion from your phone's Gallery or any other app via the Android Share menu. Download and install Orion-v2.0.83.apk below to enable system Share menu support.",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.83/bundle.zip?v=2.0.83",
+  "checksum": "77e1628cef7060ab85451c4d65aad01d48704f96b96e5aec62ba8abade1374a0",
+  "postToUpdates": true,
   "androidApk": {
-    "version": "2.0.11",
-    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.55/Orion.apk",
-    "size": "8.2 MB",
-    "note": "Includes native microphone support for Mobile Voice Calls"
+    "version": "2.0.83",
+    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.83/Orion-v2.0.83.apk",
+    "size": "8.4 MB",
+    "note": "Includes Android Share menu support & Mobile Voice Calls"
   }
 }

@@ -27577,3 +27577,411 @@ select optgroup {
         gap: 5px !important;
     }
 }
+
+
+/* =====================================================================
+   SHARE TO ORION — Android System Share Target Picker Modal / Bottom Sheet
+   ===================================================================== */
+.orion-share-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 12000;
+    background: rgba(5, 7, 14, 0.72);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+}
+
+.orion-share-overlay.is-open {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.orion-share-sheet {
+    width: 100%;
+    max-width: 440px;
+    max-height: min(86vh, 680px);
+    background: #14151e;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 22px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    color: #f8fafc;
+    transform: translateY(18px) scale(0.98);
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.orion-share-overlay.is-open .orion-share-sheet {
+    transform: translateY(0) scale(1);
+}
+
+.orion-share-handle {
+    display: none;
+    width: 38px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
+    margin: 10px auto 2px;
+    flex-shrink: 0;
+}
+
+.orion-share-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 18px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    flex-shrink: 0;
+}
+
+.orion-share-title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    color: #f8fafc;
+}
+
+.orion-share-close {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    border: none;
+    background: rgba(255, 255, 255, 0.06);
+    color: rgba(255, 255, 255, 0.8);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.orion-share-close:hover {
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+}
+
+.orion-share-preview {
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.02);
+    flex-shrink: 0;
+}
+
+.orion-share-media-strip {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+}
+
+.orion-share-thumb {
+    position: relative;
+    width: 68px;
+    height: 68px;
+    border-radius: 12px;
+    overflow: hidden;
+    flex-shrink: 0;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.05);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.orion-share-thumb img,
+.orion-share-thumb video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.orion-share-thumb-badge {
+    position: absolute;
+    bottom: 4px;
+    right: 4px;
+    font-size: 9px;
+    font-weight: 700;
+    padding: 2px 5px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.72);
+    color: #fff;
+}
+
+.orion-share-file-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    font-size: 12.5px;
+    color: #e2e8f0;
+    max-width: 100%;
+    flex-shrink: 0;
+}
+
+.orion-share-file-chip-name {
+    max-width: 210px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+}
+
+.orion-share-text-box {
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    font-size: 13px;
+    line-height: 1.45;
+    color: #e2e8f0;
+    max-height: 84px;
+    overflow-y: auto;
+    word-break: break-word;
+}
+
+.orion-share-caption {
+    width: 100%;
+    min-height: 40px;
+    padding: 9px 12px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(0, 0, 0, 0.32);
+    color: #f8fafc;
+    font-family: inherit;
+    font-size: 13.5px;
+    outline: none;
+    box-sizing: border-box;
+}
+
+.orion-share-caption:focus {
+    border-color: var(--accent, #7c5cff);
+}
+
+.orion-share-search-wrap {
+    padding: 10px 16px 6px;
+    flex-shrink: 0;
+}
+
+.orion-share-search {
+    width: 100%;
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 11px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.05);
+    color: #f8fafc;
+    font-family: inherit;
+    font-size: 13.5px;
+    outline: none;
+    box-sizing: border-box;
+}
+
+.orion-share-search:focus {
+    border-color: var(--accent, #7c5cff);
+}
+
+.orion-share-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 160px;
+}
+
+.orion-share-section-label {
+    padding: 8px 10px 4px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.45);
+}
+
+.orion-share-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 10px;
+    border: 1px solid transparent;
+    border-radius: 13px;
+    background: transparent;
+    color: #f8fafc;
+    text-align: left;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.orion-share-row:hover {
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.orion-share-row.is-selected {
+    background: color-mix(in srgb, var(--accent, #7c5cff) 20%, rgba(255, 255, 255, 0.04));
+    border-color: color-mix(in srgb, var(--accent, #7c5cff) 55%, rgba(255, 255, 255, 0.14));
+}
+
+.orion-share-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.08);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    font-weight: 700;
+    color: #e2e8f0;
+    flex-shrink: 0;
+    overflow: hidden;
+}
+
+.orion-share-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.orion-share-meta {
+    flex: 1;
+    min-width: 0;
+}
+
+.orion-share-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: #f8fafc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.orion-share-sub {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.5);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.orion-share-send-pill {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 11px;
+    border-radius: 999px;
+    background: var(--accent, #7c5cff);
+    color: #fff;
+    flex-shrink: 0;
+    opacity: 0.9;
+}
+
+.orion-share-empty {
+    padding: 28px 16px;
+    text-align: center;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.5);
+}
+
+.orion-share-footer {
+    padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex-shrink: 0;
+    background: #14151e;
+}
+
+.orion-share-progress-wrap {
+    display: none;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.orion-share-progress-wrap.is-active {
+    display: flex;
+}
+
+.orion-share-progress-label {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.78);
+    display: flex;
+    justify-content: space-between;
+}
+
+.orion-share-progress-track {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+}
+
+.orion-share-progress-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #7c5cff, #38bdf8);
+    transition: width 0.15s ease;
+}
+
+.orion-share-send-btn {
+    width: 100%;
+    height: 44px;
+    border: none;
+    border-radius: 13px;
+    background: linear-gradient(135deg, #7c5cff, #4f8aff);
+    color: #fff;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: opacity 0.15s ease, transform 0.12s ease;
+}
+
+.orion-share-send-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.orion-share-send-btn:active:not(:disabled) {
+    transform: scale(0.985);
+}
+
+@media (max-width: 768px) {
+    .orion-share-overlay {
+        align-items: flex-end;
+        padding: 0;
+    }
+
+    .orion-share-sheet {
+        max-width: 100%;
+        max-height: 88dvh;
+        border-radius: 24px 24px 0 0;
+        border-bottom: none;
+        transform: translateY(100%);
+    }
+
+    .orion-share-handle {
+        display: block;
+    }
+}

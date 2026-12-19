@@ -1210,7 +1210,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.82';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.83';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -1483,7 +1483,7 @@ function syncAndroidApkDownloadUi(manifestArg = null) {
     const cleanVer = apk?.version ? String(apk.version).replace(/^v+/i, '').trim() : '';
     const noteText = apk?.note ? String(apk.note).trim() : '';
     const sizeText = apk?.size ? String(apk.size).trim() : '';
-    const subtitleParts = [noteText || 'Includes native microphone support for Mobile Voice Calls', sizeText].filter(Boolean);
+    const subtitleParts = [noteText || 'Includes Android Share menu support & Mobile Voice Calls', sizeText].filter(Boolean);
 
     const bannerEl = document.getElementById('updates-apk-banner');
     if (bannerEl) {
@@ -15560,3 +15560,548 @@ Orion.fn.isMessageCurrentlyPinned = isMessageCurrentlyPinned;
 Orion.fn.renderEmojiPicker = renderEmojiPicker;
 Orion.fn.exitChat = exitChat;
 Orion.fn.openSidebarDrawer = openSidebarDrawer;
+
+
+/* =====================================================================
+   ANDROID SYSTEM SHARE TARGET BRIDGE & "SHARE TO ORION" PICKER MODAL
+   ===================================================================== */
+(() => {
+    const shareState = {
+        pendingPayload: null,
+        selectedChatId: null,
+        isSending: false,
+        modalEl: null,
+        waitTimer: null,
+        touchStartY: null
+    };
+
+    function convertNativeFilePathToUrl(fileMeta) {
+        if (!fileMeta) return '';
+        if (fileMeta.dataUrl) return fileMeta.dataUrl;
+        const cap = window.Capacitor;
+        if (fileMeta.path && typeof cap?.convertFileSrc === 'function') {
+            return cap.convertFileSrc(fileMeta.path);
+        }
+        if (fileMeta.uri && typeof cap?.convertFileSrc === 'function') {
+            return cap.convertFileSrc(fileMeta.uri);
+        }
+        return fileMeta.dataUrlOrUri || fileMeta.uri || '';
+    }
+
+    async function materializeSharedFiles(rawFiles) {
+        const list = Array.isArray(rawFiles) ? rawFiles : [];
+        const resolved = [];
+        for (const f of list) {
+            if (!f) continue;
+            try {
+                const srcUrl = convertNativeFilePathToUrl(f);
+                if (!srcUrl) continue;
+                const resp = await fetch(srcUrl);
+                if (!resp.ok) continue;
+                const blob = await resp.blob();
+                const mimeType = f.mimeType || blob.type || 'application/octet-stream';
+                const name = f.name || `shared_${Date.now()}`;
+                const fileObj = new File([blob], name, { type: mimeType, lastModified: Date.now() });
+                let previewUrl = '';
+                if (mimeType.startsWith('image/') || mimeType.startsWith('video/')) {
+                    try { previewUrl = URL.createObjectURL(fileObj); } catch (_) { previewUrl = ''; }
+                }
+                resolved.push({
+                    file: fileObj,
+                    name,
+                    mimeType,
+                    size: fileObj.size || Number(f.size) || 0,
+                    previewUrl,
+                    isImage: mimeType.startsWith('image/'),
+                    isVideo: mimeType.startsWith('video/')
+                });
+            } catch (err) {
+                console.warn('[SHARE] Failed reading shared file:', f?.name, err);
+            }
+        }
+        return resolved;
+    }
+
+    function clearPendingShareState() {
+        if (shareState.pendingPayload?.files) {
+            for (const f of shareState.pendingPayload.files) {
+                if (f.previewUrl && f.previewUrl.startsWith('blob:')) {
+                    try { URL.revokeObjectURL(f.previewUrl); } catch (_) {}
+                }
+            }
+        }
+        shareState.pendingPayload = null;
+        shareState.selectedChatId = null;
+        shareState.isSending = false;
+        window.__orionPendingShareRaw = null;
+        try {
+            window.OrionNativeShare?.clearPendingShare?.();
+        } catch (_) {}
+    }
+
+    function closeShareModal(clearData = true) {
+        if (shareState.modalEl) {
+            shareState.modalEl.classList.remove('is-open');
+        }
+        if (clearData) {
+            clearPendingShareState();
+        }
+    }
+
+    function canShareToChat(chatId, chatData, myUid) {
+        if (!chatId || !chatData || !myUid) return false;
+        if (isSystemChannelId(chatId)) return false;
+        if (chatData.deleted === true) return false;
+
+        // Check group/channel ban & mute & read-only
+        const isGroupOrChannel = Boolean(chatData.isGroup || chatData.isChannel || chatData.groupId);
+        if (isGroupOrChannel) {
+            if (chatData.bannedUsers?.[myUid] || chatData.bans?.[myUid]) return false;
+            const myMember = chatData.members?.[myUid];
+            if (myMember && typeof myMember === 'object') {
+                if (myMember.banned === true) return false;
+                if (Number(myMember.mutedUntil) > Date.now()) return false;
+            }
+            const groupId = chatData.groupId || chatId;
+            if (window.Orion?.isChannelReadOnlyForUser?.(groupId, chatId, myUid)) {
+                return false;
+            }
+            const hasMedia = Boolean(shareState.pendingPayload?.files?.length);
+            if (hasMedia && chatData.allowMedia === false) {
+                const isAdmin = window.isGlobalAdmin?.() || window.isGroupAdmin?.(window.currentActiveGroupData, myUid, { chatData });
+                if (!isAdmin) return false;
+            }
+        }
+
+        // Check global system mute
+        if (!window.isGlobalAdmin?.() && window.isActiveMuteEntry?.(window.currentSystemMuteData)) {
+            return false;
+        }
+        return true;
+    }
+
+    function collectShareDestinations() {
+        const myUid = auth?.currentUser?.uid;
+        if (!myUid) return { dms: [], groups: [] };
+
+        const dms = [];
+        const groups = [];
+        const seen = new Set();
+
+        for (const [chatId, chat] of allChatsStore.entries()) {
+            if (!chatId || seen.has(chatId) || !chat) continue;
+            seen.add(chatId);
+            if (!canShareToChat(chatId, chat, myUid)) continue;
+
+            const isSaved = isSavedMessagesChatId(chatId);
+            const isGroupOrChannel = Boolean(chat.isGroup || chat.isChannel || chat.groupId);
+            let title = chat.title || chat.name || chat.displayName || '';
+            if (isSaved) {
+                title = title || 'Saved Messages';
+            } else if (!title) {
+                title = isGroupOrChannel ? 'Group Channel' : 'Direct Message';
+            }
+            const photo = chat.photoUrl || chat.photo || chat.avatar || groupProfilePics?.get?.(chatId) || '';
+            const item = {
+                chatId,
+                title,
+                subtitle: isSaved ? 'Personal notes & media' : (isGroupOrChannel ? (chat.isChannel ? 'Channel' : 'Group') : 'Direct Message'),
+                photo,
+                isGroup: isGroupOrChannel,
+                isSaved,
+                timestamp: Number(chat.timestamp || chat.lastMessageTime || 0)
+            };
+            if (isGroupOrChannel) groups.push(item);
+            else dms.push(item);
+        }
+
+        const sorter = (a, b) => {
+            if (a.isSaved !== b.isSaved) return a.isSaved ? -1 : 1;
+            return b.timestamp - a.timestamp;
+        };
+        dms.sort(sorter);
+        groups.sort(sorter);
+        return { dms, groups };
+    }
+
+    function ensureShareModal() {
+        if (shareState.modalEl && document.body.contains(shareState.modalEl)) {
+            return shareState.modalEl;
+        }
+
+        const overlay = document.createElement('div');
+        overlay.id = 'orion-share-modal';
+        overlay.className = 'orion-share-overlay';
+        overlay.innerHTML = `
+            <div class="orion-share-sheet" role="dialog" aria-modal="true" aria-label="Share to Orion">
+                <div class="orion-share-handle"></div>
+                <div class="orion-share-header">
+                    <h3 class="orion-share-title">Share to Orion</h3>
+                    <button type="button" class="orion-share-close" id="orion-share-close-btn" aria-label="Close">&times;</button>
+                </div>
+                <div class="orion-share-preview" id="orion-share-preview"></div>
+                <div class="orion-share-search-wrap">
+                    <input type="text" class="orion-share-search" id="orion-share-search-input" placeholder="Search DMs or channels..." autocomplete="off" />
+                </div>
+                <div class="orion-share-list" id="orion-share-list"></div>
+                <div class="orion-share-footer">
+                    <div class="orion-share-progress-wrap" id="orion-share-progress-wrap">
+                        <div class="orion-share-progress-label">
+                            <span id="orion-share-progress-text">Sending...</span>
+                            <span id="orion-share-progress-pct">0%</span>
+                        </div>
+                        <div class="orion-share-progress-track">
+                            <div class="orion-share-progress-fill" id="orion-share-progress-fill"></div>
+                        </div>
+                    </div>
+                    <button type="button" class="orion-share-send-btn" id="orion-share-send-btn" disabled>Select a chat to send</button>
+                </div>
+            </div>
+        `;
+
+        document.body.appendChild(overlay);
+        shareState.modalEl = overlay;
+
+        const sheet = overlay.querySelector('.orion-share-sheet');
+        overlay.addEventListener('click', (e) => {
+            if (e.target === overlay && !shareState.isSending) {
+                closeShareModal(true);
+            }
+        });
+        overlay.querySelector('#orion-share-close-btn').addEventListener('click', () => {
+            if (!shareState.isSending) closeShareModal(true);
+        });
+        overlay.querySelector('#orion-share-search-input').addEventListener('input', (e) => {
+            renderShareDestinationList(e.target.value || '');
+        });
+        overlay.querySelector('#orion-share-send-btn').addEventListener('click', () => {
+            if (shareState.selectedChatId && !shareState.isSending) {
+                executeShareSend(shareState.selectedChatId);
+            }
+        });
+
+        // Swipe-down to dismiss on mobile
+        sheet.addEventListener('touchstart', (e) => {
+            if (shareState.isSending) return;
+            const target = e.target;
+            const listEl = overlay.querySelector('#orion-share-list');
+            if (listEl && listEl.contains(target) && listEl.scrollTop > 0) return;
+            shareState.touchStartY = e.touches?.[0]?.clientY ?? null;
+        }, { passive: true });
+        sheet.addEventListener('touchmove', (e) => {
+            if (shareState.touchStartY === null || shareState.isSending) return;
+            const dy = (e.touches?.[0]?.clientY ?? shareState.touchStartY) - shareState.touchStartY;
+            if (dy > 0) {
+                sheet.style.transform = `translateY(${Math.min(dy, 260)}px)`;
+            }
+        }, { passive: true });
+        sheet.addEventListener('touchend', (e) => {
+            if (shareState.touchStartY === null) return;
+            const endY = e.changedTouches?.[0]?.clientY ?? shareState.touchStartY;
+            const dy = endY - shareState.touchStartY;
+            shareState.touchStartY = null;
+            sheet.style.transform = '';
+            if (dy > 95 && !shareState.isSending) {
+                closeShareModal(true);
+            }
+        }, { passive: true });
+
+        return overlay;
+    }
+
+    function renderSharePreview() {
+        const overlay = ensureShareModal();
+        const previewEl = overlay.querySelector('#orion-share-preview');
+        const payload = shareState.pendingPayload;
+        if (!previewEl || !payload) return;
+
+        const parts = [];
+        const files = payload.files || [];
+        if (files.length > 0) {
+            parts.push('<div class="orion-share-media-strip">');
+            for (const f of files) {
+                if (f.isImage && f.previewUrl) {
+                    parts.push(`<div class="orion-share-thumb"><img src="${escapeHTML(f.previewUrl)}" alt="${escapeHTML(f.name)}" /></div>`);
+                } else if (f.isVideo && f.previewUrl) {
+                    parts.push(`<div class="orion-share-thumb"><video src="${escapeHTML(f.previewUrl)}" muted playsinline></video><span class="orion-share-thumb-badge">VID</span></div>`);
+                } else {
+                    const sizeStr = typeof formatStorageBytes === 'function' ? formatStorageBytes(f.size) : '';
+                    parts.push(`<div class="orion-share-file-chip"><span>📎</span><span class="orion-share-file-chip-name">${escapeHTML(f.name)}</span>${sizeStr ? `<span style="opacity:.6;font-size:11px;">${escapeHTML(sizeStr)}</span>` : ''}</div>`);
+                }
+            }
+            parts.push('</div>');
+        }
+
+        if (payload.text) {
+            parts.push(`<div class="orion-share-text-box">${escapeHTML(payload.text)}</div>`);
+        }
+
+        parts.push(`<input type="text" class="orion-share-caption" id="orion-share-caption-input" placeholder="Add a message..." />`);
+        previewEl.innerHTML = parts.join('');
+    }
+
+    function updateShareSendButton() {
+        const overlay = shareState.modalEl;
+        if (!overlay) return;
+        const btn = overlay.querySelector('#orion-share-send-btn');
+        if (!btn) return;
+        if (shareState.isSending) {
+            btn.disabled = true;
+            btn.textContent = 'Sending...';
+            return;
+        }
+        if (shareState.selectedChatId) {
+            const chat = allChatsStore.get(shareState.selectedChatId);
+            const name = chat?.title || chat?.name || 'selected chat';
+            btn.disabled = false;
+            btn.textContent = `Send to ${name}`;
+        } else {
+            btn.disabled = true;
+            btn.textContent = 'Select a chat to send';
+        }
+    }
+
+    function renderShareDestinationList(filterText = '') {
+        const overlay = ensureShareModal();
+        const listEl = overlay.querySelector('#orion-share-list');
+        if (!listEl) return;
+
+        const q = String(filterText || '').trim().toLowerCase();
+        const { dms, groups } = collectShareDestinations();
+        const match = (item) => !q || item.title.toLowerCase().includes(q) || item.subtitle.toLowerCase().includes(q);
+        const filteredDms = dms.filter(match);
+        const filteredGroups = groups.filter(match);
+
+        if (filteredDms.length === 0 && filteredGroups.length === 0) {
+            listEl.innerHTML = `<div class="orion-share-empty">${q ? 'No matching chats found.' : 'No eligible chats available.'}</div>`;
+            return;
+        }
+
+        const renderRow = (item) => {
+            const isSelected = shareState.selectedChatId === item.chatId;
+            const initial = escapeHTML((item.title || '?').charAt(0).toUpperCase());
+            const avatarInner = item.photo
+                ? `<img src="${escapeHTML(item.photo)}" alt="" onerror="this.remove();" />`
+                : (item.isSaved ? '🔖' : initial);
+            return `
+                <button type="button" class="orion-share-row${isSelected ? ' is-selected' : ''}" data-chat-id="${escapeHTML(item.chatId)}" data-chat-title="${escapeHTML(item.title)}">
+                    <div class="orion-share-avatar">${avatarInner}</div>
+                    <div class="orion-share-meta">
+                        <div class="orion-share-name">${escapeHTML(item.title)}</div>
+                        <div class="orion-share-sub">${escapeHTML(item.subtitle)}</div>
+                    </div>
+                    <span class="orion-share-send-pill">Send</span>
+                </button>
+            `;
+        };
+
+        const html = [];
+        if (filteredDms.length > 0) {
+            html.push('<div class="orion-share-section-label">Direct Messages</div>');
+            html.push(...filteredDms.map(renderRow));
+        }
+        if (filteredGroups.length > 0) {
+            html.push('<div class="orion-share-section-label">Groups & Channels</div>');
+            html.push(...filteredGroups.map(renderRow));
+        }
+        listEl.innerHTML = html.join('');
+
+        listEl.querySelectorAll('.orion-share-row').forEach((row) => {
+            row.addEventListener('click', () => {
+                if (shareState.isSending) return;
+                const cid = row.dataset.chatId;
+                shareState.selectedChatId = cid;
+                listEl.querySelectorAll('.orion-share-row').forEach((r) => r.classList.toggle('is-selected', r.dataset.chatId === cid));
+                updateShareSendButton();
+                executeShareSend(cid);
+            });
+        });
+    }
+
+    async function sendSharedTextMessage(destChatId, text) {
+        const myUid = auth.currentUser?.uid;
+        if (!myUid || !destChatId || !text) return;
+        const msgBasePath = getChatMessagesBasePath(destChatId);
+        if (!msgBasePath) throw new Error('Invalid destination chat');
+
+        const chatData = allChatsStore.get(destChatId) || {};
+        const senderName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User';
+        const identityName = chatData.isChannel ? (chatData.title || senderName) : senderName;
+        const localTimestamp = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+
+        const msgRef = push(ref(db, msgBasePath));
+        await set(msgRef, {
+            sender: myUid,
+            sender_id: myUid,
+            sender_name: identityName,
+            text,
+            timestamp: localTimestamp,
+            createdAt: serverTimestamp()
+        });
+
+        if (!isSavedMessagesChatId(destChatId)) {
+            const preview = text.length > 100 ? text.slice(0, 97) + '...' : text;
+            await update(ref(db, `chats/${destChatId}`), {
+                last_message: preview,
+                timestamp: localTimestamp
+            }).catch(() => {});
+        }
+    }
+
+    async function executeShareSend(destChatId) {
+        const payload = shareState.pendingPayload;
+        if (!payload || !destChatId || shareState.isSending) return;
+
+        const overlay = ensureShareModal();
+        const caption = (overlay.querySelector('#orion-share-caption-input')?.value || '').trim();
+        const combinedText = [caption, payload.text].filter(Boolean).join(caption && payload.text ? '\n' : '');
+        const files = payload.files || [];
+
+        const progressWrap = overlay.querySelector('#orion-share-progress-wrap');
+        const progressText = overlay.querySelector('#orion-share-progress-text');
+        const progressPct = overlay.querySelector('#orion-share-progress-pct');
+        const progressFill = overlay.querySelector('#orion-share-progress-fill');
+
+        shareState.isSending = true;
+        updateShareSendButton();
+        progressWrap.classList.add('is-active');
+        progressText.textContent = files.length > 0 ? `Uploading ${files.length} file${files.length > 1 ? 's' : ''}...` : 'Sending message...';
+        progressPct.textContent = files.length > 0 ? '0%' : '50%';
+        progressFill.style.width = files.length > 0 ? '6%' : '50%';
+
+        try {
+            if (files.length > 0) {
+                for (let i = 0; i < files.length; i++) {
+                    const item = files[i];
+                    const itemCaption = i === 0 ? combinedText : '';
+                    progressText.textContent = files.length > 1
+                        ? `Uploading ${i + 1} of ${files.length}: ${item.name}`
+                        : `Uploading ${item.name}...`;
+                    await sendStagedAttachmentMessage(item, {
+                        destChatId,
+                        captionText: itemCaption,
+                        onProgress: (pct, statusLabel, barPct) => {
+                            const rawPct = typeof barPct === 'number' ? barPct : (typeof pct === 'number' ? pct : 0);
+                            const overall = Math.min(100, Math.round(((i + rawPct / 100) / files.length) * 100));
+                            progressPct.textContent = `${overall}%`;
+                            progressFill.style.width = `${Math.max(4, overall)}%`;
+                            if (statusLabel) progressText.textContent = statusLabel;
+                        }
+                    });
+                }
+            } else if (combinedText) {
+                await sendSharedTextMessage(destChatId, combinedText);
+            }
+
+            progressPct.textContent = '100%';
+            progressFill.style.width = '100%';
+            const chatTitle = allChatsStore.get(destChatId)?.title || allChatsStore.get(destChatId)?.name || 'Chat';
+            closeShareModal(true);
+            try {
+                await openChat(destChatId, chatTitle);
+            } catch (_) {}
+            showNotification('Shared!', 'success');
+        } catch (err) {
+            console.error('[SHARE] Failed to send shared payload:', err);
+            showNotification(err?.message ? `Share failed: ${err.message}` : 'Could not send shared content.', 'error');
+            shareState.isSending = false;
+            progressWrap.classList.remove('is-active');
+            updateShareSendButton();
+        }
+    }
+
+    function openShareModalWhenReady() {
+        if (!shareState.pendingPayload) return;
+        const myUid = auth?.currentUser?.uid;
+        if (!myUid) {
+            if (!shareState.waitTimer) {
+                shareState.waitTimer = setInterval(() => {
+                    if (auth?.currentUser?.uid && allChatsStore.size > 0) {
+                        clearInterval(shareState.waitTimer);
+                        shareState.waitTimer = null;
+                        openShareModalWhenReady();
+                    }
+                }, 400);
+            }
+            return;
+        }
+        if (allChatsStore.size === 0) {
+            if (!shareState.waitTimer) {
+                let attempts = 0;
+                shareState.waitTimer = setInterval(() => {
+                    attempts++;
+                    if (allChatsStore.size > 0 || attempts >= 25) {
+                        clearInterval(shareState.waitTimer);
+                        shareState.waitTimer = null;
+                        openShareModalWhenReady();
+                    }
+                }, 300);
+            }
+            return;
+        }
+
+        const overlay = ensureShareModal();
+        const searchInput = overlay.querySelector('#orion-share-search-input');
+        const progressWrap = overlay.querySelector('#orion-share-progress-wrap');
+        if (searchInput) searchInput.value = '';
+        if (progressWrap) progressWrap.classList.remove('is-active');
+        shareState.selectedChatId = null;
+        renderSharePreview();
+        renderShareDestinationList('');
+        updateShareSendButton();
+        overlay.classList.add('is-open');
+    }
+
+    async function handleIncomingSharePayload(rawPayload) {
+        if (!rawPayload) return;
+        let parsed = rawPayload;
+        if (typeof rawPayload === 'string') {
+            try { parsed = JSON.parse(rawPayload); } catch (_) { return; }
+        }
+        const text = typeof parsed.text === 'string' ? parsed.text.trim() : '';
+        const files = await materializeSharedFiles(parsed.files || []);
+        if (!text && files.length === 0) return;
+
+        clearPendingShareState();
+        shareState.pendingPayload = {
+            id: parsed.id || `share_${Date.now()}`,
+            text,
+            files
+        };
+        openShareModalWhenReady();
+    }
+
+    window.handleIncomingSharePayload = handleIncomingSharePayload;
+
+    window.addEventListener('orion:share-received', (e) => {
+        if (e?.detail) {
+            handleIncomingSharePayload(e.detail);
+        }
+    });
+
+    function checkNativePendingShare() {
+        try {
+            if (window.OrionNativeShare && typeof window.OrionNativeShare.consumePendingShare === 'function') {
+                const raw = window.OrionNativeShare.consumePendingShare();
+                if (raw) {
+                    handleIncomingSharePayload(raw);
+                    return;
+                }
+            }
+            if (window.__orionPendingShareRaw) {
+                const raw = window.__orionPendingShareRaw;
+                window.__orionPendingShareRaw = null;
+                handleIncomingSharePayload(raw);
+            }
+        } catch (err) {
+            console.warn('[SHARE] Failed checking pending native share:', err);
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', checkNativePendingShare, { once: true });
+    } else {
+        checkNativePendingShare();
+    }
+    setTimeout(checkNativePendingShare, 1200);
+})();

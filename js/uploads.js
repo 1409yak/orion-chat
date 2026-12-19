@@ -1103,7 +1103,7 @@ function stageAttachmentsForComposer(fileList, sourceLabel = 'File') {
 
 window.stageAttachmentsForComposer = stageAttachmentsForComposer;
 
-export async function sendStagedAttachmentMessage(stagedItem, { destChatId = currentChatId, captionText = '', replyToPayload = null } = {}) {
+export async function sendStagedAttachmentMessage(stagedItem, { destChatId = orionState.currentChatId, captionText = '', replyToPayload = null, onProgress = null } = {}) {
     const file = stagedItem?.file || stagedItem;
     if (!file) return;
     if (!destChatId) {
@@ -1174,6 +1174,9 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = cur
             }
             if (uploadBubbleEl) {
                 updateUploadProgressBubble(uploadBubbleEl, latestPct, finalKind.label, latestStatus, selectedFile.name, latestBarPct);
+            }
+            if (typeof onProgress === 'function') {
+                try { onProgress(latestPct, latestStatus, latestBarPct); } catch (_) {}
             }
         });
 
@@ -1312,9 +1315,11 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = cur
         }
 
         showNotification("Sent!", "success");
+        return true;
     } catch (error) {
         console.error("Upload failed:", error);
         showNotification(error?.message ? `Upload failed: ${error.message}` : "Media upload failed", "error");
+        throw error;
     } finally {
         uploadFinished = true;
         clearTimeout(revealTimer);
