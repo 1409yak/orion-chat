@@ -1210,7 +1210,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.86';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.87';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -10592,6 +10592,15 @@ async function sendMessage(eventOrUnused = null, options = null) {
     }
 
     // 2. Immediately clear input, reply bar, pickers, and scroll to bottom
+    if (text && typeof text === 'string') {
+        const hasXmas = /\bchristmas\b/i.test(text);
+        const has2027 = /\b2027\b/.test(text);
+        if (has2027) {
+            window.Orion?.play2027WordAnimation?.();
+        } else if (hasXmas) {
+            window.Orion?.playChristmasWordAnimation?.();
+        }
+    }
     if (!hasOverrideText && input) {
         input.value = '';
         if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();

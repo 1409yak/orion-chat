@@ -3567,3 +3567,244 @@ function createParticle(container, themeId, christmasDepth = null, isInitialSpaw
     };
     window.bindNewYear2027AdminButtons();
 })();
+
+/* =====================================================================
+ * Sender-Only Chat Keyword Animations: "Christmas" & "2027"
+ * ===================================================================== */
+(() => {
+    let lastChristmasAt = 0;
+    let last2027At = 0;
+    const COOLDOWN_MS = 4000;
+    const DURATION_MS = 3800;
+
+    function playChristmasWordAnimation() {
+        const now = Date.now();
+        if (now - lastChristmasAt < COOLDOWN_MS) return;
+        lastChristmasAt = now;
+
+        const wrap = document.createElement('div');
+        wrap.className = 'orion-kw-fx-overlay orion-kw-christmas';
+        wrap.setAttribute('aria-hidden', 'true');
+
+        const canvas = document.createElement('canvas');
+        canvas.className = 'orion-kw-fx-canvas';
+        const banner = document.createElement('div');
+        banner.className = 'orion-kw-christmas-banner';
+        banner.textContent = '❄ Merry Christmas ❄';
+
+        wrap.appendChild(canvas);
+        wrap.appendChild(banner);
+        document.body.appendChild(wrap);
+
+        const ctx = canvas.getContext('2d');
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+        canvas.style.width = `${w}px`;
+        canvas.style.height = `${h}px`;
+        ctx.scale(dpr, dpr);
+
+        const colors = ['#ffd166', '#ef476f', '#06d6a0', '#ffffff', '#ffe599'];
+        const particles = Array.from({ length: 85 }, (_, i) => {
+            const fromTop = i % 2 === 0;
+            return {
+                x: fromTop ? Math.random() * w : (Math.random() < 0.5 ? Math.random() * 80 : w - Math.random() * 80),
+                y: fromTop ? -10 - Math.random() * 120 : Math.random() * h * 0.45,
+                vx: (Math.random() - 0.5) * 2.1,
+                vy: 1.4 + Math.random() * 2.4,
+                size: 2.5 + Math.random() * 5.2,
+                color: colors[Math.floor(Math.random() * colors.length)],
+                alpha: 0.75 + Math.random() * 0.25,
+                spin: Math.random() * Math.PI * 2,
+                spinSpeed: (Math.random() - 0.5) * 0.08,
+                kind: Math.random() < 0.42 ? 'star' : 'snow'
+            };
+        });
+
+        const start = performance.now();
+        function drawStar(cx, cy, r, rot) {
+            ctx.save();
+            ctx.translate(cx, cy);
+            ctx.rotate(rot);
+            ctx.beginPath();
+            for (let i = 0; i < 4; i++) {
+                const a = (i * Math.PI) / 2;
+                ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+                ctx.lineTo(Math.cos(a + Math.PI / 4) * (r * 0.35), Math.sin(a + Math.PI / 4) * (r * 0.35));
+            }
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+        }
+
+        function tick(t) {
+            const elapsed = t - start;
+            const progress = Math.min(1, elapsed / DURATION_MS);
+            ctx.clearRect(0, 0, w, h);
+
+            const fade = progress > 0.72 ? Math.max(0, 1 - (progress - 0.72) / 0.28) : 1;
+            for (const p of particles) {
+                p.x += p.vx + Math.sin(elapsed * 0.002 + p.spin) * 0.45;
+                p.y += p.vy;
+                p.spin += p.spinSpeed;
+                ctx.globalAlpha = p.alpha * fade;
+                ctx.fillStyle = p.color;
+                if (p.kind === 'star') {
+                    drawStar(p.x, p.y, p.size * 1.45, p.spin);
+                } else {
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.size * 0.65, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+            ctx.globalAlpha = 1;
+
+            if (elapsed < DURATION_MS) {
+                requestAnimationFrame(tick);
+            } else {
+                wrap.remove();
+            }
+        }
+        requestAnimationFrame(tick);
+    }
+
+    function play2027WordAnimation() {
+        const now = Date.now();
+        if (now - last2027At < COOLDOWN_MS) return;
+        last2027At = now;
+
+        const wrap = document.createElement('div');
+        wrap.className = 'orion-kw-fx-overlay orion-kw-2027';
+        wrap.setAttribute('aria-hidden', 'true');
+
+        const canvas = document.createElement('canvas');
+        canvas.className = 'orion-kw-fx-canvas';
+        const banner = document.createElement('div');
+        banner.className = 'orion-kw-2027-banner';
+        banner.textContent = '✦ 2027 ✦';
+
+        wrap.appendChild(canvas);
+        wrap.appendChild(banner);
+        document.body.appendChild(wrap);
+
+        const ctx = canvas.getContext('2d');
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        canvas.width = Math.floor(w * dpr);
+        canvas.height = Math.floor(h * dpr);
+        canvas.style.width = `${w}px`;
+        canvas.style.height = `${h}px`;
+        ctx.scale(dpr, dpr);
+
+        const palettes = ['#ffd166', '#38bdf8', '#f472b6', '#34d399', '#c084fc'];
+        const shells = Array.from({ length: 6 }, (_, i) => ({
+            delay: i * 280,
+            x: w * (0.16 + 0.68 * (i / 5) + (Math.random() - 0.5) * 0.08),
+            targetY: h * (0.2 + Math.random() * 0.34),
+            y: h + 10,
+            vy: -(9.5 + Math.random() * 3.5),
+            color: palettes[i % palettes.length],
+            exploded: false
+        }));
+        const sparks = [];
+        const confetti = Array.from({ length: 36 }, () => ({
+            x: Math.random() * w,
+            y: -20 - Math.random() * 140,
+            vx: (Math.random() - 0.5) * 2.6,
+            vy: 2.2 + Math.random() * 2.5,
+            w: 6 + Math.random() * 6,
+            h: 3 + Math.random() * 3,
+            rot: Math.random() * Math.PI * 2,
+            vr: (Math.random() - 0.5) * 0.16,
+            color: palettes[Math.floor(Math.random() * palettes.length)]
+        }));
+
+        const start = performance.now();
+        function tick(t) {
+            const elapsed = t - start;
+            const progress = Math.min(1, elapsed / DURATION_MS);
+            ctx.clearRect(0, 0, w, h);
+
+            const globalFade = progress > 0.78 ? Math.max(0, 1 - (progress - 0.78) / 0.22) : 1;
+
+            for (const sh of shells) {
+                if (elapsed < sh.delay) continue;
+                if (!sh.exploded) {
+                    sh.y += sh.vy;
+                    ctx.globalAlpha = globalFade;
+                    ctx.strokeStyle = sh.color;
+                    ctx.lineWidth = 2.5;
+                    ctx.beginPath();
+                    ctx.moveTo(sh.x, sh.y);
+                    ctx.lineTo(sh.x, sh.y + 18);
+                    ctx.stroke();
+
+                    if (sh.y <= sh.targetY) {
+                        sh.exploded = true;
+                        const count = 34;
+                        for (let k = 0; k < count; k++) {
+                            const angle = (Math.PI * 2 * k) / count + (Math.random() - 0.5) * 0.12;
+                            const speed = 2.4 + Math.random() * 4.4;
+                            sparks.push({
+                                x: sh.x,
+                                y: sh.y,
+                                vx: Math.cos(angle) * speed,
+                                vy: Math.sin(angle) * speed,
+                                life: 1,
+                                decay: 0.015 + Math.random() * 0.012,
+                                color: k % 3 === 0 ? '#ffffff' : sh.color,
+                                r: 1.8 + Math.random() * 2.2
+                            });
+                        }
+                    }
+                }
+            }
+
+            for (let i = sparks.length - 1; i >= 0; i--) {
+                const sp = sparks[i];
+                sp.x += sp.vx;
+                sp.y += sp.vy;
+                sp.vy += 0.075;
+                sp.vx *= 0.985;
+                sp.life -= sp.decay;
+                if (sp.life <= 0) {
+                    sparks.splice(i, 1);
+                    continue;
+                }
+                ctx.globalAlpha = Math.max(0, sp.life * globalFade);
+                ctx.fillStyle = sp.color;
+                ctx.beginPath();
+                ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            for (const c of confetti) {
+                c.x += c.vx + Math.sin(elapsed * 0.004 + c.rot) * 0.6;
+                c.y += c.vy;
+                c.rot += c.vr;
+                ctx.save();
+                ctx.translate(c.x, c.y);
+                ctx.rotate(c.rot);
+                ctx.globalAlpha = 0.85 * globalFade;
+                ctx.fillStyle = c.color;
+                ctx.fillRect(-c.w / 2, -c.h / 2, c.w, c.h);
+                ctx.restore();
+            }
+            ctx.globalAlpha = 1;
+
+            if (elapsed < DURATION_MS) {
+                requestAnimationFrame(tick);
+            } else {
+                wrap.remove();
+            }
+        }
+        requestAnimationFrame(tick);
+    }
+
+    Orion.playChristmasWordAnimation = playChristmasWordAnimation;
+    Orion.play2027WordAnimation = play2027WordAnimation;
+    window.Orion = Orion;
+})();

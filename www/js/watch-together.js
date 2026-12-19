@@ -99,11 +99,27 @@ function canToggleHostLock() {
     return false;
 }
 
+function getLeadInfo() {
+    const data = wtState.data || {};
+    const cur = data.active ? data.currentVideo : null;
+    const leadUid = cur?.addedByUid || data.hostUid || null;
+    const leadName = cur?.addedByName || data.hostName || 'Host';
+    return { leadUid, leadName };
+}
+
+function isLeadUser() {
+    const myUid = getMyUid();
+    if (!myUid || !wtState.roomId) return false;
+    const { leadUid } = getLeadInfo();
+    if (!leadUid) return true;
+    return leadUid === myUid;
+}
+
 function canControlPlayback() {
     const myUid = getMyUid();
     if (!myUid || !wtState.roomId) return false;
-    if (!wtState.data || !wtState.data.hostLocked) return true;
-    return canToggleHostLock();
+    if (!wtState.data?.currentVideo) return true;
+    return isLeadUser() || isHostUser() && wtState.data.currentVideo?.addedByUid === undefined;
 }
 
 function isHostUser() {
@@ -1007,6 +1023,7 @@ function ensureWatchTogetherDom() {
                         </div>
                     </div>
                     <div class="wt-topbar-right">
+                        <span id="wt-lead-pill" class="wt-lead-pill" style="display: none;"></span>
                         <button type="button" id="wt-host-lock-btn" class="wt-top-btn wt-lock-btn" style="display: none;" title="Toggle control lock"></button>
                         <button type="button" id="wt-minimize-btn" class="wt-top-btn" title="Minimize player (keeps playing)" aria-label="Minimize">
                             <span aria-hidden="true">—</span>
@@ -1054,11 +1071,13 @@ function ensureWatchTogetherDom() {
                                     <button type="button" id="wt-play-pause-btn" class="wt-ctrl-btn is-primary" title="Play / Pause" aria-label="Play or pause">▶</button>
                                     <button type="button" id="wt-skip-btn" class="wt-ctrl-btn" title="Skip to next video" aria-label="Skip next">⏭</button>
                                     <button type="button" id="wt-resync-btn" class="wt-ctrl-btn" title="Force re-sync with room" aria-label="Re-sync">↻</button>
+                                    <span id="wt-controlled-by-label" class="wt-controlled-by" style="display: none;"></span>
                                 </div>
                                 <div class="wt-volume-wrap" title="Local volume (does not affect voice call)">
                                     <button type="button" id="wt-vol-mute-btn" class="wt-vol-mute-btn" aria-label="Mute or unmute video">🔊</button>
                                     <input type="range" id="wt-volume-slider" class="wt-volume-slider" min="0" max="100" value="${wtState.localVolume}" aria-label="Local video volume">
                                     <span id="wt-vol-label" class="wt-vol-label">${wtState.localVolume}%</span>
+                                    <button type="button" id="wt-fullscreen-btn" class="wt-ctrl-btn wt-fullscreen-btn" title="Toggle fullscreen" aria-label="Toggle fullscreen">⛶</button>
                                 </div>
                             </div>
                         </div>
@@ -1111,9 +1130,10 @@ function ensureWatchTogetherDom() {
 
 function wireModalEvents(modal) {
     modal.querySelector('#wt-minimize-btn')?.addEventListener('click', () => minimizeWatchTogether());
+    modal.querySelector('#wt-fullscreen-btn')?.addEventListener('click', () => toggleVideoFullscreen());
     modal.querySelector('#wt-host-lock-btn')?.addEventListener('click', () => toggleHostLock());
     modal.querySelector('#wt-stop-close-btn')?.addEventListener('click', () => {
-        if (canToggleHostLock() && wtState.data?.active) {
+        if ((isLeadUser() || canToggleHostLock()) && wtState.data?.active) {
             stopSessionForAll();
         } else {
             minimizeWatchTogether();
@@ -1267,28 +1287,111 @@ function updateProgressBarOnly() {
 
 function updateTransportUi() {
     const hasVideo = Boolean(wtState.data?.active && wtState.data?.currentVideo?.videoId);
-    const canCtrl = canControlPlayback();
+    const isLead = canControlPlayback();
     const isPlaying = Boolean(wtState.data?.isPlaying);
-    const queue = getSortedQueue(wtState.data?.queue);
+    const { leadName } = getLeadInfo();
 
     const playBtn = document.getElementById('wt-play-pause-btn');
     const skipBtn = document.getElementById('wt-skip-btn');
     const scrubber = document.getElementById('wt-scrubber');
     const lockPill = document.getElementById('wt-host-locked-pill');
+    const leadPill = document.getElementById('wt-lead-pill');
+    const controlledByEl = document.getElementById('wt-controlled-by-label');
+
+    if (leadPill) {
+        if (hasVideo) {
+            leadPill.style.display = 'inline-flex';
+            leadPill.classList.toggle('is-self', isLead);
+            leadPill.textContent = isLead ? "👑 You're the Lead" : `👑 Lead: ${leadName}`;
+        } else {
+            leadPill.style.display = 'none';
+        }
+    }
 
     if (playBtn) {
+        playBtn.style.display = isLead ? 'inline-flex' : 'none';
         playBtn.textContent = isPlaying ? '⏸' : '▶';
-        playBtn.disabled = !hasVideo || !canCtrl;
+        playBtn.disabled = !hasVideo || !isLead;
     }
     if (skipBtn) {
-        skipBtn.disabled = (!hasVideo && queue.length === 0) || !canCtrl;
+        skipBtn.style.display = isLead ? 'inline-flex' : 'none';
+        skipBtn.disabled = !hasVideo || !isLead;
     }
     if (scrubber) {
-        scrubber.disabled = !hasVideo || !canCtrl;
+        scrubber.disabled = !hasVideo || !isLead;
+        scrubber.classList.toggle('is-readonly', !isLead);
+    }
+    if (controlledByEl) {
+        controlledByEl.style.display = (hasVideo && !isLead) ? 'inline-flex' : 'none';
+        controlledByEl.textContent = `Controlled by ${leadName}`;
     }
     if (lockPill) {
-        lockPill.style.display = (wtState.data?.hostLocked && !canCtrl) ? 'inline-flex' : 'none';
+        lockPill.style.display = 'none';
     }
+}
+
+let wtFsHideTimer = null;
+function setWatchTogetherFullscreenState(active) {
+    const modal = document.getElementById('orion-watch-together-modal');
+    const btn = document.getElementById('wt-fullscreen-btn');
+    if (modal) {
+        modal.classList.toggle('is-video-fullscreen', active);
+        modal.classList.remove('fs-controls-hidden');
+    }
+    if (btn) {
+        btn.textContent = active ? '⤢' : '⛶';
+        btn.title = active ? 'Exit fullscreen' : 'Toggle fullscreen';
+        btn.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Toggle fullscreen');
+    }
+    if (wtFsHideTimer) {
+        clearTimeout(wtFsHideTimer);
+        wtFsHideTimer = null;
+    }
+    if (active && modal) {
+        const wake = () => {
+            modal.classList.remove('fs-controls-hidden');
+            if (wtFsHideTimer) clearTimeout(wtFsHideTimer);
+            wtFsHideTimer = setTimeout(() => {
+                if (modal.classList.contains('is-video-fullscreen')) {
+                    modal.classList.add('fs-controls-hidden');
+                }
+            }, 2500);
+        };
+        modal.onmousemove = wake;
+        modal.ontouchstart = wake;
+        wake();
+    } else if (modal) {
+        modal.onmousemove = null;
+        modal.ontouchstart = null;
+    }
+}
+
+function toggleVideoFullscreen() {
+    const modal = document.getElementById('orion-watch-together-modal');
+    if (!modal) return;
+    const isCurrentlyFs = Boolean(document.fullscreenElement || modal.classList.contains('is-video-fullscreen'));
+    if (isCurrentlyFs) {
+        if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+            document.exitFullscreen().catch(() => {});
+        }
+        setWatchTogetherFullscreenState(false);
+    } else {
+        setWatchTogetherFullscreenState(true);
+        if (typeof modal.requestFullscreen === 'function') {
+            modal.requestFullscreen().catch(() => {});
+        }
+    }
+}
+
+if (typeof document !== 'undefined') {
+    document.addEventListener('fullscreenchange', () => {
+        if (!document.fullscreenElement) {
+            const modal = document.getElementById('orion-watch-together-modal');
+            if (modal?.classList.contains('is-video-fullscreen')) {
+                setWatchTogetherFullscreenState(false);
+            }
+        }
+    });
 }
 
 function renderMiniPill() {
@@ -1410,10 +1513,19 @@ function renderAllUi() {
 // Escape key minimizes open Watch Together overlay
 if (typeof document !== 'undefined') {
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && wtState.isOpen) {
-            e.preventDefault();
-            e.stopPropagation();
-            minimizeWatchTogether();
+        if (e.key === 'Escape') {
+            const modal = document.getElementById('orion-watch-together-modal');
+            if (modal?.classList.contains('is-video-fullscreen')) {
+                e.preventDefault();
+                e.stopPropagation();
+                toggleVideoFullscreen();
+                return;
+            }
+            if (wtState.isOpen) {
+                e.preventDefault();
+                e.stopPropagation();
+                minimizeWatchTogether();
+            }
         }
     });
 }

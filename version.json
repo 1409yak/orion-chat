@@ -1,8 +1,8 @@
 {
-  "version": "2.0.86",
-  "notes": "Hotfix: resolved ReferenceError in profile listener and hid composer, disappearing badge, and empty Members panel when no chat is selected.",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.86/bundle.zip",
-  "checksum": "3ce7fdeb73bac2a96219aeb9d05b66d6e87464a08b8d855e03d9e156d432ac29",
+  "version": "2.0.87",
+  "notes": "Watch Together Fullscreen & dynamic Lead controls, transparent NYE 2027 6/7 digit slot, and sender-only Christmas/2027 keyword animations.",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.87/bundle.zip",
+  "checksum": "a61543895b687e5deb0e442098598d0ed8bf27f804c8143308c0d4c63191b433",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.83",

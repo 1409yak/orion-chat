@@ -15333,19 +15333,19 @@ body.theme-christmas .orion-countdown-card.is-today .orion-countdown-status {
     margin: 0 -0.05em;
     height: 1.14em;
     overflow: hidden;
+    background: transparent !important;
+    box-shadow: none !important;
+    border: none !important;
     -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%);
     mask-image: linear-gradient(to bottom, transparent 0%, #000 10%, #000 90%, transparent 100%);
 }
 
 .orion-ny2027-digit-glow {
-    position: absolute;
-    inset: -12%;
-    border-radius: 50%;
-    pointer-events: none;
-    background: radial-gradient(circle, rgba(255, 250, 224, 0.96) 0%, rgba(250, 204, 21, 0.65) 38%, rgba(103, 232, 249, 0.28) 68%, transparent 100%);
-    opacity: 0;
-    transform: scale(0.4);
-    will-change: transform, opacity;
+    display: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    border: none !important;
+    opacity: 0 !important;
 }
 
 .orion-ny2027-hero.is-locked .orion-ny2027-digit-glow {
@@ -28748,4 +28748,167 @@ body.no-active-chat .chat-header-actions,
     body.orion-beta.no-active-chat #chat-members-sidebar {
         display: none !important;
     }
+}
+
+/* =====================================================================
+ * Watch Together: Lead Pill, Read-Only Scrubber & Video Fullscreen
+ * ===================================================================== */
+
+.wt-lead-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #fde68a;
+    background: rgba(245, 158, 11, 0.16);
+    border: 1px solid rgba(245, 158, 11, 0.42);
+    white-space: nowrap;
+}
+.wt-lead-pill.is-self {
+    color: #e9d5ff;
+    background: rgba(124, 92, 255, 0.24);
+    border-color: rgba(167, 139, 250, 0.55);
+}
+.wt-controlled-by {
+    font-size: 11.5px;
+    color: rgba(226, 232, 240, 0.65);
+    padding-left: 6px;
+    white-space: nowrap;
+}
+.wt-scrubber.is-readonly {
+    pointer-events: none;
+    opacity: 0.72;
+}
+.wt-fullscreen-btn {
+    min-width: 34px;
+    height: 32px;
+    padding: 0 8px;
+    margin-left: 4px;
+}
+
+/* Edge-to-edge Video Fullscreen (Native + WebView CSS fallback) */
+.wt-modal-overlay.is-video-fullscreen {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    z-index: 2000 !important;
+    padding: 0 !important;
+    background: #000 !important;
+}
+.wt-modal-overlay.is-video-fullscreen .wt-topbar,
+.wt-modal-overlay.is-video-fullscreen .wt-queue-col,
+.wt-modal-overlay.is-video-fullscreen .wt-now-playing-bar {
+    display: none !important;
+}
+.wt-modal-overlay.is-video-fullscreen .wt-body,
+.wt-modal-overlay.is-video-fullscreen .wt-stage-col {
+    padding: 0 !important;
+    gap: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    overflow: hidden !important;
+    position: relative !important;
+}
+.wt-modal-overlay.is-video-fullscreen .wt-video-frame-wrap {
+    max-width: none !important;
+    width: 100% !important;
+    height: 100% !important;
+    border-radius: 0 !important;
+    border: 0 !important;
+}
+.wt-modal-overlay.is-video-fullscreen .wt-player-stage {
+    aspect-ratio: auto !important;
+    width: 100% !important;
+    height: 100% !important;
+}
+.wt-modal-overlay.is-video-fullscreen .wt-controls-bar {
+    position: absolute !important;
+    left: 14px !important;
+    right: 14px !important;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+    max-width: none !important;
+    width: auto !important;
+    z-index: 10 !important;
+    background: rgba(10, 12, 20, 0.78) !important;
+    backdrop-filter: blur(12px) !important;
+    transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.wt-modal-overlay.is-video-fullscreen.fs-controls-hidden .wt-controls-bar {
+    opacity: 0 !important;
+    transform: translateY(14px) !important;
+    pointer-events: none !important;
+}
+
+/* =====================================================================
+ * Sender-Only Chat Keyword Animations ("Christmas" & "2027")
+ * ===================================================================== */
+
+.orion-kw-fx-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    pointer-events: none;
+    overflow: hidden;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+}
+.orion-kw-fx-canvas {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.orion-kw-christmas-banner {
+    position: relative;
+    margin-top: 18vh;
+    font-size: clamp(28px, 5vw, 52px);
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    background: linear-gradient(120deg, #ff5f6d 0%, #ffd166 50%, #2dd4bf 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 0 18px rgba(255, 209, 102, 0.55));
+    background-color: transparent !important;
+    animation: orionKwFloatFade 3.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    text-align: center;
+    padding: 0 16px;
+}
+
+.orion-kw-2027-banner {
+    position: relative;
+    margin-top: 26vh;
+    font-size: clamp(46px, 9vw, 96px);
+    font-weight: 900;
+    letter-spacing: 0.12em;
+    background: linear-gradient(110deg, #38bdf8 0%, #ffffff 30%, #ffd166 52%, #f472b6 76%, #34d399 100%);
+    background-size: 220% auto;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    filter: drop-shadow(0 0 24px rgba(56, 189, 248, 0.65));
+    animation: orionKw2027Sweep 3.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    text-align: center;
+}
+
+@keyframes orionKwFloatFade {
+    0%   { opacity: 0; transform: translateY(24px) scale(0.86); }
+    16%  { opacity: 1; transform: translateY(0) scale(1.04); }
+    28%  { transform: translateY(-4px) scale(1); }
+    74%  { opacity: 1; transform: translateY(-18px) scale(1.01); }
+    100% { opacity: 0; transform: translateY(-44px) scale(0.94); }
+}
+
+@keyframes orionKw2027Sweep {
+    0%   { opacity: 0; transform: scale(0.72); background-position: 0% center; }
+    14%  { opacity: 1; transform: scale(1.08); }
+    24%  { transform: scale(1); }
+    76%  { opacity: 1; background-position: 180% center; }
+    100% { opacity: 0; transform: scale(1.16); background-position: 220% center; }
 }
