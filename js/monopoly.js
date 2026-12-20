@@ -143,6 +143,26 @@ const CHEST_DECK = [
     { id: 'cc_inherit', title: 'Inheritance', text: 'You inherit $100.', kind: 'collect', amount: 100 }
 ];
 
+const PLAYER_COLORS = ['#ef4444', '#3b82f6', '#10b981', '#f59e0b', '#a855f7', '#06b6d4'];
+const GROUP_SORT_ORDER = ['brown', 'lightblue', 'pink', 'orange', 'red', 'yellow', 'green', 'darkblue', 'railroad', 'utility'];
+
+function hexToRgbTuple(hex) {
+    const clean = String(hex || '#10b981').replace('#', '');
+    const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+    const num = parseInt(full, 16);
+    if (!Number.isFinite(num)) return '16, 185, 129';
+    return `${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}`;
+}
+
+function getPlayerColor(match, uid) {
+    const p = match?.players?.[uid];
+    if (p?.color) return p.color;
+    const seats = getOrderedSeats(match);
+    const idx = seats.indexOf(uid);
+    if (idx >= 0) return PLAYER_COLORS[idx % PLAYER_COLORS.length];
+    return getTokenMeta(p?.tokenId).color;
+}
+
 const ui = {
     chatId: null,
     gameId: null,
@@ -150,7 +170,8 @@ const ui = {
     unsub: null,
     disconnectRef: null,
     minimized: false,
-    mobileTab: 'turn',
+    mobileTab: 'players',
+    expandedPlayerUids: new Set(),
     selectedSpaceIdx: null,
     dismissedCardEventId: null,
     lastDiceEventId: null,
@@ -161,6 +182,7 @@ const ui = {
     revealSettled: false,
     revealDismissedMoveId: null,
     revealAutoTimer: null,
+    cardContinueResolver: null,
     cashPopups: {},
     diceRolling: false,
     diceTimer: null,
@@ -346,12 +368,14 @@ function initLastMove(match, actorUid, d1, d2, fromPos) {
         actorUid,
         dice: [d1, d2],
         fromPos: Number(fromPos) || 0,
+        initialTile: Number(fromPos) || 0,
         toPos: Number(fromPos) || 0,
         steps: 0,
         passedGo: false,
         sentToJail: false,
         landedTile: Number(fromPos) || 0,
         eventType: 'none',
+        cardMove: null,
         ownerUid: null,
         ownerName: null,
         ownerAvatar: null,
@@ -426,19 +450,114 @@ function shouldShowRevealCard(move) {
     return ['buy_prompt', 'rent', 'tax', 'chance', 'chest', 'goto_jail', 'freeparking'].includes(move.eventType);
 }
 
+async function flipCardFromTile(tileIdx, durationMs = 380) {
+    const tileEl = document.querySelector(`#orion-monopoly-modal .mp-tile[data-space="${tileIdx}"]`);
+    const tileRect = tileEl ? tileEl.getBoundingClientRect() : null;
+    const cardEl = document.querySelector('#orion-monopoly-modal .mp-flip-card');
+    if (cardEl && tileRect) {
+        const cardRect = cardEl.getBoundingClientRect();
+        const dx = (tileRect.left + tileRect.width / 2) - (cardRect.left + cardRect.width / 2);
+        const dy = (tileRect.top + tileRect.height / 2) - (cardRect.top + cardRect.height / 2);
+        cardEl.style.transition = 'none';
+        cardEl.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(0.18) perspective(900px) rotateY(-28deg)`;
+        cardEl.style.opacity = '0.68';
+        void cardEl.offsetWidth;
+        cardEl.style.transition = `transform ${durationMs}ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease`;
+        cardEl.style.transform = 'translate3d(0, 0, 0) scale(1) perspective(900px) rotateY(0deg)';
+        cardEl.style.opacity = '1';
+    }
+}
+
+async function walkTokenSegment(uid, startPos, endPos, options = {}) {
+    const stillValid = options.stillValid || (() => true);
+    const isBackward = Boolean(options.backward);
+    const showGo = Boolean(options.passedGo);
+
+    if (options.directJail) {
+        const startTile = document.querySelector(`#orion-monopoly-modal .mp-tile[data-space="${startPos}"]`);
+        if (startTile) startTile.classList.add('is-jail-shake');
+        await sleepMs(280);
+        if (!stillValid()) return false;
+        if (startTile) startTile.classList.remove('is-jail-shake');
+        ui.tokenVisualPos[uid] = JAIL_INDEX;
+        renderBoardTokensOnly(uid, true);
+        const jailTile = document.querySelector(`#orion-monopoly-modal .mp-tile[data-space="${JAIL_INDEX}"]`);
+        if (jailTile) {
+            jailTile.classList.add('is-step-active');
+            setTimeout(() => jailTile.classList.remove('is-step-active'), 420);
+        }
+        await sleepMs(220);
+        return stillValid();
+    }
+
+    const forwardDist = (endPos - startPos + 40) % 40;
+    const backwardDist = (startPos - endPos + 40) % 40;
+    const steps = isBackward ? backwardDist : forwardDist;
+    let passedGoShown = false;
+
+    if (steps > 0 && steps <= 40) {
+        const perStep = steps > 18 ? 105 : 150;
+        for (let s = 1; s <= steps; s++) {
+            if (!stillValid()) return false;
+            const curTileIdx = isBackward
+                ? (startPos - s + 40) % 40
+                : (startPos + s) % 40;
+            ui.tokenVisualPos[uid] = curTileIdx;
+            renderBoardTokensOnly(uid, true);
+            const tEl = document.querySelector(`#orion-monopoly-modal .mp-tile[data-space="${curTileIdx}"]`);
+            if (tEl) {
+                tEl.classList.remove('is-step-active');
+                void tEl.offsetWidth;
+                tEl.classList.add('is-step-active');
+                setTimeout(() => tEl.classList.remove('is-step-active'), 260);
+            }
+            if (!isBackward && curTileIdx === 0 && showGo && !passedGoShown) {
+                passedGoShown = true;
+                showFloatingGoBanner();
+            }
+            await sleepMs(perStep);
+        }
+    } else {
+        ui.tokenVisualPos[uid] = endPos;
+        renderBoardTokensOnly(uid, false);
+    }
+    await sleepMs(200);
+    return stillValid();
+}
+
+function waitForAutoContinueOrTap(ms, stillValid) {
+    return new Promise((resolve) => {
+        let done = false;
+        const finish = () => {
+            if (done) return;
+            done = true;
+            ui.cardContinueResolver = null;
+            clearTimeout(timer);
+            resolve();
+        };
+        const timer = setTimeout(finish, ms);
+        ui.cardContinueResolver = finish;
+        if (!stillValid()) finish();
+    });
+}
+
 async function runMoveAnimationSequence(move) {
     if (!move || !move.moveId) return;
     const myToken = ++ui.animCancelToken;
     const stillValid = () => myToken === ui.animCancelToken && Boolean(ui.match && ui.gameId);
 
     clearRevealAutoTimer();
+    if (typeof ui.cardContinueResolver === 'function') {
+        try { ui.cardContinueResolver(); } catch (_) {}
+        ui.cardContinueResolver = null;
+    }
     ui.isAnimatingMove = true;
     ui.activeRevealMove = null;
     ui.revealSettled = false;
     ui.selectedSpaceIdx = null;
     render();
 
-    // PHASE 1: Dice tumble (~750ms) + crisp 250ms hold
+    // STEP 1: Dice tumble (~750ms) + crisp 250ms hold
     const finalDice = Array.isArray(move.dice) && move.dice.length === 2 ? move.dice : [1, 1];
     ui.diceRolling = true;
     if (ui.diceTimer) { clearInterval(ui.diceTimer); ui.diceTimer = null; }
@@ -455,65 +574,130 @@ async function runMoveAnimationSequence(move) {
     await sleepMs(250);
     if (!stillValid()) return;
 
-    // PHASE 2: Step-by-step token walk (~155ms per tile)
     const uid = move.actorUid;
     const fromPos = Number(move.fromPos) || 0;
     const toPos = Number(move.toPos) || 0;
+    const cm = move.cardMove || null;
+    const initialTile = move.initialTile !== undefined ? Number(move.initialTile) : toPos;
+
     ui.tokenVisualPos[uid] = fromPos;
     renderBoardTokensOnly();
 
-    if (move.sentToJail) {
-        const startTile = document.querySelector(`#orion-monopoly-modal .mp-tile[data-space="${fromPos}"]`);
-        if (startTile) startTile.classList.add('is-jail-shake');
-        await sleepMs(280);
-        if (!stillValid()) return;
-        if (startTile) startTile.classList.remove('is-jail-shake');
-        ui.tokenVisualPos[uid] = JAIL_INDEX;
-        renderBoardTokensOnly(uid, true);
-        const jailTile = document.querySelector(`#orion-monopoly-modal .mp-tile[data-space="${JAIL_INDEX}"]`);
-        if (jailTile) {
-            jailTile.classList.add('is-step-active');
-            setTimeout(() => jailTile.classList.remove('is-step-active'), 420);
+    // TWO-STAGE MOVEMENT CARD SEQUENCE
+    if (cm && (cm.cardDeck === 'chance' || cm.cardDeck === 'chest' || cm.cardDeck === 'jail')) {
+        // STEP 2: Leg 1 walk (fromPos -> initialTile); skip when 3-doubles jails in place
+        if (!(cm.cardDeck === 'jail' && initialTile === fromPos)) {
+            const leg1Ok = await walkTokenSegment(uid, fromPos, initialTile, {
+                stillValid,
+                backward: false,
+                passedGo: Boolean(move.passedGo),
+                directJail: false
+            });
+            if (!leg1Ok) return;
         }
-        await sleepMs(220);
-    } else {
-        const forwardDist = (toPos - fromPos + 40) % 40;
-        const backwardDist = (fromPos - toPos + 40) % 40;
-        const isBackward = backwardDist > 0 && backwardDist <= 4 && forwardDist > 10;
-        const steps = isBackward ? backwardDist : forwardDist;
-        let passedGoShown = false;
 
-        if (steps > 0 && steps <= 40) {
-            const perStep = steps > 16 ? 110 : 155;
-            for (let s = 1; s <= steps; s++) {
-                if (!stillValid()) return;
-                const curTileIdx = isBackward
-                    ? (fromPos - s + 40) % 40
-                    : (fromPos + s) % 40;
-                ui.tokenVisualPos[uid] = curTileIdx;
-                renderBoardTokensOnly(uid, true);
-                const tEl = document.querySelector(`#orion-monopoly-modal .mp-tile[data-space="${curTileIdx}"]`);
-                if (tEl) {
-                    tEl.classList.remove('is-step-active');
-                    void tEl.offsetWidth;
-                    tEl.classList.add('is-step-active');
-                    setTimeout(() => tEl.classList.remove('is-step-active'), 260);
-                }
-                if (!isBackward && curTileIdx === 0 && move.passedGo && !passedGoShown) {
-                    passedGoShown = true;
-                    showFloatingGoBanner();
-                }
-                await sleepMs(perStep);
+        // STEP 3: Lift Chance/Chest/Go-To-Jail card from initialTile & auto-continue (~2.4s)
+        const cardStageMove = {
+            moveId: `${move.moveId}_card`,
+            actorUid: uid,
+            eventType: cm.cardDeck === 'jail' ? 'goto_jail' : cm.cardDeck,
+            landedTile: initialTile,
+            cardTitle: cm.cardTitle,
+            cardText: cm.cardText,
+            isAutoContinueCard: true
+        };
+        ui.activeRevealMove = cardStageMove;
+        ui.revealSettled = false;
+        render();
+        await flipCardFromTile(initialTile, 380);
+        await sleepMs(380);
+        if (!stillValid()) return;
+        ui.revealSettled = true;
+        render();
+
+        // Wait ~2.4s (with shrinking progress bar) or user tap-to-continue
+        await waitForAutoContinueOrTap(2400, stillValid);
+        if (!stillValid()) return;
+        ui.activeRevealMove = null;
+        ui.revealSettled = false;
+        render();
+
+        // STEP 4: Leg 2 automatic walk (initialTile -> targetTile)
+        const targetTile = Number(cm.targetTile !== undefined ? cm.targetTile : toPos);
+        const leg2Ok = await walkTokenSegment(uid, initialTile, targetTile, {
+            stillValid,
+            backward: Boolean(cm.backward),
+            passedGo: Boolean(cm.passedGoOnCard),
+            directJail: cm.cardDeck === 'jail' || Boolean(move.sentToJail)
+        });
+        if (!leg2Ok) return;
+
+        // Secondary destination event reveal (Buy/Skip, Rent 10x/2x, Tax, Free Parking Jackpot)
+        const secondType = cm.secondEventType || 'none';
+        if (secondType === 'rent' && Number(cm.secondRentAmount) > 0) {
+            triggerCashPopup(uid, cm.secondRentAmount, true);
+            if (cm.secondOwnerUid) triggerCashPopup(cm.secondOwnerUid, cm.secondRentAmount, false);
+        } else if (secondType === 'tax' && Number(cm.secondTaxAmount) > 0) {
+            triggerCashPopup(uid, cm.secondTaxAmount, true);
+        } else if (secondType === 'freeparking' && Number(cm.secondJackpotAmount) > 0) {
+            triggerCashPopup(uid, cm.secondJackpotAmount, false);
+        }
+
+        if (['buy_prompt', 'rent', 'tax', 'freeparking'].includes(secondType)) {
+            const destMove = {
+                moveId: move.moveId,
+                actorUid: uid,
+                eventType: secondType,
+                landedTile: targetTile,
+                toPos: targetTile,
+                ownerUid: cm.secondOwnerUid || null,
+                ownerName: cm.secondOwnerName || null,
+                ownerAvatar: cm.secondOwnerAvatar || '',
+                ownerTokenId: cm.secondOwnerTokenId || 'car',
+                rentAmount: Number(cm.secondRentAmount) || 0,
+                rentLabel: cm.secondRentLabel || 'Rent',
+                taxAmount: Number(cm.secondTaxAmount) || 0,
+                jackpotAmount: Number(cm.secondJackpotAmount) || 0,
+                causedDebt: Boolean(cm.secondCausedDebt),
+                debtTotal: Number(cm.secondDebtTotal) || 0
+            };
+            ui.activeRevealMove = destMove;
+            ui.revealSettled = false;
+            render();
+            await flipCardFromTile(targetTile, 380);
+            await sleepMs(400);
+            if (!stillValid()) return;
+            ui.revealSettled = true;
+            ui.isAnimatingMove = false;
+            render();
+
+            const isMyBuy = secondType === 'buy_prompt' && uid === getMyUid();
+            const isMyDebt = secondType === 'rent' && uid === getMyUid() && destMove.causedDebt;
+            if (!isMyBuy && !isMyDebt && uid !== getMyUid()) {
+                ui.revealAutoTimer = setTimeout(() => {
+                    if (ui.activeRevealMove?.moveId === move.moveId) {
+                        ui.revealDismissedMoveId = move.moveId;
+                        ui.activeRevealMove = null;
+                        render();
+                    }
+                }, 4200);
             }
         } else {
-            ui.tokenVisualPos[uid] = toPos;
-            renderBoardTokensOnly(uid, false);
+            ui.isAnimatingMove = false;
+            render();
         }
-        await sleepMs(200);
+        return;
     }
-    if (!stillValid()) return;
 
-    // Trigger synchronized cash delta popups for payer / owner
+    // SINGLE-STAGE STANDARD WALK (fromPos -> toPos)
+    const walkOk = await walkTokenSegment(uid, fromPos, toPos, {
+        stillValid,
+        backward: false,
+        passedGo: Boolean(move.passedGo),
+        directJail: Boolean(move.sentToJail)
+    });
+    if (!walkOk) return;
+
     if (move.eventType === 'rent' && Number(move.rentAmount) > 0) {
         triggerCashPopup(move.actorUid, move.rentAmount, true);
         if (move.ownerUid) triggerCashPopup(move.ownerUid, move.rentAmount, false);
@@ -523,37 +707,18 @@ async function runMoveAnimationSequence(move) {
         triggerCashPopup(move.actorUid, move.jackpotAmount, false);
     }
 
-    // PHASE 3: Board-to-center FLIP card reveal
     if (shouldShowRevealCard(move)) {
         const landedIdx = move.landedTile !== undefined ? Number(move.landedTile) : toPos;
-        const tileEl = document.querySelector(`#orion-monopoly-modal .mp-tile[data-space="${landedIdx}"]`);
-        const tileRect = tileEl ? tileEl.getBoundingClientRect() : null;
-
         ui.activeRevealMove = move;
         ui.revealSettled = false;
         render();
-
-        const cardEl = document.querySelector('#orion-monopoly-modal .mp-flip-card');
-        if (cardEl && tileRect) {
-            const cardRect = cardEl.getBoundingClientRect();
-            const dx = (tileRect.left + tileRect.width / 2) - (cardRect.left + cardRect.width / 2);
-            const dy = (tileRect.top + tileRect.height / 2) - (cardRect.top + cardRect.height / 2);
-            cardEl.style.transition = 'none';
-            cardEl.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(0.18) perspective(900px) rotateY(-28deg)`;
-            cardEl.style.opacity = '0.68';
-            void cardEl.offsetWidth;
-            cardEl.style.transition = 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease';
-            cardEl.style.transform = 'translate3d(0, 0, 0) scale(1) perspective(900px) rotateY(0deg)';
-            cardEl.style.opacity = '1';
-        }
-
+        await flipCardFromTile(landedIdx, 380);
         await sleepMs(400);
         if (!stillValid()) return;
         ui.revealSettled = true;
         ui.isAnimatingMove = false;
         render();
 
-        // Auto-dismiss non-decision informational cards for spectators after 4.2s
         const isMyBuyPrompt = move.eventType === 'buy_prompt' && move.actorUid === getMyUid();
         const isMyDebtRent = move.eventType === 'rent' && move.actorUid === getMyUid() && move.causedDebt;
         if (!isMyBuyPrompt && !isMyDebtRent && move.actorUid !== getMyUid()) {
@@ -783,7 +948,7 @@ function creditPlayer(match, uid, amount) {
     }
 }
 
-function movePlayerTo(match, uid, targetIdx, awardGo = true) {
+function movePlayerTo(match, uid, targetIdx, awardGo = true, opts = {}) {
     const p = match.players?.[uid];
     if (!p) return false;
     const from = Number(p.position) || 0;
@@ -796,10 +961,18 @@ function movePlayerTo(match, uid, targetIdx, awardGo = true) {
     }
     p.position = to;
     if (match.lastMove && match.lastMove.actorUid === uid) {
+        if (opts.isLeg2) {
+            if (match.lastMove.cardMove) {
+                match.lastMove.cardMove.targetTile = to;
+                match.lastMove.cardMove.passedGoOnCard = Boolean(passedGo);
+            }
+        } else {
+            match.lastMove.initialTile = to;
+            if (passedGo) match.lastMove.passedGo = true;
+        }
         match.lastMove.toPos = to;
         match.lastMove.landedTile = to;
         match.lastMove.steps = (to - (Number(match.lastMove.fromPos) || 0) + 40) % 40;
-        if (passedGo) match.lastMove.passedGo = true;
     }
     match.lastMoveEvent = {
         id: `m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -812,7 +985,7 @@ function movePlayerTo(match, uid, targetIdx, awardGo = true) {
     return passedGo;
 }
 
-function sendPlayerToJail(match, uid, reason = '') {
+function sendPlayerToJail(match, uid, reason = '', opts = {}) {
     const p = match.players?.[uid];
     if (!p) return;
     const fromPos = Number(p.position) || 0;
@@ -827,6 +1000,23 @@ function sendPlayerToJail(match, uid, reason = '') {
         match.lastMove.toPos = JAIL_INDEX;
         match.lastMove.landedTile = JAIL_INDEX;
         match.lastMove.sentToJail = true;
+        if (!match.lastMove.cardMove) {
+            match.lastMove.initialTile = opts.fromTile !== undefined ? Number(opts.fromTile) : fromPos;
+            match.lastMove.cardMove = {
+                cardDeck: 'jail',
+                cardTitle: reason === '3 consecutive doubles' ? '3 Consecutive Doubles' : 'Go To Jail',
+                cardText: reason === '3 consecutive doubles'
+                    ? 'You rolled 3 consecutive doubles! Sent straight to Jail.'
+                    : 'Go directly to Jail. Do not pass GO, do not collect $200.',
+                targetTile: JAIL_INDEX,
+                backward: false,
+                passedGoOnCard: false,
+                secondEventType: 'none'
+            };
+        } else {
+            match.lastMove.cardMove.targetTile = JAIL_INDEX;
+            match.lastMove.cardMove.secondEventType = 'none';
+        }
         if (!match.lastMove.cardTitle) {
             match.lastMove.eventType = 'goto_jail';
         }
@@ -867,6 +1057,29 @@ function resolveLanding(match, uid, diceTotal, options = {}) {
 
     const rrMult = Number(options.rrMultiplier) || 1;
     const utilMult = Number(options.utilMultiplier) || 0;
+    const isLeg2 = Boolean(options.isLeg2);
+
+    const recordLandingEvent = (evtType, extras = {}) => {
+        const lm = match.lastMove;
+        if (!lm || lm.actorUid !== uid) return;
+        if (isLeg2 && lm.cardMove) {
+            lm.cardMove.secondEventType = evtType;
+            if (extras.ownerUid !== undefined) lm.cardMove.secondOwnerUid = extras.ownerUid;
+            if (extras.ownerName !== undefined) lm.cardMove.secondOwnerName = extras.ownerName;
+            if (extras.ownerAvatar !== undefined) lm.cardMove.secondOwnerAvatar = extras.ownerAvatar;
+            if (extras.ownerTokenId !== undefined) lm.cardMove.secondOwnerTokenId = extras.ownerTokenId;
+            if (extras.rentAmount !== undefined) lm.cardMove.secondRentAmount = extras.rentAmount;
+            if (extras.rentLabel !== undefined) lm.cardMove.secondRentLabel = extras.rentLabel;
+            if (extras.taxAmount !== undefined) lm.cardMove.secondTaxAmount = extras.taxAmount;
+            if (extras.jackpotAmount !== undefined) lm.cardMove.secondJackpotAmount = extras.jackpotAmount;
+            if (extras.causedDebt !== undefined) lm.cardMove.secondCausedDebt = extras.causedDebt;
+            if (extras.debtTotal !== undefined) lm.cardMove.secondDebtTotal = extras.debtTotal;
+        } else {
+            lm.eventType = evtType;
+            lm.landedTile = sp.idx;
+            Object.assign(lm, extras);
+        }
+    };
 
     if (sp.type === 'go') {
         if (!options.alreadyPaidGo) {
@@ -889,11 +1102,7 @@ function resolveLanding(match, uid, diceTotal, options = {}) {
             match.freeParkingPot = 0;
             creditPlayer(match, uid, pot);
             pushLog(match, `🅿️ ${p.name} hit Free Parking Jackpot and collected ${fmtMoney(pot)}!`);
-            if (match.lastMove && match.lastMove.actorUid === uid) {
-                match.lastMove.eventType = 'freeparking';
-                match.lastMove.jackpotAmount = pot;
-                match.lastMove.landedTile = sp.idx;
-            }
+            recordLandingEvent('freeparking', { jackpotAmount: pot });
         } else {
             pushLog(match, `🅿️ ${p.name} parked safely on Free Parking.`);
         }
@@ -902,20 +1111,18 @@ function resolveLanding(match, uid, diceTotal, options = {}) {
     }
 
     if (sp.type === 'gotojail') {
-        sendPlayerToJail(match, uid, 'landed on Go To Jail');
+        sendPlayerToJail(match, uid, 'landed on Go To Jail', { fromTile: sp.idx });
         return;
     }
 
     if (sp.type === 'tax') {
         pushLog(match, `💸 ${p.name} landed on ${sp.name} (${fmtMoney(sp.amount)}).`);
         chargePlayer(match, uid, 'bank', sp.amount, sp.name, false);
-        if (match.lastMove && match.lastMove.actorUid === uid) {
-            match.lastMove.eventType = 'tax';
-            match.lastMove.taxAmount = sp.amount;
-            match.lastMove.landedTile = sp.idx;
-            match.lastMove.causedDebt = p.cash < 0;
-            match.lastMove.debtTotal = p.cash < 0 ? Math.abs(p.cash) : 0;
-        }
+        recordLandingEvent('tax', {
+            taxAmount: sp.amount,
+            causedDebt: p.cash < 0,
+            debtTotal: p.cash < 0 ? Math.abs(p.cash) : 0
+        });
         match.phase = 'post_roll';
         return;
     }
@@ -940,10 +1147,11 @@ function resolveLanding(match, uid, diceTotal, options = {}) {
             match.lastMove.cardType = sp.type;
             match.lastMove.cardTitle = card.title;
             match.lastMove.cardText = card.text;
+            if (!isLeg2) match.lastMove.initialTile = sp.idx;
             match.lastMove.landedTile = sp.idx;
         }
         pushLog(match, `${sp.type === 'chance' ? '❓ Chance' : '🎁 Chest'}: ${p.name} drew "${card.title}" — ${card.text}`);
-        applyCardEffect(match, uid, card, diceTotal);
+        applyCardEffect(match, uid, card, diceTotal, sp.type, sp.idx);
         if (match.lastMove && match.lastMove.actorUid === uid && p.cash < 0) {
             match.lastMove.causedDebt = true;
             match.lastMove.debtTotal = Math.abs(p.cash);
@@ -956,10 +1164,7 @@ function resolveLanding(match, uid, diceTotal, options = {}) {
         if (!ps.owner) {
             match.pendingBuySpace = sp.idx;
             match.phase = 'awaiting_buy';
-            if (match.lastMove && match.lastMove.actorUid === uid) {
-                match.lastMove.eventType = 'buy_prompt';
-                match.lastMove.landedTile = sp.idx;
-            }
+            recordLandingEvent('buy_prompt');
             pushLog(match, `🏷️ ${p.name} landed on unowned ${sp.name} (${fmtMoney(sp.price)}).`);
             return;
         }
@@ -984,25 +1189,48 @@ function resolveLanding(match, uid, diceTotal, options = {}) {
         const rentLabel = getRentDescriptor(match, sp.idx, diceTotal, rrMult, utilMult);
         pushLog(match, `💰 ${p.name} pays ${fmtMoney(rent)} rent to ${owner.name} for ${sp.name}.`);
         chargePlayer(match, uid, ps.owner, rent, `${sp.name} rent`, true);
-        if (match.lastMove && match.lastMove.actorUid === uid) {
-            match.lastMove.eventType = 'rent';
-            match.lastMove.landedTile = sp.idx;
-            match.lastMove.ownerUid = ps.owner;
-            match.lastMove.ownerName = owner.name || 'Owner';
-            match.lastMove.ownerAvatar = owner.avatar || '';
-            match.lastMove.ownerTokenId = owner.tokenId || 'car';
-            match.lastMove.rentAmount = rent;
-            match.lastMove.rentLabel = rentLabel;
-            match.lastMove.causedDebt = p.cash < 0;
-            match.lastMove.debtTotal = p.cash < 0 ? Math.abs(p.cash) : 0;
-        }
+        recordLandingEvent('rent', {
+            ownerUid: ps.owner,
+            ownerName: owner.name || 'Owner',
+            ownerAvatar: owner.avatar || '',
+            ownerTokenId: owner.tokenId || 'car',
+            rentAmount: rent,
+            rentLabel,
+            causedDebt: p.cash < 0,
+            debtTotal: p.cash < 0 ? Math.abs(p.cash) : 0
+        });
         match.phase = 'post_roll';
     }
 }
 
-function applyCardEffect(match, uid, card, diceTotal) {
+function applyCardEffect(match, uid, card, diceTotal, deckType = 'chance', initialTileIdx = null) {
     const p = match.players?.[uid];
     if (!p || !card) return;
+    const fromTile = initialTileIdx !== null ? Number(initialTileIdx) : (Number(p.position) || 0);
+
+    const beginCardMove = (targetTile, backward = false, passedGoOnCard = false) => {
+        if (!match.lastMove || match.lastMove.actorUid !== uid) return;
+        match.lastMove.initialTile = fromTile;
+        match.lastMove.cardMove = {
+            cardDeck: deckType,
+            cardTitle: card.title,
+            cardText: card.text,
+            targetTile,
+            backward: Boolean(backward),
+            passedGoOnCard: Boolean(passedGoOnCard),
+            secondEventType: 'none',
+            secondOwnerUid: null,
+            secondOwnerName: null,
+            secondOwnerAvatar: '',
+            secondOwnerTokenId: 'car',
+            secondRentAmount: 0,
+            secondRentLabel: '',
+            secondTaxAmount: 0,
+            secondJackpotAmount: 0,
+            secondCausedDebt: false,
+            secondDebtTotal: 0
+        };
+    };
 
     if (card.kind === 'collect') {
         creditPlayer(match, uid, card.amount);
@@ -1020,33 +1248,38 @@ function applyCardEffect(match, uid, card, diceTotal) {
         return;
     }
     if (card.kind === 'goto_jail') {
-        sendPlayerToJail(match, uid, card.title);
+        beginCardMove(JAIL_INDEX, false, false);
+        sendPlayerToJail(match, uid, card.title, { fromTile });
         return;
     }
     if (card.kind === 'move') {
-        const passed = movePlayerTo(match, uid, card.target, true);
-        resolveLanding(match, uid, diceTotal, { alreadyPaidGo: passed });
+        const passed = movePlayerTo(match, uid, card.target, true, { isLeg2: true });
+        beginCardMove(card.target, false, passed);
+        resolveLanding(match, uid, diceTotal, { alreadyPaidGo: passed, isLeg2: true });
         return;
     }
     if (card.kind === 'back') {
         const target = (Number(p.position) - (card.steps || 3) + 40) % 40;
-        movePlayerTo(match, uid, target, false);
-        resolveLanding(match, uid, diceTotal, { skipCard: false });
+        movePlayerTo(match, uid, target, false, { isLeg2: true });
+        beginCardMove(target, true, false);
+        resolveLanding(match, uid, diceTotal, { skipCard: true, isLeg2: true });
         return;
     }
     if (card.kind === 'nearest_rr') {
         const rrs = [5, 15, 25, 35];
         const pos = Number(p.position) || 0;
         const nextRr = rrs.find((r) => r > pos) ?? rrs[0];
-        const passed = movePlayerTo(match, uid, nextRr, true);
-        resolveLanding(match, uid, diceTotal, { rrMultiplier: 2, alreadyPaidGo: passed });
+        const passed = movePlayerTo(match, uid, nextRr, true, { isLeg2: true });
+        beginCardMove(nextRr, false, passed);
+        resolveLanding(match, uid, diceTotal, { rrMultiplier: 2, alreadyPaidGo: passed, isLeg2: true });
         return;
     }
     if (card.kind === 'nearest_utility') {
         const utils = [12, 28];
         const pos = Number(p.position) || 0;
         const nextU = utils.find((u) => u > pos) ?? utils[0];
-        const passed = movePlayerTo(match, uid, nextU, true);
+        const passed = movePlayerTo(match, uid, nextU, true, { isLeg2: true });
+        beginCardMove(nextU, false, passed);
         // Roll fresh dice for 10x utility rule when owned
         const d1 = 1 + Math.floor(Math.random() * 6);
         const d2 = 1 + Math.floor(Math.random() * 6);
@@ -1059,7 +1292,7 @@ function applyCardEffect(match, uid, card, diceTotal) {
                 ts: Date.now()
             };
         }
-        resolveLanding(match, uid, d1 + d2, { utilMultiplier: 10, alreadyPaidGo: passed });
+        resolveLanding(match, uid, d1 + d2, { utilMultiplier: 10, alreadyPaidGo: passed, isLeg2: true });
         return;
     }
     if (card.kind === 'repairs') {
@@ -1284,11 +1517,16 @@ function detachListener() {
         ui.diceTimer = null;
     }
     clearRevealAutoTimer();
+    if (typeof ui.cardContinueResolver === 'function') {
+        try { ui.cardContinueResolver(); } catch (_) {}
+        ui.cardContinueResolver = null;
+    }
     ui.animCancelToken++;
     ui.isAnimatingMove = false;
     ui.activeRevealMove = null;
     ui.revealSettled = false;
     ui.cashPopups = {};
+    ui.expandedPlayerUids.clear();
     ui.chatId = null;
     ui.gameId = null;
     ui.match = null;
@@ -1596,11 +1834,12 @@ function renderBoardTokensOnly(hopUid = null, triggerHop = false) {
         const slot = board.querySelector(`.mp-tile[data-space="${pos}"] .mp-tile-tokens`);
         if (slot) {
             const tm = getTokenMeta(p.tokenId);
+            const pColor = getPlayerColor(ui.match, uid);
             const span = document.createElement('span');
             const isHop = triggerHop && hopUid === uid;
             span.className = `mp-token-dot${p.inJail ? ' is-jailed' : ''}${uid === getCurrentTurnUid(ui.match) ? ' is-active-turn' : ''}${isHop ? ' is-hopping' : ''}`;
-            span.style.borderColor = tm.color;
-            span.style.boxShadow = `0 0 8px ${tm.color}66`;
+            span.style.borderColor = pColor;
+            span.style.boxShadow = `0 0 8px ${pColor}88`;
             span.title = `${p.name}${p.inJail ? ' (In Jail)' : ''}`;
             span.textContent = tm.emoji;
             slot.appendChild(span);
@@ -1690,9 +1929,10 @@ async function startMatch() {
         next.chanceDeck = shuffleArray(CHANCE_DECK.map((c) => c.id));
         next.chestDeck = shuffleArray(CHEST_DECK.map((c) => c.id));
         next.stats = {};
-        next.playerOrder.forEach((uid) => {
+        next.playerOrder.forEach((uid, idx) => {
             const p = next.players[uid];
             if (!p) return;
+            p.color = PLAYER_COLORS[idx % PLAYER_COLORS.length];
             p.cash = startCash;
             p.position = 0;
             p.inJail = false;
@@ -2387,6 +2627,31 @@ function handleModalClick(e) {
             ui.activeRevealMove = null;
             skipBuyAction();
             break;
+        case 'skip-auto-card':
+            if (typeof ui.cardContinueResolver === 'function') {
+                ui.cardContinueResolver();
+            }
+            break;
+        case 'toggle-player': {
+            const pUid = btn.dataset.uid;
+            if (pUid) {
+                if (ui.expandedPlayerUids.has(pUid)) ui.expandedPlayerUids.delete(pUid);
+                else ui.expandedPlayerUids.add(pUid);
+                render();
+            }
+            break;
+        }
+        case 'trade-for-prop': {
+            const targetOwnerUid = btn.dataset.ownerUid;
+            ui.selectedSpaceIdx = null;
+            openTradeBuilder();
+            if (targetOwnerUid && targetOwnerUid !== getMyUid()) {
+                ui.tradeTargetUid = targetOwnerUid;
+                ui.tradeReqProps = new Set(idx !== null ? [idx] : []);
+                render();
+            }
+            break;
+        }
         case 'dismiss-reveal':
             clearRevealAutoTimer();
             if (ui.activeRevealMove?.moveId) ui.revealDismissedMoveId = ui.activeRevealMove.moveId;
@@ -2590,7 +2855,7 @@ function renderTileHtml(m, sp) {
     const edge = getEdgeClass(sp.idx);
     const ps = getPropState(m, sp.idx);
     const owner = ps.owner ? m.players?.[ps.owner] : null;
-    const ownerColor = owner ? getTokenMeta(owner.tokenId).color : '';
+    const ownerColor = ps.owner ? getPlayerColor(m, ps.owner) : '';
     const grpHex = sp.group ? (COLOR_GROUPS[sp.group]?.hex || '#64748b') : '';
     const clickable = isOwnableSpace(sp);
 
@@ -2627,23 +2892,18 @@ function renderActionControls(m, compact = false) {
     const turnUid = getCurrentTurnUid(m);
     const isMyTurn = turnUid === myUid && me && !me.bankrupt;
     const isNegative = Boolean(me && Number(me.cash) < 0);
-    const canRoll = !ui.isAnimatingMove && isMyTurn && !isNegative && (m.phase === 'pre_roll' || (m.phase === 'post_roll' && m.canRollAgain && !me.inJail));
     const canEnd = !ui.isAnimatingMove && isMyTurn && !isNegative && m.phase === 'post_roll' && !m.canRollAgain;
     const canTrade = !ui.isAnimatingMove && isMyTurn && getActiveSeats(m).length >= 2;
     const showBuyBtn = !ui.isAnimatingMove && isMyTurn && m.phase === 'awaiting_buy' && m.pendingBuySpace !== null && m.pendingBuySpace !== undefined;
 
-    if (ui.isAnimatingMove && isMyTurn) {
-        return `<div class="mp-waiting-turn">🎲 Moving…</div>`;
-    }
-    if (!isMyTurn) {
-        const tp = m.players?.[turnUid];
-        return `<div class="mp-waiting-turn">${tp ? `${getTokenMeta(tp.tokenId).emoji} <strong>${escapeHTML(tp.name)}</strong>'s turn` : 'Waiting…'}</div>`;
+    if (ui.isAnimatingMove || !isMyTurn) {
+        return '';
     }
 
     const jailRow = (me.inJail && m.phase === 'pre_roll') ? `
         <div class="mp-jail-actions">
             <button type="button" class="mp-btn-sec" data-mp-act="pay-bail" ${me.cash >= JAIL_FINE ? '' : 'disabled'}>Pay $${JAIL_FINE}</button>
-            ${(Number(me.jailFreeCards) || 0) > 0 ? `<button type="button" class="mp-btn-sec" data-mp-act="use-jail-card">Use Card (${me.jailFreeCards})</button>` : ''}
+            ${(Number(me.jailFreeCards) || 0) > 0 ? `<button type="button" class="mp-btn-sec" data-mp-act="use-jail-card">Card (${me.jailFreeCards})</button>` : ''}
         </div>
     ` : '';
 
@@ -2651,37 +2911,52 @@ function renderActionControls(m, compact = false) {
         ${jailRow}
         <div class="mp-actions-row${compact ? ' is-compact' : ''}">
             ${showBuyBtn ? `<button type="button" class="mp-btn-primary" data-mp-act="inspect" data-idx="${m.pendingBuySpace}">View Deed</button>` : ''}
-            ${canRoll ? `<button type="button" class="mp-btn-primary" data-mp-act="roll">🎲 ${m.canRollAgain ? 'Roll Again!' : 'Roll Dice'}</button>` : ''}
             ${canTrade ? `<button type="button" class="mp-btn-sec" data-mp-act="open-trade">🤝 Trade</button>` : ''}
             ${isNegative
                 ? `<button type="button" class="mp-btn-sec" disabled title="Resolve negative balance first">End Turn</button>
-                   <button type="button" class="mp-btn-bankrupt" data-mp-act="ask-bankrupt">🏳️ Declare Bankruptcy</button>`
+                   <button type="button" class="mp-btn-bankrupt" data-mp-act="ask-bankrupt">🏳️ Bankrupt</button>`
                 : `<button type="button" class="mp-btn-end" data-mp-act="end-turn" ${canEnd ? '' : 'disabled'}>End Turn</button>`}
         </div>
     `;
 }
 
 function renderCenterHub(m) {
+    const myUid = getMyUid();
+    const me = m.players?.[myUid];
     const turnUid = getCurrentTurnUid(m);
     const tp = m.players?.[turnUid];
+    const tColor = turnUid ? getPlayerColor(m, turnUid) : '#10b981';
     const tm = tp ? getTokenMeta(tp.tokenId) : null;
-    const isMyTurn = turnUid === getMyUid();
+    const isMyTurn = turnUid === myUid && me && !me.bankrupt;
+    const isNegative = Boolean(me && Number(me.cash) < 0);
+    const canRoll = !ui.isAnimatingMove && isMyTurn && !isNegative && (m.phase === 'pre_roll' || (m.phase === 'post_roll' && m.canRollAgain && !me.inJail));
     const logs = normalizeList(m.log).slice(-4).reverse();
+
+    let diceCaption = '';
+    if (ui.isAnimatingMove) diceCaption = 'Moving…';
+    else if (canRoll) diceCaption = m.canRollAgain ? 'Roll again! (Doubles)' : 'Tap dice to roll';
+    else if (isMyTurn && isNegative) diceCaption = 'Resolve debt first';
+    else if (isMyTurn && m.phase === 'awaiting_buy') diceCaption = 'Choose Buy or Skip';
+    else if (isMyTurn) diceCaption = 'End turn when ready';
+    else diceCaption = `${tp?.name || 'Player'}'s turn`;
 
     return `
         <div class="mp-center-hub">
-            <div class="mp-hub-turn${isMyTurn ? ' is-mine' : ''}" style="${tm ? `--turn-color:${tm.color}` : ''}">
+            <div class="mp-hub-turn${isMyTurn ? ' is-mine' : ''}" style="--turn-color:${tColor}">
                 <span>${tm ? tm.emoji : '🎲'}</span>
                 <strong>${isMyTurn ? 'YOUR TURN' : `${escapeHTML(tp?.name || 'Player')}'s Turn`}</strong>
-                ${tp?.inJail ? '<span class="mp-jail-chip">IN JAIL</span>' : ''}
+                ${tp?.inJail ? '<span class="mp-jail-chip">JAIL</span>' : ''}
             </div>
 
-            ${m.freeParkingJackpotEnabled ? `<div class="mp-hub-pot">🅿️ Jackpot: <strong>${fmtMoney(m.freeParkingPot || 0)}</strong></div>` : ''}
+            ${m.freeParkingJackpotEnabled ? `<div class="mp-hub-pot">🅿️ ${fmtMoney(m.freeParkingPot || 0)}</div>` : ''}
 
-            <div class="mp-dice-tray">
-                <div class="mp-die${ui.diceRolling ? ' is-rolling' : ''}">${renderDieFaceHtml(ui.diceFaces[0])}</div>
-                <div class="mp-die${ui.diceRolling ? ' is-rolling' : ''}">${renderDieFaceHtml(ui.diceFaces[1])}</div>
-            </div>
+            <button type="button" class="mp-dice-btn${canRoll ? ' is-rollable' : ''}" ${canRoll ? 'data-mp-act="roll"' : 'disabled'} aria-label="${canRoll ? 'Roll dice' : diceCaption}">
+                <div class="mp-dice-tray">
+                    <div class="mp-die${ui.diceRolling ? ' is-rolling' : ''}">${renderDieFaceHtml(ui.diceFaces[0])}</div>
+                    <div class="mp-die${ui.diceRolling ? ' is-rolling' : ''}">${renderDieFaceHtml(ui.diceFaces[1])}</div>
+                </div>
+            </button>
+            <div class="mp-dice-caption${canRoll ? ' is-rollable' : ''}">${escapeHTML(diceCaption)}</div>
 
             <div class="mp-hub-actions">${renderActionControls(m, false)}</div>
 
@@ -2694,10 +2969,20 @@ function renderCenterHub(m) {
 
 function renderPlayersList(m) {
     const turnUid = getCurrentTurnUid(m);
+    const groupIdx = (g) => {
+        const i = GROUP_SORT_ORDER.indexOf(g);
+        return i >= 0 ? i : 99;
+    };
     return getOrderedSeats(m).map((uid) => {
         const p = m.players[uid];
         const tm = getTokenMeta(p.tokenId);
-        const owned = getOwnedSpaces(m, uid);
+        const pColor = getPlayerColor(m, uid);
+        const pRgb = hexToRgbTuple(pColor);
+        const owned = getOwnedSpaces(m, uid).sort((a, b) => {
+            const ga = groupIdx(BOARD[a]?.group);
+            const gb = groupIdx(BOARD[b]?.group);
+            return ga !== gb ? ga - gb : a - b;
+        });
         const groupCounts = {};
         owned.forEach((idx) => {
             const g = BOARD[idx]?.group;
@@ -2710,18 +2995,49 @@ function renderPlayersList(m) {
             return `<span class="mp-grp-pill${full ? ' is-full' : ''}" style="background:${info.hex}33;border-color:${info.hex};color:#fff">${cnt}/${info.spaces.length}</span>`;
         }).join('');
         const isNeg = Number(p.cash) < 0;
+        const isExpanded = ui.expandedPlayerUids.has(uid);
+
+        const expandedHtml = isExpanded ? `
+            <div class="mp-pc-props">
+                ${owned.length === 0
+                    ? `<div class="mp-empty-hint">No properties owned yet</div>`
+                    : owned.map((idx) => {
+                        const sp = BOARD[idx];
+                        const ps = getPropState(m, idx);
+                        const hex = COLOR_GROUPS[sp.group]?.hex || '#64748b';
+                        const badge = sp.type === 'railroad' ? '🚂' : (sp.type === 'utility' ? '💡' : '');
+                        const bldg = ps.houses >= 5 ? '🏨' : (ps.houses > 0 ? `🏠×${ps.houses}` : '');
+                        return `
+                            <button type="button" class="mp-pc-prop-chip${ps.mortgaged ? ' is-mortgaged' : ''}" data-mp-act="inspect" data-idx="${idx}">
+                                ${badge ? `<span class="mp-prop-ico">${badge}</span>` : `<span class="mp-prop-swatch" style="background:${hex}"></span>`}
+                                <span class="mp-prop-chip-name">${escapeHTML(sp.name)}</span>
+                                ${bldg ? `<span class="mp-prop-chip-bldg">${bldg}</span>` : ''}
+                                ${ps.mortgaged ? '<span class="mp-prop-chip-mort">Mortgaged</span>' : ''}
+                            </button>
+                        `;
+                    }).join('')}
+            </div>
+        ` : '';
+
         return `
-            <div class="mp-player-card${uid === turnUid && !p.bankrupt ? ' is-turn' : ''}${p.bankrupt ? ' is-bankrupt' : ''}" data-uid="${uid}" style="--p-color:${tm.color}">
-                <div class="mp-pc-top">
-                    <span class="mp-pc-token">${tm.emoji}</span>
-                    <span class="mp-pc-name">${escapeHTML(p.name)}${uid === getMyUid() ? ' (You)' : ''}</span>
-                    <span class="mp-pc-cash${isNeg ? ' is-neg' : ''}">${p.bankrupt ? 'BANKRUPT' : fmtMoney(p.cash)}</span>
-                </div>
-                <div class="mp-pc-meta">
-                    ${p.inJail ? '<span class="mp-mini-tag is-warn">In Jail</span>' : ''}
-                    ${(Number(p.jailFreeCards) || 0) > 0 ? `<span class="mp-mini-tag">🗝️×${p.jailFreeCards}</span>` : ''}
-                    <div class="mp-pc-pills">${pills}</div>
-                </div>
+            <div class="mp-player-card${uid === turnUid && !p.bankrupt ? ' is-turn' : ''}${p.bankrupt ? ' is-bankrupt' : ''}${isExpanded ? ' is-expanded' : ''}"
+                 data-uid="${uid}"
+                 style="--p-color:${pColor};--p-rgb:${pRgb}">
+                <button type="button" class="mp-pc-toggle" data-mp-act="toggle-player" data-uid="${uid}">
+                    <div class="mp-pc-top">
+                        <span class="mp-pc-token" style="border-color:${pColor}">${tm.emoji}</span>
+                        <span class="mp-pc-name">${escapeHTML(p.name)}${uid === getMyUid() ? ' (You)' : ''}</span>
+                        <span class="mp-pc-cash${isNeg ? ' is-neg' : ''}">${p.bankrupt ? 'BANKRUPT' : fmtMoney(p.cash)}</span>
+                        <span class="mp-pc-chev" aria-hidden="true">${isExpanded ? '▴' : '▾'}</span>
+                    </div>
+                    <div class="mp-pc-meta">
+                        <span class="mp-mini-tag mp-prop-count">${owned.length} ${owned.length === 1 ? 'prop' : 'props'}</span>
+                        ${p.inJail ? '<span class="mp-mini-tag is-warn">In Jail</span>' : ''}
+                        ${(Number(p.jailFreeCards) || 0) > 0 ? `<span class="mp-mini-tag">🗝️×${p.jailFreeCards}</span>` : ''}
+                        <div class="mp-pc-pills">${pills}</div>
+                    </div>
+                </button>
+                ${expandedHtml}
             </div>
         `;
     }).join('');
@@ -2823,6 +3139,11 @@ function renderDeedOverlay(m) {
             btns.push(`<button type="button" class="mp-btn-sec" data-mp-act="mortgage" data-idx="${idx}" ${mg.ok ? '' : 'disabled'} title="${escapeHTML(mg.reason || '')}">Mortgage (+${fmtMoney(sp.mortgage)})</button>`);
         }
         actionsHtml = btns.join('') + `<button type="button" class="mp-btn-ghost" data-mp-act="close-deed">Close</button>`;
+    } else if (!isMine && owner && !owner.bankrupt && isMyTurn && m.status === 'playing' && isPropertyTradeable(m, ps.owner, idx)) {
+        actionsHtml = `
+            <button type="button" class="mp-btn-primary" data-mp-act="trade-for-prop" data-owner-uid="${ps.owner}" data-idx="${idx}">🤝 Offer Trade</button>
+            <button type="button" class="mp-btn-ghost" data-mp-act="close-deed">Close</button>
+        `;
     } else {
         actionsHtml = `<button type="button" class="mp-btn-ghost" data-mp-act="close-deed">Close</button>`;
     }
@@ -2940,17 +3261,23 @@ function renderRevealCardOverlay(m) {
 
     if (move.eventType === 'chance' || move.eventType === 'chest') {
         const isChance = move.eventType === 'chance';
+        const isAuto = Boolean(move.isAutoContinueCard);
         return `
-            <div class="mp-overlay-backdrop" data-close-backdrop="reveal">
+            <div class="mp-overlay-backdrop" ${isAuto ? 'data-mp-act="skip-auto-card"' : 'data-close-backdrop="reveal"'}>
                 <div class="mp-event-card mp-flip-card ${isChance ? 'is-chance' : 'is-chest'}">
                     <div class="mp-ev-icon">${isChance ? '❓' : '🎁'}</div>
                     <div class="mp-ev-deck">${isChance ? 'CHANCE' : 'COMMUNITY CHEST'}</div>
                     <h3>${escapeHTML(move.cardTitle || 'Card Drawn')}</h3>
                     <p>${escapeHTML(move.cardText || '')}</p>
                     <small>Drawn by ${escapeHTML(actorName)}</small>
-                    <div class="${btnsClass}">
-                        <button type="button" class="mp-btn-primary" data-mp-act="dismiss-reveal">${isActor ? 'Continue' : 'Got it'}</button>
-                    </div>
+                    ${isAuto
+                        ? `<div class="mp-auto-wrap">
+                               <span class="mp-auto-label">Moving automatically… (tap to skip)</span>
+                               <div class="mp-auto-bar"><div class="mp-auto-bar-fill"></div></div>
+                           </div>`
+                        : `<div class="${btnsClass}">
+                               <button type="button" class="mp-btn-primary" data-mp-act="dismiss-reveal">${isActor ? 'Continue' : 'Got it'}</button>
+                           </div>`}
                 </div>
             </div>
         `;
@@ -2977,16 +3304,22 @@ function renderRevealCardOverlay(m) {
     }
 
     if (move.eventType === 'goto_jail') {
+        const isAuto = Boolean(move.isAutoContinueCard);
         return `
-            <div class="mp-overlay-backdrop" data-close-backdrop="reveal">
+            <div class="mp-overlay-backdrop" ${isAuto ? 'data-mp-act="skip-auto-card"' : 'data-close-backdrop="reveal"'}>
                 <div class="mp-event-card mp-flip-card is-danger">
                     <div class="mp-ev-icon">🚓</div>
-                    <div class="mp-ev-deck">GO TO JAIL</div>
+                    <div class="mp-ev-deck">${escapeHTML(move.cardTitle || 'GO TO JAIL')}</div>
                     <h3>Sent to Jail!</h3>
-                    <p>${isActor ? 'You were' : `${escapeHTML(actorName)} was`} sent straight to Jail. Do not pass GO, do not collect $200.</p>
-                    <div class="${btnsClass}">
-                        <button type="button" class="mp-btn-primary" data-mp-act="dismiss-reveal">${isActor ? 'Continue' : 'Got it'}</button>
-                    </div>
+                    <p>${escapeHTML(move.cardText || `${isActor ? 'You were' : `${actorName} was`} sent straight to Jail. Do not pass GO, do not collect $200.`)}</p>
+                    ${isAuto
+                        ? `<div class="mp-auto-wrap">
+                               <span class="mp-auto-label">Moving to Jail… (tap to skip)</span>
+                               <div class="mp-auto-bar"><div class="mp-auto-bar-fill is-danger"></div></div>
+                           </div>`
+                        : `<div class="${btnsClass}">
+                               <button type="button" class="mp-btn-primary" data-mp-act="dismiss-reveal">${isActor ? 'Continue' : 'Got it'}</button>
+                           </div>`}
                 </div>
             </div>
         `;
@@ -3229,7 +3562,6 @@ function render() {
                     ${renderCenterHub(m)}
                 </div>
             </div>
-            <div class="mp-mobile-quickbar">${renderActionControls(m, true)}</div>
             <aside class="mp-sidebar">
                 <div class="mp-side-section">
                     <div class="mp-sec-label">Players</div>
@@ -3246,13 +3578,11 @@ function render() {
             </aside>
             <div class="mp-mobile-drawer">
                 <div class="mp-mob-tabs">
-                    <button type="button" class="mp-mob-tab${ui.mobileTab === 'turn' ? ' is-active' : ''}" data-mp-act="tab" data-tab="turn">Turn</button>
                     <button type="button" class="mp-mob-tab${ui.mobileTab === 'players' ? ' is-active' : ''}" data-mp-act="tab" data-tab="players">Players</button>
-                    <button type="button" class="mp-mob-tab${ui.mobileTab === 'properties' ? ' is-active' : ''}" data-mp-act="tab" data-tab="properties">Props</button>
+                    <button type="button" class="mp-mob-tab${ui.mobileTab === 'properties' ? ' is-active' : ''}" data-mp-act="tab" data-tab="properties">My Props</button>
                     <button type="button" class="mp-mob-tab${ui.mobileTab === 'log' ? ' is-active' : ''}" data-mp-act="tab" data-tab="log">Log</button>
                 </div>
                 <div class="mp-mob-body">
-                    ${ui.mobileTab === 'turn' ? renderActionControls(m, false) : ''}
                     ${ui.mobileTab === 'players' ? `<div class="mp-players-list">${renderPlayersList(m)}</div>` : ''}
                     ${ui.mobileTab === 'properties' ? `<div class="mp-my-props">${renderMyPropertiesList(m)}</div>` : ''}
                     ${ui.mobileTab === 'log' ? `<div class="mp-log-list">${renderFullLog(m)}</div>` : ''}

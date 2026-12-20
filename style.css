@@ -30309,3 +30309,205 @@ body.perf-mode #jump-to-bottom-btn {
     color: #d1fae5;
     border: 1px solid rgba(110, 231, 183, 0.55);
 }
+
+/* =====================================================================
+   MONOPOLY CLICKABLE DICE, AUTO-CONTINUE BAR & COLOR-MATCHED PLAYER CARDS
+   ===================================================================== */
+.mp-dice-btn {
+    background: transparent;
+    border: 2px solid transparent;
+    border-radius: 16px;
+    padding: 8px 12px;
+    cursor: default;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.14s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+}
+.mp-dice-btn:disabled { opacity: 0.9; }
+
+@keyframes mpDiceReadyPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.55), 0 0 18px rgba(16, 185, 129, 0.28); border-color: rgba(110, 231, 183, 0.72); }
+    50% { box-shadow: 0 0 0 8px rgba(16, 185, 129, 0), 0 0 24px rgba(52, 211, 153, 0.45); border-color: rgba(167, 243, 208, 0.95); }
+}
+
+.mp-dice-btn.is-rollable {
+    cursor: pointer;
+    background: rgba(16, 185, 129, 0.1);
+    animation: mpDiceReadyPulse 1.6s ease-in-out infinite;
+}
+.mp-dice-btn.is-rollable:hover { transform: scale(1.06); }
+.mp-dice-btn.is-rollable:active { transform: scale(0.95); }
+
+.mp-dice-caption {
+    font-size: 11px;
+    font-weight: 600;
+    color: #94a3b8;
+    margin-top: -2px;
+    letter-spacing: 0.01em;
+}
+.mp-dice-caption.is-rollable {
+    color: #6ee7b7;
+    font-weight: 800;
+}
+
+/* Shrinking auto-continue progress bar on Stage 3 Chance/Chest/Jail cards */
+.mp-auto-wrap {
+    margin-top: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    align-items: center;
+}
+.mp-auto-label {
+    font-size: 11px;
+    color: #cbd5e1;
+    opacity: 0.9;
+}
+.mp-auto-bar {
+    width: 100%;
+    height: 5px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+}
+@keyframes mpAutoShrink {
+    from { transform: scaleX(1); }
+    to { transform: scaleX(0); }
+}
+.mp-auto-bar-fill {
+    width: 100%;
+    height: 100%;
+    transform-origin: left center;
+    background: linear-gradient(90deg, #10b981, #34d399);
+    animation: mpAutoShrink 2400ms linear forwards;
+}
+.mp-auto-bar-fill.is-danger {
+    background: linear-gradient(90deg, #ef4444, #f97316);
+}
+
+/* Color-matched expandable Player Cards */
+.mp-player-card {
+    padding: 0;
+    border-radius: 10px;
+    border: 1px solid rgba(var(--p-rgb, 16, 185, 129), 0.55);
+    border-left: 4px solid var(--p-color, #10b981);
+    background: linear-gradient(90deg, rgba(var(--p-rgb, 16, 185, 129), 0.22) 0%, rgba(var(--p-rgb, 16, 185, 129), 0.06) 100%);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    overflow: visible;
+}
+.mp-player-card.is-turn {
+    box-shadow: 0 0 14px rgba(var(--p-rgb, 16, 185, 129), 0.35);
+    border-color: var(--p-color, #10b981);
+}
+.mp-player-card.is-bankrupt {
+    opacity: 0.44;
+    filter: grayscale(0.6);
+}
+.mp-pc-toggle {
+    width: 100%;
+    background: transparent;
+    border: 0;
+    color: inherit;
+    padding: 8px 10px;
+    text-align: left;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.mp-pc-token {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: rgba(10, 15, 22, 0.85);
+    border: 2px solid var(--p-color, #10b981);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    flex-shrink: 0;
+}
+.mp-pc-chev {
+    font-size: 11px;
+    color: #cbd5e1;
+    margin-left: 4px;
+    flex-shrink: 0;
+}
+.mp-prop-count {
+    background: rgba(var(--p-rgb, 16, 185, 129), 0.25);
+    border: 1px solid rgba(var(--p-rgb, 16, 185, 129), 0.5);
+    color: #fff;
+}
+
+.mp-pc-props {
+    padding: 6px 8px 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.mp-pc-prop-chip {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    padding: 5px 8px;
+    border-radius: 7px;
+    background: rgba(8, 12, 18, 0.62);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #f1f5f9;
+    font-size: 11.5px;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.12s ease, border-color 0.12s ease;
+}
+.mp-pc-prop-chip:hover {
+    background: rgba(255, 255, 255, 0.09);
+    border-color: rgba(255, 255, 255, 0.26);
+}
+.mp-pc-prop-chip.is-mortgaged { opacity: 0.62; }
+.mp-prop-ico { font-size: 12px; width: 12px; text-align: center; flex-shrink: 0; }
+.mp-prop-chip-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mp-prop-chip-bldg { font-size: 10.5px; }
+.mp-prop-chip-mort {
+    font-size: 9px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(239, 68, 68, 0.28);
+    color: #fca5a5;
+}
+
+/* Mobile 3-tab layout & crisp compact center hub controls */
+@media (max-width: 768px) {
+    .mp-mob-tabs {
+        grid-template-columns: repeat(3, 1fr);
+    }
+    .mp-center-hub {
+        gap: 3px;
+        padding: 4px;
+    }
+    .mp-hub-turn {
+        font-size: 10.5px;
+        padding: 3px 9px;
+    }
+    .mp-dice-btn {
+        padding: 4px 8px;
+        border-radius: 12px;
+    }
+    .mp-die {
+        width: clamp(30px, 8.2vw, 40px);
+        height: clamp(30px, 8.2vw, 40px);
+    }
+    .mp-dice-caption { font-size: 10px; }
+    .mp-hub-actions button {
+        min-height: 32px;
+        padding: 4px 9px;
+        font-size: 11px;
+        border-radius: 8px;
+    }
+    .mp-players-list { max-height: none; }
+}
