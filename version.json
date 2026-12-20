@@ -1,8 +1,8 @@
 {
-  "version": "2.0.93",
-  "notes": "Fixed chat auto-scroll stopping short when media loads, fixed @mention autocomplete arrow-key navigation resetting the filtered list, and upgraded multi-word @mentions with structured metadata and longest-first matching.",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.93/bundle.zip",
-  "checksum": "985bd03f99d1045d97e4ca010bbba0f0c6df68cc506d749a9ba4a4cdadc8ef18",
+  "version": "2.0.94",
+  "notes": "Fixed upward chat scroll snapping back to bottom by removing content-visibility: auto on message rows, disarming auto-scroll immediately on upward scroll intent, and scoping ResizeObserver/media-load pinning strictly to the initial chat-open window.",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.94/bundle.zip",
+  "checksum": "e9bd690b36cf97f7a13063edb28cd2cf632f7ea52d78721457b52eec48bf975d",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.83",

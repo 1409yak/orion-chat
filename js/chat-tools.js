@@ -309,7 +309,7 @@ export function clearChatEmptyState(container) {
 window.isUserNearBottom = () => {
     const feed = document.getElementById('messages-container');
     if (!feed) return true;
-    return (feed.scrollHeight - feed.scrollTop - feed.clientHeight) <= 120;
+    return (feed.scrollHeight - feed.scrollTop - feed.clientHeight) <= 30;
 };
 
 export function updateJumpToBottomButton(forceHide = false) {
@@ -325,14 +325,16 @@ export function updateJumpToBottomButton(forceHide = false) {
         return;
     }
     const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
-    if (distFromBottom < 120) {
+    if (distFromBottom <= 24) {
         orionState.unreadBelowCount = 0;
+    }
+    if (distFromBottom <= 200 && orionState.unreadBelowCount === 0) {
         btn.classList.remove('is-visible', 'has-new');
         btn.style.display = 'none';
         if (badge) badge.style.display = 'none';
         return;
     }
-    if (distFromBottom > 280 || orionState.unreadBelowCount > 0) {
+    if (distFromBottom > 200 || orionState.unreadBelowCount > 0) {
         const hasNew = orionState.unreadBelowCount > 0;
         if (badge) {
             if (hasNew) {
@@ -405,9 +407,9 @@ window.positionReplyPreview = function() {
         // Auto-anchor scroll to bottom when reply/edit bar hovers above composer
         if (!hadPreview && hasPreview && feed) {
             const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
-            if ((window.isOrionStickToBottom && window.isOrionStickToBottom()) || distFromBottom < 140) {
+            if (window.isOrionAtBottom?.() || distFromBottom <= 30) {
                 requestAnimationFrame(() => {
-                    feed.scrollTop = feed.scrollHeight;
+                    if (window.isOrionAtBottom?.()) feed.scrollTop = feed.scrollHeight;
                 });
             }
         }
@@ -3851,7 +3853,7 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
                 if (parentWrap) parentWrap.classList.add('has-media');
 
                 const feed = document.getElementById('messages-container');
-                if (feed && (window.isOrionStickToBottom ? window.isOrionStickToBottom() : orionState.userPinnedToBottom)) {
+                if (feed && window.isOrionInitialPinActive?.()) {
                     feed.scrollTop = feed.scrollHeight;
                 }
             }).catch(() => {});

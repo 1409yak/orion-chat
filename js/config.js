@@ -15,6 +15,8 @@ export const orionState = {
   currentChatId: null,
   currentChatOpenToken: 0,
   unreadBelowCount: 0,
+  isAtBottom: true,
+  initialPinActive: false,
   stickToBottom: true,
   userPinnedToBottom: true,
   currentChatData: null,
@@ -236,21 +238,43 @@ window._chatSwitchToken = 0;
 
 if (orionState.unreadBelowCount === undefined) orionState.unreadBelowCount = 0;
 
+if (orionState.isAtBottom === undefined) orionState.isAtBottom = true;
+
+if (orionState.initialPinActive === undefined) orionState.initialPinActive = false;
+
 if (orionState.stickToBottom === undefined) orionState.stickToBottom = true;
 
 if (orionState.userPinnedToBottom === undefined) orionState.userPinnedToBottom = true;
 
-window.setOrionStickToBottom = function(value) {
-    const pinned = Boolean(value);
-    orionState.stickToBottom = pinned;
-    orionState.userPinnedToBottom = pinned;
-    return pinned;
+window.setOrionIsAtBottom = function(value) {
+    const atBottom = Boolean(value);
+    orionState.isAtBottom = atBottom;
+    orionState.stickToBottom = atBottom;
+    orionState.userPinnedToBottom = atBottom;
+    return atBottom;
 };
 
-window.isOrionStickToBottom = function() {
-    if (typeof orionState.stickToBottom === 'boolean') return orionState.stickToBottom;
+window.isOrionAtBottom = function() {
+    if (typeof orionState.isAtBottom === 'boolean') return orionState.isAtBottom;
     return Boolean(orionState.userPinnedToBottom);
 };
+
+window.isOrionInitialPinActive = function() {
+    return Boolean(orionState.initialPinActive);
+};
+
+window.disarmOrionInitialPin = function() {
+    orionState.initialPinActive = false;
+    if (typeof window._activeInitialPinDisarmFn === 'function') {
+        const fn = window._activeInitialPinDisarmFn;
+        window._activeInitialPinDisarmFn = null;
+        try { fn(); } catch (_) {}
+    }
+};
+
+window.setOrionStickToBottom = window.setOrionIsAtBottom;
+
+window.isOrionStickToBottom = window.isOrionAtBottom;
 
 export const stickerMetadataCache = new Map();
 
@@ -1649,7 +1673,7 @@ export async function fetchWorkerWithAuth(url, options = {}) {
     return response;
 }
 
-export const CURRENT_APP_VERSION = '2.0.93';
+export const CURRENT_APP_VERSION = '2.0.94';
 
 export const CURRENT_VERSION = CURRENT_APP_VERSION;
 

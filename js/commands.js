@@ -6018,7 +6018,7 @@ export function populateStickerMessageElement(wrap, msg, isConsecutive, messageI
             const snapOnStickerLoad = () => {
                 stickerImg.classList.add('sticker-loaded');
                 const liveCont = document.getElementById('messages-container') || cont;
-                if (liveCont && (window.isOrionStickToBottom ? window.isOrionStickToBottom() : orionState.userPinnedToBottom)) {
+                if (liveCont && window.isOrionInitialPinActive?.()) {
                     liveCont.scrollTop = liveCont.scrollHeight;
                 }
             };

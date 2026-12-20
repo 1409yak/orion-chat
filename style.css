@@ -29174,23 +29174,8 @@ body.no-active-chat .chat-header-actions,
 }
 
 /* ==========================================================================
-   Performance Containment, Sending Spinner & Mobile Chrome Polish (v2.0.88)
+   Performance Containment, Sending Spinner & Mobile Chrome Polish (v2.0.94)
    ========================================================================== */
-.message-item,
-.msg-row,
-.msg-wrapper {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 68px;
-}
-
-.msg-wrapper.has-media,
-.msg-wrapper.sticker-msg,
-.msg-wrapper.is-recent-msg,
-.msg-wrapper:has(.image-embed-wrapper, .chat-embedded-image, video, .chat-video-wrapper, .drive-video-wrapper, .chat-sticker, .sticker-img, .yt-embed-wrapper, .tt-embed-wrapper, .ig-embed-wrapper, .orion-link-preview) {
-    content-visibility: visible !important;
-    contain-intrinsic-size: none !important;
-}
-
 #messages-container,
 #chat-list,
 #members-list-content,
