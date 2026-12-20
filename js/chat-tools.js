@@ -5452,7 +5452,12 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
     let activeToken = 0;
 
     function ensureDom() {
-        if (popoverEl && backdropEl) return;
+        if (popoverEl && backdropEl) {
+            // Always keep profile backdrop and card as direct siblings on document.body
+            if (backdropEl.parentElement !== document.body) document.body.appendChild(backdropEl);
+            if (popoverEl.parentElement !== document.body) document.body.appendChild(popoverEl);
+            return;
+        }
         backdropEl = document.createElement('div');
         backdropEl.id = 'orion-profile-popover-backdrop';
         backdropEl.className = 'orion-profile-backdrop';
@@ -6051,6 +6056,9 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
 
     window.openMiniProfilePopover = async function({ targetUid, anchorEl = null, chatId = null, groupCreatorId = null, senderRole = null } = {}) {
         if (!targetUid || targetUid === 'system') return;
+        // Also ensure direct body mounting before displaying on mobile/desktop
+        if (backdropEl.parentElement !== document.body) document.body.appendChild(backdropEl);
+        if (popoverEl.parentElement !== document.body) document.body.appendChild(popoverEl);
         Orion.closeAllMobileOverlays?.('orion-profile-popover');
         if (window.innerWidth <= 768 && typeof Orion.fn?.dismissKeyboard === 'function') {
             Orion.fn.dismissKeyboard();
