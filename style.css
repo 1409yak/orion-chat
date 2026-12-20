@@ -30870,3 +30870,654 @@ body.has-minimized-game-bar .sidebar {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
 }
+
+/* =====================================================================
+   MONOPOLY MAJOR OVERHAUL:
+   3D TOKENS, MINIMIZABLE DEALS, COLOR-CODED AUTO-PASS TRADES,
+   PUBLIC SPECTATOR BANNER, LEFT IN-GAME CHAT, DEED NAV & PC LAYOUT
+   ===================================================================== */
+
+/* 3D Board WebGL Overlay & Lobby Preview Slots */
+.mp-3d-board-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 15;
+}
+.mp-board.has-3d-tokens .mp-tile-tokens {
+    visibility: hidden;
+    pointer-events: none;
+}
+.mp-token-3d-slot {
+    width: 54px;
+    height: 54px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+}
+.mp-token-3d-canvas {
+    width: 54px;
+    height: 54px;
+    display: block;
+    pointer-events: none;
+}
+
+/* Bigger Board & 3-Column Desktop Layout */
+.mp-arena {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    overflow: hidden;
+}
+
+.mp-board-stage {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+}
+
+.mp-board {
+    width: min(calc(var(--app-height, 100dvh) - 72px), calc(100% - 12px));
+    max-width: 860px;
+}
+
+/* Rebalanced PC Right Sidebar: Spacious Players/Props + Short Bottom Log */
+.mp-sidebar {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    padding: 8px;
+    gap: 8px;
+}
+.mp-side-main {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-right: 2px;
+}
+.mp-side-main .mp-players-list {
+    max-height: none;
+    overflow: visible;
+}
+.mp-sidebar .mp-log-section {
+    flex: 0 0 auto;
+    height: 128px;
+    max-height: 140px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    padding-top: 7px;
+    transition: height 0.18s ease, max-height 0.18s ease;
+}
+.mp-sidebar .mp-log-section.is-expanded {
+    height: 280px;
+    max-height: 45%;
+}
+.mp-log-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+}
+.mp-log-expand-btn {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    color: #cbd5e1;
+    border-radius: 5px;
+    font-size: 11px;
+    line-height: 1;
+    padding: 2px 6px;
+    cursor: pointer;
+}
+.mp-log-expand-btn:hover {
+    background: rgba(255, 255, 255, 0.16);
+    color: #fff;
+}
+.mp-sidebar .mp-log-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    max-height: none;
+}
+
+/* Hideable Left-Side In-Game Chat Panel */
+.mp-chat-panel {
+    width: 260px;
+    flex: 0 0 260px;
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: rgba(10, 16, 24, 0.92);
+    border-right: 1px solid rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    z-index: 25;
+}
+.mp-chat-mobile-backdrop {
+    display: none;
+}
+.mp-chat-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 10px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    flex-shrink: 0;
+}
+.mp-chat-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #f1f5f9;
+}
+.mp-chat-hide-btn {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    color: #e2e8f0;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.mp-chat-hide-btn:hover { background: rgba(255, 255, 255, 0.16); }
+
+.mp-chat-feed {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 10px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.mp-chat-empty {
+    font-size: 12px;
+    color: #64748b;
+    text-align: center;
+    margin: auto 8px;
+}
+.mp-chat-msg {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    min-width: 0;
+}
+.mp-chat-avatar {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 1.5px solid #10b981;
+    overflow: hidden;
+    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.08);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+}
+.mp-chat-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.mp-chat-body { flex: 1; min-width: 0; }
+.mp-chat-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 11px;
+}
+.mp-chat-meta strong {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.mp-chat-meta span {
+    font-size: 9.5px;
+    color: #64748b;
+    flex-shrink: 0;
+}
+.mp-chat-text {
+    font-size: 12px;
+    color: #e2e8f0;
+    line-height: 1.35;
+    word-break: break-word;
+    margin-top: 1px;
+}
+
+.mp-chat-input-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    flex-shrink: 0;
+}
+.mp-chat-input-row input {
+    flex: 1;
+    min-width: 0;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 8px;
+    color: #f8fafc;
+    font-size: 12.5px;
+    padding: 7px 9px;
+    outline: none;
+}
+.mp-chat-input-row input:focus { border-color: rgba(16, 185, 129, 0.65); }
+.mp-chat-send-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    border: 1px solid rgba(110, 231, 183, 0.35);
+    background: linear-gradient(135deg, #10b981, #059669);
+    color: #fff;
+    font-size: 13px;
+    cursor: pointer;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* Collapsed Left Chat Floating Toggle Pill */
+.mp-chat-collapsed-pill {
+    position: absolute;
+    left: 10px;
+    top: 12px;
+    z-index: 32;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(12, 20, 30, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: #f1f5f9;
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+}
+.mp-chat-collapsed-pill:hover {
+    border-color: rgba(110, 231, 183, 0.55);
+}
+.mp-chat-unread-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #ef4444;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 1;
+}
+
+/* Hide / View Board Button inside Buy & Trade modals */
+.mp-deed-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+}
+.mp-deed-head-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.mp-trade-head-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.mp-hide-deal-btn {
+    background: rgba(0, 0, 0, 0.34);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 8px;
+    border-radius: 7px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.mp-hide-deal-btn:hover { background: rgba(0, 0, 0, 0.55); }
+.mp-buy-bal { color: #cbd5e1; font-size: 11.5px; }
+
+/* Floating Pulsing Resume Pills over Bottom-Center of Board */
+@keyframes mpResumePulse {
+    0%, 100% { box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5), 0 0 0 0 rgba(16, 185, 129, 0.55); }
+    50% { box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55), 0 0 0 7px rgba(16, 185, 129, 0); }
+}
+.mp-resume-pills-dock {
+    position: absolute;
+    left: 50%;
+    bottom: 16px;
+    transform: translateX(-50%);
+    z-index: 38;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    max-width: calc(100% - 20px);
+    pointer-events: none;
+}
+.mp-resume-pill {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 15px;
+    border-radius: 999px;
+    border: 1px solid rgba(110, 231, 183, 0.65);
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.92), rgba(5, 150, 105, 0.92));
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    animation: mpResumePulse 1.8s ease-in-out infinite;
+    white-space: nowrap;
+}
+.mp-resume-pill.is-trade {
+    border-color: rgba(147, 197, 253, 0.65);
+    background: linear-gradient(135deg, rgba(37, 99, 235, 0.94), rgba(29, 78, 216, 0.94));
+}
+.mp-pill-timer {
+    background: rgba(0, 0, 0, 0.34);
+    border-radius: 999px;
+    padding: 2px 7px;
+    font-size: 11px;
+    font-weight: 800;
+}
+.mp-pill-timer.is-warn { background: #d97706; }
+.mp-pill-timer.is-danger { background: #dc2626; }
+
+/* Synced Deal Countdown Bar */
+.mp-deal-timer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px 0;
+}
+.mp-deal-timer-track {
+    flex: 1;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+}
+.mp-deal-timer-track.is-thin {
+    height: 3px;
+    border-radius: 0;
+}
+.mp-deal-timer-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #10b981, #34d399);
+    transition: width 0.35s linear, background 0.2s ease;
+}
+.mp-deal-timer-fill.is-warn { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
+.mp-deal-timer-fill.is-danger { background: linear-gradient(90deg, #ef4444, #f87171); }
+.mp-deal-timer-sec {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #6ee7b7;
+    min-width: 28px;
+    text-align: right;
+}
+.mp-deal-timer-sec.is-warn { color: #fbbf24; }
+.mp-deal-timer-sec.is-danger { color: #f87171; }
+
+/* Color-Coded Trade Property Rows & Bundle Chips */
+.mp-trade-prop {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    padding: 7px 9px;
+    border-radius: 8px;
+    border: 1px solid rgba(var(--stripe-rgb, 148, 163, 184), 0.32);
+    border-left: 5px solid var(--stripe-color, #64748b);
+    background: rgba(var(--stripe-rgb, 148, 163, 184), 0.08);
+    color: #f1f5f9;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease;
+}
+.mp-trade-prop:hover {
+    background: rgba(var(--stripe-rgb, 148, 163, 184), 0.18);
+    border-color: rgba(var(--stripe-rgb, 148, 163, 184), 0.65);
+}
+.mp-trade-prop.is-selected {
+    background: rgba(var(--stripe-rgb, 148, 163, 184), 0.28);
+    border-color: var(--stripe-color, #10b981);
+    box-shadow: 0 0 0 1px var(--stripe-color, #10b981);
+}
+.mp-trade-prop-main {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    flex: 1;
+}
+.mp-trade-prop-name {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 600;
+}
+.mp-trade-type-ico { font-size: 13px; flex-shrink: 0; }
+.mp-trade-mort-tag {
+    font-size: 9px;
+    font-weight: 800;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: rgba(239, 68, 68, 0.28);
+    color: #fca5a5;
+    flex-shrink: 0;
+}
+
+.mp-tb-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    border-radius: 7px;
+    border: 1px solid rgba(var(--stripe-rgb, 148, 163, 184), 0.42);
+    border-left: 4px solid var(--stripe-color, #64748b);
+    background: rgba(var(--stripe-rgb, 148, 163, 184), 0.13);
+    font-size: 11.5px;
+    color: #f8fafc;
+    margin: 2px 3px 2px 0;
+}
+.mp-tb-chip.is-cash {
+    --stripe-color: #10b981;
+    --stripe-rgb: 16, 185, 129;
+}
+.mp-tb-chip.is-jail {
+    --stripe-color: #eab308;
+    --stripe-rgb: 234, 179, 8;
+}
+.mp-tb-empty { font-size: 11.5px; color: #94a3b8; font-style: italic; }
+
+/* Public Live Spectator Trade Banner */
+.mp-spectator-trade {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 34;
+    width: min(440px, calc(100% - 20px));
+    background: rgba(11, 18, 28, 0.94);
+    border: 1px solid rgba(147, 197, 253, 0.45);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+}
+.mp-spectator-trade.is-result {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 9px 14px;
+    border-color: rgba(110, 231, 183, 0.55);
+}
+.mp-spectator-trade.is-result.is-declined,
+.mp-spectator-trade.is-result.is-cancelled,
+.mp-spectator-trade.is-result.is-expired {
+    border-color: rgba(248, 113, 113, 0.55);
+}
+.mp-st-result-badge {
+    font-size: 11.5px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.25);
+    color: #fff;
+    white-space: nowrap;
+}
+.mp-spectator-trade.is-result.is-declined .mp-st-result-badge,
+.mp-spectator-trade.is-result.is-cancelled .mp-st-result-badge,
+.mp-spectator-trade.is-result.is-expired .mp-st-result-badge {
+    background: rgba(239, 68, 68, 0.28);
+}
+.mp-st-result-text {
+    font-size: 12px;
+    color: #e2e8f0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.mp-st-head {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 11px;
+    border: 0;
+    background: rgba(37, 99, 235, 0.16);
+    color: #f8fafc;
+    font-size: 12px;
+    cursor: pointer;
+}
+.mp-st-title { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.mp-st-arrow { opacity: 0.75; }
+.mp-st-meta { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.mp-st-chev { font-size: 11px; opacity: 0.8; }
+.mp-st-body {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    padding: 8px 10px 10px;
+}
+.mp-st-side {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.mp-st-side small { font-size: 10.5px; font-weight: 700; }
+.mp-st-items { display: flex; flex-wrap: wrap; }
+
+/* Owned Property Deed Left / Right Switcher */
+.mp-deed-nav-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    max-width: calc(100vw - 16px);
+}
+.mp-deed-nav-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    background: rgba(15, 23, 34, 0.92);
+    color: #f8fafc;
+    font-size: 16px;
+    cursor: pointer;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.48);
+    transition: transform 0.12s ease, background 0.14s ease;
+}
+.mp-deed-nav-btn:hover { background: rgba(30, 41, 59, 0.98); transform: scale(1.06); }
+.mp-deed-nav-btn:active { transform: scale(0.94); }
+.mp-deed-pos-badge {
+    background: rgba(0, 0, 0, 0.36);
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 999px;
+}
+
+/* Mobile Responsive Adjustments */
+@media (max-width: 768px) {
+    .mp-chat-panel {
+        position: fixed;
+        top: env(safe-area-inset-top, 0px);
+        bottom: env(safe-area-inset-bottom, 0px);
+        left: 0;
+        width: min(290px, 84vw);
+        flex: none;
+        z-index: 1260;
+        box-shadow: 12px 0 36px rgba(0, 0, 0, 0.65);
+    }
+    .mp-chat-mobile-backdrop {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 1250;
+        background: rgba(0, 0, 0, 0.55);
+    }
+    .mp-chat-collapsed-pill {
+        top: 8px;
+        left: 8px;
+        padding: 5px 10px;
+        font-size: 11.5px;
+    }
+    .mp-deed-nav-wrap {
+        gap: 6px;
+    }
+    .mp-deed-nav-btn {
+        width: 34px;
+        height: 34px;
+        font-size: 14px;
+    }
+    .mp-resume-pills-dock {
+        bottom: 8px;
+    }
+    .mp-resume-pill {
+        padding: 7px 12px;
+        font-size: 11.5px;
+    }
+}

@@ -33,6 +33,9 @@ const MONOPOLY_MIN_PLAYERS = 2;
 const MONOPOLY_MAX_PLAYERS = 6;
 const MONOPOLY_NODE = 'monopolyGames';
 const MAX_GAME_LOG = 80;
+const MAX_GAME_CHAT = 80;
+const TRADE_TIMEOUT_MS = 45000;
+const BUY_TIMEOUT_MS = 60000;
 const JAIL_INDEX = 10;
 const GO_TO_JAIL_INDEX = 30;
 const FREE_PARKING_INDEX = 20;
@@ -198,6 +201,24 @@ const ui = {
     tradeReqCash: 0,
     tradeOfferJail: 0,
     tradeReqJail: 0,
+    tradeMinimized: false,
+    incomingTradeMinimized: false,
+    buyModalMinimized: false,
+    spectatorTradeCollapsed: false,
+    tradeResultBanner: null,
+    tradeResultTimer: null,
+    lastSeenTradeResultId: null,
+    countdownTickTimer: null,
+    chatOpen: typeof window !== 'undefined' ? window.innerWidth > 768 : true,
+    chatMessages: [],
+    chatUnsub: null,
+    chatUnreadCount: 0,
+    chatLastSeenCount: 0,
+    chatDraft: '',
+    chatInitialized: false,
+    logExpanded: false,
+    touchSwipeStartX: null,
+    touchSwipeStartY: null,
     confirmBankruptOpen: false,
     recordedStatsKeys: new Set(),
     recordedLbGameIds: new Set(),
@@ -1164,6 +1185,7 @@ function resolveLanding(match, uid, diceTotal, options = {}) {
         const ps = getPropState(match, sp.idx);
         if (!ps.owner) {
             match.pendingBuySpace = sp.idx;
+            match.pendingBuyExpiresAt = Date.now() + BUY_TIMEOUT_MS;
             match.phase = 'awaiting_buy';
             recordLandingEvent('buy_prompt');
             pushLog(match, `🏷️ ${p.name} landed on unowned ${sp.name} (${fmtMoney(sp.price)}).`);
@@ -1534,6 +1556,20 @@ function detachListener() {
         try { ui.unsub(); } catch (_) {}
         ui.unsub = null;
     }
+    if (typeof ui.chatUnsub === 'function') {
+        try { ui.chatUnsub(); } catch (_) {}
+        ui.chatUnsub = null;
+    }
+    if (ui.countdownTickTimer) {
+        clearInterval(ui.countdownTickTimer);
+        ui.countdownTickTimer = null;
+    }
+    if (ui.tradeResultTimer) {
+        clearTimeout(ui.tradeResultTimer);
+        ui.tradeResultTimer = null;
+    }
+    try { window.Orion?.monopoly3D?.disposeBoard?.(); } catch (_) {}
+    try { window.Orion?.monopoly3D?.stopLobbyPreviews?.(); } catch (_) {}
     if (ui.disconnectRef) {
         try { onDisconnect(ui.disconnectRef).cancel(); } catch (_) {}
         ui.disconnectRef = null;
@@ -1561,6 +1597,17 @@ function detachListener() {
     ui.minimized = false;
     ui.selectedSpaceIdx = null;
     ui.tradeOpen = false;
+    ui.tradeMinimized = false;
+    ui.incomingTradeMinimized = false;
+    ui.buyModalMinimized = false;
+    ui.spectatorTradeCollapsed = false;
+    ui.tradeResultBanner = null;
+    ui.chatMessages = [];
+    ui.chatUnreadCount = 0;
+    ui.chatLastSeenCount = 0;
+    ui.chatInitialized = false;
+    ui.chatDraft = '';
+    ui.logExpanded = false;
     ui.confirmBankruptOpen = false;
     syncVisibilityAndSession();
 }
@@ -1731,7 +1778,17 @@ async function openLobby(chatId, gameId) {
     ui.minimized = false;
     ui.selectedSpaceIdx = null;
     ui.tradeOpen = false;
+    ui.tradeMinimized = false;
+    ui.incomingTradeMinimized = false;
+    ui.buyModalMinimized = false;
+    ui.spectatorTradeCollapsed = false;
+    ui.chatOpen = window.innerWidth > 768;
+    ui.chatUnreadCount = 0;
+    ui.chatLastSeenCount = 0;
+    ui.chatInitialized = false;
+    ui.chatMessages = [];
     ui.confirmBankruptOpen = false;
+    ui.lastSeenTradeResultId = initial.lastTradeResult?.id || null;
 
     if (initial.lastDiceEvent?.id) {
         ui.lastDiceEventId = initial.lastDiceEvent.id;
@@ -1757,6 +1814,18 @@ async function openLobby(chatId, gameId) {
             return;
         }
         const startedAnim = handleIncomingEffects(val);
+        const prevTradeId = ui.match?.activeTrade?.id || null;
+        if (val.activeTrade?.id && val.activeTrade.id !== prevTradeId) {
+            ui.incomingTradeMinimized = false;
+            ui.spectatorTradeCollapsed = false;
+        }
+        if (val.phase !== 'awaiting_buy') {
+            ui.buyModalMinimized = false;
+        }
+        if (val.lastTradeResult?.id && val.lastTradeResult.id !== ui.lastSeenTradeResultId) {
+            ui.lastSeenTradeResultId = val.lastTradeResult.id;
+            showTradeResultFlash(val.lastTradeResult);
+        }
         ui.match = val;
         if (val.status === 'finished') {
             handleMatchFinishedEffects(val);
@@ -1764,6 +1833,210 @@ async function openLobby(chatId, gameId) {
         syncVisibilityAndSession();
         if (!startedAnim) render();
     });
+
+    attachChatListener(chatId, gameId);
+    ensureCountdownTicker();
+}
+
+function showTradeResultFlash(result) {
+    if (!result) return;
+    if (ui.tradeResultTimer) {
+        clearTimeout(ui.tradeResultTimer);
+        ui.tradeResultTimer = null;
+    }
+    ui.tradeResultBanner = result;
+    ui.tradeResultTimer = setTimeout(() => {
+        ui.tradeResultBanner = null;
+        ui.tradeResultTimer = null;
+        render();
+    }, 3500);
+}
+
+function attachChatListener(chatId, gameId) {
+    if (typeof ui.chatUnsub === 'function') {
+        try { ui.chatUnsub(); } catch (_) {}
+        ui.chatUnsub = null;
+    }
+    const chatRef = ref(getDb(), `${MONOPOLY_NODE}/${chatId}/${gameId}/chat`);
+    ui.chatUnsub = onValue(chatRef, (snap) => {
+        const raw = snap.val() || {};
+        const arr = Object.entries(raw)
+            .map(([id, msg]) => ({ id, ...(msg || {}) }))
+            .filter((m) => m.text)
+            .sort((a, b) => (Number(a.ts) || 0) - (Number(b.ts) || 0))
+            .slice(-MAX_GAME_CHAT);
+        const prevLen = ui.chatMessages.length;
+        ui.chatMessages = arr;
+        if (!ui.chatInitialized) {
+            ui.chatInitialized = true;
+            ui.chatLastSeenCount = arr.length;
+            ui.chatUnreadCount = 0;
+        } else if (!ui.chatOpen && arr.length > prevLen) {
+            const added = arr.slice(prevLen);
+            const myUid = getMyUid();
+            const foreignAdded = added.filter((m) => m.uid !== myUid).length;
+            if (foreignAdded > 0) ui.chatUnreadCount += foreignAdded;
+        } else if (ui.chatOpen) {
+            ui.chatUnreadCount = 0;
+            ui.chatLastSeenCount = arr.length;
+        }
+        renderChatPanelOnly();
+    });
+}
+
+async function sendGameChatMessage(rawText) {
+    const text = String(rawText || '').trim().slice(0, 300);
+    if (!text || !ui.chatId || !ui.gameId) return;
+    const me = getMyProfile();
+    const pColor = getPlayerColor(ui.match, me.uid);
+    const chatRef = push(ref(getDb(), `${MONOPOLY_NODE}/${ui.chatId}/${ui.gameId}/chat`));
+    ui.chatDraft = '';
+    try {
+        await set(chatRef, {
+            uid: me.uid,
+            name: me.name,
+            avatar: me.avatar || '',
+            color: pColor || '#10b981',
+            text,
+            ts: Date.now()
+        });
+    } catch (err) {
+        showNotification('Could not send game chat message.', 'error');
+    }
+}
+
+function fmtShortTime(ts) {
+    const d = new Date(Number(ts) || Date.now());
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${hh}:${mm}`;
+}
+
+function renderChatMessagesHtml() {
+    if (!ui.chatMessages.length) {
+        return `<div class="mp-chat-empty">No messages yet. Say hi or negotiate a deal! 💬</div>`;
+    }
+    return ui.chatMessages.map((msg) => {
+        const isMe = msg.uid === getMyUid();
+        const color = msg.color || getPlayerColor(ui.match, msg.uid) || '#10b981';
+        const avatarInner = msg.avatar
+            ? `<img src="${escapeHTML(window.toDisplayableDriveImageUrl?.(msg.avatar) || msg.avatar)}" alt="" referrerpolicy="no-referrer">`
+            : `<span>${escapeHTML((msg.name || '?')[0].toUpperCase())}</span>`;
+        return `
+            <div class="mp-chat-msg${isMe ? ' is-me' : ''}">
+                <div class="mp-chat-avatar" style="border-color:${color}">${avatarInner}</div>
+                <div class="mp-chat-body">
+                    <div class="mp-chat-meta">
+                        <strong style="color:${color}">${escapeHTML(msg.name || 'Player')}</strong>
+                        <span>${fmtShortTime(msg.ts)}</span>
+                    </div>
+                    <div class="mp-chat-text">${escapeHTML(msg.text)}</div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function renderChatPanelOnly() {
+    const modal = document.getElementById('orion-monopoly-modal');
+    if (!modal) return;
+    const feed = modal.querySelector('#mp-chat-feed');
+    if (feed) {
+        const nearBottom = (feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 80;
+        feed.innerHTML = renderChatMessagesHtml();
+        if (nearBottom || ui.chatOpen) {
+            feed.scrollTop = feed.scrollHeight;
+        }
+    }
+    const badge = modal.querySelector('#mp-chat-unread-badge');
+    if (badge) {
+        badge.textContent = ui.chatUnreadCount > 99 ? '99+' : String(ui.chatUnreadCount);
+        badge.style.display = ui.chatUnreadCount > 0 ? 'inline-flex' : 'none';
+    }
+}
+
+function ensureCountdownTicker() {
+    if (ui.countdownTickTimer) return;
+    ui.countdownTickTimer = setInterval(() => {
+        const m = ui.match;
+        if (!m || m.status !== 'playing') return;
+        const now = Date.now();
+
+        // Update live countdown labels & progress bars without full re-render
+        const modal = document.getElementById('orion-monopoly-modal');
+        if (modal) {
+            if (m.activeTrade?.expiresAt) {
+                const remMs = Math.max(0, Number(m.activeTrade.expiresAt) - now);
+                const remSec = Math.ceil(remMs / 1000);
+                const pct = Math.max(0, Math.min(100, (remMs / TRADE_TIMEOUT_MS) * 100));
+                const urgency = remSec <= 7 ? 'is-danger' : (remSec <= 15 ? 'is-warn' : '');
+                modal.querySelectorAll('[data-mp-trade-timer-text]').forEach((el) => {
+                    el.textContent = `${remSec}s`;
+                    el.classList.remove('is-warn', 'is-danger');
+                    if (urgency) el.classList.add(urgency);
+                });
+                modal.querySelectorAll('[data-mp-trade-timer-bar]').forEach((el) => {
+                    el.style.width = `${pct}%`;
+                    el.classList.remove('is-warn', 'is-danger');
+                    if (urgency) el.classList.add(urgency);
+                });
+            }
+            if (m.phase === 'awaiting_buy' && m.pendingBuyExpiresAt) {
+                const remMs = Math.max(0, Number(m.pendingBuyExpiresAt) - now);
+                const remSec = Math.ceil(remMs / 1000);
+                const pct = Math.max(0, Math.min(100, (remMs / BUY_TIMEOUT_MS) * 100));
+                const urgency = remSec <= 10 ? 'is-danger' : (remSec <= 20 ? 'is-warn' : '');
+                modal.querySelectorAll('[data-mp-buy-timer-text]').forEach((el) => {
+                    el.textContent = `${remSec}s`;
+                    el.classList.remove('is-warn', 'is-danger');
+                    if (urgency) el.classList.add(urgency);
+                });
+                modal.querySelectorAll('[data-mp-buy-timer-bar]').forEach((el) => {
+                    el.style.width = `${pct}%`;
+                    el.classList.remove('is-warn', 'is-danger');
+                    if (urgency) el.classList.add(urgency);
+                });
+            }
+        }
+
+        // Auto-pass expired trade idempotently via RTDB transaction
+        if (m.activeTrade && (m.activeTrade.status || 'pending') === 'pending' && Number(m.activeTrade.expiresAt) > 0 && now >= Number(m.activeTrade.expiresAt)) {
+            const expiredId = m.activeTrade.id;
+            runAtomicUpdate((next) => {
+                const tr = next.activeTrade;
+                if (!tr || tr.id !== expiredId) return false;
+                if ((tr.status || 'pending') !== 'pending') return false;
+                if (Date.now() < Number(tr.expiresAt)) return false;
+                pushLog(next, `⏱️ Trade offer between ${tr.fromName} and ${tr.toName} timed out — automatically passed.`);
+                next.lastTradeResult = {
+                    id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                    status: 'expired',
+                    label: 'Auto-Passed ⏱️',
+                    summary: `Trade between ${tr.fromName} and ${tr.toName} timed out.`,
+                    ts: Date.now()
+                };
+                next.activeTrade = null;
+                return true;
+            });
+        }
+
+        // Auto-pass expired Buy prompt idempotently
+        if (m.phase === 'awaiting_buy' && m.pendingBuySpace !== null && m.pendingBuySpace !== undefined && Number(m.pendingBuyExpiresAt) > 0 && now >= Number(m.pendingBuyExpiresAt)) {
+            const expSpace = Number(m.pendingBuySpace);
+            const expTs = Number(m.pendingBuyExpiresAt);
+            runAtomicUpdate((next) => {
+                if (next.phase !== 'awaiting_buy' || Number(next.pendingBuySpace) !== expSpace) return false;
+                if (Number(next.pendingBuyExpiresAt) !== expTs || Date.now() < expTs) return false;
+                const turnUid = getCurrentTurnUid(next);
+                const sp = BOARD[expSpace];
+                if (sp) pushLog(next, `⏱️ ${next.players?.[turnUid]?.name || 'Player'} timed out on ${sp.name} — automatically passed.`);
+                next.pendingBuySpace = null;
+                next.pendingBuyExpiresAt = null;
+                next.phase = 'post_roll';
+                return true;
+            });
+        }
+    }, 500);
 }
 
 function handleIncomingEffects(val) {
@@ -1854,25 +2127,50 @@ function animateTokenMove(uid, fromPos, toPos, isInstantJump = false) {
 function renderBoardTokensOnly(hopUid = null, triggerHop = false) {
     const board = document.querySelector('#orion-monopoly-modal .mp-board');
     if (!board || !ui.match) return;
-    board.querySelectorAll('.mp-tile-tokens').forEach((c) => { c.innerHTML = ''; });
-    getOrderedSeats(ui.match).forEach((uid) => {
+    const seats = getOrderedSeats(ui.match);
+    const turnUid = getCurrentTurnUid(ui.match);
+    const activeData = [];
+
+    seats.forEach((uid) => {
         const p = ui.match.players?.[uid];
         if (!p || p.bankrupt) return;
         const pos = ui.tokenVisualPos[uid] !== undefined ? ui.tokenVisualPos[uid] : (Number(p.position) || 0);
-        const slot = board.querySelector(`.mp-tile[data-space="${pos}"] .mp-tile-tokens`);
-        if (slot) {
-            const tm = getTokenMeta(p.tokenId);
-            const pColor = getPlayerColor(ui.match, uid);
-            const span = document.createElement('span');
-            const isHop = triggerHop && hopUid === uid;
-            span.className = `mp-token-dot${p.inJail ? ' is-jailed' : ''}${uid === getCurrentTurnUid(ui.match) ? ' is-active-turn' : ''}${isHop ? ' is-hopping' : ''}`;
-            span.style.borderColor = pColor;
-            span.style.boxShadow = `0 0 8px ${pColor}88`;
-            span.title = `${p.name}${p.inJail ? ' (In Jail)' : ''}`;
-            span.textContent = tm.emoji;
-            slot.appendChild(span);
-        }
+        const pColor = getPlayerColor(ui.match, uid);
+        activeData.push({
+            uid,
+            tokenId: p.tokenId || 'car',
+            color: pColor,
+            tileIdx: pos,
+            isActive: uid === turnUid,
+            inJail: Boolean(p.inJail)
+        });
     });
+
+    const m3d = window.Orion?.monopoly3D;
+    const using3D = Boolean(m3d && m3d.isSupported() && m3d.syncBoard(board, activeData, { hopUid, triggerHop }));
+    board.classList.toggle('has-3d-tokens', using3D);
+
+    board.querySelectorAll('.mp-tile-tokens').forEach((c) => { c.innerHTML = ''; });
+    if (!using3D) {
+        seats.forEach((uid) => {
+            const p = ui.match.players?.[uid];
+            if (!p || p.bankrupt) return;
+            const pos = ui.tokenVisualPos[uid] !== undefined ? ui.tokenVisualPos[uid] : (Number(p.position) || 0);
+            const slot = board.querySelector(`.mp-tile[data-space="${pos}"] .mp-tile-tokens`);
+            if (slot) {
+                const tm = getTokenMeta(p.tokenId);
+                const pColor = getPlayerColor(ui.match, uid);
+                const span = document.createElement('span');
+                const isHop = triggerHop && hopUid === uid;
+                span.className = `mp-token-dot${p.inJail ? ' is-jailed' : ''}${uid === turnUid ? ' is-active-turn' : ''}${isHop ? ' is-hopping' : ''}`;
+                span.style.borderColor = pColor;
+                span.style.boxShadow = `0 0 8px ${pColor}88`;
+                span.title = `${p.name}${p.inJail ? ' (In Jail)' : ''}`;
+                span.textContent = tm.emoji;
+                slot.appendChild(span);
+            }
+        });
+    }
 }
 
 function handleMatchFinishedEffects(val) {
@@ -2159,11 +2457,13 @@ async function buyPropertyAction(spaceIdx) {
         const sb = ensureStatsBucket(next, myUid);
         sb.propertiesBought = (Number(sb.propertiesBought) || 0) + 1;
         next.pendingBuySpace = null;
+        next.pendingBuyExpiresAt = null;
         next.phase = 'post_roll';
         pushLog(next, `🏡 ${p.name} bought ${sp.name} for ${fmtMoney(sp.price)}!`);
         return true;
     });
     ui.selectedSpaceIdx = null;
+    ui.buyModalMinimized = false;
 }
 
 async function skipBuyAction() {
@@ -2174,10 +2474,12 @@ async function skipBuyAction() {
         const sp = BOARD[next.pendingBuySpace];
         if (sp) pushLog(next, `⏭️ ${next.players[myUid]?.name || 'Player'} passed on ${sp.name}.`);
         next.pendingBuySpace = null;
+        next.pendingBuyExpiresAt = null;
         next.phase = 'post_roll';
         return true;
     });
     ui.selectedSpaceIdx = null;
+    ui.buyModalMinimized = false;
 }
 
 async function buildHouseAction(spaceIdx) {
@@ -2255,6 +2557,29 @@ async function endTurn() {
         return;
     }
     if (cur.phase === 'awaiting_buy') {
+        if (ui.buyModalMinimized) {
+            // Auto-pass hidden Buy deal when End Turn is clicked so turns never deadlock
+            await runAtomicUpdate((next, abort) => {
+                if (next.status !== 'playing' || getCurrentTurnUid(next) !== myUid) return false;
+                const p = next.players[myUid];
+                if (!p || p.cash < 0) {
+                    abort(`Balance is ${fmtMoney(p?.cash || 0)}! Clear debt or declare bankruptcy.`);
+                    return false;
+                }
+                if (next.phase === 'awaiting_buy') {
+                    const sp = BOARD[next.pendingBuySpace];
+                    if (sp) pushLog(next, `⏭️ ${p.name} passed on ${sp.name} (ended turn).`);
+                    next.pendingBuySpace = null;
+                    next.pendingBuyExpiresAt = null;
+                    next.phase = 'post_roll';
+                }
+                advanceToNextPlayer(next);
+                return true;
+            });
+            ui.buyModalMinimized = false;
+            ui.selectedSpaceIdx = null;
+            return;
+        }
         showNotification('Buy or skip the property first.', 'info');
         return;
     }
@@ -2346,6 +2671,7 @@ function openTradeBuilder(counterTrade = null) {
     if (!others.length) return;
 
     ui.tradeOpen = true;
+    ui.tradeMinimized = false;
     ui.tradeCounterBase = counterTrade || null;
     if (counterTrade) {
         // Flip the incoming trade for countering
@@ -2408,6 +2734,7 @@ async function sendTradeOffer() {
         }
         next.activeTrade = {
             id: `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            status: 'pending',
             fromUid: myUid,
             fromName: fromP.name,
             toUid,
@@ -2418,14 +2745,25 @@ async function sendTradeOffer() {
             requestCash: reqCash,
             offerJailCards: offerJail,
             requestJailCards: reqJail,
-            ts: Date.now()
+            ts: Date.now(),
+            expiresAt: Date.now() + TRADE_TIMEOUT_MS
         };
+        if (isCounter) {
+            next.lastTradeResult = {
+                id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                status: 'countered',
+                label: 'Countered 🔄',
+                summary: `${fromP.name} countered ${toP.name}'s offer.`,
+                ts: Date.now()
+            };
+        }
         pushLog(next, `🤝 ${fromP.name} sent a trade offer to ${toP.name}.`);
         return true;
     });
 
     if (res?.committed) {
         ui.tradeOpen = false;
+        ui.tradeMinimized = false;
         ui.tradeCounterBase = null;
         render();
     }
@@ -2444,10 +2782,19 @@ async function respondToTrade(decision) {
             if (!next.activeTrade || next.activeTrade.id !== t.id) return false;
             if (next.activeTrade.toUid !== myUid && next.activeTrade.fromUid !== myUid) return false;
             const actor = next.players?.[myUid]?.name || 'Player';
+            const tr = next.activeTrade;
             pushLog(next, decision === 'cancel' ? `❌ ${actor} cancelled the trade offer.` : `❌ ${actor} declined the trade offer.`);
+            next.lastTradeResult = {
+                id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                status: decision === 'cancel' ? 'cancelled' : 'declined',
+                label: decision === 'cancel' ? 'Cancelled ❌' : 'Declined ❌',
+                summary: `${actor} ${decision === 'cancel' ? 'cancelled' : 'declined'} the trade (${tr.fromName} ↔ ${tr.toName}).`,
+                ts: Date.now()
+            };
             next.activeTrade = null;
             return true;
         });
+        ui.incomingTradeMinimized = false;
         return;
     }
     if (decision === 'accept') {
@@ -2520,10 +2867,18 @@ async function respondToTrade(decision) {
 
             ensureStatsBucket(next, tr.fromUid).tradesDone += 1;
             ensureStatsBucket(next, tr.toUid).tradesDone += 1;
+            next.lastTradeResult = {
+                id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                status: 'accepted',
+                label: 'Accepted ✅',
+                summary: `${fromP.name} ↔ ${toP.name}: [${oSummary}] for [${rSummary}]`,
+                ts: Date.now()
+            };
             next.activeTrade = null;
             pushLog(next, `✅ Trade accepted! ${fromP.name} gave [${oSummary}] for ${toP.name}'s [${rSummary}].`);
             return true;
         });
+        ui.incomingTradeMinimized = false;
     }
 }
 
@@ -2559,6 +2914,47 @@ function renderDieFaceHtml(val) {
     return `<svg viewBox="0 0 100 100" aria-hidden="true">${pips.map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="10" fill="currentColor"/>`).join('')}</svg>`;
 }
 
+function sortSpacesByColorGroup(spaceIndices) {
+    const groupIdx = (g) => {
+        const i = GROUP_SORT_ORDER.indexOf(g);
+        return i >= 0 ? i : 99;
+    };
+    return spaceIndices.slice().sort((a, b) => {
+        const ga = groupIdx(BOARD[a]?.group);
+        const gb = groupIdx(BOARD[b]?.group);
+        return ga !== gb ? ga - gb : a - b;
+    });
+}
+
+function getOwnerSortedSpaces(m, spaceIdx) {
+    if (!m || spaceIdx === null || spaceIdx === undefined) return [];
+    const ownerUid = getPropState(m, spaceIdx)?.owner;
+    if (!ownerUid) return [];
+    return sortSpacesByColorGroup(getOwnedSpaces(m, ownerUid));
+}
+
+function navigateDeedRelative(delta) {
+    const m = ui.match;
+    if (!m || ui.selectedSpaceIdx === null) return;
+    const list = getOwnerSortedSpaces(m, ui.selectedSpaceIdx);
+    if (list.length < 2) return;
+    const curPos = list.indexOf(ui.selectedSpaceIdx);
+    if (curPos < 0) return;
+    const nextPos = (curPos + delta + list.length) % list.length;
+    ui.selectedSpaceIdx = list[nextPos];
+    render();
+}
+
+function getTradeCountdownMeta(expiresAt, totalMs) {
+    const remMs = Math.max(0, (Number(expiresAt) || 0) - Date.now());
+    const remSec = Math.ceil(remMs / 1000);
+    const pct = Math.max(0, Math.min(100, (remMs / totalMs) * 100));
+    const warnThreshold = totalMs <= 50000 ? 15 : 20;
+    const dangerThreshold = totalMs <= 50000 ? 7 : 10;
+    const urgency = remSec <= dangerThreshold ? 'is-danger' : (remSec <= warnThreshold ? 'is-warn' : '');
+    return { remMs, remSec, pct, urgency };
+}
+
 function ensureModalDom() {
     let modal = document.getElementById('orion-monopoly-modal');
     if (modal) return modal;
@@ -2576,8 +2972,60 @@ function ensureModalDom() {
         modal.addEventListener('click', handleModalClick);
         modal.addEventListener('input', handleModalInput);
         modal.addEventListener('change', handleModalChange);
+        modal.addEventListener('keydown', handleModalKeydown);
+        modal.addEventListener('touchstart', handleModalTouchStart, { passive: true });
+        modal.addEventListener('touchend', handleModalTouchEnd, { passive: true });
+        document.addEventListener('keydown', handleGlobalKeydown);
     }
     return modal;
+}
+
+function handleModalKeydown(e) {
+    if (e.target.id === 'mp-chat-input' && e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        const val = e.target.value;
+        if (String(val || '').trim()) {
+            e.target.value = '';
+            sendGameChatMessage(val);
+        }
+    }
+}
+
+function handleGlobalKeydown(e) {
+    if (!ui.match || ui.minimized || ui.match.status !== 'playing') return;
+    const tag = (e.target?.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+    if (ui.selectedSpaceIdx !== null && !ui.activeRevealMove && !ui.tradeOpen) {
+        if (e.key === 'ArrowLeft') {
+            e.preventDefault();
+            navigateDeedRelative(-1);
+        } else if (e.key === 'ArrowRight') {
+            e.preventDefault();
+            navigateDeedRelative(1);
+        }
+    }
+}
+
+function handleModalTouchStart(e) {
+    const deed = e.target.closest?.('.mp-deed-card');
+    if (!deed || !e.touches?.length) {
+        ui.touchSwipeStartX = null;
+        ui.touchSwipeStartY = null;
+        return;
+    }
+    ui.touchSwipeStartX = e.touches[0].clientX;
+    ui.touchSwipeStartY = e.touches[0].clientY;
+}
+
+function handleModalTouchEnd(e) {
+    if (ui.touchSwipeStartX === null || !e.changedTouches?.length) return;
+    const dx = e.changedTouches[0].clientX - ui.touchSwipeStartX;
+    const dy = e.changedTouches[0].clientY - ui.touchSwipeStartY;
+    ui.touchSwipeStartX = null;
+    ui.touchSwipeStartY = null;
+    if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4 && ui.selectedSpaceIdx !== null) {
+        navigateDeedRelative(dx < 0 ? 1 : -1);
+    }
 }
 
 function handleModalInput(e) {
@@ -2588,6 +3036,8 @@ function handleModalInput(e) {
     } else if (t.id === 'mp-trade-req-cash') {
         const targetMax = Math.max(0, Number(ui.match?.players?.[ui.tradeTargetUid]?.cash) || 0);
         ui.tradeReqCash = Math.max(0, Math.min(targetMax, Math.round(Number(t.value) || 0)));
+    } else if (t.id === 'mp-chat-input') {
+        ui.chatDraft = t.value;
     }
 }
 
@@ -2610,16 +3060,21 @@ function handleModalClick(e) {
     const btn = e.target.closest('[data-mp-act]');
     if (!btn) {
         if (e.target.classList.contains('mp-overlay-backdrop')) {
-            if (e.target.dataset.closeBackdrop === 'deed' && ui.match?.phase !== 'awaiting_buy') {
+            if (e.target.dataset.closeBackdrop === 'deed' && !(ui.match?.phase === 'awaiting_buy' && Number(ui.match.pendingBuySpace) === ui.selectedSpaceIdx && getCurrentTurnUid(ui.match) === getMyUid())) {
                 ui.selectedSpaceIdx = null;
                 render();
             } else if (e.target.dataset.closeBackdrop === 'trade') {
-                ui.tradeOpen = false;
-                ui.tradeCounterBase = null;
+                ui.tradeMinimized = true;
+                render();
+            } else if (e.target.dataset.closeBackdrop === 'chat-backdrop') {
+                ui.chatOpen = false;
                 render();
             } else if (e.target.dataset.closeBackdrop === 'reveal' && ui.revealSettled) {
                 const rm = ui.activeRevealMove;
-                if (rm && !(rm.eventType === 'buy_prompt' && rm.actorUid === getMyUid())) {
+                if (rm && rm.eventType === 'buy_prompt' && rm.actorUid === getMyUid()) {
+                    ui.buyModalMinimized = true;
+                    render();
+                } else if (rm) {
                     clearRevealAutoTimer();
                     ui.revealDismissedMoveId = rm.moveId;
                     ui.activeRevealMove = null;
@@ -2648,18 +3103,77 @@ function handleModalClick(e) {
         case 'use-jail-card': useJailCardAction(); break;
         case 'end-turn': endTurn(); break;
         case 'buy':
-            if (!ui.revealSettled && ui.activeRevealMove?.eventType === 'buy_prompt') return;
+            if (!ui.revealSettled && ui.activeRevealMove?.eventType === 'buy_prompt' && !ui.buyModalMinimized) return;
             clearRevealAutoTimer();
             if (ui.activeRevealMove?.moveId) ui.revealDismissedMoveId = ui.activeRevealMove.moveId;
             ui.activeRevealMove = null;
+            ui.buyModalMinimized = false;
             buyPropertyAction(idx);
             break;
         case 'skip-buy':
-            if (!ui.revealSettled && ui.activeRevealMove?.eventType === 'buy_prompt') return;
+            if (!ui.revealSettled && ui.activeRevealMove?.eventType === 'buy_prompt' && !ui.buyModalMinimized) return;
             clearRevealAutoTimer();
             if (ui.activeRevealMove?.moveId) ui.revealDismissedMoveId = ui.activeRevealMove.moveId;
             ui.activeRevealMove = null;
+            ui.buyModalMinimized = false;
             skipBuyAction();
+            break;
+        case 'hide-buy':
+            ui.buyModalMinimized = true;
+            ui.selectedSpaceIdx = null;
+            render();
+            break;
+        case 'resume-buy':
+            ui.buyModalMinimized = false;
+            ui.selectedSpaceIdx = null;
+            render();
+            break;
+        case 'hide-trade':
+            ui.tradeMinimized = true;
+            render();
+            break;
+        case 'resume-trade':
+            ui.tradeMinimized = false;
+            render();
+            break;
+        case 'hide-incoming-trade':
+            ui.incomingTradeMinimized = true;
+            render();
+            break;
+        case 'resume-incoming-trade':
+            ui.incomingTradeMinimized = false;
+            render();
+            break;
+        case 'toggle-spectator-trade':
+            ui.spectatorTradeCollapsed = !ui.spectatorTradeCollapsed;
+            render();
+            break;
+        case 'deed-prev':
+            navigateDeedRelative(-1);
+            break;
+        case 'deed-next':
+            navigateDeedRelative(1);
+            break;
+        case 'toggle-chat':
+            ui.chatOpen = !ui.chatOpen;
+            if (ui.chatOpen) {
+                ui.chatUnreadCount = 0;
+                ui.chatLastSeenCount = ui.chatMessages.length;
+            }
+            render();
+            break;
+        case 'send-chat': {
+            const inp = document.getElementById('mp-chat-input');
+            const val = inp ? inp.value : ui.chatDraft;
+            if (String(val || '').trim()) {
+                if (inp) inp.value = '';
+                sendGameChatMessage(val);
+            }
+            break;
+        }
+        case 'toggle-log-expand':
+            ui.logExpanded = !ui.logExpanded;
+            render();
             break;
         case 'skip-auto-card':
             if (typeof ui.cardContinueResolver === 'function') {
@@ -2712,7 +3226,12 @@ function handleModalClick(e) {
         case 'mortgage': mortgageAction(idx); break;
         case 'unmortgage': unmortgageAction(idx); break;
         case 'open-trade': openTradeBuilder(); break;
-        case 'close-trade': ui.tradeOpen = false; ui.tradeCounterBase = null; render(); break;
+        case 'close-trade':
+            ui.tradeOpen = false;
+            ui.tradeMinimized = false;
+            ui.tradeCounterBase = null;
+            render();
+            break;
         case 'toggle-offer-prop':
             if (ui.tradeOfferProps.has(idx)) ui.tradeOfferProps.delete(idx);
             else ui.tradeOfferProps.add(idx);
@@ -2817,7 +3336,7 @@ function renderLobby(m) {
         return `
             <button type="button" class="mp-token-pick${selected ? ' is-selected' : ''}${taken ? ' is-taken' : ''}"
                 data-mp-act="token" data-token-id="${t.id}" style="--token-color:${t.color}" ${taken ? 'disabled' : ''}>
-                <span class="mp-token-emoji">${t.emoji}</span>
+                <span class="mp-token-3d-slot" data-token-id="${t.id}"><span class="mp-token-emoji">${t.emoji}</span></span>
                 <span class="mp-token-name">${t.name}</span>
             </button>
         `;
@@ -3148,8 +3667,13 @@ function renderDeedOverlay(m) {
         `;
     }
 
+    const isBuyingThis = isMyBuy && Number(m.pendingBuySpace) === idx;
+    const ownerList = ps.owner ? getOwnerSortedSpaces(m, idx) : [];
+    const ownerPos = ownerList.indexOf(idx);
+    const canSwitchDeed = !isBuyingThis && ownerList.length >= 2 && ownerPos >= 0;
+
     let actionsHtml = '';
-    if (isMyBuy && Number(m.pendingBuySpace) === idx) {
+    if (isBuyingThis) {
         const canAfford = me && me.cash >= sp.price;
         actionsHtml = `
             <button type="button" class="mp-btn-primary" data-mp-act="buy" data-idx="${idx}" ${canAfford ? '' : 'disabled'}>Buy for ${fmtMoney(sp.price)}</button>
@@ -3182,18 +3706,39 @@ function renderDeedOverlay(m) {
         actionsHtml = `<button type="button" class="mp-btn-ghost" data-mp-act="close-deed">Close</button>`;
     }
 
+    const buyTimerHtml = isBuyingThis && m.pendingBuyExpiresAt ? (() => {
+        const cd = getTradeCountdownMeta(m.pendingBuyExpiresAt, BUY_TIMEOUT_MS);
+        return `
+            <div class="mp-deal-timer">
+                <div class="mp-deal-timer-track"><div class="mp-deal-timer-fill ${cd.urgency}" data-mp-buy-timer-bar style="width:${cd.pct}%"></div></div>
+                <span class="mp-deal-timer-sec ${cd.urgency}" data-mp-buy-timer-text>${cd.remSec}s</span>
+            </div>
+        `;
+    })() : '';
+
     return `
         <div class="mp-overlay-backdrop" data-close-backdrop="deed">
-            <div class="mp-deed-card">
-                <div class="mp-deed-header" style="background:${hex}">
-                    <span class="mp-deed-sub">TITLE DEED · ${sp.price ? fmtMoney(sp.price) : ''}</span>
-                    <h3>${escapeHTML(sp.name)}</h3>
+            <div class="mp-deed-nav-wrap">
+                ${canSwitchDeed ? `<button type="button" class="mp-deed-nav-btn is-prev" data-mp-act="deed-prev" aria-label="Previous property" title="Previous property (←)">◀</button>` : ''}
+                <div class="mp-deed-card">
+                    <div class="mp-deed-header" style="background:${hex}">
+                        <div class="mp-deed-head-row">
+                            <span class="mp-deed-sub">TITLE DEED · ${sp.price ? fmtMoney(sp.price) : ''}</span>
+                            <div class="mp-deed-head-right">
+                                ${canSwitchDeed ? `<span class="mp-deed-pos-badge">${ownerPos + 1} / ${ownerList.length}</span>` : ''}
+                                ${isBuyingThis ? `<button type="button" class="mp-hide-deal-btn" data-mp-act="hide-buy" title="Hide modal to inspect board &amp; mortgage">👁️ Hide / View Board</button>` : ''}
+                            </div>
+                        </div>
+                        <h3>${escapeHTML(sp.name)}</h3>
+                    </div>
+                    ${buyTimerHtml}
+                    <div class="mp-deed-owner">
+                        ${owner ? `Owner: <strong>${escapeHTML(owner.name)}</strong>${ps.mortgaged ? ' <span class="mp-mini-tag is-warn">MORTGAGED</span>' : ''}` : 'Unowned Bank Property'}
+                    </div>
+                    <div class="mp-deed-rents">${rentRows}</div>
+                    <div class="mp-deed-actions">${actionsHtml}</div>
                 </div>
-                <div class="mp-deed-owner">
-                    ${owner ? `Owner: <strong>${escapeHTML(owner.name)}</strong>${ps.mortgaged ? ' <span class="mp-mini-tag is-warn">MORTGAGED</span>' : ''}` : 'Unowned Bank Property'}
-                </div>
-                <div class="mp-deed-rents">${rentRows}</div>
-                <div class="mp-deed-actions">${actionsHtml}</div>
+                ${canSwitchDeed ? `<button type="button" class="mp-deed-nav-btn is-next" data-mp-act="deed-next" aria-label="Next property" title="Next property (→)">▶</button>` : ''}
             </div>
         </div>
     `;
@@ -3204,13 +3749,23 @@ function renderRevealCardOverlay(m) {
     // Keep awaiting_buy visible after reload even if reveal animation finished earlier
     let move = ui.activeRevealMove;
     let isInstantFallback = false;
-    if (!move && !ui.isAnimatingMove && getCurrentTurnUid(m) === myUid && m.phase === 'awaiting_buy' && m.pendingBuySpace !== null && m.pendingBuySpace !== undefined && ui.selectedSpaceIdx === null) {
+    if (!move && !ui.isAnimatingMove && getCurrentTurnUid(m) === myUid && m.phase === 'awaiting_buy' && m.pendingBuySpace !== null && m.pendingBuySpace !== undefined && ui.selectedSpaceIdx === null && !ui.buyModalMinimized) {
         if (m.lastMove?.eventType === 'buy_prompt' && m.lastMove.moveId !== ui.revealDismissedMoveId) {
             move = m.lastMove;
+            isInstantFallback = true;
+        } else {
+            move = {
+                moveId: `buy_resume_${m.pendingBuySpace}`,
+                actorUid: myUid,
+                eventType: 'buy_prompt',
+                landedTile: Number(m.pendingBuySpace),
+                toPos: Number(m.pendingBuySpace)
+            };
             isInstantFallback = true;
         }
     }
     if (!move) return '';
+    if (move.eventType === 'buy_prompt' && move.actorUid === myUid && ui.buyModalMinimized) return '';
 
     const settled = ui.revealSettled || isInstantFallback;
     const btnsClass = `mp-reveal-actions${settled ? ' is-settled' : ''}`;
@@ -3273,14 +3828,27 @@ function renderRevealCardOverlay(m) {
         } else {
             rentRows = `<div class="mp-rent-row"><span>1 / 2 Utilities</span><span>4× / 10× Dice Roll</span></div>`;
         }
+        const buyTimerHtml = (isActor && m.pendingBuyExpiresAt) ? (() => {
+            const cd = getTradeCountdownMeta(m.pendingBuyExpiresAt, BUY_TIMEOUT_MS);
+            return `
+                <div class="mp-deal-timer">
+                    <div class="mp-deal-timer-track"><div class="mp-deal-timer-fill ${cd.urgency}" data-mp-buy-timer-bar style="width:${cd.pct}%"></div></div>
+                    <span class="mp-deal-timer-sec ${cd.urgency}" data-mp-buy-timer-text>${cd.remSec}s</span>
+                </div>
+            `;
+        })() : '';
         return `
             <div class="mp-overlay-backdrop" data-close-backdrop="reveal">
                 <div class="mp-deed-card mp-flip-card">
                     <div class="mp-deed-header" style="background:${grpHex}">
-                        <span class="mp-deed-sub">UNOWNED · ${fmtMoney(sp.price)}</span>
+                        <div class="mp-deed-head-row">
+                            <span class="mp-deed-sub">UNOWNED · ${fmtMoney(sp.price)}</span>
+                            ${isActor ? `<button type="button" class="mp-hide-deal-btn" data-mp-act="hide-buy" title="Hide modal to inspect board &amp; mortgage">👁️ Hide / View Board</button>` : ''}
+                        </div>
                         <h3>${escapeHTML(sp.name)}</h3>
                     </div>
-                    <div class="mp-deed-owner">${isActor ? 'Would you like to buy this property?' : `${escapeHTML(actorName)} landed on ${escapeHTML(sp.name)}`}</div>
+                    ${buyTimerHtml}
+                    <div class="mp-deed-owner">${isActor ? `Would you like to buy this property? <span class="mp-buy-bal">(Cash: <strong>${fmtMoney(me?.cash || 0)}</strong>)</span>` : `${escapeHTML(actorName)} landed on ${escapeHTML(sp.name)}`}</div>
                     <div class="mp-deed-rents">${rentRows}</div>
                     <div class="${btnsClass}">
                         ${isActor
@@ -3398,7 +3966,7 @@ function renderCardReveal(m) {
 }
 
 function renderTradeBuilder(m) {
-    if (!ui.tradeOpen) return '';
+    if (!ui.tradeOpen || ui.tradeMinimized) return '';
     const myUid = getMyUid();
     const others = getActiveSeats(m).filter((u) => u !== myUid);
     if (!others.length) return '';
@@ -3409,17 +3977,23 @@ function renderTradeBuilder(m) {
     const targetMaxCash = Math.max(0, Number(target?.cash) || 0);
 
     const renderPropChecks = (ownerUid, selectedSet, actName) => {
-        const list = getOwnedSpaces(m, ownerUid).filter((i) => isPropertyTradeable(m, ownerUid, i));
+        const list = sortSpacesByColorGroup(getOwnedSpaces(m, ownerUid).filter((i) => isPropertyTradeable(m, ownerUid, i)));
         if (!list.length) return `<div class="mp-empty-hint">No tradeable properties</div>`;
         return list.map((idx) => {
             const sp = BOARD[idx];
             const ps = getPropState(m, idx);
             const checked = selectedSet.has(idx);
             const hex = COLOR_GROUPS[sp.group]?.hex || '#64748b';
+            const rgb = hexToRgbTuple(hex);
+            const icon = sp.type === 'railroad' ? '🚂' : (sp.type === 'utility' ? '💡' : '');
             return `
-                <button type="button" class="mp-trade-prop${checked ? ' is-selected' : ''}" data-mp-act="${actName}" data-idx="${idx}">
-                    <span class="mp-prop-swatch" style="background:${hex}"></span>
-                    <span>${escapeHTML(sp.short)}${ps.mortgaged ? ' (M)' : ''}</span>
+                <button type="button" class="mp-trade-prop${checked ? ' is-selected' : ''}" data-mp-act="${actName}" data-idx="${idx}"
+                        style="--stripe-color:${hex};--stripe-rgb:${rgb}">
+                    <span class="mp-trade-prop-main">
+                        ${icon ? `<span class="mp-trade-type-ico">${icon}</span>` : `<span class="mp-prop-swatch" style="background:${hex}"></span>`}
+                        <span class="mp-trade-prop-name">${escapeHTML(sp.name)}</span>
+                        ${ps.mortgaged ? '<span class="mp-trade-mort-tag" title="Mortgaged">M</span>' : ''}
+                    </span>
                     <span class="mp-trade-check">${checked ? '✓' : ''}</span>
                 </button>
             `;
@@ -3431,7 +4005,10 @@ function renderTradeBuilder(m) {
             <div class="mp-trade-modal">
                 <div class="mp-trade-head">
                     <h3>🤝 ${ui.tradeCounterBase ? 'Counter Trade Offer' : 'Build Trade Offer'}</h3>
-                    <button type="button" class="mp-top-btn" data-mp-act="close-trade">✕</button>
+                    <div class="mp-trade-head-actions">
+                        <button type="button" class="mp-hide-deal-btn" data-mp-act="hide-trade" title="Hide trade draft to view board">👁️ View Board</button>
+                        <button type="button" class="mp-top-btn" data-mp-act="close-trade">✕</button>
+                    </div>
                 </div>
                 <div class="mp-trade-partner-row">
                     <label for="mp-trade-partner">Trading with:</label>
@@ -3443,13 +4020,13 @@ function renderTradeBuilder(m) {
                     <div class="mp-trade-col">
                         <h4>You Offer (${fmtMoney(myMaxCash)} max)</h4>
                         <input id="mp-trade-offer-cash" type="number" min="0" max="${myMaxCash}" value="${ui.tradeOfferCash}" placeholder="$0">
-                        ${(Number(me?.jailFreeCards) || 0) > 0 ? `<button type="button" class="mp-trade-prop${ui.tradeOfferJail > 0 ? ' is-selected' : ''}" data-mp-act="toggle-offer-jail"><span>🗝️ Get Out of Jail Free</span><span class="mp-trade-check">${ui.tradeOfferJail > 0 ? '✓' : ''}</span></button>` : ''}
+                        ${(Number(me?.jailFreeCards) || 0) > 0 ? `<button type="button" class="mp-trade-prop is-jail${ui.tradeOfferJail > 0 ? ' is-selected' : ''}" data-mp-act="toggle-offer-jail" style="--stripe-color:#eab308;--stripe-rgb:234,179,8"><span class="mp-trade-prop-main"><span class="mp-trade-type-ico">🗝️</span><span class="mp-trade-prop-name">Get Out of Jail Free</span></span><span class="mp-trade-check">${ui.tradeOfferJail > 0 ? '✓' : ''}</span></button>` : ''}
                         <div class="mp-trade-props-list">${renderPropChecks(myUid, ui.tradeOfferProps, 'toggle-offer-prop')}</div>
                     </div>
                     <div class="mp-trade-col">
                         <h4>You Request (${fmtMoney(targetMaxCash)} max)</h4>
                         <input id="mp-trade-req-cash" type="number" min="0" max="${targetMaxCash}" value="${ui.tradeReqCash}" placeholder="$0">
-                        ${(Number(target?.jailFreeCards) || 0) > 0 ? `<button type="button" class="mp-trade-prop${ui.tradeReqJail > 0 ? ' is-selected' : ''}" data-mp-act="toggle-req-jail"><span>🗝️ Get Out of Jail Free</span><span class="mp-trade-check">${ui.tradeReqJail > 0 ? '✓' : ''}</span></button>` : ''}
+                        ${(Number(target?.jailFreeCards) || 0) > 0 ? `<button type="button" class="mp-trade-prop is-jail${ui.tradeReqJail > 0 ? ' is-selected' : ''}" data-mp-act="toggle-req-jail" style="--stripe-color:#eab308;--stripe-rgb:234,179,8"><span class="mp-trade-prop-main"><span class="mp-trade-type-ico">🗝️</span><span class="mp-trade-prop-name">Get Out of Jail Free</span></span><span class="mp-trade-check">${ui.tradeReqJail > 0 ? '✓' : ''}</span></button>` : ''}
                         <div class="mp-trade-props-list">${renderPropChecks(ui.tradeTargetUid, ui.tradeReqProps, 'toggle-req-prop')}</div>
                     </div>
                 </div>
@@ -3462,39 +4039,66 @@ function renderTradeBuilder(m) {
     `;
 }
 
+function renderTradeBundleItemsHtml(m, props, cash, jail) {
+    const chips = [];
+    const cNum = Math.max(0, Math.round(Number(cash) || 0));
+    if (cNum > 0) {
+        chips.push(`<div class="mp-tb-chip is-cash"><span>💵</span><strong>${fmtMoney(cNum)}</strong></div>`);
+    }
+    const sorted = sortSpacesByColorGroup(normalizeList(props).map(Number).filter((i) => Number.isFinite(i) && BOARD[i]));
+    sorted.forEach((i) => {
+        const sp = BOARD[i];
+        const ps = getPropState(m, i);
+        const hex = COLOR_GROUPS[sp.group]?.hex || '#64748b';
+        const rgb = hexToRgbTuple(hex);
+        const ico = sp.type === 'railroad' ? '🚂' : (sp.type === 'utility' ? '💡' : '');
+        chips.push(`
+            <div class="mp-tb-chip" style="--stripe-color:${hex};--stripe-rgb:${rgb}">
+                ${ico ? `<span class="mp-trade-type-ico">${ico}</span>` : `<span class="mp-prop-swatch" style="background:${hex}"></span>`}
+                <span>${escapeHTML(sp.name)}</span>
+                ${ps.mortgaged ? '<span class="mp-trade-mort-tag">M</span>' : ''}
+            </div>
+        `);
+    });
+    const jNum = Math.max(0, Math.round(Number(jail) || 0));
+    if (jNum > 0) {
+        chips.push(`<div class="mp-tb-chip is-jail"><span>🗝️</span><span>${jNum} Jail Free Card</span></div>`);
+    }
+    return chips.length ? chips.join('') : '<div class="mp-tb-empty">Nothing</div>';
+}
+
 function renderIncomingTrade(m) {
     const tr = m.activeTrade;
-    if (!tr || ui.tradeOpen) return '';
+    if (!tr || ui.tradeOpen || ui.incomingTradeMinimized) return '';
     const myUid = getMyUid();
     const isRecipient = tr.toUid === myUid;
     const isSender = tr.fromUid === myUid;
     if (!isRecipient && !isSender) return '';
 
-    const fmtBundle = (props, cash, jail) => {
-        const items = [];
-        if (cash > 0) items.push(`<strong>${fmtMoney(cash)}</strong>`);
-        normalizeList(props).forEach((i) => {
-            const sp = BOARD[Number(i)];
-            if (sp) items.push(escapeHTML(sp.name));
-        });
-        if (jail > 0) items.push(`🗝️ ${jail} Jail Free Card`);
-        return items.length ? items.join('<br>') : '<em>Nothing</em>';
-    };
+    const cd = tr.expiresAt ? getTradeCountdownMeta(tr.expiresAt, TRADE_TIMEOUT_MS) : null;
+    const timerHtml = cd ? `
+        <div class="mp-deal-timer">
+            <div class="mp-deal-timer-track"><div class="mp-deal-timer-fill ${cd.urgency}" data-mp-trade-timer-bar style="width:${cd.pct}%"></div></div>
+            <span class="mp-deal-timer-sec ${cd.urgency}" data-mp-trade-timer-text>${cd.remSec}s</span>
+        </div>
+    ` : '';
 
     return `
         <div class="mp-overlay-backdrop">
             <div class="mp-trade-modal is-incoming">
                 <div class="mp-trade-head">
                     <h3>🤝 ${isRecipient ? `Trade Offer from ${escapeHTML(tr.fromName)}` : `Waiting for ${escapeHTML(tr.toName)}…`}</h3>
+                    <button type="button" class="mp-hide-deal-btn" data-mp-act="hide-incoming-trade" title="Hide offer to view board">👁️ View Board</button>
                 </div>
+                ${timerHtml}
                 <div class="mp-trade-cols">
                     <div class="mp-trade-col">
                         <h4>${escapeHTML(tr.fromName)} gives</h4>
-                        <div class="mp-trade-bundle">${fmtBundle(tr.offerProps, tr.offerCash, tr.offerJailCards)}</div>
+                        <div class="mp-trade-bundle">${renderTradeBundleItemsHtml(m, tr.offerProps, tr.offerCash, tr.offerJailCards)}</div>
                     </div>
                     <div class="mp-trade-col">
                         <h4>${escapeHTML(tr.toName)} gives</h4>
-                        <div class="mp-trade-bundle">${fmtBundle(tr.requestProps, tr.requestCash, tr.requestJailCards)}</div>
+                        <div class="mp-trade-bundle">${renderTradeBundleItemsHtml(m, tr.requestProps, tr.requestCash, tr.requestJailCards)}</div>
                     </div>
                 </div>
                 <div class="mp-trade-foot">
@@ -3508,6 +4112,123 @@ function renderIncomingTrade(m) {
                 </div>
             </div>
         </div>
+    `;
+}
+
+function renderSpectatorTradeBanner(m) {
+    const tr = m.activeTrade;
+    if (ui.tradeResultBanner && (!tr || tr.status !== 'pending')) {
+        const res = ui.tradeResultBanner;
+        return `
+            <div class="mp-spectator-trade is-result is-${escapeHTML(res.status || 'done')}" role="status">
+                <span class="mp-st-result-badge">${escapeHTML(res.label || 'Trade Resolved')}</span>
+                <span class="mp-st-result-text">${escapeHTML(res.summary || '')}</span>
+            </div>
+        `;
+    }
+    if (!tr || (tr.status && tr.status !== 'pending')) return '';
+    const myUid = getMyUid();
+    if (tr.fromUid === myUid || tr.toUid === myUid) return '';
+
+    const cd = tr.expiresAt ? getTradeCountdownMeta(tr.expiresAt, TRADE_TIMEOUT_MS) : null;
+    const fromColor = getPlayerColor(m, tr.fromUid);
+    const toColor = getPlayerColor(m, tr.toUid);
+
+    return `
+        <div class="mp-spectator-trade${ui.spectatorTradeCollapsed ? ' is-collapsed' : ''}" role="status" aria-live="polite">
+            <button type="button" class="mp-st-head" data-mp-act="toggle-spectator-trade">
+                <span class="mp-st-title">
+                    🤝 <strong>Live Trade:</strong>
+                    <span style="color:${fromColor}">${escapeHTML(tr.fromName)}</span>
+                    <span class="mp-st-arrow">⇄</span>
+                    <span style="color:${toColor}">${escapeHTML(tr.toName)}</span>
+                </span>
+                <span class="mp-st-meta">
+                    ${cd ? `<span class="mp-deal-timer-sec ${cd.urgency}" data-mp-trade-timer-text>${cd.remSec}s</span>` : ''}
+                    <span class="mp-st-chev">${ui.spectatorTradeCollapsed ? '▾' : '▴'}</span>
+                </span>
+            </button>
+            ${cd ? `<div class="mp-deal-timer-track is-thin"><div class="mp-deal-timer-fill ${cd.urgency}" data-mp-trade-timer-bar style="width:${cd.pct}%"></div></div>` : ''}
+            ${ui.spectatorTradeCollapsed ? '' : `
+                <div class="mp-st-body">
+                    <div class="mp-st-side">
+                        <small style="color:${fromColor}">${escapeHTML(tr.fromName)} offers</small>
+                        <div class="mp-st-items">${renderTradeBundleItemsHtml(m, tr.offerProps, tr.offerCash, tr.offerJailCards)}</div>
+                    </div>
+                    <div class="mp-st-side">
+                        <small style="color:${toColor}">${escapeHTML(tr.toName)} gives</small>
+                        <div class="mp-st-items">${renderTradeBundleItemsHtml(m, tr.requestProps, tr.requestCash, tr.requestJailCards)}</div>
+                    </div>
+                </div>
+            `}
+        </div>
+    `;
+}
+
+function renderMinimizedDealPills(m) {
+    const myUid = getMyUid();
+    const pills = [];
+
+    if (ui.buyModalMinimized && getCurrentTurnUid(m) === myUid && m.phase === 'awaiting_buy' && m.pendingBuySpace !== null && m.pendingBuySpace !== undefined) {
+        const sp = BOARD[Number(m.pendingBuySpace)];
+        if (sp) {
+            const cd = m.pendingBuyExpiresAt ? getTradeCountdownMeta(m.pendingBuyExpiresAt, BUY_TIMEOUT_MS) : null;
+            pills.push(`
+                <button type="button" class="mp-resume-pill is-buy" data-mp-act="resume-buy">
+                    <span>🏠 Resume Buy: <strong>${escapeHTML(sp.name)}</strong> (${fmtMoney(sp.price)})</span>
+                    ${cd ? `<span class="mp-pill-timer ${cd.urgency}" data-mp-buy-timer-text>${cd.remSec}s</span>` : ''}
+                </button>
+            `);
+        }
+    }
+
+    if (ui.tradeOpen && ui.tradeMinimized) {
+        pills.push(`
+            <button type="button" class="mp-resume-pill is-trade" data-mp-act="resume-trade">
+                <span>🤝 Resume Trade Draft</span>
+            </button>
+        `);
+    } else if (m.activeTrade && ui.incomingTradeMinimized && (m.activeTrade.toUid === myUid || m.activeTrade.fromUid === myUid)) {
+        const cd = m.activeTrade.expiresAt ? getTradeCountdownMeta(m.activeTrade.expiresAt, TRADE_TIMEOUT_MS) : null;
+        const isRec = m.activeTrade.toUid === myUid;
+        pills.push(`
+            <button type="button" class="mp-resume-pill is-trade" data-mp-act="resume-incoming-trade">
+                <span>🤝 ${isRec ? 'Pending Trade Offer' : 'Sent Trade Offer'}</span>
+                ${cd ? `<span class="mp-pill-timer ${cd.urgency}" data-mp-trade-timer-text>${cd.remSec}s</span>` : ''}
+            </button>
+        `);
+    }
+
+    if (!pills.length) return '';
+    return `<div class="mp-resume-pills-dock">${pills.join('')}</div>`;
+}
+
+function renderChatPanel() {
+    const unreadStyle = ui.chatUnreadCount > 0 ? 'inline-flex' : 'none';
+    const unreadText = ui.chatUnreadCount > 99 ? '99+' : String(ui.chatUnreadCount);
+
+    if (!ui.chatOpen) {
+        return `
+            <button type="button" class="mp-chat-collapsed-pill" data-mp-act="toggle-chat" aria-label="Open game chat">
+                <span>💬 Chat</span>
+                <span id="mp-chat-unread-badge" class="mp-chat-unread-badge" style="display:${unreadStyle}">${unreadText}</span>
+            </button>
+        `;
+    }
+
+    return `
+        <div class="mp-chat-mobile-backdrop" data-close-backdrop="chat-backdrop"></div>
+        <aside id="monopoly-chat-panel" class="mp-chat-panel" aria-label="In-game chat">
+            <div class="mp-chat-head">
+                <span class="mp-chat-title">💬 Table Chat</span>
+                <button type="button" class="mp-chat-hide-btn" data-mp-act="toggle-chat" title="Hide chat" aria-label="Hide chat">‹</button>
+            </div>
+            <div id="mp-chat-feed" class="mp-chat-feed">${renderChatMessagesHtml()}</div>
+            <div class="mp-chat-input-row">
+                <input id="mp-chat-input" type="text" maxlength="300" placeholder="Message table…" value="${escapeHTML(ui.chatDraft || '')}" autocomplete="off">
+                <button type="button" class="mp-chat-send-btn" data-mp-act="send-chat" aria-label="Send message">➤</button>
+            </div>
+        </aside>
     `;
 }
 
@@ -3576,10 +4297,16 @@ function render() {
     if (!root || !m) return;
 
     if (m.status === 'lobby') {
+        try { window.Orion?.monopoly3D?.disposeBoard?.(); } catch (_) {}
         root.innerHTML = renderLobby(m);
+        const tokenColors = {};
+        TOKENS.forEach((t) => { tokenColors[t.id] = t.color; });
+        try { window.Orion?.monopoly3D?.renderLobbyPreviews?.(root, tokenColors); } catch (_) {}
         return;
     }
+    try { window.Orion?.monopoly3D?.stopLobbyPreviews?.(); } catch (_) {}
     if (m.status === 'finished') {
+        try { window.Orion?.monopoly3D?.disposeBoard?.(); } catch (_) {}
         root.innerHTML = renderWinnerScreen(m);
         return;
     }
@@ -3589,24 +4316,32 @@ function render() {
     root.innerHTML = `
         ${renderTopBar(m)}
         ${renderDebtBanner(m)}
-        <div class="mp-arena">
+        <div class="mp-arena${ui.chatOpen ? ' is-chat-open' : ' is-chat-collapsed'}">
+            ${renderChatPanel()}
             <div class="mp-board-stage">
+                ${renderSpectatorTradeBanner(m)}
                 <div class="mp-board">
                     ${tilesHtml}
                     ${renderCenterHub(m)}
                 </div>
+                ${renderMinimizedDealPills(m)}
             </div>
-            <aside class="mp-sidebar">
-                <div class="mp-side-section">
-                    <div class="mp-sec-label">Players</div>
-                    <div class="mp-players-list">${renderPlayersList(m)}</div>
+            <aside class="mp-sidebar${ui.logExpanded ? ' is-log-expanded' : ''}">
+                <div class="mp-side-main">
+                    <div class="mp-side-section">
+                        <div class="mp-sec-label">Players</div>
+                        <div class="mp-players-list">${renderPlayersList(m)}</div>
+                    </div>
+                    <div class="mp-side-section">
+                        <div class="mp-sec-label">My Properties</div>
+                        <div class="mp-my-props">${renderMyPropertiesList(m)}</div>
+                    </div>
                 </div>
-                <div class="mp-side-section">
-                    <div class="mp-sec-label">My Properties</div>
-                    <div class="mp-my-props">${renderMyPropertiesList(m)}</div>
-                </div>
-                <div class="mp-side-section mp-log-section">
-                    <div class="mp-sec-label">Game Log</div>
+                <div class="mp-side-section mp-log-section${ui.logExpanded ? ' is-expanded' : ''}">
+                    <div class="mp-sec-label mp-log-head">
+                        <span>Game Log</span>
+                        <button type="button" class="mp-log-expand-btn" data-mp-act="toggle-log-expand" title="${ui.logExpanded ? 'Collapse log' : 'Expand log'}" aria-label="${ui.logExpanded ? 'Collapse log' : 'Expand log'}">${ui.logExpanded ? '⤡' : '⤢'}</button>
+                    </div>
                     <div class="mp-log-list">${renderFullLog(m)}</div>
                 </div>
             </aside>
@@ -3633,6 +4368,10 @@ function render() {
 
     renderBoardTokensOnly();
     renderCashPopupsOnly();
+    const chatFeed = document.getElementById('mp-chat-feed');
+    if (chatFeed && ui.chatOpen) {
+        chatFeed.scrollTop = chatFeed.scrollHeight;
+    }
 }
 
 const OrionMonopoly = {

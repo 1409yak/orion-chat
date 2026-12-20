@@ -1,7 +1,15 @@
 {
-  "version": "2.0.104",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.104/bundle.zip",
-  "checksum": "6ef0346f7ea97634597bd1158d44b24e3e5b31230d4b1707ae2c21f1df789db9",
+  "version": "2.0.108",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.108/bundle.zip",
+  "checksum": "e10e246fbb4073f6e45129cbc19f749ad3ad0aef31f57b3acafefd17cbc865f2",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.104: Added Monopoly to Leaderboards (tabs, overall aggregation, completion scoring with dedupe, and one-time backfill)"
+  "notes": "Orion Chat v2.0.108: Monopoly major overhaul (3D sculpted tokens, minimizable Buy/Trade deals, color-coded auto-pass trades, public live trade banner, collapsible left in-game chat, deed navigation, enlarged board & compact PC log)",
+  "apkVersion": "2.0.105",
+  "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.105/Orion-v2.0.105.apk",
+  "androidApk": {
+    "version": "2.0.105",
+    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.105/Orion-v2.0.105.apk",
+    "size": "8.5 MB",
+    "note": "Native Android Back button (@capacitor/app), Share menu & Mobile Voice Calls"
+  }
 }
