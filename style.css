@@ -25641,36 +25641,68 @@ body.liquid-glass .user-profile-btn.has-nameplate:has(> .orion-nameplate-clip)::
 #messages,
 body.orion-beta #messages-container,
 body.theme-christmas #messages-container {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
     background: transparent !important;
     background-image: none !important;
     border: none !important;
     box-shadow: none !important;
-    height: 100%;
-    padding-bottom: calc(var(--composer-height, 96px) + 28px) !important;
+    padding-bottom: 10px !important;
+    margin-bottom: 0 !important;
     box-sizing: border-box;
 }
 
 body.orion-beta .glass-main.o2-has-docked-preview #messages-container,
 body.orion-beta .glass-main.o2-has-staged-attachments #messages-container {
-    padding-bottom: calc(var(--composer-height, 158px) + 28px) !important;
+    padding-bottom: 10px !important;
 }
 
-/* Keep typing indicator strictly above the floating composer pill & snow cap */
+body.orion-beta .glass-main #messages-container > .msg-wrapper:last-of-type,
+body.orion-beta .glass-main #messages-container > .message-wrapper:last-of-type,
+body.orion-beta .glass-main #messages-container > .message-item:last-of-type {
+    margin-bottom: 0 !important;
+}
+
+/* Normal-flow flex stacking for typing, reply, edit, upload & bugs bars */
 .glass-main #typing-indicator,
-#typing-indicator.is-active {
-    position: absolute !important;
-    left: 12px !important;
-    right: 12px !important;
-    bottom: calc(var(--composer-height, 72px) + 6px) !important;
-    width: auto !important;
-    z-index: 25 !important;
+#typing-indicator.is-active,
+body.orion-beta #typing-indicator,
+.glass-input-area #reply-preview-bar,
+.glass-input-area #edit-preview-bar,
+.glass-input-area #bugs-suggestions-composer-bar,
+.glass-input-area #composer-attachment-tray,
+.glass-input-area #group-muted-banner,
+body.orion-beta #reply-preview-bar,
+body.orion-beta #edit-preview-bar {
+    position: relative !important;
+    top: auto !important;
+    bottom: auto !important;
+    left: auto !important;
+    right: auto !important;
+    transform: none !important;
+    margin: 0 !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+    z-index: 5 !important;
+}
+
+.glass-main #typing-indicator {
     pointer-events: none !important;
+    padding: 0 6px !important;
+}
+
+#orion-composer-snow-cap,
+#orion-composer-frost,
+#orion-composer-christmas-tree {
+    pointer-events: none !important;
+    z-index: 2 !important;
 }
 
 .upload-progress-wrapper {
     position: relative;
-    z-index: 24;
-    margin-bottom: 6px;
+    z-index: 5;
+    margin-bottom: 4px;
 }
 
 .glass-input-area,
@@ -25684,10 +25716,15 @@ body.liquid-glass .glass-input-area,
 body.liquid-glass .chat-input-bar,
 body[class*="theme-"] .glass-input-area,
 body[class*="theme-"] .chat-input-bar {
-    position: absolute !important;
-    left: 0 !important;
-    right: 0 !important;
-    bottom: 0 !important;
+    position: relative !important;
+    left: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    flex-shrink: 0 !important;
+    width: 100% !important;
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 6px !important;
     z-index: 20 !important;
     background: transparent !important;
     background-image: none !important;
@@ -25696,9 +25733,26 @@ body[class*="theme-"] .chat-input-bar {
     box-shadow: none !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
-    pointer-events: none !important;
-    padding: 6px 12px calc(10px + env(safe-area-inset-bottom, 0px)) 12px !important;
+    pointer-events: auto !important;
+    padding: 0 12px calc(10px + env(safe-area-inset-bottom, 0px)) 12px !important;
     margin: 0 !important;
+    box-sizing: border-box !important;
+}
+
+@media (max-width: 768px) {
+    .glass-input-area,
+    .chat-input-bar,
+    body.orion-beta .glass-input-area,
+    body.orion-beta .chat-input-bar {
+        padding: 0 8px calc(8px + env(safe-area-inset-bottom, 0px)) 8px !important;
+        gap: 6px !important;
+    }
+
+    body.orion-beta #reply-preview-bar,
+    body.orion-beta #edit-preview-bar {
+        width: 100% !important;
+        margin: 0 !important;
+    }
 }
 
 .glass-input-area .input-wrapper,

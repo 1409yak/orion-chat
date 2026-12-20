@@ -1210,7 +1210,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.89';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.90';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -10645,11 +10645,6 @@ async function sendMessage(eventOrUnused = null, options = null) {
         input.value = '';
         input.style.height = 'auto';
         if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
-        const inputAreaEl = document.querySelector('.glass-input-area');
-        const chatContainerEl = document.getElementById('chat-container');
-        if (inputAreaEl && chatContainerEl) {
-            chatContainerEl.style.setProperty('--composer-height', `${Math.ceil(inputAreaEl.getBoundingClientRect().height)}px`);
-        }
     }
     if (!hasOverrideText) {
         clearChatDraft(destChatId);
@@ -16251,9 +16246,13 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
                     ? (msgContainer.scrollHeight - msgContainer.scrollTop - msgContainer.clientHeight) < 120
                     : false;
                 lastHeight = h;
-                main.style.setProperty('--composer-height', `${h}px`);
+                if (typeof window.positionReplyPreview === 'function') {
+                    window.positionReplyPreview();
+                }
                 if (wasNearBottom && msgContainer) {
-                    msgContainer.scrollTop = msgContainer.scrollHeight;
+                    requestAnimationFrame(() => {
+                        msgContainer.scrollTop = msgContainer.scrollHeight;
+                    });
                 }
             }
         };

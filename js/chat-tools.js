@@ -375,8 +375,9 @@ window.positionReplyPreview = function() {
     const membersPanel = document.getElementById('chat-members-sidebar') || document.querySelector('.glass-members-sidebar');
     const chatContainer = document.getElementById('chat-container');
     const inputArea = document.querySelector('.glass-input-area');
+    const feed = document.getElementById('messages-container');
     const isBetaMembersCollapsed = document.body.classList.contains('orion-beta-members-collapsed');
-    let rightOffset = 16;
+    let rightOffset = 18;
     let betaMembersWidth = 0;
 
     if (membersPanel && membersPanel.offsetParent !== null && !isBetaMembersCollapsed) {
@@ -384,7 +385,7 @@ window.positionReplyPreview = function() {
         const rect = membersPanel.getBoundingClientRect();
         if (panelStyle.position !== 'fixed' && panelStyle.display !== 'none' && rect.width > 0) {
             betaMembersWidth = Math.ceil(rect.width);
-            rightOffset = betaMembersWidth + 16;
+            rightOffset = betaMembersWidth + 18;
         }
     }
 
@@ -392,49 +393,44 @@ window.positionReplyPreview = function() {
         chatContainer.style.setProperty('--o2-members-offset', `${betaMembersWidth}px`);
     }
 
-    const bottomOffset = inputArea ? Math.ceil(inputArea.getBoundingClientRect().height) + 6 : 88;
     let activePreviewHeight = 0;
-
     ['reply-preview-bar', 'edit-preview-bar'].forEach(id => {
         const box = document.getElementById(id);
         if (!box) return;
         box.style.left = '';
         box.style.right = '';
         box.style.bottom = '';
+        box.style.top = '';
+        box.style.transform = '';
         if (window.getComputedStyle(box).display !== 'none') {
             activePreviewHeight = Math.max(activePreviewHeight, Math.ceil(box.getBoundingClientRect().height));
         }
     });
 
     if (chatContainer) {
-        chatContainer.classList.toggle('o2-has-docked-preview', activePreviewHeight > 0);
+        const hadPreview = chatContainer.classList.contains('o2-has-docked-preview');
+        const hasPreview = activePreviewHeight > 0;
+        chatContainer.classList.toggle('o2-has-docked-preview', hasPreview);
+        // Auto-anchor scroll to bottom when reply/edit bar opens near bottom
+        if (!hadPreview && hasPreview && feed) {
+            const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+            if (distFromBottom < 120) {
+                requestAnimationFrame(() => {
+                    feed.scrollTop = feed.scrollHeight;
+                });
+            }
+        }
     }
     if (typeof window.syncComposerChristmasTreeVisibility === 'function') {
         window.syncComposerChristmasTreeVisibility();
     }
 
     const jumpBtn = document.getElementById('jump-to-bottom-btn');
-    const typingEl = document.getElementById('typing-indicator');
-    const isXmas = document.body.classList.contains('theme-christmas');
-    const xmasTreeEl = isXmas ? document.getElementById('orion-composer-christmas-tree') : null;
-    const xmasTreeClearance = isXmas
-        ? Math.max(46, xmasTreeEl ? Math.ceil(xmasTreeEl.getBoundingClientRect().height * 0.88) : 48)
-        : 0;
-    const snowCapOffset = isXmas ? 14 : 0;
-    const baseBottom = (bottomOffset > 50 ? bottomOffset : 78) + snowCapOffset;
-    const previewStackHeight = activePreviewHeight > 0 ? activePreviewHeight + 12 : 0;
-    const typingSlotHeight = (typingEl && window.getComputedStyle(typingEl).display !== 'none')
-        ? Math.ceil(typingEl.getBoundingClientRect().height) + 6
-        : 0;
-
     if (jumpBtn) {
+        const inputAreaHeight = inputArea ? Math.ceil(inputArea.getBoundingClientRect().height) : 74;
         jumpBtn.style.left = 'auto';
         jumpBtn.style.right = `${rightOffset}px`;
-        const jumpBase = Math.max(92, baseBottom + typingSlotHeight + Math.max(0, xmasTreeClearance) + 8);
-        const jumpBottom = previewStackHeight
-            ? Math.max(jumpBase, baseBottom + typingSlotHeight + previewStackHeight + 8)
-            : jumpBase;
-        jumpBtn.style.bottom = `${jumpBottom}px`;
+        jumpBtn.style.bottom = `${Math.max(76, inputAreaHeight + 10)}px`;
     }
 };
 

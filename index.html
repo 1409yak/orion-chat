@@ -661,27 +661,13 @@
                 </div>
             </div>
 
-            <div id="edit-preview-bar" class="edit-preview-bar" style="display: none;">
-                <div class="edit-info">
-                    <small>Editing message</small>
-                    <div id="edit-preview-text"></div>
-                </div>
-                <button id="cancel-edit-btn" class="cancel-edit-btn" aria-label="Cancel edit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
-            </div>
-            <div id="reply-preview-bar" class="edit-preview-bar" style="display: none;">
-                <div class="edit-info">
-                    <small id="reply-info-title" style="color: #00d4ff;">Replying to User</small>
-                    <div id="reply-preview-text"></div>
-                </div>
-                <button id="cancel-reply-btn" class="cancel-edit-btn" aria-label="Cancel reply"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
-            </div>
             <button type="button" id="jump-to-bottom-btn" class="jump-to-bottom-btn" aria-label="Jump to latest messages" style="display: none;">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><polyline points="19 12 12 19 5 12"></polyline></svg>
                 <span id="jump-to-bottom-badge" class="jump-to-bottom-badge" style="display: none;">0</span>
             </button>
-            <div id="typing-indicator" style="display:none;"></div>
 
             <div class="glass-input-area chat-input-bar">
+                <div id="typing-indicator" style="display:none;"></div>
                 <div id="mention-dropdown" class="mention-dropdown" style="display: none;"></div>
                 <div id="emoji-picker" class="emoji-picker-panel" style="display: none;">
                     <div id="emoji-picker-drag-handle" class="emoji-picker-drag-handle" title="Drag to move · Double-click to reset" aria-label="Drag Emoji and Stickers picker">
@@ -766,8 +752,24 @@
 
                 <div id="composer-attachment-tray" class="composer-attachment-tray" style="display: none;" aria-label="Staged attachments"></div>
 
-                <div id="group-muted-banner" class="group-muted-banner" style="display: none; width: 100%; text-align: center; padding: 10px 14px; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 12px; color: #f87171; font-weight: 600; font-size: 13px; margin-bottom: 6px;">
+                <div id="group-muted-banner" class="group-muted-banner" style="display: none; width: 100%; text-align: center; padding: 10px 14px; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 12px; color: #f87171; font-weight: 600; font-size: 13px; margin-bottom: 0;">
                     You have been muted by a moderator.
+                </div>
+
+                <div id="edit-preview-bar" class="edit-preview-bar" style="display: none;">
+                    <div class="edit-info">
+                        <small>Editing message</small>
+                        <div id="edit-preview-text"></div>
+                    </div>
+                    <button id="cancel-edit-btn" class="cancel-edit-btn" aria-label="Cancel edit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+                </div>
+
+                <div id="reply-preview-bar" class="edit-preview-bar" style="display: none;">
+                    <div class="edit-info">
+                        <small id="reply-info-title" style="color: #00d4ff;">Replying to User</small>
+                        <div id="reply-preview-text"></div>
+                    </div>
+                    <button id="cancel-reply-btn" class="cancel-edit-btn" aria-label="Cancel reply"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
                 </div>
 
                 <div class="input-wrapper" id="message-input-wrapper">
@@ -1385,7 +1387,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.89</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.90</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
