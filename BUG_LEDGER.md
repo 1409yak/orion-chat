@@ -399,3 +399,5 @@
 - *Monopoly Sequenced Animations, Rent Payment Reveal & Game-Start Message Notifications:* Paced Monopoly turns into sequential dice roll → tile-by-tile token walking → board-to-screen FLIP card reveal animations with a clear Rent Payment card showing owner and amount paid, and routed all game-start lobby cards through Orion's standard message, sidebar metadata, unread counter, and notification pipeline.
 
 - *Fixed `Unexpected token 'export'` Preventing Monopoly From Starting:* Converted `OrionWeb/js/monopoly.js` from ES-module `export` syntax to an IIFE attached to `window.Orion` matching Orion's classic script architecture, verified classic-script parsing via `vm.Script`, and confirmed `/monopoly` and Games menu launching work cleanly.
+
+- *Fixed New-Message Auto-Scroll & Mobile Keyboard Jump on Send:* Sampled `wasNearBottom` before appending incoming message DOM (with `userScrolledUp` intent tracking) so new messages reliably auto-scroll without fighting upward scroll, and made `#send-btn` focus-proof (`tabindex="-1"` + `touchstart`/`touchend` `preventDefault()` direct dispatch) so the mobile keyboard stays completely stationary on send like Discord.

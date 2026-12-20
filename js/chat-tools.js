@@ -365,6 +365,7 @@ if (jumpToBottomBtnEl) {
             feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
         }
         orionState.unreadBelowCount = 0;
+        orionState.userScrolledUp = false;
         if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
         else orionState.userPinnedToBottom = true;
         const badge = document.getElementById('jump-to-bottom-badge');
