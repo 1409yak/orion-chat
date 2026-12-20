@@ -200,6 +200,7 @@ const ui = {
     tradeReqJail: 0,
     confirmBankruptOpen: false,
     recordedStatsKeys: new Set(),
+    recordedLbGameIds: new Set(),
     postedFinishMsgGameId: null,
     lastLogCount: 0,
     mutating: false,
@@ -1892,6 +1893,12 @@ function handleMatchFinishedEffects(val) {
                 monopolyRentCollected: Math.round(Number(myStats.rentCollected) || 0)
             }
         });
+    }
+    if (myUid && val.players?.[myUid] && !ui.recordedLbGameIds.has(gId)) {
+        ui.recordedLbGameIds.add(gId);
+        if (typeof window.recordOrionGameLeaderboardResult === 'function') {
+            window.recordOrionGameLeaderboardResult(gId, ui.chatId, 'monopoly', val);
+        }
     }
 }
 

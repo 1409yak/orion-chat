@@ -6665,7 +6665,8 @@ setupComposerCountdownPicker();
         flags: { label: 'World Flags', subKey: 'flags', formatScore: (s) => `${Number(s || 0)} pts` },
         doodle: { label: 'Doodle Dash', subKey: 'doodle', formatScore: (s) => `${Number(s || 0)} pts` },
         spy: { label: 'Spy', subKey: 'spy', formatScore: (s) => `${Number(s || 0)} pts` },
-        uno: { label: 'UNO No Mercy', subKey: 'uno', formatScore: (s) => `${Number(s || 0)} pts` }
+        uno: { label: 'UNO No Mercy', subKey: 'uno', formatScore: (s) => `${Number(s || 0)} pts` },
+        monopoly: { label: 'Monopoly', subKey: 'monopoly', formatScore: (s) => `${Number(s || 0)} pts` }
     };
 
     const SUBKEY_LABELS = {
@@ -6673,7 +6674,8 @@ setupComposerCountdownPicker();
         flags: 'Flags',
         doodle: 'Doodle',
         spy: 'Spy',
-        uno: 'UNO'
+        uno: 'UNO',
+        monopoly: 'Monopoly'
     };
 
     const recordedMatchKeys = new Set();
@@ -6816,6 +6818,19 @@ setupComposerCountdownPicker();
                     : (points > 0 ? `🃏 **UNO No Mercy:** ${kos} KO${kos === 1 ? '' : 's'} (+${points} pts)` : null)
             };
         }
+        if (gType === 'monopoly') {
+            const won = Boolean(gameData?.winnerUid && gameData.winnerUid === myUid);
+            const propsBought = Math.max(0, Math.round(Number(gameData?.stats?.[myUid]?.propertiesBought || 0)));
+            const points = (won ? 30 : 0) + Math.min(15, propsBought * 2);
+            return {
+                points,
+                rawScore: points,
+                won,
+                shareText: won
+                    ? `🎩 **Monopoly Win:** +${points} pts!`
+                    : (points > 0 ? `🎩 **Monopoly Result:** +${points} pts` : null)
+            };
+        }
         return null;
     }
 
@@ -6876,6 +6891,19 @@ setupComposerCountdownPicker();
         const normalizedType = normalizeGameTypeKey(gType);
         const dedupeKey = `${normalizedType}:${matchGameId}`;
         if (recordedMatchKeys.has(dedupeKey)) return null;
+        const lsLbKey = `orion_lb_recorded_${myUid}`;
+        let storedLbKeys = [];
+        try {
+            const rawLs = localStorage.getItem(lsLbKey);
+            if (rawLs) storedLbKeys = JSON.parse(rawLs);
+            if (!Array.isArray(storedLbKeys)) storedLbKeys = [];
+        } catch (_) {
+            storedLbKeys = [];
+        }
+        if (storedLbKeys.includes(dedupeKey)) {
+            recordedMatchKeys.add(dedupeKey);
+            return null;
+        }
 
         const outcome = computeMyMatchOutcome(normalizedType, gameData, sortedRoster, myUid);
         if (!outcome) return null;
@@ -6925,6 +6953,11 @@ setupComposerCountdownPicker();
 
             const results = await Promise.all(writes);
             recordedMatchKeys.add(dedupeKey);
+            try {
+                storedLbKeys.push(dedupeKey);
+                if (storedLbKeys.length > 100) storedLbKeys = storedLbKeys.slice(-100);
+                localStorage.setItem(lsLbKey, JSON.stringify(storedLbKeys));
+            } catch (_) {}
             isNewPersonalBest = Boolean(results[0]?.isNewBest);
         } catch (err) {
             console.warn('[Leaderboard] Failed saving score:', err);
@@ -7018,12 +7051,16 @@ setupComposerCountdownPicker();
         }
         if (row.gamesPlayed > 0) {
             parts.push(`${row.gamesPlayed} played`);
+            if (gameId === 'monopoly') {
+                const winPct = Math.round((row.wins / row.gamesPlayed) * 100);
+                parts.push(`${winPct}% win`);
+            }
         }
         return parts.join(' · ');
     }
 
     async function fetchAggregatedAllGamesRows(scope, groupId) {
-        const keys = ['wordle', 'flags', 'doodle', 'spy'];
+        const keys = ['wordle', 'flags', 'doodle', 'spy', 'uno', 'monopoly'];
         const snaps = await Promise.all(keys.map((k) => {
             const p = (scope === 'group' && groupId)
                 ? `gameLeaderboards/${k}/groups/${groupId}`
@@ -7121,7 +7158,9 @@ setupComposerCountdownPicker();
             });
 
             if (allRows.length === 0) {
-                listEl.innerHTML = `<div class="orion-lb-empty">No ${escapeHTML(meta.label)} matches recorded here yet. Play a game to claim #1!</div>`;
+                listEl.innerHTML = lbState.gameId === 'monopoly'
+                    ? `<div class="orion-lb-empty">No Monopoly matches finished yet — start one with /monopoly!</div>`
+                    : `<div class="orion-lb-empty">No ${escapeHTML(meta.label)} matches recorded here yet. Play a game to claim #1!</div>`;
                 return;
             }
 
@@ -7166,6 +7205,72 @@ setupComposerCountdownPicker();
         }
     }
 
+    async function backfillMyMonopolyLeaderboard() {
+        const myUid = auth?.currentUser?.uid;
+        if (!myUid) return false;
+        const flagKey = `orion_lb_monopoly_backfilled_${myUid}`;
+        try {
+            if (localStorage.getItem(flagKey) === '1') return false;
+        } catch (_) {}
+        try {
+            const year = new Date().getFullYear();
+            const [lbSnap, statsSnap] = await Promise.all([
+                get(ref(db, `gameLeaderboards/monopoly/global/${myUid}`)).catch(() => null),
+                get(ref(db, `userStats/${year}/${myUid}/games/byGame/monopoly`)).catch(() => null)
+            ]);
+            const existingLb = lbSnap?.val?.();
+            const stats = statsSnap?.val?.();
+            const played = Math.max(0, Math.round(Number(stats?.played || 0)));
+            const wins = Math.max(0, Math.round(Number(stats?.won || 0)));
+
+            if (existingLb && Number(existingLb.gamesPlayed || 0) > 0) {
+                try { localStorage.setItem(flagKey, '1'); } catch (_) {}
+                return false;
+            }
+            if (played <= 0) {
+                return false;
+            }
+
+            const username = getDisplayName(window.currentUserData || {}) || document.getElementById('current-user-name')?.innerText?.trim() || 'Player';
+            const avatar = String(window.currentUserData?.profilePic || '');
+            const points = wins * 30;
+            await set(ref(db, `gameLeaderboards/monopoly/global/${myUid}`), {
+                uid: myUid,
+                username: String(username || 'Player').slice(0, 32),
+                avatar: String(avatar || ''),
+                points,
+                bestScore: points,
+                wins,
+                gamesPlayed: played,
+                games: { monopoly: { wins, points } },
+                updatedAt: Date.now()
+            });
+            await runTransaction(ref(db, `gameLeaderboards/all/global/${myUid}`), (curr) => {
+                const base = (curr && typeof curr === 'object') ? curr : {};
+                const prevGames = (base.games && typeof base.games === 'object') ? { ...base.games } : {};
+                const prevMono = (prevGames.monopoly && typeof prevGames.monopoly === 'object') ? prevGames.monopoly : {};
+                if (Number(prevMono.wins || 0) > 0 || Number(prevMono.points || 0) > 0) return curr;
+                prevGames.monopoly = { wins, points };
+                const nextPoints = Math.max(0, Math.round(Number(base.points || 0))) + points;
+                return {
+                    uid: myUid,
+                    username: String(base.username || username || 'Player').slice(0, 32),
+                    avatar: String(base.avatar || avatar || ''),
+                    points: nextPoints,
+                    bestScore: Math.max(Number(base.bestScore || 0), points, nextPoints),
+                    wins: Math.max(0, Math.round(Number(base.wins || 0))) + wins,
+                    gamesPlayed: Math.max(0, Math.round(Number(base.gamesPlayed || 0))) + played,
+                    games: prevGames,
+                    updatedAt: Date.now()
+                };
+            }).catch(() => {});
+            try { localStorage.setItem(flagKey, '1'); } catch (_) {}
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+
     function openOrionLeaderboardModal(defaultGame = 'all', opts = {}) {
         const modal = document.getElementById('orion-leaderboard-modal');
         if (!modal) return;
@@ -7182,6 +7287,9 @@ setupComposerCountdownPicker();
         window.syncUnoBetaCardVisibility?.();
         openAnimatedModal(modal);
         loadAndRenderLeaderboard();
+        backfillMyMonopolyLeaderboard().then((didWrite) => {
+            if (didWrite && modal.style.display !== 'none') loadAndRenderLeaderboard();
+        });
     }
 
     document.querySelectorAll('#orion-lb-game-pills .orion-lb-game-pill').forEach((pill) => {
@@ -7213,6 +7321,7 @@ setupComposerCountdownPicker();
     });
 
     window.recordOrionGameLeaderboardResult = recordOrionGameLeaderboardResult;
+    window.backfillMyMonopolyLeaderboard = backfillMyMonopolyLeaderboard;
     window.syncGamePodiumActionButtons = syncGamePodiumActionButtons;
     window.openOrionLeaderboardModal = openOrionLeaderboardModal;
 })();

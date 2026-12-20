@@ -1,13 +1,7 @@
 {
-  "version": "2.0.103",
-  "notes": "Added a unified top-anchored minimized-game restore bar (window.Orion.minimizedGame) visible across chats on PC and mobile whenever Monopoly, UNO No Mercy, or any mini-game is minimized, with live Your Turn!/trade status and one-tap Open restore.",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.103/bundle.zip",
-  "checksum": "757176d65850a6fa9e028789ea186156947f2cff98793ae5731c13d484206d78",
+  "version": "2.0.104",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.104/bundle.zip",
+  "checksum": "6ef0346f7ea97634597bd1158d44b24e3e5b31230d4b1707ae2c21f1df789db9",
   "postToUpdates": false,
-  "androidApk": {
-    "version": "2.0.83",
-    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.83/Orion-v2.0.83.apk",
-    "size": "8.4 MB",
-    "note": "Includes Android Share menu support & Mobile Voice Calls"
-  }
+  "notes": "Orion Chat v2.0.104: Added Monopoly to Leaderboards (tabs, overall aggregation, completion scoring with dedupe, and one-time backfill)"
 }
