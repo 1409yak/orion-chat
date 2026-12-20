@@ -728,29 +728,48 @@ export async function setupGameLobby(gameType = 'flags', existingGameId = null) 
             }
             await set(gameRef, initialGamePayload);
 
-            // Send invite message containing gameId and gameType
-            const msgRef = push(ref(db, `messages/${chatId}`));
-            await update(msgRef, {
-                sender: myUid,
-                sender_id: myUid,
-                sender_name: myName,
-                text: `\u{1F3AE} Created a ${displayGameType} lobby!`,
-                isGameInvite: true,
-                gameInvite: true,
-                gameId: gameId,
-                gameType: displayGameType,
-                type: effectiveType,
-                timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now(),
-                createdAt: serverTimestamp(),
-                sender_badge: (orionState.isCurrentUserPremium && orionState.currentMyBadge) ? orionState.currentMyBadge : null
-            });
+            // Send invite through Orion's standard message, unread, sidebar & push pipeline
+            let inviteMsgId = null;
+            const inviteText = `🎮 ${myName} started a game of ${displayGameType}! Tap Join to play.`;
+            const invitePreview = `🎮 Started a game of ${displayGameType}!`;
+            const senderBadge = (orionState.isCurrentUserPremium && orionState.currentMyBadge) ? orionState.currentMyBadge : null;
+            if (typeof window.Orion?.sendGameInviteMessage === 'function') {
+                inviteMsgId = await window.Orion.sendGameInviteMessage({
+                    chatId,
+                    gameId,
+                    gameType: displayGameType,
+                    type: effectiveType,
+                    text: inviteText,
+                    previewText: invitePreview,
+                    senderBadge,
+                    gameStatus: 'lobby'
+                });
+            } else {
+                const msgRef = push(ref(db, getChatMessagesBasePath(chatId, myUid) || `messages/${chatId}`));
+                inviteMsgId = msgRef.key;
+                await set(msgRef, {
+                    sender: myUid,
+                    sender_id: myUid,
+                    senderId: myUid,
+                    uid: myUid,
+                    sender_name: myName,
+                    senderName: myName,
+                    text: inviteText,
+                    isGameInvite: true,
+                    gameInvite: true,
+                    gameId,
+                    gameType: displayGameType,
+                    type: effectiveType,
+                    gameStatus: 'lobby',
+                    timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now(),
+                    createdAt: serverTimestamp(),
+                    sender_badge: senderBadge
+                });
+            }
 
-            await update(gameRef, { inviteMsgId: msgRef.key });
-
-            await update(ref(db, `chats/${chatId}`), {
-                last_message: `\u{1F3AE} ${myName} started a game!`,
-                timestamp: serverTimestamp()
-            });
+            if (inviteMsgId) {
+                await update(gameRef, { inviteMsgId });
+            }
         }
 
         // Join the lobby

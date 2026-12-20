@@ -1,8 +1,8 @@
 {
-  "version": "2.0.96",
-  "notes": "Added classic 2-6 player Monopoly mini-game inside Orion's full-screen minimizable arena with property buying, houses/hotels, mortgaging, live in-turn trading, Jail/Chance/Community Chest decks, strict negative balance End Turn lock, bankruptcy transfer, and recap stat tracking.",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.96/bundle.zip",
-  "checksum": "bf7409280bece560c51895d863ac4e73ff026d5342822f150dc6cfbef57876cd",
+  "version": "2.0.97",
+  "notes": "Upgraded Monopoly with sequential dice -> tile-by-tile token walk -> board-to-screen FLIP card animations and a clear Rent Payment card, and routed all game-start lobby invites through Orion's real message, sidebar metadata, unread badge, sound, and push notification pipeline.",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.97/bundle.zip",
+  "checksum": "440cd3b3e6f1188a57aa35d579e524a225c93163f4b12e4b39f34a6cde5219ee",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.83",

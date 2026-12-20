@@ -1012,24 +1012,46 @@ async function createLobbyInChat(chatId) {
 
     await set(gameRef, initialLobby);
 
-    const msgBase = getChatMessagesBasePath(chatId, myProfile.uid);
-    if (msgBase) {
-        const msgRef = push(ref(db, msgBase));
-        await set(msgRef, {
-            sender_id: myProfile.uid,
-            sender_name: myProfile.name,
-            text: `🃏 ${myProfile.name} started a **UNO: Show 'Em No Mercy** lobby!`,
-            gameInvite: true,
-            isGameInvite: true,
-            gameType: 'uno',
+    let inviteMsgId = null;
+    const inviteText = `🃏 ${myProfile.name} started a game of UNO: Show 'Em No Mercy! Tap Join to play.`;
+    const invitePreview = `🃏 Started UNO: Show 'Em No Mercy!`;
+    if (typeof window.Orion?.sendGameInviteMessage === 'function') {
+        inviteMsgId = await window.Orion.sendGameInviteMessage({
+            chatId,
             gameId,
-            createdAt: serverTimestamp(),
-            timestamp: Date.now()
+            gameType: 'uno',
+            type: 'uno',
+            text: inviteText,
+            previewText: invitePreview,
+            gameStatus: 'lobby'
         });
-        await update(ref(db, `unoGames/${chatId}/${gameId}`), { inviteMsgId: msgRef.key }).catch(() => {});
-        if (typeof window.scrollToBottom === 'function') {
-            window.scrollToBottom();
+    } else {
+        const msgBase = getChatMessagesBasePath(chatId, myProfile.uid);
+        if (msgBase) {
+            const msgRef = push(ref(db, msgBase));
+            inviteMsgId = msgRef.key;
+            await set(msgRef, {
+                sender: myProfile.uid,
+                sender_id: myProfile.uid,
+                senderId: myProfile.uid,
+                uid: myProfile.uid,
+                sender_name: myProfile.name,
+                senderName: myProfile.name,
+                text: inviteText,
+                gameInvite: true,
+                isGameInvite: true,
+                gameType: 'uno',
+                type: 'uno',
+                gameId,
+                gameStatus: 'lobby',
+                createdAt: serverTimestamp(),
+                timestamp: Date.now()
+            });
+            if (typeof window.scrollToBottom === 'function') window.scrollToBottom();
         }
+    }
+    if (inviteMsgId) {
+        await update(ref(db, `unoGames/${chatId}/${gameId}`), { inviteMsgId }).catch(() => {});
     }
 
     await openLobby(chatId, gameId);

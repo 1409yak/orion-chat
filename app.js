@@ -1216,7 +1216,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.96';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.97';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -16135,6 +16135,151 @@ Orion.fn.startChat = startChat;
 Orion.fn.closeSidebarDrawer = closeSidebarDrawer;
 Orion.fn.syncGroupMemberCount = syncGroupMemberCount;
 Orion.fn.sendPushNotification = sendPushNotification;
+
+window.Orion.sendGameInviteMessage = async function sendGameInviteMessage({
+    chatId,
+    gameId,
+    gameType,
+    type,
+    text,
+    previewText,
+    senderBadge = null,
+    gameStatus = 'lobby'
+} = {}) {
+    const myUid = auth.currentUser?.uid;
+    if (!myUid || !chatId || !gameId) return null;
+    const msgBase = getChatMessagesBasePath(chatId, myUid);
+    if (!msgBase) return null;
+
+    const myName = (
+        getDisplayName(window.currentUserData || {}) ||
+        document.getElementById('current-user-name')?.innerText?.trim() ||
+        auth.currentUser?.displayName ||
+        'Player'
+    );
+    const localTimestamp = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+    const readableText = String(text || previewText || `🎮 ${myName} started a game! Tap Join to play.`);
+    const preview = String(previewText || readableText).replace(/\*\*/g, '').slice(0, 100);
+    const resolvedType = String(type || gameType || 'game');
+
+    const msgRef = push(ref(db, msgBase));
+    const msgId = msgRef.key;
+    const payload = {
+        sender: myUid,
+        sender_id: myUid,
+        senderId: myUid,
+        uid: myUid,
+        sender_name: myName,
+        senderName: myName,
+        text: readableText,
+        type: resolvedType,
+        gameType: gameType || resolvedType,
+        gameId,
+        gameInvite: true,
+        isGameInvite: true,
+        gameStatus,
+        timestamp: localTimestamp,
+        createdAt: serverTimestamp()
+    };
+    if (senderBadge) payload.sender_badge = senderBadge;
+
+    await set(msgRef, payload);
+
+    if (!isSystemChannelId(chatId) && !isSavedMessagesChatId(chatId)) {
+        const metaUpdates = {
+            [`/chats/${chatId}/last_message`]: preview,
+            [`/chats/${chatId}/lastMessage`]: preview,
+            [`/chats/${chatId}/lastSender`]: myName,
+            [`/chats/${chatId}/timestamp`]: serverTimestamp(),
+            [`/chats/${chatId}/lastMessageTime`]: localTimestamp
+        };
+
+        let chatMeta = (orionState.currentChatId === chatId ? orionState.currentChatData : null) || allChatsStore.get(chatId) || null;
+        if (!chatMeta) {
+            try {
+                const cSnap = await get(ref(db, `chats/${chatId}`));
+                chatMeta = cSnap.val() || null;
+            } catch (_) {}
+        }
+        const groupId = chatMeta?.groupId || null;
+        if (groupId) {
+            metaUpdates[`/groups/${groupId}/channels/${chatId}/last_message`] = preview;
+            metaUpdates[`/groups/${groupId}/channels/${chatId}/lastMessage`] = preview;
+            metaUpdates[`/groups/${groupId}/channels/${chatId}/lastSender`] = myName;
+            metaUpdates[`/groups/${groupId}/channels/${chatId}/timestamp`] = serverTimestamp();
+        }
+
+        // Gather recipients from members/${chatId}, falling back to chats/${chatId}/members and groups/${groupId}/members
+        const recipientSet = new Set();
+        try {
+            let members = (orionState.currentChatId === chatId && orionState.currentChatMemberData && Object.keys(orionState.currentChatMemberData).length > 0)
+                ? orionState.currentChatMemberData
+                : null;
+            if (!members) {
+                const mSnap = await get(ref(db, `members/${chatId}`));
+                members = mSnap.val();
+            }
+            if (members && typeof members === 'object') {
+                Object.keys(members).forEach((u) => { if (u && u !== myUid) recipientSet.add(u); });
+            }
+        } catch (_) {}
+        if (chatMeta?.members && typeof chatMeta.members === 'object') {
+            Object.keys(chatMeta.members).forEach((u) => { if (u && u !== myUid) recipientSet.add(u); });
+        }
+        if (recipientSet.size === 0 && groupId) {
+            try {
+                const gmSnap = await get(ref(db, `groups/${groupId}/members`));
+                const gm = gmSnap.val();
+                if (gm && typeof gm === 'object') {
+                    Object.keys(gm).forEach((u) => { if (u && u !== myUid) recipientSet.add(u); });
+                }
+            } catch (_) {}
+        }
+
+        recipientSet.forEach((rUid) => {
+            metaUpdates[`/unread/${rUid}/${chatId}`] = true;
+        });
+
+        await update(ref(db), metaUpdates).catch((err) => console.warn('[GameInvite] Metadata update error:', err));
+
+        // Update local sender chat preview so sidebar moves immediately
+        const storedChat = allChatsStore.get(chatId);
+        if (storedChat) {
+            storedChat.last_message = preview;
+            storedChat.timestamp = localTimestamp;
+            allChatsStore.set(chatId, storedChat);
+        }
+
+        // Fire push notifications for every other participant
+        recipientSet.forEach(async (rUid) => {
+            try {
+                const tokSnap = await get(ref(db, `users/${rUid}/fcmToken`));
+                const tok = tokSnap.val();
+                if (tok) {
+                    sendPushNotification(tok, myName, preview, {
+                        chatId,
+                        recipientUid: rUid,
+                        rawText: preview,
+                        gameId,
+                        gameType: resolvedType
+                    });
+                }
+            } catch (_) {}
+        });
+
+        try {
+            window.Orion?.stats?.trackMessage?.({
+                chatId,
+                chatType: (chatMeta?.isGroup || chatMeta?.isChannel || groupId) ? 'group' : 'dm',
+                groupId,
+                text: preview
+            });
+        } catch (_) {}
+    }
+
+    if (typeof window.scrollToBottom === 'function') window.scrollToBottom();
+    return msgId;
+};
 Orion.fn.updateInputButtons = updateInputButtons;
 Orion.fn.renderMessage = renderMessage;
 Orion.fn.patchMessageElementInPlace = patchMessageElementInPlace;
