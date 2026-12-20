@@ -397,3 +397,5 @@
 - *Classic Monopoly Mini-Game (`monopoly.js`):* Added a 2–6 player classic 40-space Monopoly game in Orion's full-screen minimizable arena with property buying, houses/hotels, mortgaging, live in-turn property/cash trading, Jail/Chance/Community Chest decks, strict non-negative balance End Turn lock with Bankruptcy asset transfer, and 2028 recap stat tracking.
 
 - *Monopoly Sequenced Animations, Rent Payment Reveal & Game-Start Message Notifications:* Paced Monopoly turns into sequential dice roll → tile-by-tile token walking → board-to-screen FLIP card reveal animations with a clear Rent Payment card showing owner and amount paid, and routed all game-start lobby cards through Orion's standard message, sidebar metadata, unread counter, and notification pipeline.
+
+- *Fixed `Unexpected token 'export'` Preventing Monopoly From Starting:* Converted `OrionWeb/js/monopoly.js` from ES-module `export` syntax to an IIFE attached to `window.Orion` matching Orion's classic script architecture, verified classic-script parsing via `vm.Script`, and confirmed `/monopoly` and Games menu launching work cleanly.

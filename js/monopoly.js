@@ -1,25 +1,33 @@
-/* OrionWeb/js/monopoly.js — Classic 2-6 Player Multiplayer Monopoly */
+/* OrionWeb/js/monopoly.js — Classic 2-6 Player Multiplayer Monopoly (Classic IIFE Script) */
+(function () {
+    'use strict';
 
-import {
-    Orion,
-    db,
-    auth,
-    showNotification,
-    escapeHTML,
-    getDisplayName,
-    getChatMessagesBasePath,
-    isSystemChannelId,
-    isSavedMessagesChatId,
-    ref,
-    get,
-    set,
-    update,
-    push,
-    onValue,
-    onDisconnect,
-    runTransaction,
-    serverTimestamp
-} from './config.js';
+    const getBridge = () => (typeof window !== 'undefined' && window.Orion) ? window.Orion : {};
+    const getRtdb = () => getBridge().rtdb || {};
+    const getHelpers = () => getBridge().helpers || {};
+    const getDb = () => getBridge().db;
+    const getAuth = () => getBridge().auth;
+
+    const ref = (...args) => getRtdb().ref?.(...args);
+    const get = (...args) => getRtdb().get?.(...args);
+    const set = (...args) => getRtdb().set?.(...args);
+    const update = (...args) => getRtdb().update?.(...args);
+    const push = (...args) => getRtdb().push?.(...args);
+    const onValue = (...args) => getRtdb().onValue?.(...args);
+    const onDisconnect = (...args) => getRtdb().onDisconnect?.(...args);
+    const runTransaction = (...args) => getRtdb().runTransaction?.(...args);
+    const serverTimestamp = () => getRtdb().serverTimestamp?.();
+
+    const showNotification = (...args) => (getHelpers().showNotification || window.showNotification)?.(...args);
+    const escapeHTML = (str) => {
+        const fn = getHelpers().escapeHTML || window.escapeHTML;
+        if (typeof fn === 'function') return fn(str);
+        return String(str ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    };
+    const getDisplayName = (...args) => (getHelpers().getDisplayName || window.getDisplayName)?.(...args);
+    const getChatMessagesBasePath = (...args) => (getHelpers().getChatMessagesBasePath || window.getChatMessagesBasePath)?.(...args);
+    const isSystemChannelId = (...args) => Boolean((getHelpers().isSystemChannelId || window.isSystemChannelId)?.(...args));
+    const isSavedMessagesChatId = (...args) => Boolean((getHelpers().isSavedMessagesChatId || window.isSavedMessagesChatId)?.(...args));
 
 const MONOPOLY_MIN_PLAYERS = 2;
 const MONOPOLY_MAX_PLAYERS = 6;
@@ -176,12 +184,12 @@ const ui = {
     eventsBound: false
 };
 
-const getMyUid = () => auth.currentUser?.uid || '';
+const getMyUid = () => getAuth()?.currentUser?.uid || '';
 
 function getMyProfile() {
     const uid = getMyUid();
     const uData = window.currentUserData || {};
-    const name = getDisplayName(uData) || document.getElementById('current-user-name')?.innerText?.trim() || auth.currentUser?.displayName || 'Player';
+    const name = getDisplayName(uData) || document.getElementById('current-user-name')?.innerText?.trim() || getAuth()?.currentUser?.displayName || 'Player';
     return {
         uid,
         name: String(name || 'Player').slice(0, 24),
@@ -205,7 +213,7 @@ function shuffleArray(arr) {
 }
 
 function getGameRef(chatId, gameId) {
-    return ref(db, `${MONOPOLY_NODE}/${chatId}/${gameId}`);
+    return ref(getDb(), `${MONOPOLY_NODE}/${chatId}/${gameId}`);
 }
 
 function cloneMatch(val) {
@@ -1182,7 +1190,7 @@ async function syncInviteEmbedStatus(chatId, inviteMsgId, status) {
     if (!chatId || !inviteMsgId) return;
     const isEnded = status === 'closed' || status === 'finished';
     try {
-        await update(ref(db, `messages/${chatId}/${inviteMsgId}`), {
+        await update(ref(getDb(), `messages/${chatId}/${inviteMsgId}`), {
             expired: isEnded,
             gameStatus: status,
             status
@@ -1196,7 +1204,7 @@ async function postChatNotice(chatId, text) {
     const base = getChatMessagesBasePath(chatId, p.uid);
     if (!base) return;
     try {
-        const msgRef = push(ref(db, base));
+        const msgRef = push(ref(getDb(), base));
         await set(msgRef, {
             sender_id: p.uid,
             sender_name: p.name,
@@ -1292,7 +1300,7 @@ function detachListener() {
 }
 
 async function createLobbyInChat(chatId) {
-    if (!auth.currentUser) {
+    if (!getAuth()?.currentUser) {
         showNotification('Please sign in to play Monopoly.', 'error');
         return;
     }
@@ -1301,7 +1309,7 @@ async function createLobbyInChat(chatId) {
         return;
     }
     const me = getMyProfile();
-    const gameRef = push(ref(db, `${MONOPOLY_NODE}/${chatId}`));
+    const gameRef = push(ref(getDb(), `${MONOPOLY_NODE}/${chatId}`));
     const gameId = gameRef.key;
 
     const initialLobby = {
@@ -1361,7 +1369,7 @@ async function createLobbyInChat(chatId) {
     } else {
         const msgBase = getChatMessagesBasePath(chatId, me.uid);
         if (msgBase) {
-            const msgRef = push(ref(db, msgBase));
+            const msgRef = push(ref(getDb(), msgBase));
             inviteMsgId = msgRef.key;
             await set(msgRef, {
                 sender: me.uid,
@@ -1391,7 +1399,7 @@ async function createLobbyInChat(chatId) {
 }
 
 async function openLobby(chatId, gameId) {
-    if (!chatId || !gameId || !auth.currentUser) return;
+    if (!chatId || !gameId || !getAuth()?.currentUser) return;
     ensureModalDom();
     if (ui.chatId === chatId && ui.gameId === gameId && ui.match && typeof ui.unsub === 'function') {
         ui.minimized = false;
@@ -2317,7 +2325,7 @@ function handleModalChange(e) {
         ui.tradeReqCash = 0;
         ui.tradeReqJail = 0;
         render();
-    if (t.dataset.mpOpt === 'startingCash') {
+    } else if (t.dataset.mpOpt === 'startingCash') {
         updateLobbyOption('startingCash', Number(t.value));
     } else if (t.dataset.mpOpt === 'freeParking') {
         updateLobbyOption('freeParkingJackpotEnabled', t.checked);
@@ -3277,8 +3285,8 @@ const OrionMonopoly = {
 
 if (typeof window !== 'undefined') {
     window.OrionMonopoly = OrionMonopoly;
-    window.Orion = window.Orion || Orion;
+    window.Orion = window.Orion || {};
     window.Orion.monopoly = OrionMonopoly;
 }
 
-export default OrionMonopoly;
+})();

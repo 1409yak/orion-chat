@@ -1673,7 +1673,7 @@ export async function fetchWorkerWithAuth(url, options = {}) {
     return response;
 }
 
-export const CURRENT_APP_VERSION = '2.0.97';
+export const CURRENT_APP_VERSION = '2.0.98';
 
 export const CURRENT_VERSION = CURRENT_APP_VERSION;
 
@@ -2159,5 +2159,18 @@ if (typeof window !== 'undefined') {
     }
     Orion.activeGame = null;
     Orion.syncActiveGamePill();
+  };
+
+  // Shared Firebase & utility bridge for classic (non-module) scripts such as js/monopoly.js
+  Orion.db = db;
+  Orion.auth = auth;
+  Orion.rtdb = { ref, get, set, update, push, onValue, onDisconnect, runTransaction, serverTimestamp };
+  Orion.helpers = {
+    showNotification,
+    escapeHTML,
+    getDisplayName,
+    getChatMessagesBasePath,
+    isSystemChannelId,
+    isSavedMessagesChatId
   };
 }

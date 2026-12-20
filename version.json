@@ -1,8 +1,8 @@
 {
-  "version": "2.0.97",
-  "notes": "Upgraded Monopoly with sequential dice -> tile-by-tile token walk -> board-to-screen FLIP card animations and a clear Rent Payment card, and routed all game-start lobby invites through Orion's real message, sidebar metadata, unread badge, sound, and push notification pipeline.",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.97/bundle.zip",
-  "checksum": "440cd3b3e6f1188a57aa35d579e524a225c93163f4b12e4b39f34a6cde5219ee",
+  "version": "2.0.98",
+  "notes": "Fixed Unexpected token 'export' crash in Monopoly by converting js/monopoly.js to a classic IIFE attached to window.Orion using a lazy Firebase/helper bridge, and fixed a missing closing brace in handleModalChange.",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.98/bundle.zip",
+  "checksum": "8d301fc78ed8d6f9a99efa9d1a6482601894521dd781a2c17d6cecbaa8ede6e2",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.83",
