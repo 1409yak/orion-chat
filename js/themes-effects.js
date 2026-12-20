@@ -535,31 +535,9 @@ window.mountComposerChristmasSnow = function() {
     let pageShowHandler = null;
     let capAppStateHandle = null;
     let isBackgroundPaused = Boolean(typeof document !== 'undefined' && document.hidden);
-    let tempPauseTimer = null;
-    let isTempPaused = false;
+    let lastCanvasWidth = 0;
     let motionMql = null;
     let motionListener = null;
-    let scrollPauseCleanup = null;
-    let vvPauseCleanup = null;
-    let inputFocusPauseCleanup = null;
-
-    function pauseSnowTemporarily(durationMs = 350) {
-        isTempPaused = true;
-        lastFrameTs = 0;
-        if (snowRafId !== null) {
-            cancelAnimationFrame(snowRafId);
-            snowRafId = null;
-        }
-        if (tempPauseTimer) clearTimeout(tempPauseTimer);
-        tempPauseTimer = setTimeout(() => {
-            tempPauseTimer = null;
-            isTempPaused = false;
-            if (!isBackgroundPaused && !document.hidden) {
-                resumeSnowLoop();
-            }
-        }, durationMs);
-    }
-    window.pauseChristmasSnowTemporarily = pauseSnowTemporarily;
 
     function buildCrystalSprite(variant) {
         const size = 64;
@@ -753,7 +731,6 @@ window.mountComposerChristmasSnow = function() {
 
     function resumeSnowLoop() {
         if (typeof document !== 'undefined' && document.hidden) return;
-        if (isTempPaused) return;
         isBackgroundPaused = false;
         lastFrameTs = 0;
         if (
@@ -848,7 +825,10 @@ window.mountComposerChristmasSnow = function() {
         if (!snowCanvas || !snowCtx) return;
         snowDpr = getEffectCanvasDpr();
         snowWidth = Math.max(window.innerWidth || 0, document.documentElement?.clientWidth || 0, 320);
-        snowHeight = Math.max(window.innerHeight || 0, document.documentElement?.clientHeight || 0, 320);
+        // Use lvh-like max height (outer/screen or initial innerHeight) so keyboard never shrinks canvas
+        const screenH = (window.screen && window.screen.availHeight) ? Math.min(window.screen.availHeight, window.innerHeight || window.screen.availHeight) : (window.innerHeight || 0);
+        snowHeight = Math.max(snowHeight || 0, window.innerHeight || 0, document.documentElement?.clientHeight || 0, screenH, 320);
+        lastCanvasWidth = snowWidth;
         snowCanvas.width = Math.max(1, Math.round(snowWidth * snowDpr));
         snowCanvas.height = Math.max(1, Math.round(snowHeight * snowDpr));
         snowCtx.setTransform(snowDpr, 0, 0, snowDpr, 0, 0);
@@ -933,50 +913,12 @@ window.mountComposerChristmasSnow = function() {
             window.stopChristmasSnowfall();
             return;
         }
-        if (!scrollPauseCleanup) {
-            const onFeedMotion = () => {
-                if (!document.body?.classList?.contains('theme-christmas')) return;
-                pauseSnowTemporarily(350);
-            };
-            const feedEl = document.getElementById('messages-container');
-            if (feedEl) {
-                feedEl.addEventListener('scroll', onFeedMotion, { passive: true });
-                feedEl.addEventListener('touchmove', onFeedMotion, { passive: true });
-                scrollPauseCleanup = () => {
-                    feedEl.removeEventListener('scroll', onFeedMotion);
-                    feedEl.removeEventListener('touchmove', onFeedMotion);
-                };
-            }
-        }
-        if (!vvPauseCleanup && window.visualViewport) {
-            let lastVvH = window.visualViewport.height;
-            const onVvResize = () => {
-                const nextH = window.visualViewport.height;
-                if (Math.abs(nextH - lastVvH) < 2) return;
-                lastVvH = nextH;
-                if (window.innerWidth <= 768) {
-                    pauseSnowTemporarily(350);
-                }
-            };
-            window.visualViewport.addEventListener('resize', onVvResize, { passive: true });
-            vvPauseCleanup = () => window.visualViewport?.removeEventListener?.('resize', onVvResize);
-        }
-        if (!inputFocusPauseCleanup) {
-            const onInputFocus = (e) => {
-                if (window.innerWidth <= 768 && e.target?.id === 'message-input') {
-                    pauseSnowTemporarily(350);
-                }
-            };
-            document.addEventListener('focusin', onInputFocus, { passive: true });
-            inputFocusPauseCleanup = () => document.removeEventListener('focusin', onInputFocus);
-        }
-
         if (isReducedMotion()) {
             snowRafId = null;
             drawSnowFrame(0, 0, true);
             return;
         }
-        if (document.hidden || isBackgroundPaused || isTempPaused) {
+        if (document.hidden || isBackgroundPaused) {
             snowRafId = null;
             lastFrameTs = 0;
             return;
@@ -1020,14 +962,6 @@ window.mountComposerChristmasSnow = function() {
             try { capAppStateHandle.remove(); } catch (_) {}
             capAppStateHandle = null;
         }
-        if (tempPauseTimer) {
-            clearTimeout(tempPauseTimer);
-            tempPauseTimer = null;
-        }
-        isTempPaused = false;
-        if (scrollPauseCleanup) { scrollPauseCleanup(); scrollPauseCleanup = null; }
-        if (vvPauseCleanup) { vvPauseCleanup(); vvPauseCleanup = null; }
-        if (inputFocusPauseCleanup) { inputFocusPauseCleanup(); inputFocusPauseCleanup = null; }
         if (motionMql && motionListener) {
             if (typeof motionMql.removeEventListener === 'function') {
                 motionMql.removeEventListener('change', motionListener);
@@ -1068,7 +1002,7 @@ window.mountComposerChristmasSnow = function() {
             canvas = document.createElement('canvas');
             canvas.id = 'christmas-snow-canvas';
             canvas.setAttribute('aria-hidden', 'true');
-            canvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:90;display:block;';
+            canvas.style.cssText = 'position:fixed;top:0;left:0;width:100vw;height:100lvh;pointer-events:none;z-index:90;display:block;';
             document.body.appendChild(canvas);
         } else if (canvas.parentNode !== document.body) {
             document.body.appendChild(canvas);
@@ -1086,8 +1020,12 @@ window.mountComposerChristmasSnow = function() {
             let lastWasMobile = window.innerWidth <= 768;
             resizeHandler = () => {
                 if (!document.body?.classList?.contains('theme-christmas')) return;
+                const nextW = Math.max(window.innerWidth || 0, document.documentElement?.clientWidth || 0, 320);
+                // Ignore vertical-only resizes (e.g. Android/iOS keyboard open/close) so the GPU canvas buffer is never cleared or reallocated
+                if (lastCanvasWidth > 0 && nextW === lastCanvasWidth) return;
                 const prevW = snowWidth || 1;
                 const prevH = snowHeight || 1;
+                snowHeight = 0; // allow fresh height on orientation/width change
                 sizeCanvas();
                 const nowMobile = window.innerWidth <= 768;
                 if (nowMobile !== lastWasMobile) {
@@ -1101,49 +1039,11 @@ window.mountComposerChristmasSnow = function() {
                         p.y = Math.max(0, Math.min(snowHeight, p.y * scaleY));
                     });
                 }
-                if (!scrollPauseCleanup) {
-            const onFeedMotion = () => {
-                if (!document.body?.classList?.contains('theme-christmas')) return;
-                pauseSnowTemporarily(350);
-            };
-            const feedEl = document.getElementById('messages-container');
-            if (feedEl) {
-                feedEl.addEventListener('scroll', onFeedMotion, { passive: true });
-                feedEl.addEventListener('touchmove', onFeedMotion, { passive: true });
-                scrollPauseCleanup = () => {
-                    feedEl.removeEventListener('scroll', onFeedMotion);
-                    feedEl.removeEventListener('touchmove', onFeedMotion);
-                };
-            }
-        }
-        if (!vvPauseCleanup && window.visualViewport) {
-            let lastVvH = window.visualViewport.height;
-            const onVvResize = () => {
-                const nextH = window.visualViewport.height;
-                if (Math.abs(nextH - lastVvH) < 2) return;
-                lastVvH = nextH;
-                if (window.innerWidth <= 768) {
-                    pauseSnowTemporarily(350);
-                }
-            };
-            window.visualViewport.addEventListener('resize', onVvResize, { passive: true });
-            vvPauseCleanup = () => window.visualViewport?.removeEventListener?.('resize', onVvResize);
-        }
-        if (!inputFocusPauseCleanup) {
-            const onInputFocus = (e) => {
-                if (window.innerWidth <= 768 && e.target?.id === 'message-input') {
-                    pauseSnowTemporarily(350);
-                }
-            };
-            document.addEventListener('focusin', onInputFocus, { passive: true });
-            inputFocusPauseCleanup = () => document.removeEventListener('focusin', onInputFocus);
-        }
-
-        if (isReducedMotion()) {
+                if (isReducedMotion()) {
                     drawSnowFrame(0, 0, true);
                 }
             };
-            window.addEventListener('resize', resizeHandler);
+            window.addEventListener('resize', resizeHandler, { passive: true });
         }
 
         if (!visibilityHandler) {
@@ -1209,45 +1109,7 @@ window.mountComposerChristmasSnow = function() {
                     cancelAnimationFrame(snowRafId);
                     snowRafId = null;
                 }
-                if (!scrollPauseCleanup) {
-            const onFeedMotion = () => {
-                if (!document.body?.classList?.contains('theme-christmas')) return;
-                pauseSnowTemporarily(350);
-            };
-            const feedEl = document.getElementById('messages-container');
-            if (feedEl) {
-                feedEl.addEventListener('scroll', onFeedMotion, { passive: true });
-                feedEl.addEventListener('touchmove', onFeedMotion, { passive: true });
-                scrollPauseCleanup = () => {
-                    feedEl.removeEventListener('scroll', onFeedMotion);
-                    feedEl.removeEventListener('touchmove', onFeedMotion);
-                };
-            }
-        }
-        if (!vvPauseCleanup && window.visualViewport) {
-            let lastVvH = window.visualViewport.height;
-            const onVvResize = () => {
-                const nextH = window.visualViewport.height;
-                if (Math.abs(nextH - lastVvH) < 2) return;
-                lastVvH = nextH;
-                if (window.innerWidth <= 768) {
-                    pauseSnowTemporarily(350);
-                }
-            };
-            window.visualViewport.addEventListener('resize', onVvResize, { passive: true });
-            vvPauseCleanup = () => window.visualViewport?.removeEventListener?.('resize', onVvResize);
-        }
-        if (!inputFocusPauseCleanup) {
-            const onInputFocus = (e) => {
-                if (window.innerWidth <= 768 && e.target?.id === 'message-input') {
-                    pauseSnowTemporarily(350);
-                }
-            };
-            document.addEventListener('focusin', onInputFocus, { passive: true });
-            inputFocusPauseCleanup = () => document.removeEventListener('focusin', onInputFocus);
-        }
-
-        if (isReducedMotion()) {
+                if (isReducedMotion()) {
                     drawSnowFrame(0, 0, true);
                 } else {
                     lastFrameTs = 0;
@@ -1259,44 +1121,6 @@ window.mountComposerChristmasSnow = function() {
             } else if (typeof motionMql.addListener === 'function') {
                 motionMql.addListener(motionListener);
             }
-        }
-
-        if (!scrollPauseCleanup) {
-            const onFeedMotion = () => {
-                if (!document.body?.classList?.contains('theme-christmas')) return;
-                pauseSnowTemporarily(350);
-            };
-            const feedEl = document.getElementById('messages-container');
-            if (feedEl) {
-                feedEl.addEventListener('scroll', onFeedMotion, { passive: true });
-                feedEl.addEventListener('touchmove', onFeedMotion, { passive: true });
-                scrollPauseCleanup = () => {
-                    feedEl.removeEventListener('scroll', onFeedMotion);
-                    feedEl.removeEventListener('touchmove', onFeedMotion);
-                };
-            }
-        }
-        if (!vvPauseCleanup && window.visualViewport) {
-            let lastVvH = window.visualViewport.height;
-            const onVvResize = () => {
-                const nextH = window.visualViewport.height;
-                if (Math.abs(nextH - lastVvH) < 2) return;
-                lastVvH = nextH;
-                if (window.innerWidth <= 768) {
-                    pauseSnowTemporarily(350);
-                }
-            };
-            window.visualViewport.addEventListener('resize', onVvResize, { passive: true });
-            vvPauseCleanup = () => window.visualViewport?.removeEventListener?.('resize', onVvResize);
-        }
-        if (!inputFocusPauseCleanup) {
-            const onInputFocus = (e) => {
-                if (window.innerWidth <= 768 && e.target?.id === 'message-input') {
-                    pauseSnowTemporarily(350);
-                }
-            };
-            document.addEventListener('focusin', onInputFocus, { passive: true });
-            inputFocusPauseCleanup = () => document.removeEventListener('focusin', onInputFocus);
         }
 
         if (isReducedMotion()) {

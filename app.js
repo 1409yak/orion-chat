@@ -1216,7 +1216,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.106';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.107';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -3503,17 +3503,15 @@ document.getElementById('logout-btn').onclick = async () => {
     }
 };
 
+const isNativeAndroidWebView = Boolean(
+    window.Capacitor?.isNativePlatform?.() &&
+    /Android/i.test(navigator.userAgent || '')
+);
 let lastVisualViewportHeight = (window.visualViewport ? window.visualViewport.height : window.innerHeight);
-let lastAppliedViewportHeight = 0;
-let keyboardResizeRafId = null;
+let lastAppliedViewportWidth = window.innerWidth;
 let keyboardResizeSettleTimer = null;
-let keyboardAnimatingTimer = null;
-let keyboardPinTimers = [];
 
 function cancelKeyboardAutoScrollTimers() {
-    while (keyboardPinTimers.length > 0) {
-        clearTimeout(keyboardPinTimers.pop());
-    }
     if (keyboardResizeSettleTimer) {
         clearTimeout(keyboardResizeSettleTimer);
         keyboardResizeSettleTimer = null;
@@ -3524,7 +3522,6 @@ function pinMessagesToBottomSingleFrame() {
     if (!orionState.currentChatId || orionState.userScrolledUp) return;
     const feed = document.getElementById('messages-container');
     if (!feed || !feed.isConnected) return;
-    // Read first, then write (no interleaved layout thrash)
     const targetScrollTop = feed.scrollHeight;
     orionState.isProgrammaticScroll = true;
     feed.scrollTop = targetScrollTop;
@@ -3535,81 +3532,54 @@ function pinMessagesToBottomSingleFrame() {
 
 function scheduleKeyboardBottomPin() {
     if (!orionState.currentChatId || orionState.userScrolledUp) return;
-    requestAnimationFrame(pinMessagesToBottomSingleFrame);
     if (keyboardResizeSettleTimer) clearTimeout(keyboardResizeSettleTimer);
     keyboardResizeSettleTimer = setTimeout(() => {
         keyboardResizeSettleTimer = null;
         if (!orionState.userScrolledUp) {
             pinMessagesToBottomSingleFrame();
         }
-    }, 260);
-}
-
-function markKeyboardAnimating() {
-    if (window.innerWidth > 768) return;
-    document.body?.classList?.add('keyboard-animating');
-    window.pauseChristmasSnowTemporarily?.(350);
-    if (keyboardAnimatingTimer) clearTimeout(keyboardAnimatingTimer);
-    keyboardAnimatingTimer = setTimeout(() => {
-        keyboardAnimatingTimer = null;
-        document.body?.classList?.remove('keyboard-animating');
     }, 250);
 }
 
-function applyVisualViewportFrame() {
-    keyboardResizeRafId = null;
-    // Phase 1: Batch DOM reads
+// On Android Capacitor with adjustResize, native WebView handles height natively with zero :root CSS var thrashing!
+function syncVisualViewport() {
     const vv = window.visualViewport;
     const h = vv ? vv.height : window.innerHeight;
-    const roundedH = Math.round(h);
-    const offsetTop = vv ? vv.offsetTop : 0;
-    const isMobile = window.innerWidth <= 768;
-
-    // Skip work completely when height delta < 2px
-    if (lastAppliedViewportHeight > 0 && Math.abs(h - lastAppliedViewportHeight) < 2 && offsetTop === 0) {
-        return;
-    }
-
+    const w = window.innerWidth;
     const prevH = lastVisualViewportHeight;
+    const widthChanged = w !== lastAppliedViewportWidth;
     lastVisualViewportHeight = h;
-    lastAppliedViewportHeight = h;
-    const shrunkForKeyboard = isMobile && (h < prevH - 20);
-    const shouldPin = shrunkForKeyboard && !orionState.userScrolledUp;
+    lastAppliedViewportWidth = w;
 
-    // Phase 2: Batch DOM writes
-    const rootStyle = document.documentElement.style;
-    if (vv) {
-        rootStyle.setProperty('--vvh', `${roundedH}px`);
-    }
-    if (isMobile) {
-        rootStyle.setProperty('--app-height', `${roundedH}px`);
-        if (Math.abs(h - prevH) >= 2) {
-            markKeyboardAnimating();
+    // Only write --app-height on non-Android mobile (iOS Safari fallback where adjustResize does not exist)
+    if (!isNativeAndroidWebView) {
+        const isMobile = w <= 768;
+        if (isMobile) {
+            if (widthChanged || Math.abs(h - prevH) >= 80) {
+                document.documentElement.style.setProperty('--app-height', `${Math.round(h)}px`);
+            }
+        } else if (widthChanged) {
+            document.documentElement.style.setProperty('--app-height', '100dvh');
         }
-        if (offsetTop > 0) {
-            try { window.scrollTo(0, 0); } catch (_) {}
-        }
-    } else {
-        rootStyle.setProperty('--app-height', '100dvh');
     }
 
-    if (shouldPin) {
+    // Single settle-based bottom pin after keyboard finishes opening
+    if (w <= 768 && h < prevH - 60 && !orionState.userScrolledUp) {
         scheduleKeyboardBottomPin();
     }
 }
 
-function syncVisualViewport() {
-    if (keyboardResizeRafId !== null) {
-        cancelAnimationFrame(keyboardResizeRafId);
-    }
-    keyboardResizeRafId = requestAnimationFrame(applyVisualViewportFrame);
-}
-
 window.addEventListener('resize', syncVisualViewport, { passive: true });
 window.visualViewport?.addEventListener?.('resize', syncVisualViewport, { passive: true });
-window.visualViewport?.addEventListener?.('scroll', syncVisualViewport, { passive: true });
+try {
+    window.Capacitor?.Plugins?.Keyboard?.addListener?.('keyboardDidShow', () => {
+        if (!orionState.userScrolledUp) pinMessagesToBottomSingleFrame();
+    });
+} catch (_) {}
 
-applyVisualViewportFrame();
+if (!isNativeAndroidWebView && window.innerWidth <= 768) {
+    document.documentElement.style.setProperty('--app-height', `${Math.round(lastVisualViewportHeight)}px`);
+}
 
 // =========================================================================
 // COORDINATED MOBILE OVERLAY MANAGER, BOTTOM SHEETS & BACK NAVIGATION STACK
@@ -4153,29 +4123,24 @@ applyVisualViewportFrame();
             }
         }
 
-        // 4. Dismiss active Reply bar if open and no modal is above it
-        const replyBar = document.getElementById('reply-preview-bar');
-        if (orionState.currentReplyMessage || (replyBar && replyBar.style.display !== 'none' && isElVisible(replyBar))) {
-            if (typeof exitReplyMode === 'function') exitReplyMode();
-            else if (replyBar) replyBar.style.display = 'none';
-            return true;
-        }
-
-        // 5. Return from active chat / sub-view to Sidebar / Chat List on mobile (<= 768px)
+        // 4. Discord-exact mobile navigation:
+        //    - Inside a group/DM with left side panel closed -> open side panel WITHOUT leaving chat!
+        //    - Left side panel ALREADY open -> return false so backButton immediately quits the app.
         if (window.innerWidth <= 768) {
+            const isSidebarOpen = document.body.classList.contains('sidebar-open') || document.getElementById('glass-sidebar')?.classList.contains('sidebar-open');
+            if (isSidebarOpen) {
+                return false;
+            }
             const isSubView = document.body.classList.contains('o2-view-friends') ||
                 document.body.classList.contains('o2-view-customization') ||
                 document.body.classList.contains('o2-view-stickers');
             if (isSubView) {
                 document.getElementById('o2-rail-chats')?.click();
-                if (!document.body.classList.contains('chat-open') && !document.body.classList.contains('sidebar-open')) {
-                    openSidebarDrawer();
-                }
+                openSidebarDrawer();
                 return true;
             }
-            const isSidebarOpen = document.body.classList.contains('sidebar-open') || document.getElementById('glass-sidebar')?.classList.contains('sidebar-open');
-            if (!isSidebarOpen && (orionState.currentChatId || document.body.classList.contains('chat-open'))) {
-                exitChat();
+            if (orionState.currentChatId || document.body.classList.contains('chat-open')) {
+                openSidebarDrawer();
                 return true;
             }
         }
@@ -4200,12 +4165,8 @@ applyVisualViewportFrame();
                 if (handled) {
                     const stillHasLayer = Boolean(
                         orionState.currentChatId ||
-                        orionState.currentReplyMessage ||
                         document.body.classList.contains('chat-open') ||
                         document.body.classList.contains('members-open') ||
-                        document.body.classList.contains('o2-view-friends') ||
-                        document.body.classList.contains('o2-view-customization') ||
-                        document.body.classList.contains('o2-view-stickers') ||
                         document.querySelector('.modal.modal-visible') ||
                         window.OrionUno?.isOpen?.() ||
                         window.OrionMonopoly?.isOpen?.()
@@ -4229,21 +4190,11 @@ applyVisualViewportFrame();
                 if (Orion.handleBackNavigation()) {
                     return;
                 }
-                // 6. Root screen (Chat List with nothing open)
-                if (typeof capApp.minimizeApp === 'function') {
+                // 5. Left side panel is already open (or root screen) -> immediately quit app (Discord-exact)
+                if (typeof capApp.exitApp === 'function') {
+                    capApp.exitApp();
+                } else if (typeof capApp.minimizeApp === 'function') {
                     capApp.minimizeApp();
-                    return;
-                }
-                const now = Date.now();
-                if (now - _lastBackExitAttemptAt < 2000) {
-                    if (typeof capApp.exitApp === 'function') {
-                        capApp.exitApp();
-                    }
-                    return;
-                }
-                _lastBackExitAttemptAt = now;
-                if (typeof showNotification === 'function') {
-                    showNotification('Press back again to exit', 'info');
                 }
             });
         } catch (err) {
@@ -11411,8 +11362,7 @@ function syncComposerTypingMode(reason = 'sync') {
 if (messageInput) {
     messageInput.addEventListener('input', () => syncComposerTypingMode('input'));
     messageInput.addEventListener('focus', () => {
-        syncComposerTypingMode('focus');
-        window.pauseChristmasSnowTemporarily?.(350);
+        // Zero synchronous DOM reads / layout mutations on focus so Android opens IME on next vsync (<1ms)
         if (!orionState.userScrolledUp) scheduleKeyboardBottomPin();
     });
     // Safety net: ONLY re-focus if an Android keyboard drops focus during the 120ms send window
@@ -11503,71 +11453,40 @@ function autoResizeMessageInput() {
 
     function applyMobileKeyboardState() {
         kbRafId = null;
+        // On Capacitor Android with native adjustResize, do zero :root CSS variable writes or body class toggles during keyboard animation
+        if (isNativeAndroidWebView) {
+            return;
+        }
         const isMobile = window.innerWidth <= 768;
         if (!isMobile) {
             if (document.body.classList.contains('mobile-keyboard-open')) {
                 document.body.classList.remove('mobile-keyboard-open');
                 document.documentElement.style.removeProperty('--mobile-vvh');
-                if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
             }
-            document.documentElement.style.setProperty('--app-height', '100dvh');
             baselineHeight = window.innerHeight;
             lastKbVvHeight = 0;
             return;
         }
 
-        // Batch reads first
         const vv = window.visualViewport;
         const winH = window.innerHeight;
         const vvHeight = vv ? vv.height : winH;
-        const offsetTop = vv ? vv.offsetTop : 0;
         const activeIsInput = isSoftKeyboardTarget(document.activeElement);
         const viewportShrunk = vv ? (vvHeight < winH * 0.78 || vvHeight < baselineHeight * 0.78) : false;
         const shouldOpen = activeIsInput || viewportShrunk;
         const wasOpen = document.body.classList.contains('mobile-keyboard-open');
         const heightDelta = Math.abs(vvHeight - lastKbVvHeight);
 
-        if (lastKbVvHeight > 0 && heightDelta < 2 && shouldOpen === wasOpen && offsetTop === 0) {
+        if (lastKbVvHeight > 0 && heightDelta < 20 && shouldOpen === wasOpen) {
             return;
         }
         lastKbVvHeight = vvHeight;
 
-        const feed = shouldOpen ? (document.getElementById('messages-container') || document.getElementById('chat-messages')) : null;
-        const wasNearBottom = feed ? Boolean(window.isOrionAtBottom?.()) : false;
-        const feedScrollH = (feed && wasNearBottom) ? feed.scrollHeight : 0;
-        const roundedH = Math.round(vvHeight);
-
-        // Batch writes
-        const rootStyle = document.documentElement.style;
-        rootStyle.setProperty('--app-height', `${roundedH}px`);
-        if (offsetTop > 0) {
-            try { window.scrollTo(0, 0); } catch (_) {}
-        }
-
-        if (shouldOpen) {
-            rootStyle.setProperty('--mobile-vvh', `${roundedH}px`);
+        if (shouldOpen && !wasOpen) {
             document.body.classList.add('mobile-keyboard-open');
-
-            if (!wasOpen || heightDelta >= 2) {
-                requestAnimationFrame(() => {
-                    if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
-                    if (feed && wasNearBottom) {
-                        feed.scrollTop = feedScrollH || feed.scrollHeight;
-                    }
-                });
-            }
-        } else {
-            const viewportRestored = !vv || vvHeight >= winH * 0.85;
-            if (viewportRestored && !activeIsInput) {
-                baselineHeight = Math.max(baselineHeight, winH);
-                if (wasOpen) {
-                    document.body.classList.remove('mobile-keyboard-open');
-                    rootStyle.removeProperty('--mobile-vvh');
-                    requestAnimationFrame(() => {
-                        if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
-                    });
-                }
-            }
+        } else if (!shouldOpen && wasOpen && (!vv || vvHeight >= winH * 0.85)) {
+            baselineHeight = Math.max(baselineHeight, winH);
+            document.body.classList.remove('mobile-keyboard-open');
         }
     }
 
@@ -11985,7 +11904,13 @@ function updateInputButtons() {
     if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('sync');
 }
 
-window.addEventListener('resize', updateInputButtons);
+let _lastInputBtnsWidth = window.innerWidth;
+window.addEventListener('resize', () => {
+    const w = window.innerWidth;
+    if (w === _lastInputBtnsWidth) return;
+    _lastInputBtnsWidth = w;
+    updateInputButtons();
+}, { passive: true });
 
 async function populateCreationSelection() {
     const myUid = auth.currentUser.uid;
