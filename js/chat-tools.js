@@ -1894,10 +1894,14 @@ window.addEventListener('click', (e) => {
             window.applyPendingBubbleState(targetEl, { ...entry, status: 'sending' });
         }
 
-        const fbPayload = {
+        const rawFbPayload = {
             ...(entry.payload || {}),
             createdAt: serverTimestamp()
         };
+        const fbPayload = {};
+        Object.keys(rawFbPayload).forEach((k) => {
+            if (rawFbPayload[k] !== undefined) fbPayload[k] = rawFbPayload[k];
+        });
 
         try {
             let timeoutId = null;

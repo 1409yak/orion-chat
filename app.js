@@ -1210,7 +1210,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.88';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.89';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -10431,10 +10431,10 @@ async function sendMessage(eventOrUnused = null, options = null) {
         }
     }
 
-    // Rapid double-tap guard against laggy mobile network duplicates
+    // Rapid double-tap guard against laggy mobile network duplicates (~150ms identical text dedupe)
     const _sendGuardNow = Date.now();
     const _sendSig = `${orionState.currentChatId || ''}|${stickerToSend || ''}|${hasStaged ? 'att' : ''}|${txt}`;
-    if (!hasOverrideText && !isBugReportsChannel && _sendSig === orionState._lastSendSig && (_sendGuardNow - (orionState._lastSendSigAt || 0)) < 650) {
+    if (!hasOverrideText && !isBugReportsChannel && _sendSig === orionState._lastSendSig && (_sendGuardNow - (orionState._lastSendSigAt || 0)) < 150) {
         return;
     }
     orionState._lastSendSig = _sendSig;
@@ -10631,10 +10631,10 @@ async function sendMessage(eventOrUnused = null, options = null) {
         }
     }
 
-    // 2. Immediately clear input, reply bar, pickers, and scroll to bottom
-    if (text && typeof text === 'string') {
-        const hasXmas = /\bchristmas\b/i.test(text);
-        const has2027 = /\b2027\b/.test(text);
+    // 2. Immediately clear input, reply bar, pickers, and scroll to bottom (using `txt`, NOT undefined `text`!)
+    if (txt && typeof txt === 'string') {
+        const hasXmas = /\bchristmas\b/i.test(txt);
+        const has2027 = /\b2027\b/.test(txt);
         if (has2027) {
             window.Orion?.play2027WordAnimation?.();
         } else if (hasXmas) {
@@ -10643,7 +10643,13 @@ async function sendMessage(eventOrUnused = null, options = null) {
     }
     if (!hasOverrideText && input) {
         input.value = '';
+        input.style.height = 'auto';
         if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+        const inputAreaEl = document.querySelector('.glass-input-area');
+        const chatContainerEl = document.getElementById('chat-container');
+        if (inputAreaEl && chatContainerEl) {
+            chatContainerEl.style.setProperty('--composer-height', `${Math.ceil(inputAreaEl.getBoundingClientRect().height)}px`);
+        }
     }
     if (!hasOverrideText) {
         clearChatDraft(destChatId);
@@ -10687,7 +10693,8 @@ async function sendMessage(eventOrUnused = null, options = null) {
     }
 
     try {
-        await set(newMsgRef, payload);
+        const cleanPayload = typeof stripUndefinedProps === 'function' ? stripUndefinedProps(payload) : payload;
+        await set(newMsgRef, cleanPayload);
 
         if (resolvedQuotePayload && destChatId !== BUG_REPORTS_CHANNEL_ID && !isSavedMessagesChatId(destChatId)) {
             if (typeof window.indexQuoteInHallOfFame === 'function') {
@@ -10724,8 +10731,13 @@ async function sendMessage(eventOrUnused = null, options = null) {
         recentUserMessages.set(myUid, userRecentMessages);
     } catch (err) {
         console.error("[Chat] Failed to send message:", err);
-        showNotification("Failed to send message.", "error");
+        showNotification("Failed to send message — tap to retry.", "error");
+        if (!hasOverrideText && input && !input.value.trim() && txt) {
+            input.value = txt;
+            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+        }
     } finally {
+        orionState.isSending = false;
         if (typeof _releaseBugSendLock === 'function') _releaseBugSendLock();
     }
 }
@@ -10734,22 +10746,26 @@ const sendBtn = document.getElementById('send-btn');
 
 if (sendBtn) {
     let touchStartedOnSend = false;
-    let lastTouchSentAt = 0;
+    let lastSendTapAt = 0;
     const preserveFocusOnSendPress = (e) => {
-        e.preventDefault();
-        const inp = document.getElementById('message-input');
-        if (inp && document.activeElement === inp) {
-            orionState.keepComposerFocusOnSend = true;
-        } else {
-            orionState.keepComposerFocusOnSend = false;
+        if (e && e.pointerType !== 'touch' && e.type !== 'touchstart') {
+            e.preventDefault();
         }
+        const inp = document.getElementById('message-input');
+        orionState.keepComposerFocusOnSend = Boolean(inp && document.activeElement === inp);
+    };
+    const triggerSendOnce = (e) => {
+        const now = Date.now();
+        if (now - lastSendTapAt < 250) return;
+        lastSendTapAt = now;
+        sendMessage(e);
     };
     sendBtn.addEventListener('pointerdown', preserveFocusOnSendPress);
     sendBtn.addEventListener('mousedown', preserveFocusOnSendPress);
     sendBtn.addEventListener('touchstart', (e) => {
         touchStartedOnSend = true;
         preserveFocusOnSendPress(e);
-    }, { passive: false });
+    }, { passive: true });
     sendBtn.addEventListener('touchend', (e) => {
         if (!touchStartedOnSend) return;
         touchStartedOnSend = false;
@@ -10759,18 +10775,15 @@ if (sendBtn) {
             const inside = touch.clientX >= rect.left - 8 && touch.clientX <= rect.right + 8 &&
                 touch.clientY >= rect.top - 8 && touch.clientY <= rect.bottom + 8;
             if (inside) {
-                e.preventDefault();
-                lastTouchSentAt = Date.now();
-                sendMessage();
+                triggerSendOnce(e);
             }
         }
-    }, { passive: false });
+    }, { passive: true });
     sendBtn.addEventListener('touchcancel', () => {
         touchStartedOnSend = false;
     });
     sendBtn.onclick = (e) => {
-        if (Date.now() - lastTouchSentAt < 450) return;
-        sendMessage(e);
+        triggerSendOnce(e);
     };
 }
 
