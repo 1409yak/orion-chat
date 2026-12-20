@@ -1453,14 +1453,17 @@ function getSessionPayload() {
     if (!m || !ui.chatId || !ui.gameId) return null;
     const myUid = getMyUid();
     const turnUid = getCurrentTurnUid(m);
-    const isYourTurn = m.status === 'playing' && turnUid === myUid;
-    let statusText = 'Waiting in Lobby';
+    const hasIncomingTrade = Boolean(m.activeTrade && m.activeTrade.toUid === myUid);
+    const isYourTurn = m.status === 'playing' && (turnUid === myUid || hasIncomingTrade);
+    const activeCount = getActiveSeats(m).length;
+    let statusText = `Lobby · ${getOrderedSeats(m).length} players`;
     if (m.status === 'finished') statusText = `Winner: ${m.winnerName || 'Done'}`;
     else if (m.status === 'playing') {
         const me = m.players?.[myUid];
-        if (me && me.cash < 0) statusText = `In Debt (${fmtMoney(me.cash)})!`;
-        else if (isYourTurn) statusText = 'Your Turn!';
-        else statusText = `${m.players?.[turnUid]?.name || 'Player'}'s Turn`;
+        if (hasIncomingTrade) statusText = `🤝 Trade Offer from ${m.activeTrade.fromName || 'Player'}!`;
+        else if (me && me.cash < 0) statusText = `In Debt (${fmtMoney(me.cash)})!`;
+        else if (turnUid === myUid) statusText = `Your Turn! · ${activeCount} players`;
+        else statusText = `${m.players?.[turnUid]?.name || 'Player'}'s Turn · ${activeCount} players`;
     }
     return {
         type: 'monopoly',
@@ -1483,10 +1486,29 @@ function syncVisibilityAndSession() {
     if (modal) {
         modal.style.display = (hasMatch && !ui.minimized) ? 'flex' : 'none';
     }
-    if (hasMatch && typeof window.Orion?.setActiveGameSession === 'function') {
-        window.Orion.setActiveGameSession(getSessionPayload());
-    } else if (window.Orion?.activeGame?.type === 'monopoly') {
-        window.Orion?.clearActiveGameSession?.('monopoly');
+    if (hasMatch) {
+        const payload = getSessionPayload();
+        if (typeof window.Orion?.setActiveGameSession === 'function') {
+            window.Orion.setActiveGameSession(payload);
+        }
+        if (ui.minimized) {
+            window.Orion?.minimizedGame?.show?.({
+                id: 'monopoly',
+                title: payload.title,
+                icon: payload.icon,
+                statusText: payload.statusText,
+                isYourTurn: payload.isYourTurn,
+                onRestore: () => restoreMonopoly(),
+                onLeave: () => handleLeaveOrClose()
+            });
+        } else {
+            window.Orion?.minimizedGame?.hide?.('monopoly');
+        }
+    } else {
+        window.Orion?.minimizedGame?.hide?.('monopoly');
+        if (window.Orion?.activeGame?.type === 'monopoly') {
+            window.Orion?.clearActiveGameSession?.('monopoly');
+        }
     }
 }
 

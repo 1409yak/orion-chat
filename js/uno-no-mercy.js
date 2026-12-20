@@ -901,8 +901,24 @@ function syncModalVisibility() {
         if (payload && typeof window.Orion?.setActiveGameSession === 'function') {
             window.Orion.setActiveGameSession(payload);
         }
-    } else if (window.Orion?.activeGame?.type === 'uno') {
-        window.Orion?.clearActiveGameSession?.('uno');
+        if (unoUiState.minimized && payload) {
+            window.Orion?.minimizedGame?.show?.({
+                id: 'uno',
+                title: 'UNO No Mercy',
+                icon: payload.icon,
+                statusText: payload.statusText,
+                isYourTurn: payload.isYourTurn,
+                onRestore: payload.onRestore,
+                onLeave: payload.onLeave
+            });
+        } else {
+            window.Orion?.minimizedGame?.hide?.('uno');
+        }
+    } else {
+        window.Orion?.minimizedGame?.hide?.('uno');
+        if (window.Orion?.activeGame?.type === 'uno') {
+            window.Orion?.clearActiveGameSession?.('uno');
+        }
     }
 }
 

@@ -1216,7 +1216,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.102';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.103';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -5048,7 +5048,7 @@ function initApp(myUid) {
     ensureBugReportsChannel(myUid);
 
     // Ensure mobile view starts on conversations/sidebar list
-    document.body.classList.remove('chat-open');
+    document.body.classList.remove('chat-open'); window.Orion?.minimizedGame?.syncHost?.();
     document.body.classList.remove('members-open');
     if (window.innerWidth <= 768 && !orionState.currentChatId) {
         openSidebarDrawer();
@@ -6431,7 +6431,7 @@ async function openChat(chatId, title) {
     }
     const existingFeedEl = document.getElementById('messages-container');
     if (chatId && chatId === orionState.currentChatId && existingFeedEl && existingFeedEl.children.length > 0) {
-        document.body.classList.add('chat-open');
+        document.body.classList.add('chat-open'); window.Orion?.minimizedGame?.syncHost?.();
     if (typeof window.triggerChristmasSnowCapEntrance === 'function') {
         window.triggerChristmasSnowCapEntrance();
     }
@@ -6538,7 +6538,7 @@ async function openChat(chatId, title) {
     const initialLobbyJoinBtn = document.getElementById('active-lobby-join-btn');
     if (initialLobbyJoinBtn) initialLobbyJoinBtn.onclick = null;
 
-    document.body.classList.add('chat-open');
+    document.body.classList.add('chat-open'); window.Orion?.minimizedGame?.syncHost?.();
     if (typeof window.triggerChristmasSnowCapEntrance === 'function') {
         window.triggerChristmasSnowCapEntrance();
     }
@@ -6867,7 +6867,7 @@ async function openChat(chatId, title) {
     syncActiveSidebarGroupHighlight(null);
     syncAndroidApkDownloadUi();
             orionState.currentChatData = null;
-            document.body.classList.remove('chat-open');
+            document.body.classList.remove('chat-open'); window.Orion?.minimizedGame?.syncHost?.();
             window.OrionVoice?.onActiveChatChanged?.(null, null);
             showNotification('Beta Tests access was removed.', 'info');
             return;
@@ -14147,7 +14147,7 @@ Orion.onBetaStatusChange?.(async (allowed) => {
     syncActiveSidebarGroupHighlight(null);
     syncAndroidApkDownloadUi();
             orionState.currentChatData = null;
-            document.body.classList.remove('chat-open');
+            document.body.classList.remove('chat-open'); window.Orion?.minimizedGame?.syncHost?.();
             const cont = document.getElementById('messages-container');
             if (cont) cont.innerHTML = '';
             showNotification('Beta Tests access was removed.', 'info');
@@ -14706,7 +14706,7 @@ function exitChat() {
         window.syncComposerChristmasTreeVisibility();
     }
     window._activeChatJumpHelper = null;
-    document.body.classList.remove('chat-open');
+    document.body.classList.remove('chat-open'); window.Orion?.minimizedGame?.syncHost?.();
     window.Orion?.closeAllMobileOverlays?.('glass-sidebar');
     if (window.innerWidth <= 768) {
         openSidebarDrawer();

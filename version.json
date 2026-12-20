@@ -1,8 +1,8 @@
 {
-  "version": "2.0.102",
-  "notes": "Fixed typing indicator overlapping chat messages via dynamic .has-typing / .has-reply bottom padding, made #send-btn a non-focusable role=button with touch/pointer preventDefault + blur guards so the mobile keyboard stays smoothly locked open on send, and wired visualViewport resize + gesture-only userScrolledUp tracking for reliable auto-scroll.",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.102/bundle.zip",
-  "checksum": "274dbf61c788e77cf1c9d0e5e370197b8b383b41adb955b953896c7d0509bd00",
+  "version": "2.0.103",
+  "notes": "Added a unified top-anchored minimized-game restore bar (window.Orion.minimizedGame) visible across chats on PC and mobile whenever Monopoly, UNO No Mercy, or any mini-game is minimized, with live Your Turn!/trade status and one-tap Open restore.",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.103/bundle.zip",
+  "checksum": "757176d65850a6fa9e028789ea186156947f2cff98793ae5731c13d484206d78",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.83",

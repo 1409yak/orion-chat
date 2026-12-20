@@ -1673,7 +1673,7 @@ export async function fetchWorkerWithAuth(url, options = {}) {
     return response;
 }
 
-export const CURRENT_APP_VERSION = '2.0.102';
+export const CURRENT_APP_VERSION = '2.0.103';
 
 export const CURRENT_VERSION = CURRENT_APP_VERSION;
 
@@ -2048,47 +2048,195 @@ if (typeof window !== 'undefined') {
 if (typeof window !== 'undefined') {
   Orion.activeGame = Orion.activeGame || null;
 
-  function ensureActiveGamePillDom() {
-    let pill = document.getElementById('orion-active-game-pill');
-    if (pill) return pill;
-    if (!document.body) return null;
-    pill = document.createElement('button');
-    pill.type = 'button';
-    pill.id = 'orion-active-game-pill';
-    pill.className = 'orion-active-game-pill';
-    pill.style.display = 'none';
-    pill.setAttribute('aria-label', 'Return to active game');
-    pill.innerHTML = `
-      <span class="orion-active-game-pill-dot" aria-hidden="true"></span>
-      <span class="orion-active-game-pill-icon" aria-hidden="true">🎮</span>
-      <span class="orion-active-game-pill-label">Return to Game</span>
-    `;
-    pill.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      Orion.restoreActiveGame?.();
-    });
-    document.body.appendChild(pill);
-    return pill;
+  // Unified top-anchored minimized-game restore bar (window.Orion.minimizedGame)
+  const minimizedGameState = {
+    id: null,
+    title: 'Game',
+    icon: '🎮',
+    statusText: 'Live',
+    isYourTurn: false,
+    onRestore: null,
+    onLeave: null
+  };
+
+  function ensureMinimizedGameBarDom() {
+    let bar = document.getElementById('orion-minimized-game-bar');
+    if (!bar) {
+      if (!document.body) return null;
+      bar = document.createElement('div');
+      bar.id = 'orion-minimized-game-bar';
+      bar.className = 'orion-minimized-game-bar';
+      bar.style.display = 'none';
+      bar.setAttribute('role', 'button');
+      bar.setAttribute('tabindex', '0');
+      bar.setAttribute('aria-label', 'Return to minimized game');
+    }
+    if (!bar._orionMinBound) {
+      bar._orionMinBound = true;
+      bar.innerHTML = `
+        <div class="orion-mgb-left">
+          <span class="orion-mgb-icon" aria-hidden="true">🎮</span>
+          <div class="orion-mgb-meta">
+            <span class="orion-mgb-title">Game</span>
+            <span class="orion-mgb-status">Live</span>
+          </div>
+        </div>
+        <div class="orion-mgb-right">
+          <span class="orion-mgb-turn-badge" style="display:none;">Your Turn!</span>
+          <button type="button" class="orion-mgb-open-btn" data-mgb-act="open">↗ Open</button>
+        </div>
+      `;
+      const triggerRestore = (e) => {
+        if (e) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        if (typeof minimizedGameState.onRestore === 'function') {
+          try { minimizedGameState.onRestore(); } catch (_) {}
+        } else if (typeof Orion.restoreActiveGame === 'function') {
+          Orion.restoreActiveGame();
+        }
+      };
+      bar.addEventListener('click', triggerRestore);
+      bar.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') triggerRestore(e);
+      });
+    }
+    return bar;
   }
 
-  Orion.syncActiveGamePill = function syncActiveGamePill() {
-    const pill = ensureActiveGamePillDom();
-    if (!pill) return;
-    const g = Orion.activeGame;
-    if (!g || !g.gameId || !g.minimized) {
-      pill.style.display = 'none';
-      pill.classList.remove('is-your-turn');
+  function syncMinimizedGameBarHost(bar) {
+    if (!bar || !document.body) return;
+    const isMobile = window.innerWidth <= 768;
+    const bodyCls = document.body.classList;
+    const inNonChatView = bodyCls.contains('o2-view-friends') ||
+      bodyCls.contains('o2-view-customization') ||
+      bodyCls.contains('o2-view-stickers') ||
+      bodyCls.contains('no-active-chat');
+    const chatOpen = isMobile ? bodyCls.contains('chat-open') : !inNonChatView;
+    const chatMain = document.querySelector('.chat-main');
+    const lobbyBanner = document.getElementById('active-lobby-banner');
+
+    if (chatOpen && chatMain) {
+      bar.classList.remove('is-viewport-fixed');
+      if (bar.parentElement !== chatMain) {
+        if (lobbyBanner && lobbyBanner.parentElement === chatMain && lobbyBanner.nextSibling) {
+          chatMain.insertBefore(bar, lobbyBanner.nextSibling);
+        } else {
+          const bodyWrap = chatMain.querySelector('.chat-body-wrapper');
+          chatMain.insertBefore(bar, bodyWrap || null);
+        }
+      }
+    } else {
+      bar.classList.add('is-viewport-fixed');
+      if (bar.parentElement !== document.body) {
+        document.body.appendChild(bar);
+      }
+    }
+  }
+
+  function renderMinimizedGameBar() {
+    const bar = ensureMinimizedGameBarDom();
+    if (!bar) return;
+    if (!minimizedGameState.id) {
+      bar.classList.remove('is-visible', 'is-your-turn');
+      bar.style.display = 'none';
+      document.body?.classList.remove('has-minimized-game-bar');
       return;
     }
-    const iconEl = pill.querySelector('.orion-active-game-pill-icon');
-    const labelEl = pill.querySelector('.orion-active-game-pill-label');
-    if (iconEl) iconEl.textContent = g.icon || '🎮';
-    const title = g.title || 'Game';
-    const status = g.statusText || 'Tap to Return';
-    if (labelEl) labelEl.textContent = `${title} · ${status}`;
-    pill.classList.toggle('is-your-turn', Boolean(g.isYourTurn));
-    pill.style.display = 'inline-flex';
+    syncMinimizedGameBarHost(bar);
+    const iconEl = bar.querySelector('.orion-mgb-icon');
+    const titleEl = bar.querySelector('.orion-mgb-title');
+    const statusEl = bar.querySelector('.orion-mgb-status');
+    const badgeEl = bar.querySelector('.orion-mgb-turn-badge');
+    if (iconEl) iconEl.textContent = minimizedGameState.icon || '🎮';
+    if (titleEl) titleEl.textContent = minimizedGameState.title || 'Game';
+    if (statusEl) statusEl.textContent = minimizedGameState.statusText || 'Live';
+    const isTurn = Boolean(minimizedGameState.isYourTurn);
+    bar.classList.toggle('is-your-turn', isTurn);
+    if (badgeEl) {
+      badgeEl.style.display = isTurn ? 'inline-flex' : 'none';
+      if (isTurn) {
+        const txt = String(minimizedGameState.statusText || '');
+        badgeEl.textContent = /trade/i.test(txt) ? 'Trade!' : (/stack/i.test(txt) ? txt.replace(/^Your Turn!\s*/i, '') : 'Your Turn!');
+      }
+    }
+    if (bar.style.display === 'none') {
+      bar.style.display = 'flex';
+      bar.classList.remove('is-visible');
+      void bar.offsetWidth;
+      bar.classList.add('is-visible');
+    } else {
+      bar.style.display = 'flex';
+      bar.classList.add('is-visible');
+    }
+    document.body?.classList.add('has-minimized-game-bar');
+  }
+
+  Orion.minimizedGame = {
+    show({ id, title, icon, statusText, isYourTurn, onRestore, onLeave } = {}) {
+      if (!id) return;
+      minimizedGameState.id = String(id);
+      if (title !== undefined) minimizedGameState.title = title;
+      if (icon !== undefined) minimizedGameState.icon = icon;
+      if (statusText !== undefined) minimizedGameState.statusText = statusText;
+      minimizedGameState.isYourTurn = Boolean(isYourTurn);
+      if (typeof onRestore === 'function') minimizedGameState.onRestore = onRestore;
+      if (typeof onLeave === 'function') minimizedGameState.onLeave = onLeave;
+      renderMinimizedGameBar();
+    },
+    update({ id, title, icon, statusText, isYourTurn } = {}) {
+      if (!minimizedGameState.id) return;
+      if (id && String(id) !== minimizedGameState.id) return;
+      if (title !== undefined) minimizedGameState.title = title;
+      if (icon !== undefined) minimizedGameState.icon = icon;
+      if (statusText !== undefined) minimizedGameState.statusText = statusText;
+      if (isYourTurn !== undefined) minimizedGameState.isYourTurn = Boolean(isYourTurn);
+      renderMinimizedGameBar();
+    },
+    hide(id = null) {
+      if (id && minimizedGameState.id && String(id) !== minimizedGameState.id) return;
+      minimizedGameState.id = null;
+      minimizedGameState.onRestore = null;
+      minimizedGameState.onLeave = null;
+      renderMinimizedGameBar();
+    },
+    syncHost() {
+      if (minimizedGameState.id) {
+        const bar = document.getElementById('orion-minimized-game-bar');
+        if (bar) syncMinimizedGameBarHost(bar);
+      }
+    },
+    restore() {
+      if (typeof minimizedGameState.onRestore === 'function') {
+        minimizedGameState.onRestore();
+      } else {
+        Orion.restoreActiveGame?.();
+      }
+    },
+    getState: () => ({ ...minimizedGameState })
+  };
+
+  window.addEventListener('resize', () => Orion.minimizedGame?.syncHost?.());
+
+  // Keep legacy active-game pill hidden; all minimized games now share Orion.minimizedGame top bar
+  Orion.syncActiveGamePill = function syncActiveGamePill() {
+    const oldPill = document.getElementById('orion-active-game-pill');
+    if (oldPill) oldPill.style.display = 'none';
+    const g = Orion.activeGame;
+    if (!g || !g.gameId || !g.minimized) {
+      Orion.minimizedGame.hide(g?.type || null);
+      return;
+    }
+    Orion.minimizedGame.show({
+      id: g.type || g.gameId,
+      title: g.title || 'Game',
+      icon: g.icon || '🎮',
+      statusText: g.statusText || 'Live',
+      isYourTurn: Boolean(g.isYourTurn),
+      onRestore: () => Orion.restoreActiveGame?.(),
+      onLeave: typeof g.onLeave === 'function' ? g.onLeave : null
+    });
   };
 
   Orion.setActiveGameSession = function setActiveGameSession(session) {

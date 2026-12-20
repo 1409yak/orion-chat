@@ -30591,3 +30591,161 @@ body.perf-mode #jump-to-bottom-btn {
     }
     .mp-players-list { max-height: none; }
 }
+
+/* =====================================================================
+   UNIFIED TOP-ANCHORED MINIMIZED-GAME RESTORE BAR
+   ===================================================================== */
+.orion-active-game-pill {
+    display: none !important;
+}
+
+@keyframes orionMgbSlideDown {
+    from { opacity: 0; transform: translateY(-100%); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes orionMgbTurnPulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.5); }
+    50% { box-shadow: 0 0 0 6px rgba(16, 185, 129, 0); }
+}
+
+.orion-minimized-game-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 40px;
+    height: 40px;
+    padding: 0 12px;
+    margin: 0;
+    flex-shrink: 0;
+    z-index: 1150;
+    background: linear-gradient(90deg, rgba(16, 26, 36, 0.94), rgba(14, 20, 30, 0.94));
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    color: #f8fafc;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    box-sizing: border-box;
+    transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.orion-minimized-game-bar.is-visible {
+    animation: orionMgbSlideDown 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.orion-minimized-game-bar.is-your-turn {
+    background: linear-gradient(90deg, rgba(16, 185, 129, 0.24), rgba(14, 24, 30, 0.95));
+    border-bottom-color: rgba(16, 185, 129, 0.58);
+}
+
+.orion-minimized-game-bar.is-viewport-fixed {
+    position: fixed;
+    top: env(safe-area-inset-top, 0px);
+    left: 0;
+    right: 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+body.has-minimized-game-bar .sidebar {
+    padding-top: 0;
+}
+
+.orion-mgb-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.orion-mgb-icon {
+    font-size: 17px;
+    line-height: 1;
+    flex-shrink: 0;
+}
+
+.orion-mgb-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    overflow: hidden;
+}
+
+.orion-mgb-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: #fff;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.orion-mgb-status {
+    font-size: 12px;
+    color: #cbd5e1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.orion-mgb-right {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-shrink: 0;
+}
+
+.orion-mgb-turn-badge {
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #10b981, #059669);
+    color: #fff;
+    white-space: nowrap;
+    animation: orionMgbTurnPulse 1.6s ease-in-out infinite;
+}
+
+.orion-mgb-open-btn {
+    border: 1px solid rgba(110, 231, 183, 0.45);
+    background: rgba(16, 185, 129, 0.2);
+    color: #ecfdf5;
+    font-size: 12px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.orion-mgb-open-btn:hover {
+    background: rgba(16, 185, 129, 0.34);
+}
+
+.orion-mgb-open-btn:active {
+    transform: scale(0.95);
+}
+
+@media (max-width: 768px) {
+    .orion-minimized-game-bar {
+        padding: 0 10px;
+        min-height: 40px;
+        height: 40px;
+    }
+    .orion-mgb-meta {
+        gap: 6px;
+    }
+    .orion-mgb-status {
+        font-size: 11px;
+    }
+    body.has-minimized-game-bar:not(.chat-open) .sidebar {
+        padding-top: calc(40px + env(safe-area-inset-top, 0px)) !important;
+    }
+}
