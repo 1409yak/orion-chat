@@ -317,29 +317,38 @@ export function updateJumpToBottomButton(forceHide = false) {
     const badge = document.getElementById('jump-to-bottom-badge');
     const feed = document.getElementById('messages-container');
     if (!btn || !feed || forceHide || !orionState.currentChatId) {
-        if (btn) btn.style.display = 'none';
+        if (btn) {
+            btn.classList.remove('is-visible', 'has-new');
+            btn.style.display = 'none';
+        }
         if (badge) badge.style.display = 'none';
         return;
     }
     const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
     if (distFromBottom < 120) {
         orionState.unreadBelowCount = 0;
+        btn.classList.remove('is-visible', 'has-new');
         btn.style.display = 'none';
         if (badge) badge.style.display = 'none';
         return;
     }
     if (distFromBottom > 280 || orionState.unreadBelowCount > 0) {
+        const hasNew = orionState.unreadBelowCount > 0;
         if (badge) {
-            if (orionState.unreadBelowCount > 0) {
-                badge.textContent = orionState.unreadBelowCount > 99 ? '99+' : String(orionState.unreadBelowCount);
-                badge.style.display = 'inline-block';
+            if (hasNew) {
+                const countTxt = orionState.unreadBelowCount > 99 ? '99+' : String(orionState.unreadBelowCount);
+                badge.textContent = `${countTxt} new`;
+                badge.style.display = 'inline-flex';
             } else {
                 badge.style.display = 'none';
             }
         }
+        btn.classList.toggle('has-new', hasNew);
         btn.style.display = 'inline-flex';
+        requestAnimationFrame(() => btn.classList.add('is-visible'));
         if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
     } else {
+        btn.classList.remove('is-visible', 'has-new');
         btn.style.display = 'none';
         if (badge) badge.style.display = 'none';
     }
@@ -5385,7 +5394,21 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
     }
 
     window.openOrionImageLightbox = function(options = {}) {
+        if (typeof window.blurActiveInputForMedia === 'function') {
+            window.blurActiveInputForMedia();
+        } else {
+            const msgInput = document.getElementById('message-input');
+            if (msgInput && typeof msgInput.blur === 'function') msgInput.blur();
+            if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === 'function') {
+                try { document.activeElement.blur(); } catch (_) {}
+            }
+        }
         ensureLightboxDom();
+        if (lbRoot && !lbRoot.dataset.focusGuardBound) {
+            lbRoot.dataset.focusGuardBound = '1';
+            lbRoot.setAttribute('tabindex', '-1');
+            lbRoot.addEventListener('focusin', (ev) => ev.stopPropagation(), true);
+        }
         if (Array.isArray(options.items) && options.items.length > 0) {
             lbItems = options.items;
             lbIndex = Number.isFinite(options.startIndex) ? options.startIndex : 0;
@@ -5606,7 +5629,20 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         else if (isGroupChat && groupRoleInfo && groupRoleInfo.badge) {
             badges.push({ label: groupRoleInfo.badge, cls: groupRoleInfo.id === 'vip' ? 'is-vip' : 'is-role', color: groupRoleInfo.color });
         }
-        if ((isUserVip || (isGroupChat && String(targetRole).toLowerCase() === 'vip')) && !badges.some((b) => b.cls === 'is-vip')) {
+        const hasVipGroupRole = Boolean(
+            isGroupChat && (
+                String(targetRole || '').toLowerCase() === 'vip' ||
+                String(groupData?.members?.[targetUid]?.role || '').toLowerCase() === 'vip' ||
+                String(targetMemberData?.badge || '').toLowerCase() === 'vip' ||
+                assignedGroupRoles.some((r) => {
+                    const rid = String(r?.id || '').toLowerCase();
+                    const rname = String(r?.name || '').toLowerCase();
+                    const rbadge = String(r?.badge || '').toLowerCase();
+                    return rid === 'vip' || rname === 'vip' || rname.startsWith('vip ') || rbadge === 'vip';
+                })
+            )
+        );
+        if ((isUserVip || hasVipGroupRole) && !badges.some((b) => b.cls === 'is-vip')) {
             badges.push({ label: 'VIP', cls: 'is-vip' });
         }
         if (isPremium && !isAdmin) badges.push({ label: 'Premium', cls: 'is-premium' });

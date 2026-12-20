@@ -705,7 +705,10 @@ window.mountComposerChristmasSnow = function() {
     }
 
     function isReducedMotion() {
-        return Boolean(window.isChristmasReducedMotion && window.isChristmasReducedMotion());
+        return Boolean(
+            document.body?.classList?.contains('perf-mode') ||
+            (window.isChristmasReducedMotion && window.isChristmasReducedMotion())
+        );
     }
 
     function pauseSnowLoop() {
@@ -1776,6 +1779,9 @@ export function applyUiPrefs() {
     document.body.classList.toggle('lg-still', uiPrefs.get('lgstill'));
     document.body.classList.remove('liquid-glass', 'theme-liquid-glass');
     setLiquidCursorLight(false);
+    if (typeof window.syncChristmasSnowfall === 'function') {
+        window.syncChristmasSnowfall(document.body.classList.contains('theme-christmas') && !uiPrefs.get('perf'));
+    }
 }
 
 let _lgLightOn = false, _lgRaf = 0, _lgX = 0, _lgY = 0;
@@ -3578,6 +3584,7 @@ function createParticle(container, themeId, christmasDepth = null, isInitialSpaw
     const DURATION_MS = 3800;
 
     function playChristmasWordAnimation() {
+        if (document.hidden || document.body?.classList?.contains('perf-mode')) return;
         const now = Date.now();
         if (now - lastChristmasAt < COOLDOWN_MS) return;
         lastChristmasAt = now;
@@ -3661,7 +3668,7 @@ function createParticle(container, themeId, christmasDepth = null, isInitialSpaw
             }
             ctx.globalAlpha = 1;
 
-            if (elapsed < DURATION_MS) {
+            if (elapsed < DURATION_MS && !document.hidden && !document.body?.classList?.contains('perf-mode')) {
                 requestAnimationFrame(tick);
             } else {
                 wrap.remove();
@@ -3671,6 +3678,7 @@ function createParticle(container, themeId, christmasDepth = null, isInitialSpaw
     }
 
     function play2027WordAnimation() {
+        if (document.hidden || document.body?.classList?.contains('perf-mode')) return;
         const now = Date.now();
         if (now - last2027At < COOLDOWN_MS) return;
         last2027At = now;
@@ -3795,7 +3803,7 @@ function createParticle(container, themeId, christmasDepth = null, isInitialSpaw
             }
             ctx.globalAlpha = 1;
 
-            if (elapsed < DURATION_MS) {
+            if (elapsed < DURATION_MS && !document.hidden && !document.body?.classList?.contains('perf-mode')) {
                 requestAnimationFrame(tick);
             } else {
                 wrap.remove();

@@ -1210,7 +1210,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.87';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.88';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -5382,7 +5382,7 @@ function initApp(myUid) {
                 const status = user.status || 'offline';
                 const safeFriendPic = user.profilePic ? window.toDisplayableDriveImageUrl(user.profilePic) : '';
                 const avatarHtml = safeFriendPic 
-                    ? `<img src="${escapeHTML(safeFriendPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="avatar-sm-img">` 
+                    ? `<img src="${escapeHTML(safeFriendPic)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="avatar-sm-img">` 
                     : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`;
 
                 friendItemDiv.innerHTML = `
@@ -5703,7 +5703,7 @@ function renderGroupHeaderAvatar(groupContainer, groupId, groupTitle, profilePic
         gAvatar.style.background = '';
         gAvatar.style.color = '';
         gAvatar.style.borderColor = '';
-        gAvatar.innerHTML = `<img src="${escapeHTML(safeGroupPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`;
+        gAvatar.innerHTML = `<img src="${escapeHTML(safeGroupPic)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`;
         gAvatar.style.display = 'flex';
         if (window.twemoji) twemoji.parse(gAvatar);
         groupProfilePics.set(groupId, safeGroupPic);
@@ -5810,7 +5810,7 @@ async function renderChatLink(chatId, data, myUid) {
 
         // Only show chatPic on the link if it's a DM or a standalone group/channel
         if (chatPic && !isSubChannel && !isSavedMessages) {
-            iconHtml = `<div class="avatar-sm chat-type-icon" style="opacity: 1; width: 32px; height: 32px; margin-right: 12px;"><img src="${escapeHTML(chatPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; object-fit: cover;"></div>`;
+            iconHtml = `<div class="avatar-sm chat-type-icon" style="opacity: 1; width: 32px; height: 32px; margin-right: 12px;"><img src="${escapeHTML(chatPic)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; object-fit: cover;"></div>`;
         }
 
         const savedDraftText = chatId !== orionState.currentChatId ? getChatDraft(chatId) : '';
@@ -8038,7 +8038,7 @@ async function renderJoinCard(inviteCode, container) {
         const iconSvg = target.isChannel ? window.getOrionSvg('megaphone', 18) : window.getOrionSvg('users', 18);
         const safeJoinPic = target.avatarPic ? window.toDisplayableDriveImageUrl(target.avatarPic) : '';
         const avatarHtml = safeJoinPic
-            ? `<img src="${escapeHTML(safeJoinPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:40px; height:40px; border-radius:12px; object-fit:cover; flex-shrink:0;">`
+            ? `<img src="${escapeHTML(safeJoinPic)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:40px; height:40px; border-radius:12px; object-fit:cover; flex-shrink:0;">`
             : `<div class="avatar-sm" style="width:40px; height:40px; background:var(--glass-bright); border-radius:12px; border: 1px solid var(--glass-border); display:flex; align-items:center; justify-content:center; flex-shrink:0;">${iconSvg}</div>`;
 
         const statsText = formatInviteCardStats(target.memberCount, target.channels.length);
@@ -9385,6 +9385,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         img.alt = 'Shared image';
         img.onclick = (e) => {
             e.stopPropagation();
+            if (typeof window.blurActiveInputForMedia === 'function') window.blurActiveInputForMedia();
             if (typeof window.openOrionImageLightbox === 'function') {
                 window.openOrionImageLightbox({
                     el: img,
@@ -9440,10 +9441,14 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
 
         const handleVideoMediaInteract = (e) => {
             e.stopPropagation();
-            const msgInput = document.getElementById('message-input');
-            if (msgInput && typeof msgInput.blur === 'function') msgInput.blur();
-            if (document.activeElement && document.activeElement !== document.body && document.activeElement.tagName !== 'VIDEO' && typeof document.activeElement.blur === 'function') {
-                try { document.activeElement.blur(); } catch (_) {}
+            if (typeof window.blurActiveInputForMedia === 'function') {
+                window.blurActiveInputForMedia();
+            } else {
+                const msgInput = document.getElementById('message-input');
+                if (msgInput && typeof msgInput.blur === 'function') msgInput.blur();
+                if (document.activeElement && document.activeElement !== document.body && document.activeElement.tagName !== 'VIDEO' && typeof document.activeElement.blur === 'function') {
+                    try { document.activeElement.blur(); } catch (_) {}
+                }
             }
         };
         videoEl.addEventListener('pointerdown', handleVideoMediaInteract);
@@ -10076,7 +10081,7 @@ async function renderMembersList(msnap, groupCreatorId) {
                     <div class="member-item-content">
                         <div class="member-avatar-container">
                             <div class="avatar-wrap">
-                                ${pfp ? `<img src="${escapeHTML(pfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
+                                ${pfp ? `<img src="${escapeHTML(pfp)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
                                 ${hasHat ? window.getSantaHatSvgHtml() : ''}
                             </div>
                             <span class="status-dot ${status === 'online' ? 'online' : ''}"></span>
@@ -10380,6 +10385,7 @@ async function sendMessage(eventOrUnused = null, options = null) {
 
     const isBugReportsChannel = orionState.currentChatId === BUG_REPORTS_CHANNEL_ID;
     const bugSuggestionCategory = orionState.bugSuggestionCategory === 'suggestion' ? 'suggestion' : 'bug';
+    let _releaseBugSendLock = null;
     if (isBugReportsChannel) {
         if (stickerToSend && !txt && !hasStaged) {
             showNotification("Please describe your bug report or suggestion.", "info");
@@ -10389,6 +10395,9 @@ async function sendMessage(eventOrUnused = null, options = null) {
             showNotification(`Submissions are limited to ${BUG_REPORT_MAX_CHARS} characters (${txt.length}/${BUG_REPORT_MAX_CHARS}).`, "error");
             return;
         }
+        if (orionState._bugSubmitLockUntil && Date.now() < orionState._bugSubmitLockUntil) {
+            return;
+        }
         if (!orionState.currentEditingMessage) {
             const remainingSec = getRemainingBugReportCooldownSeconds(myUid);
             if (remainingSec > 0) {
@@ -10396,10 +10405,40 @@ async function sendMessage(eventOrUnused = null, options = null) {
                 return;
             }
         }
+        // Immediately lock & disable send button with Sending... state + 3s cooldown guard
+        const bugSendBtn = document.getElementById('send-btn');
+        orionState._bugSubmitLockUntil = Date.now() + 3000;
+        const origBtnHtml = bugSendBtn ? bugSendBtn.innerHTML : '';
+        const origBtnDisabled = bugSendBtn ? bugSendBtn.disabled : false;
+        if (bugSendBtn) {
+            bugSendBtn.disabled = true;
+            bugSendBtn.classList.add('is-sending');
+            bugSendBtn.setAttribute('aria-busy', 'true');
+            bugSendBtn.innerHTML = '<span class="orion-btn-spinner" aria-hidden="true"></span><span class="orion-btn-sending-label">Sending...</span>';
+        }
+        _releaseBugSendLock = () => {
+            if (!bugSendBtn) return;
+            const remainingMs = Math.max(0, (orionState._bugSubmitLockUntil || 0) - Date.now());
+            setTimeout(() => {
+                bugSendBtn.disabled = origBtnDisabled;
+                bugSendBtn.classList.remove('is-sending');
+                bugSendBtn.removeAttribute('aria-busy');
+                bugSendBtn.innerHTML = origBtnHtml;
+            }, remainingMs);
+        };
         if (txt && !hasStaged && !stickerToSend) {
             txt = formatTaggedBugSuggestionMessage(txt, bugSuggestionCategory);
         }
     }
+
+    // Rapid double-tap guard against laggy mobile network duplicates
+    const _sendGuardNow = Date.now();
+    const _sendSig = `${orionState.currentChatId || ''}|${stickerToSend || ''}|${hasStaged ? 'att' : ''}|${txt}`;
+    if (!hasOverrideText && !isBugReportsChannel && _sendSig === orionState._lastSendSig && (_sendGuardNow - (orionState._lastSendSigAt || 0)) < 650) {
+        return;
+    }
+    orionState._lastSendSig = _sendSig;
+    orionState._lastSendSigAt = _sendGuardNow;
 
     // Check if we are sending staged attachment(s) (with optional caption & reply)
     if (hasStaged && !stickerToSend) {
@@ -10465,6 +10504,7 @@ async function sendMessage(eventOrUnused = null, options = null) {
                 category: isSuggestion ? 'suggestion' : 'bug'
             });
             showNotification(isSuggestion ? "Suggestion logged for review!" : "Bug report logged for review!", "success");
+            if (typeof _releaseBugSendLock === 'function') _releaseBugSendLock();
         }
 
         if (captionText) {
@@ -10635,9 +10675,14 @@ async function sendMessage(eventOrUnused = null, options = null) {
     if (queueEntry && typeof window.deliverPendingMessageEntry === 'function') {
         if (queueEntry.status === 'offline') {
             showNotification("You're offline — message queued and will send automatically", "info");
+            if (typeof _releaseBugSendLock === 'function') _releaseBugSendLock();
             return;
         }
-        await window.deliverPendingMessageEntry(queueEntry, { optimisticEl, antiSpamCurrentTime: currentTime });
+        try {
+            await window.deliverPendingMessageEntry(queueEntry, { optimisticEl, antiSpamCurrentTime: currentTime });
+        } finally {
+            if (typeof _releaseBugSendLock === 'function') _releaseBugSendLock();
+        }
         return;
     }
 
@@ -10680,6 +10725,8 @@ async function sendMessage(eventOrUnused = null, options = null) {
     } catch (err) {
         console.error("[Chat] Failed to send message:", err);
         showNotification("Failed to send message.", "error");
+    } finally {
+        if (typeof _releaseBugSendLock === 'function') _releaseBugSendLock();
     }
 }
 
@@ -12964,7 +13011,7 @@ async function openGroupInviteModal(chatId, chatData = null) {
                     if (friend.isMember) opt.disabled = true;
 
                     const avatarMarkup = friend.pic
-                        ? `<img src="${escapeHTML(friend.pic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`
+                        ? `<img src="${escapeHTML(friend.pic)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`
                         : window.getOrionSvg('user', 14);
 
                     opt.innerHTML = `
@@ -15132,7 +15179,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             row.className = 'o2-friend-row';
             const safeO2Pic = user.profilePic ? window.toDisplayableDriveImageUrl(user.profilePic) : '';
             const avatarInner = safeO2Pic
-                ? `<img src="${escapeHTML(safeO2Pic)}" alt="${escapeHTML(name)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`
+                ? `<img src="${escapeHTML(safeO2Pic)}" alt="${escapeHTML(name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`
                 : `<span class="orion-ui-icon">${window.getOrionSvg('user', 18)}</span>`;
 
             row.innerHTML = `

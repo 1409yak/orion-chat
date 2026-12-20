@@ -192,7 +192,7 @@
     <div id="connection-status-banner" style="display:none;"></div>
     <div id="orion-mobile-sheet-backdrop" class="orion-mobile-sheet-backdrop" aria-hidden="true"></div>
     <!-- WhatsApp-Style Fullscreen Image Viewer Modal -->
-    <div id="image-viewer-modal" class="image-viewer-modal hidden">
+    <div id="image-viewer-modal" class="image-viewer-modal hidden" tabindex="-1">
         <div class="viewer-header">
             <div class="viewer-header-left">
                 <button id="close-viewer-btn" class="viewer-btn" title="Back" aria-label="Close"><span class="material-symbols-outlined">arrow_back</span></button>
@@ -1385,7 +1385,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.87</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.88</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
@@ -1597,7 +1597,7 @@
         </div>
     </div>
 
-    <div id="image-lightbox" class="modal">
+    <div id="image-lightbox" class="modal" tabindex="-1">
         <img id="lightbox-img" referrerpolicy="no-referrer" src="" alt="Zoomed View">
     </div>
 

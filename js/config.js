@@ -212,6 +212,14 @@ window.clearChatCleanups = function() {
         const fn = window.activeChatCleanups.pop();
         try { fn(); } catch (e) {}
     }
+    if (orionState.typingTimeout) {
+        clearTimeout(orionState.typingTimeout);
+        orionState.typingTimeout = null;
+    }
+    if (window._slowmodeTimer) {
+        clearInterval(window._slowmodeTimer);
+        window._slowmodeTimer = null;
+    }
     if (window._watchedPolls) window._watchedPolls.clear();
 };
 
@@ -237,7 +245,7 @@ window._skeletonTimer = null;
 
 export const MAX_CACHED_CHATS = 20;
 
-export const CHAT_PAGE_SIZE = 50;
+export const CHAT_PAGE_SIZE = 60;
 
 window.chatMessageCache = new Map();
 
@@ -1225,7 +1233,7 @@ export async function fetchWorkerWithAuth(url, options = {}) {
     return response;
 }
 
-export const CURRENT_APP_VERSION = '2.0.87';
+export const CURRENT_APP_VERSION = '2.0.88';
 
 export const CURRENT_VERSION = CURRENT_APP_VERSION;
 

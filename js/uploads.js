@@ -116,12 +116,14 @@ async function compressImageAsync(file, maxWidth = 1280, quality = 0.8) {
 
 export function openImageLightbox(url, senderName = 'Photo') {
     const displayUrl = window.toDisplayableDriveImageUrl(url);
+    window.blurActiveInputForMedia?.();
     const modal = document.getElementById('image-viewer-modal');
     const modalImg = document.getElementById('viewer-main-img');
     const modalVideo = document.getElementById('viewer-main-video');
     const zoomControls = document.getElementById('lightbox-zoom-controls');
     const senderNameEl = document.getElementById('viewer-sender-name');
     if (modal && modalImg && senderNameEl) {
+        _guardLightboxFocus(modal);
         if (modalVideo) {
             try { modalVideo.pause(); } catch (_) {}
             modalVideo.removeAttribute('src');
@@ -144,6 +146,7 @@ export function openImageLightbox(url, senderName = 'Photo') {
     const lb = document.getElementById('image-lightbox');
     const img = document.getElementById('lightbox-img');
     if (!lb || !img) return;
+    _guardLightboxFocus(lb);
     img.referrerPolicy = 'no-referrer';
     img.setAttribute('referrerpolicy', 'no-referrer');
     img.dataset.driveFallbackTried = '';
@@ -153,14 +156,30 @@ export function openImageLightbox(url, senderName = 'Photo') {
     lb.style.display = 'flex';
 }
 
+window.blurActiveInputForMedia = function() {
+    try {
+        const msgInput = document.getElementById('message-input');
+        if (msgInput && typeof msgInput.blur === 'function') msgInput.blur();
+        const active = document.activeElement;
+        if (active && active !== document.body && active.tagName !== 'VIDEO' && typeof active.blur === 'function') {
+            active.blur();
+        }
+    } catch (_) {}
+};
+
+function _guardLightboxFocus(el) {
+    if (!el || el.dataset.focusGuardBound) return;
+    el.dataset.focusGuardBound = '1';
+    el.setAttribute('tabindex', '-1');
+    el.addEventListener('focusin', (e) => {
+        e.stopPropagation();
+    }, true);
+}
+
 window.openImageLightbox = openImageLightbox;
 
 window.openVideoLightbox = function(videoUrl, senderName = 'Video') {
-    const msgInput = document.getElementById('message-input');
-    if (msgInput && typeof msgInput.blur === 'function') msgInput.blur();
-    if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === 'function') {
-        try { document.activeElement.blur(); } catch (_) {}
-    }
+    window.blurActiveInputForMedia?.();
     const directUrl = window.toDirectDriveVideoUrl(videoUrl);
     const modal = document.getElementById('image-viewer-modal');
     const modalImg = document.getElementById('viewer-main-img');
@@ -171,6 +190,7 @@ window.openVideoLightbox = function(videoUrl, senderName = 'Video') {
         window.open(directUrl, '_blank', 'noopener,noreferrer');
         return;
     }
+    _guardLightboxFocus(modal);
     if (modalImg) {
         modalImg.style.display = 'none';
         modalImg.src = '';
