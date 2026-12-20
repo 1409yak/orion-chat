@@ -30749,3 +30749,115 @@ body.has-minimized-game-bar .sidebar {
         padding-top: calc(40px + env(safe-area-inset-top, 0px)) !important;
     }
 }
+
+/* =========================================================================
+   120Hz Android WebView Performance & Zero-Overdraw Mobile Layer
+   ========================================================================= */
+#messages-container,
+.message-item {
+    contain: layout style;
+}
+
+body.keyboard-animating #app-container,
+body.keyboard-animating .app-container,
+body.keyboard-animating .glass-main,
+body.keyboard-animating #glass-main,
+body.keyboard-animating .chat-center-column,
+body.keyboard-animating #messages-container,
+body.keyboard-animating .glass-input-area,
+body.keyboard-animating .chat-input-bar,
+body.keyboard-animating #message-input-wrapper,
+body.keyboard-animating .composer-input-pill,
+body.keyboard-animating #reply-preview-bar,
+body.keyboard-animating #reply-preview,
+body.keyboard-animating #o2-rail,
+body.keyboard-animating .orion-minimized-game-bar {
+    transition: none !important;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+    /* Eliminate live backdrop-filter blur overdraw on persistent, scrolling, and resizing surfaces */
+    .composer-input-pill,
+    #message-input-wrapper,
+    #reply-preview-bar,
+    #reply-preview,
+    #edit-preview-bar,
+    .chat-header,
+    #chat-header,
+    .orion-minimized-game-bar,
+    #orion-minimized-game-bar,
+    .orion-minimized-game-pill,
+    .message-item,
+    .message-bubble,
+    .glass-sidebar,
+    #glass-sidebar,
+    .chat-members-sidebar,
+    #chat-members-sidebar,
+    .sidebar-header,
+    .glass-input-area,
+    .chat-input-bar,
+    #typing-indicator,
+    .o2-group-card,
+    .chat-list-item,
+    #o2-rail,
+    .mobile-bottom-nav,
+    .voice-connected-bar,
+    #pinned-message-banner,
+    #chat-search-bar {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+
+    .composer-input-pill,
+    #message-input-wrapper,
+    #reply-preview-bar,
+    #reply-preview,
+    #edit-preview-bar,
+    .chat-header,
+    #chat-header,
+    .orion-minimized-game-bar,
+    #orion-minimized-game-bar {
+        background: rgba(12, 20, 17, 0.94);
+    }
+
+    .glass-sidebar,
+    #glass-sidebar,
+    .chat-members-sidebar,
+    #chat-members-sidebar,
+    #o2-rail,
+    .mobile-bottom-nav {
+        background: rgba(10, 16, 14, 0.96);
+    }
+
+    /* GPU-only compositing for mobile sidebar / chat / members slide transitions */
+    #glass-sidebar,
+    .glass-sidebar,
+    #chat-members-sidebar,
+    .chat-members-sidebar,
+    .glass-main,
+    #glass-main {
+        will-change: transform;
+        backface-visibility: hidden;
+        transition-property: transform, opacity !important;
+    }
+
+    /* Trim expensive shadow repaints while scrolling/typing on mobile */
+    .message-item,
+    .message-bubble {
+        box-shadow: none;
+    }
+}
+
+.is-mobile-device .composer-input-pill,
+.is-mobile-device #message-input-wrapper,
+.is-mobile-device #reply-preview-bar,
+.is-mobile-device #reply-preview,
+.is-mobile-device .chat-header,
+.is-mobile-device #orion-minimized-game-bar,
+.is-mobile-device .orion-minimized-game-bar,
+.is-mobile-device .message-item,
+.is-mobile-device .glass-sidebar,
+.is-mobile-device .chat-members-sidebar {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}

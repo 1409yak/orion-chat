@@ -1216,7 +1216,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.104';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.105';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -3491,63 +3491,112 @@ document.getElementById('logout-btn').onclick = async () => {
 };
 
 let lastVisualViewportHeight = (window.visualViewport ? window.visualViewport.height : window.innerHeight);
+let lastAppliedViewportHeight = 0;
+let keyboardResizeRafId = null;
+let keyboardResizeSettleTimer = null;
+let keyboardAnimatingTimer = null;
 let keyboardPinTimers = [];
 
 function cancelKeyboardAutoScrollTimers() {
     while (keyboardPinTimers.length > 0) {
         clearTimeout(keyboardPinTimers.pop());
     }
+    if (keyboardResizeSettleTimer) {
+        clearTimeout(keyboardResizeSettleTimer);
+        keyboardResizeSettleTimer = null;
+    }
+}
+
+function pinMessagesToBottomSingleFrame() {
+    if (!orionState.currentChatId || orionState.userScrolledUp) return;
+    const feed = document.getElementById('messages-container');
+    if (!feed || !feed.isConnected) return;
+    // Read first, then write (no interleaved layout thrash)
+    const targetScrollTop = feed.scrollHeight;
+    orionState.isProgrammaticScroll = true;
+    feed.scrollTop = targetScrollTop;
+    requestAnimationFrame(() => {
+        orionState.isProgrammaticScroll = false;
+    });
 }
 
 function scheduleKeyboardBottomPin() {
-    cancelKeyboardAutoScrollTimers();
     if (!orionState.currentChatId || orionState.userScrolledUp) return;
-    const pinNow = () => {
-        if (!orionState.currentChatId || orionState.userScrolledUp) return;
-        const feed = document.getElementById('messages-container');
-        if (!feed) return;
-        orionState.isProgrammaticScroll = true;
-        feed.scrollTop = feed.scrollHeight;
-        requestAnimationFrame(() => {
-            if (!orionState.userScrolledUp && feed.isConnected) {
-                orionState.isProgrammaticScroll = true;
-                feed.scrollTop = feed.scrollHeight;
-            }
-            setTimeout(() => { orionState.isProgrammaticScroll = false; }, 60);
-        });
-    };
-    requestAnimationFrame(pinNow);
-    keyboardPinTimers.push(setTimeout(pinNow, 120));
-    keyboardPinTimers.push(setTimeout(pinNow, 280));
+    requestAnimationFrame(pinMessagesToBottomSingleFrame);
+    if (keyboardResizeSettleTimer) clearTimeout(keyboardResizeSettleTimer);
+    keyboardResizeSettleTimer = setTimeout(() => {
+        keyboardResizeSettleTimer = null;
+        if (!orionState.userScrolledUp) {
+            pinMessagesToBottomSingleFrame();
+        }
+    }, 260);
 }
 
-function syncVisualViewport() {
+function markKeyboardAnimating() {
+    if (window.innerWidth > 768) return;
+    document.body?.classList?.add('keyboard-animating');
+    window.pauseChristmasSnowTemporarily?.(350);
+    if (keyboardAnimatingTimer) clearTimeout(keyboardAnimatingTimer);
+    keyboardAnimatingTimer = setTimeout(() => {
+        keyboardAnimatingTimer = null;
+        document.body?.classList?.remove('keyboard-animating');
+    }, 250);
+}
+
+function applyVisualViewportFrame() {
+    keyboardResizeRafId = null;
+    // Phase 1: Batch DOM reads
     const vv = window.visualViewport;
     const h = vv ? vv.height : window.innerHeight;
+    const roundedH = Math.round(h);
+    const offsetTop = vv ? vv.offsetTop : 0;
+    const isMobile = window.innerWidth <= 768;
+
+    // Skip work completely when height delta < 2px
+    if (lastAppliedViewportHeight > 0 && Math.abs(h - lastAppliedViewportHeight) < 2 && offsetTop === 0) {
+        return;
+    }
+
     const prevH = lastVisualViewportHeight;
     lastVisualViewportHeight = h;
+    lastAppliedViewportHeight = h;
+    const shrunkForKeyboard = isMobile && (h < prevH - 20);
+    const shouldPin = shrunkForKeyboard && !orionState.userScrolledUp;
+
+    // Phase 2: Batch DOM writes
+    const rootStyle = document.documentElement.style;
     if (vv) {
-        document.documentElement.style.setProperty('--vvh', `${Math.round(h)}px`);
+        rootStyle.setProperty('--vvh', `${roundedH}px`);
     }
-    if (window.innerWidth <= 768) {
-        document.documentElement.style.setProperty('--app-height', `${Math.round(h)}px`);
-        if (vv && vv.offsetTop > 0) {
+    if (isMobile) {
+        rootStyle.setProperty('--app-height', `${roundedH}px`);
+        if (Math.abs(h - prevH) >= 2) {
+            markKeyboardAnimating();
+        }
+        if (offsetTop > 0) {
             try { window.scrollTo(0, 0); } catch (_) {}
         }
     } else {
-        document.documentElement.style.setProperty('--app-height', '100dvh');
+        rootStyle.setProperty('--app-height', '100dvh');
     }
-    // Keyboard opening shrinks viewport height — keep latest messages pinned if user didn't scroll up
-    if (h < prevH - 20 && !orionState.userScrolledUp) {
+
+    if (shouldPin) {
         scheduleKeyboardBottomPin();
     }
 }
 
-window.addEventListener('resize', syncVisualViewport);
-window.visualViewport?.addEventListener?.('resize', syncVisualViewport);
-window.visualViewport?.addEventListener?.('scroll', syncVisualViewport);
+function syncVisualViewport() {
+    if (keyboardResizeRafId !== null) {
+        cancelAnimationFrame(keyboardResizeRafId);
+    }
+    keyboardResizeRafId = requestAnimationFrame(applyVisualViewportFrame);
+}
 
-syncVisualViewport();
+window.addEventListener('resize', syncVisualViewport, { passive: true });
+window.visualViewport?.addEventListener?.('resize', syncVisualViewport, { passive: true });
+window.visualViewport?.addEventListener?.('scroll', syncVisualViewport, { passive: true });
+
+applyVisualViewportFrame();
 
 // =========================================================================
 // COORDINATED MOBILE OVERLAY MANAGER, BOTTOM SHEETS & BACK NAVIGATION STACK
@@ -3888,8 +3937,8 @@ syncVisualViewport();
         } catch (_) {}
     };
 
-    Orion.handleMobileBackNavigation = function() {
-        // 1. Image Lightbox / UNO No Mercy / Game Overlays
+    Orion.handleBackNavigation = function() {
+        // 1. Close topmost transient popup/menu
         const orionLb = document.getElementById('orion-image-lightbox');
         const isOrionLbOpen = Boolean(orionLb && orionLb.classList.contains('is-open'));
         const imageViewerModal = document.getElementById('image-viewer-modal');
@@ -3908,36 +3957,108 @@ syncVisualViewport();
             return true;
         }
 
-        // Minimize any open full-screen mini-game on Android Back instead of kicking player out
-        const anyGameVisible = PROTECTED_GAME_IDS.some(id => isElVisible(document.getElementById(id)));
-        if (anyGameVisible || window.OrionUno?.isOpen?.() || window.OrionMonopoly?.isOpen?.()) {
-            if (window.Orion?.activeGame && !window.Orion.activeGame.minimized && typeof window.Orion.minimizeActiveGame === 'function') {
-                window.Orion.minimizeActiveGame();
-                return true;
+        const mobileCtxSheet = document.getElementById('orion-mobile-context-sheet');
+        if (mobileCtxSheet && isElVisible(mobileCtxSheet)) {
+            window.closeMobileMessageContextSheet?.();
+            return true;
+        }
+        const desktopCtxMenu = document.getElementById('context-menu');
+        if (desktopCtxMenu && desktopCtxMenu.style.display !== 'none' && isElVisible(desktopCtxMenu)) {
+            if (typeof window.closeMessageContextMenu === 'function') window.closeMessageContextMenu();
+            else {
+                desktopCtxMenu.style.display = 'none';
+                document.body.classList.remove('orion-context-menu-open');
             }
-            const monopolyModal = document.getElementById('orion-monopoly-modal');
-            if ((monopolyModal && isElVisible(monopolyModal)) || window.OrionMonopoly?.isOpen?.()) {
-                window.OrionMonopoly?.minimize?.();
-                return true;
+            return true;
+        }
+        const mentionDropdown = document.getElementById('mention-dropdown');
+        if ((mentionDropdown && mentionDropdown.style.display !== 'none' && isElVisible(mentionDropdown)) || orionState.isMentionMode) {
+            if (typeof hideMentionDropdown === 'function') hideMentionDropdown();
+            else if (mentionDropdown) mentionDropdown.style.display = 'none';
+            orionState.isMentionMode = false;
+            return true;
+        }
+        const emojiPickerEl = document.getElementById('emoji-picker');
+        if (emojiPickerEl && emojiPickerEl.style.display !== 'none' && isElVisible(emojiPickerEl)) {
+            if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
+            else emojiPickerEl.style.display = 'none';
+            return true;
+        }
+        const stickerPickerModal = document.getElementById('sticker-picker-modal');
+        if (stickerPickerModal && (stickerPickerModal.classList.contains('modal-visible') || isElVisible(stickerPickerModal))) {
+            closeAnimatedModal(stickerPickerModal);
+            return true;
+        }
+        const camPopover = document.getElementById('camera-mode-popover');
+        if (camPopover && camPopover.style.display !== 'none' && isElVisible(camPopover)) {
+            window.closeCameraModePopover?.();
+            return true;
+        }
+        const cdPopover = document.getElementById('countdown-picker-popover');
+        if (cdPopover && cdPopover.style.display !== 'none' && isElVisible(cdPopover)) {
+            window.closeCountdownPickerPopover?.();
+            return true;
+        }
+        const plusMenuEl = document.getElementById('plus-menu');
+        if (plusMenuEl && plusMenuEl.style.display !== 'none' && !plusMenuEl.classList.contains('hidden')) {
+            if (typeof window.closePlusMenu === 'function') window.closePlusMenu();
+            else {
+                plusMenuEl.style.display = 'none';
+                plusMenuEl.classList.add('hidden');
             }
-            const unoModal = document.getElementById('orion-uno-modal');
-            if ((unoModal && isElVisible(unoModal)) || window.OrionUno?.isOpen?.()) {
-                const minBtn = document.getElementById('uno-minimize-btn');
-                if (minBtn) {
-                    minBtn.click();
-                } else {
-                    window.OrionUno?.closeOverlay?.();
-                }
-                return true;
-            }
-            const wtModal = document.getElementById('orion-watch-together-modal');
-            if ((wtModal && wtModal.classList.contains('is-open')) || window.OrionWatchTogether?.isOpen?.()) {
-                window.OrionWatchTogether?.minimize?.();
-                return true;
-            }
+            return true;
+        }
+        const chatNotifMenu = document.getElementById('chat-notif-menu');
+        if (chatNotifMenu && chatNotifMenu.style.display !== 'none' && isElVisible(chatNotifMenu)) {
+            window.closeChatNotifMenu?.();
+            return true;
+        }
+        const voiceSettingsPop = document.getElementById('voice-settings-popover');
+        if (voiceSettingsPop && voiceSettingsPop.style.display !== 'none' && isElVisible(voiceSettingsPop)) {
+            window.closeVoiceSettingsPopover?.();
+            return true;
+        }
+        const voiceUserPop = document.getElementById('voice-user-popover');
+        if (voiceUserPop && voiceUserPop.style.display !== 'none' && isElVisible(voiceUserPop)) {
+            window.closeVoiceUserPopover?.();
+            return true;
+        }
+        if (typeof window.isMiniProfilePopoverOpen === 'function' && window.isMiniProfilePopoverOpen()) {
+            window.closeMiniProfilePopover?.();
+            return true;
+        }
+        const profilePop = document.getElementById('orion-profile-popover');
+        if (profilePop && isElVisible(profilePop)) {
+            profilePop.remove();
+            return true;
+        }
+        const pinsPop = document.getElementById('orion-pins-popover');
+        if (pinsPop && pinsPop.style.display !== 'none' && isElVisible(pinsPop)) {
+            pinsPop.style.display = 'none';
+            return true;
+        }
+        const acctPop = document.getElementById('orion-account-switcher-popover');
+        if (acctPop && acctPop.style.display !== 'none' && isElVisible(acctPop)) {
+            window.OrionSavedAccounts?.closeSwitcherPopover?.();
+            return true;
+        }
+        const createPop = document.getElementById('o2-sidebar-create-popover');
+        if (createPop && createPop.style.display !== 'none' && isElVisible(createPop)) {
+            createPop.style.display = 'none';
+            return true;
         }
 
-        // 2. Open Modal or Bottom Sheet
+        // 2. Close topmost modal / side drawer (including Monopoly trade modal, Search, Watch Together, Role Editor, Settings, Leaderboards, Members drawer)
+        if (window.OrionMonopoly?.isTradeOpen?.() && window.OrionMonopoly.closeTradeModal()) {
+            return true;
+        }
+        const mpTradeModal = document.querySelector('.mp-trade-modal');
+        if (mpTradeModal && isElVisible(mpTradeModal)) {
+            const closeBtn = mpTradeModal.querySelector('[data-mp-act="close-trade"], [data-mp-act="decline-trade"], .mp-modal-close');
+            if (closeBtn) closeBtn.click();
+            else mpTradeModal.remove();
+            return true;
+        }
         if (typeof window.isOrionQuickSwitcherOpen === 'function' && window.isOrionQuickSwitcherOpen()) {
             window.closeOrionQuickSwitcher?.();
             return true;
@@ -3964,44 +4085,14 @@ syncVisualViewport();
             else muteModal.remove();
             return true;
         }
-
-        const mobileCtxSheet = document.getElementById('orion-mobile-context-sheet');
-        if (mobileCtxSheet && isElVisible(mobileCtxSheet)) {
-            window.closeMobileMessageContextSheet?.();
+        const wtModal = document.getElementById('orion-watch-together-modal');
+        if ((wtModal && wtModal.classList.contains('is-open')) || window.OrionWatchTogether?.isOpen?.()) {
+            window.OrionWatchTogether?.minimize?.();
             return true;
         }
-        const chatNotifMenu = document.getElementById('chat-notif-menu');
-        if (chatNotifMenu && chatNotifMenu.style.display !== 'none' && isElVisible(chatNotifMenu)) {
-            window.closeChatNotifMenu?.();
-            return true;
-        }
-        const voiceSettingsPop = document.getElementById('voice-settings-popover');
-        if (voiceSettingsPop && voiceSettingsPop.style.display !== 'none' && isElVisible(voiceSettingsPop)) {
-            window.closeVoiceSettingsPopover?.();
-            return true;
-        }
-        const voiceUserPop = document.getElementById('voice-user-popover');
-        if (voiceUserPop && voiceUserPop.style.display !== 'none' && isElVisible(voiceUserPop)) {
-            window.closeVoiceUserPopover?.();
-            return true;
-        }
-        if (typeof window.isMiniProfilePopoverOpen === 'function' && window.isMiniProfilePopoverOpen()) {
-            window.closeMiniProfilePopover?.();
-            return true;
-        }
-        const pinsPop = document.getElementById('orion-pins-popover');
-        if (pinsPop && pinsPop.style.display !== 'none' && isElVisible(pinsPop)) {
-            pinsPop.style.display = 'none';
-            return true;
-        }
-        const acctPop = document.getElementById('orion-account-switcher-popover');
-        if (acctPop && acctPop.style.display !== 'none' && isElVisible(acctPop)) {
-            window.OrionSavedAccounts?.closeSwitcherPopover?.();
-            return true;
-        }
-        const createPop = document.getElementById('o2-sidebar-create-popover');
-        if (createPop && createPop.style.display !== 'none' && isElVisible(createPop)) {
-            createPop.style.display = 'none';
+        const chatSearchBar = document.getElementById('chat-search-bar');
+        if (chatSearchBar && chatSearchBar.style.display !== 'none' && isElVisible(chatSearchBar)) {
+            window.closeInChatSearch?.();
             return true;
         }
 
@@ -4018,46 +4109,46 @@ syncVisualViewport();
             return true;
         }
 
-        // 3. Emoji/Stickers Picker, + Menu, Camera/Countdown Popover, or In-Chat Search
-        const emojiPickerEl = document.getElementById('emoji-picker');
-        if (emojiPickerEl && emojiPickerEl.style.display !== 'none' && isElVisible(emojiPickerEl)) {
-            if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
-            else emojiPickerEl.style.display = 'none';
-            return true;
-        }
-        const camPopover = document.getElementById('camera-mode-popover');
-        if (camPopover && camPopover.style.display !== 'none' && isElVisible(camPopover)) {
-            window.closeCameraModePopover?.();
-            return true;
-        }
-        const cdPopover = document.getElementById('countdown-picker-popover');
-        if (cdPopover && cdPopover.style.display !== 'none' && isElVisible(cdPopover)) {
-            window.closeCountdownPickerPopover?.();
-            return true;
-        }
-        const plusMenuEl = document.getElementById('plus-menu');
-        if (plusMenuEl && plusMenuEl.style.display !== 'none' && !plusMenuEl.classList.contains('hidden')) {
-            if (typeof window.closePlusMenu === 'function') window.closePlusMenu();
-            else {
-                plusMenuEl.style.display = 'none';
-                plusMenuEl.classList.add('hidden');
-            }
-            return true;
-        }
-        const chatSearchBar = document.getElementById('chat-search-bar');
-        if (chatSearchBar && chatSearchBar.style.display !== 'none' && isElVisible(chatSearchBar)) {
-            window.closeInChatSearch?.();
-            return true;
-        }
-
-        // 4. Members Drawer
         if (document.body.classList.contains('members-open')) {
             document.body.classList.remove('members-open');
             if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
             return true;
         }
 
-        // 5. Active Chat -> smoothly return to the Sidebar chat list
+        // 3. Minimize active full-screen game (never nuking the match)
+        const anyGameVisible = PROTECTED_GAME_IDS.some(id => isElVisible(document.getElementById(id)));
+        if (anyGameVisible || window.OrionUno?.isOpen?.() || window.OrionMonopoly?.isOpen?.()) {
+            const monopolyModal = document.getElementById('orion-monopoly-modal');
+            if ((monopolyModal && isElVisible(monopolyModal)) || window.OrionMonopoly?.isOpen?.()) {
+                window.OrionMonopoly?.minimize?.();
+                return true;
+            }
+            const unoModal = document.getElementById('orion-uno-modal');
+            if ((unoModal && isElVisible(unoModal)) || window.OrionUno?.isOpen?.()) {
+                if (typeof window.OrionUno?.minimize === 'function') {
+                    window.OrionUno.minimize();
+                } else {
+                    const minBtn = document.getElementById('uno-minimize-btn');
+                    if (minBtn) minBtn.click();
+                    else window.OrionUno?.closeOverlay?.();
+                }
+                return true;
+            }
+            if (window.Orion?.activeGame && !window.Orion.activeGame.minimized && typeof window.Orion.minimizeActiveGame === 'function') {
+                window.Orion.minimizeActiveGame();
+                return true;
+            }
+        }
+
+        // 4. Dismiss active Reply bar if open and no modal is above it
+        const replyBar = document.getElementById('reply-preview-bar');
+        if (orionState.currentReplyMessage || (replyBar && replyBar.style.display !== 'none' && isElVisible(replyBar))) {
+            if (typeof exitReplyMode === 'function') exitReplyMode();
+            else if (replyBar) replyBar.style.display = 'none';
+            return true;
+        }
+
+        // 5. Return from active chat / sub-view to Sidebar / Chat List on mobile (<= 768px)
         if (window.innerWidth <= 768) {
             const isSubView = document.body.classList.contains('o2-view-friends') ||
                 document.body.classList.contains('o2-view-customization') ||
@@ -4078,6 +4169,7 @@ syncVisualViewport();
 
         return false;
     };
+    Orion.handleMobileBackNavigation = Orion.handleBackNavigation;
 
     try {
         if (window.innerWidth <= 768 && !window.history?.state?.orionNav) {
@@ -4085,26 +4177,35 @@ syncVisualViewport();
         }
     } catch (_) {}
 
-    window.addEventListener('popstate', () => {
-        if (window.innerWidth > 768) return;
-        _handlingPopstate = true;
-        try {
-            const handled = Orion.handleMobileBackNavigation();
-            if (handled) {
-                const stillInChatOrLayer = Boolean(
-                    orionState.currentChatId ||
-                    document.body.classList.contains('chat-open') ||
-                    document.body.classList.contains('members-open') ||
-                    document.querySelector('.modal.modal-visible')
-                );
-                if (stillInChatOrLayer) {
-                    try { window.history.pushState({ orionNav: 'guard', ts: Date.now() }, ''); } catch (_) {}
+    if (!window._orionPopstateBackWired) {
+        window._orionPopstateBackWired = true;
+        window.addEventListener('popstate', () => {
+            if (window.innerWidth > 768) return;
+            _handlingPopstate = true;
+            try {
+                const handled = Orion.handleBackNavigation();
+                if (handled) {
+                    const stillHasLayer = Boolean(
+                        orionState.currentChatId ||
+                        orionState.currentReplyMessage ||
+                        document.body.classList.contains('chat-open') ||
+                        document.body.classList.contains('members-open') ||
+                        document.body.classList.contains('o2-view-friends') ||
+                        document.body.classList.contains('o2-view-customization') ||
+                        document.body.classList.contains('o2-view-stickers') ||
+                        document.querySelector('.modal.modal-visible') ||
+                        window.OrionUno?.isOpen?.() ||
+                        window.OrionMonopoly?.isOpen?.()
+                    );
+                    if (stillHasLayer) {
+                        try { window.history.pushState({ orionNav: 'guard', ts: Date.now() }, ''); } catch (_) {}
+                    }
                 }
+            } finally {
+                _handlingPopstate = false;
             }
-        } finally {
-            _handlingPopstate = false;
-        }
-    });
+        });
+    }
 
     const wireCapacitorBackButton = () => {
         const capApp = window.Capacitor?.Plugins?.App;
@@ -4112,21 +4213,24 @@ syncVisualViewport();
         window._orionCapBackWired = true;
         try {
             capApp.addListener('backButton', () => {
-                if (Orion.handleMobileBackNavigation()) {
+                if (Orion.handleBackNavigation()) {
+                    return;
+                }
+                // 6. Root screen (Chat List with nothing open)
+                if (typeof capApp.minimizeApp === 'function') {
+                    capApp.minimizeApp();
                     return;
                 }
                 const now = Date.now();
                 if (now - _lastBackExitAttemptAt < 2000) {
-                    if (typeof capApp.minimizeApp === 'function') {
-                        capApp.minimizeApp();
-                    } else if (typeof capApp.exitApp === 'function') {
+                    if (typeof capApp.exitApp === 'function') {
                         capApp.exitApp();
                     }
                     return;
                 }
                 _lastBackExitAttemptAt = now;
                 if (typeof showNotification === 'function') {
-                    showNotification('Press back again to exit Orion', 'info');
+                    showNotification('Press back again to exit', 'info');
                 }
             });
         } catch (err) {
@@ -11266,12 +11370,14 @@ const stickerBtn = document.getElementById('sticker-btn');
 if (stickerBtn) stickerBtn.onclick = openStickerPicker;
 
 const messageInput = document.getElementById('message-input');
+const messageInputWrapper = document.getElementById('message-input-wrapper');
 
 if (orionState.composerToolsManuallyExpanded === undefined) orionState.composerToolsManuallyExpanded = false;
 
+let _lastComposerTypingClass = null;
 function syncComposerTypingMode(reason = 'sync') {
-    const wrapper = document.getElementById('message-input-wrapper');
-    const input = document.getElementById('message-input');
+    const wrapper = messageInputWrapper || document.getElementById('message-input-wrapper');
+    const input = messageInput || document.getElementById('message-input');
     if (!wrapper || !input) return;
 
     if (reason === 'input' || reason === 'send') {
@@ -11279,24 +11385,21 @@ function syncComposerTypingMode(reason = 'sync') {
     }
 
     const val = input.value || '';
-    const hasDraft = val.trim().length > 0;
-    if (val.length === 0 || !hasDraft) {
+    const hasDraft = val.length > 0 && val.trim().length > 0;
+    const shouldBeTyping = hasDraft && !orionState.composerToolsManuallyExpanded;
+    if (reason !== 'sync' && _lastComposerTypingClass === shouldBeTyping) return;
+    _lastComposerTypingClass = shouldBeTyping;
+    if (!hasDraft) {
         orionState.composerToolsManuallyExpanded = false;
-        wrapper.classList.remove('is-typing');
-        return;
     }
-
-    if (hasDraft && !orionState.composerToolsManuallyExpanded) {
-        wrapper.classList.add('is-typing');
-    } else {
-        wrapper.classList.remove('is-typing');
-    }
+    wrapper.classList.toggle('is-typing', shouldBeTyping);
 }
 
 if (messageInput) {
     messageInput.addEventListener('input', () => syncComposerTypingMode('input'));
     messageInput.addEventListener('focus', () => {
         syncComposerTypingMode('focus');
+        window.pauseChristmasSnowTemporarily?.(350);
         if (!orionState.userScrolledUp) scheduleKeyboardBottomPin();
     });
     // Safety net: ONLY re-focus if an Android keyboard drops focus during the 120ms send window
@@ -11318,31 +11421,51 @@ if (composerExpandToolsBtn) {
         e.preventDefault();
         e.stopPropagation();
         orionState.composerToolsManuallyExpanded = true;
-        document.getElementById('message-input-wrapper')?.classList.remove('is-typing');
+        _lastComposerTypingClass = false;
+        (messageInputWrapper || document.getElementById('message-input-wrapper'))?.classList.remove('is-typing');
     });
 }
 
-function autoResizeMessageInput() {
+let _autoResizeRafId = null;
+function applyAutoResizeMessageInput() {
+    _autoResizeRafId = null;
     if (!messageInput) return;
     const minH = 38;
     const maxH = 110;
+    const val = messageInput.value || '';
     const prevH = messageInput.style.height;
-    messageInput.style.height = 'auto';
-    if (!messageInput.value) {
-        messageInput.style.height = minH + 'px';
-        messageInput.style.overflowY = 'hidden';
-        messageInput.scrollTop = 0;
-        if (prevH !== messageInput.style.height && typeof window.positionReplyPreview === 'function') {
-            window.positionReplyPreview();
+
+    // Fast path: empty or short single-line text avoids forcing scrollHeight reflow on every keystroke
+    if (!val) {
+        const nextStr = minH + 'px';
+        if (prevH !== nextStr) {
+            messageInput.style.height = nextStr;
+            messageInput.style.overflowY = 'hidden';
+            messageInput.scrollTop = 0;
+            if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
         }
         return;
     }
-    const nextH = Math.min(Math.max(messageInput.scrollHeight, minH), maxH);
-    messageInput.style.height = nextH + 'px';
-    messageInput.style.overflowY = messageInput.scrollHeight > maxH ? 'auto' : 'hidden';
-    if (prevH !== messageInput.style.height && typeof window.positionReplyPreview === 'function') {
+    const isLikelySingleLine = val.indexOf('\n') === -1 && val.length <= 28;
+    if (isLikelySingleLine && (prevH === '38px' || !prevH)) {
+        return;
+    }
+
+    // Read then write
+    messageInput.style.height = 'auto';
+    const measured = messageInput.scrollHeight;
+    const nextH = Math.min(Math.max(measured, minH), maxH);
+    const nextStr = nextH + 'px';
+    messageInput.style.height = nextStr;
+    messageInput.style.overflowY = measured > maxH ? 'auto' : 'hidden';
+    if (prevH !== nextStr && typeof window.positionReplyPreview === 'function') {
         window.positionReplyPreview();
     }
+}
+
+function autoResizeMessageInput() {
+    if (_autoResizeRafId !== null) return;
+    _autoResizeRafId = requestAnimationFrame(applyAutoResizeMessageInput);
 }
 
 (function initMobileKeyboardDetector() {
@@ -11362,7 +11485,11 @@ function autoResizeMessageInput() {
         return false;
     }
 
-    function syncMobileKeyboardState() {
+    let kbRafId = null;
+    let lastKbVvHeight = 0;
+
+    function applyMobileKeyboardState() {
+        kbRafId = null;
         const isMobile = window.innerWidth <= 768;
         if (!isMobile) {
             if (document.body.classList.contains('mobile-keyboard-open')) {
@@ -11372,51 +11499,68 @@ function autoResizeMessageInput() {
             }
             document.documentElement.style.setProperty('--app-height', '100dvh');
             baselineHeight = window.innerHeight;
+            lastKbVvHeight = 0;
             return;
         }
 
+        // Batch reads first
         const vv = window.visualViewport;
-        const vvHeight = vv ? vv.height : window.innerHeight;
-        document.documentElement.style.setProperty('--app-height', `${Math.round(vvHeight)}px`);
-        if (vv && vv.offsetTop > 0) {
+        const winH = window.innerHeight;
+        const vvHeight = vv ? vv.height : winH;
+        const offsetTop = vv ? vv.offsetTop : 0;
+        const activeIsInput = isSoftKeyboardTarget(document.activeElement);
+        const viewportShrunk = vv ? (vvHeight < winH * 0.78 || vvHeight < baselineHeight * 0.78) : false;
+        const shouldOpen = activeIsInput || viewportShrunk;
+        const wasOpen = document.body.classList.contains('mobile-keyboard-open');
+        const heightDelta = Math.abs(vvHeight - lastKbVvHeight);
+
+        if (lastKbVvHeight > 0 && heightDelta < 2 && shouldOpen === wasOpen && offsetTop === 0) {
+            return;
+        }
+        lastKbVvHeight = vvHeight;
+
+        const feed = shouldOpen ? (document.getElementById('messages-container') || document.getElementById('chat-messages')) : null;
+        const wasNearBottom = feed ? Boolean(window.isOrionAtBottom?.()) : false;
+        const feedScrollH = (feed && wasNearBottom) ? feed.scrollHeight : 0;
+        const roundedH = Math.round(vvHeight);
+
+        // Batch writes
+        const rootStyle = document.documentElement.style;
+        rootStyle.setProperty('--app-height', `${roundedH}px`);
+        if (offsetTop > 0) {
             try { window.scrollTo(0, 0); } catch (_) {}
         }
 
-        const activeIsInput = isSoftKeyboardTarget(document.activeElement);
-        const viewportShrunk = vv ? (vvHeight < window.innerHeight * 0.78 || vvHeight < baselineHeight * 0.78) : false;
-        const shouldOpen = activeIsInput || viewportShrunk;
-        const wasOpen = document.body.classList.contains('mobile-keyboard-open');
-
         if (shouldOpen) {
-            const feed = document.getElementById('messages-container') || document.getElementById('chat-messages');
-            const wasNearBottom = feed
-                ? Boolean(window.isOrionAtBottom?.())
-                : false;
-
-            document.documentElement.style.setProperty('--mobile-vvh', `${Math.round(vvHeight)}px`);
+            rootStyle.setProperty('--mobile-vvh', `${roundedH}px`);
             document.body.classList.add('mobile-keyboard-open');
 
-            if (!wasOpen || vv) {
+            if (!wasOpen || heightDelta >= 2) {
                 requestAnimationFrame(() => {
                     if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
                     if (feed && wasNearBottom) {
-                        feed.scrollTo({ top: feed.scrollHeight, behavior: wasOpen ? 'auto' : 'smooth' });
+                        feed.scrollTop = feedScrollH || feed.scrollHeight;
                     }
                 });
             }
         } else {
-            const viewportRestored = !vv || vvHeight >= window.innerHeight * 0.85;
+            const viewportRestored = !vv || vvHeight >= winH * 0.85;
             if (viewportRestored && !activeIsInput) {
-                baselineHeight = Math.max(baselineHeight, window.innerHeight);
+                baselineHeight = Math.max(baselineHeight, winH);
                 if (wasOpen) {
                     document.body.classList.remove('mobile-keyboard-open');
-                    document.documentElement.style.removeProperty('--mobile-vvh');
+                    rootStyle.removeProperty('--mobile-vvh');
                     requestAnimationFrame(() => {
                         if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
                     });
                 }
             }
         }
+    }
+
+    function syncMobileKeyboardState() {
+        if (kbRafId !== null) cancelAnimationFrame(kbRafId);
+        kbRafId = requestAnimationFrame(applyMobileKeyboardState);
     }
 
     document.addEventListener('focusin', (e) => {
@@ -11428,7 +11572,7 @@ function autoResizeMessageInput() {
         if (isSoftKeyboardTarget(e.target)) {
             syncMobileKeyboardState();
         }
-    });
+    }, { passive: true });
 
     document.addEventListener('focusout', () => {
         if (window.innerWidth > 768) return;
@@ -11437,13 +11581,13 @@ function autoResizeMessageInput() {
             focusOutTimer = null;
             syncMobileKeyboardState();
         }, 120);
-    });
+    }, { passive: true });
 
     if (window.visualViewport) {
-        window.visualViewport.addEventListener('resize', syncMobileKeyboardState);
-        window.visualViewport.addEventListener('scroll', syncMobileKeyboardState);
+        window.visualViewport.addEventListener('resize', syncMobileKeyboardState, { passive: true });
+        window.visualViewport.addEventListener('scroll', syncMobileKeyboardState, { passive: true });
     }
-    window.addEventListener('resize', syncMobileKeyboardState);
+    window.addEventListener('resize', syncMobileKeyboardState, { passive: true });
 
     // Dismiss mobile keyboard naturally when tapping message feed or intentionally scrolling up
     const msgFeedEl = document.getElementById('messages-container');

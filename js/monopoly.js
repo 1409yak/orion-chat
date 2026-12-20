@@ -1485,7 +1485,12 @@ function syncVisibilityAndSession() {
     const modal = document.getElementById('orion-monopoly-modal');
     const hasMatch = Boolean(ui.chatId && ui.gameId && ui.match && ui.match.status !== 'closed');
     if (modal) {
-        modal.style.display = (hasMatch && !ui.minimized) ? 'flex' : 'none';
+        const wasVisible = modal.style.display === 'flex';
+        const shouldShow = Boolean(hasMatch && !ui.minimized);
+        modal.style.display = shouldShow ? 'flex' : 'none';
+        if (shouldShow && !wasVisible) {
+            window.Orion?.pushMobileNavState?.('monopoly');
+        }
     }
     if (hasMatch) {
         const payload = getSessionPayload();
@@ -3635,6 +3640,15 @@ const OrionMonopoly = {
     openLobby,
     minimize: minimizeMonopoly,
     restore: restoreMonopoly,
+    closeTradeModal: () => {
+        if (ui.tradeOpen) {
+            ui.tradeOpen = false;
+            render();
+            return true;
+        }
+        return false;
+    },
+    isTradeOpen: () => Boolean(ui.tradeOpen),
     closeOverlay: handleLeaveOrClose,
     isOpen: () => Boolean(ui.chatId && ui.gameId && ui.match && !ui.minimized && ui.match.status !== 'closed'),
     BOARD,

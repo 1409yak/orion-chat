@@ -894,7 +894,12 @@ function syncModalVisibility() {
     const hasMatch = Boolean(unoUiState.chatId && unoUiState.gameId && unoUiState.matchData);
 
     if (modal) {
-        modal.style.display = (hasMatch && !unoUiState.minimized) ? 'flex' : 'none';
+        const wasVisible = modal.style.display === 'flex';
+        const shouldShow = Boolean(hasMatch && !unoUiState.minimized);
+        modal.style.display = shouldShow ? 'flex' : 'none';
+        if (shouldShow && !wasVisible) {
+            window.Orion?.pushMobileNavState?.('uno');
+        }
     }
     if (hasMatch) {
         const payload = getUnoSessionStatusPayload();
@@ -2670,9 +2675,17 @@ function maybeTriggerDrawEventAnimation(match) {
     }, 1200);
 }
 
+function minimizeUnoOverlay() {
+    if (!unoUiState.chatId || !unoUiState.gameId) return false;
+    unoUiState.minimized = true;
+    syncModalVisibility();
+    return true;
+}
+
 const OrionUno = {
     createOrOpenLobby: createLobbyInChat,
     openLobby,
+    minimize: minimizeUnoOverlay,
     closeOverlay: detachUnoMatchListener,
     isOpen: () => Boolean(unoUiState.chatId && unoUiState.gameId && !unoUiState.minimized)
 };

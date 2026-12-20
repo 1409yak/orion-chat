@@ -1142,6 +1142,7 @@ function startLocalGameUI(gameData, gameId = orionState.activeGameId, chatId = o
         } else {
             flagScreen.style.display = 'flex';
         }
+        window.Orion?.pushMobileNavState?.('flags-game');
     } else if (flagScreen && startMinimized) {
         flagScreen.style.display = 'none';
     }
@@ -1890,6 +1891,7 @@ function startWordleGame(gameData, gameId = orionState.activeGameId, chatId = or
 
     if (screen && !startMinimized) {
         openAnimatedModal(screen);
+        window.Orion?.pushMobileNavState?.('wordle-game');
     } else if (screen) {
         screen.style.display = 'none';
     }
@@ -2316,6 +2318,7 @@ function startDoodleGame(gameData, gameId = orionState.activeGameId, chatId = or
     // Open modal before reading canvas clientWidth/clientHeight so layout size is non-zero
     if (!keepMinimized) {
         openAnimatedModal(screen);
+        window.Orion?.pushMobileNavState?.('doodle-game');
         if (window.twemoji) twemoji.parse(screen);
     } else {
         screen.style.display = 'none';
@@ -4200,7 +4203,10 @@ window.openSpyGame = function(gameId = orionState.activeGameId, chatId = orionSt
     }
 
     const ui = document.getElementById('spy-game-ui');
-    if (ui) ui.style.display = spyUiMinimized ? 'none' : 'flex';
+    if (ui) {
+        ui.style.display = spyUiMinimized ? 'none' : 'flex';
+        if (!spyUiMinimized) window.Orion?.pushMobileNavState?.('spy-game');
+    }
 
     window.Orion?.setActiveGameSession?.({
         type: 'spy',
