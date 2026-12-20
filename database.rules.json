@@ -349,6 +349,14 @@
           }
         }
       }
+    },
+    "userStats": {
+      "$year": {
+        "$uid": {
+          ".read": "auth != null && (auth.uid === $uid || root.child('admins/' + auth.uid).exists() || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true')",
+          ".write": "auth != null && auth.uid === $uid"
+        }
+      }
     }
   }
 }

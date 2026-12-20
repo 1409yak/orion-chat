@@ -6837,6 +6837,19 @@ setupComposerCountdownPicker();
         const outcome = computeMyMatchOutcome(normalizedType, gameData, sortedRoster, myUid);
         if (!outcome) return null;
 
+        // Year-in-Review game stats (UNO is tracked in uno-no-mercy.js so losses & extras are captured accurately)
+        if (normalizedType !== 'uno') {
+            const statGameIdMap = { wordle: 'word_rush', spy: 'spy', flags: 'flags', doodle: 'doodle' };
+            const statGameId = statGameIdMap[normalizedType] || normalizedType;
+            const roundKey = `${matchGameId}:${gameData?.startedAt || gameData?.finishedAt || 0}`;
+            window.Orion?.stats?.trackGame?.({
+                gameId: statGameId,
+                played: 1,
+                won: outcome.won ? 1 : 0,
+                roundKey
+            });
+        }
+
         const username = getDisplayName(window.currentUserData || {}) || document.getElementById('current-user-name')?.innerText?.trim() || 'Player';
         const avatar = String(window.currentUserData?.profilePic || '');
 

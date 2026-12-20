@@ -1937,6 +1937,8 @@ window.addEventListener('click', (e) => {
             }
 
             if (stickerToSend) {
+                const isGifSticker = Boolean(entry.payload?.stickerIsGif);
+                window.Orion?.stats?.trackMedia?.({ kind: isGifSticker ? 'gif' : 'sticker', count: 1 });
                 const targetPackId = stickerPackIdToSend || findPackByStickerId(stickerToSend)?.id;
                 if (targetPackId) {
                     runTransaction(ref(db, `sticker_packs/${targetPackId}/usageCount`), (curr) => (Number(curr || 0) + 1)).catch(() => {});
@@ -1945,6 +1947,17 @@ window.addEventListener('click', (e) => {
                     runTransaction(ref(db, `stickerStats/${stickerToSend}/usageCount`), (curr) => (Number(curr || 0) + 1)).catch(() => {});
                     set(ref(db, `stickerStats/${stickerToSend}/usedBy/${myUid}`), true).catch(() => {});
                 }
+            } else if (destChatId !== BUG_REPORTS_CHANNEL_ID) {
+                const chatMeta = (orionState.currentChatId === destChatId ? orionState.currentChatData : null) || allChatsStore.get(destChatId) || null;
+                const isGroupOrCh = Boolean(chatMeta?.isGroup || chatMeta?.isChannel || chatMeta?.groupId);
+                window.Orion?.stats?.trackMessage?.({
+                    chatId: destChatId,
+                    chatType: isGroupOrCh ? 'group' : 'dm',
+                    groupId: chatMeta?.groupId || null,
+                    text: entry.payload?.text || txt || '',
+                    isReply: Boolean(entry.payload?.reply_to || entry.payload?.replyTo),
+                    mentionCount: Array.isArray(entry.payload?.mentions) ? entry.payload.mentions.length : 0
+                });
             }
 
             if (antiSpamCurrentTime) {

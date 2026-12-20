@@ -381,6 +381,47 @@ function handlePlayerError(event) {
     }
 }
 
+function flushWtWatchSeconds() {
+    if (!wtState.statsPlayStartedAt) return;
+    const now = Date.now();
+    const elapsedSec = Math.floor((now - wtState.statsPlayStartedAt) / 1000);
+    wtState.statsPlayStartedAt = 0;
+    if (elapsedSec > 0) {
+        window.Orion?.stats?.trackWatchTogether?.({ watchSeconds: elapsedSec });
+    }
+}
+
+function stopWtWatchTracking() {
+    if (wtState.statsWatchTimer) {
+        clearInterval(wtState.statsWatchTimer);
+        wtState.statsWatchTimer = null;
+    }
+    flushWtWatchSeconds();
+}
+
+function startWtWatchTracking() {
+    if (wtState.statsWatchTimer) return;
+    wtState.statsPlayStartedAt = Date.now();
+    wtState.statsWatchTimer = setInterval(() => {
+        const st = wtState.player?.getPlayerState?.();
+        if (!window.YT || st !== window.YT.PlayerState.PLAYING) {
+            stopWtWatchTracking();
+            return;
+        }
+        const now = Date.now();
+        const elapsed = wtState.statsPlayStartedAt ? Math.floor((now - wtState.statsPlayStartedAt) / 1000) : 0;
+        if (elapsed > 0) {
+            wtState.statsPlayStartedAt = now;
+            window.Orion?.stats?.trackWatchTogether?.({ watchSeconds: elapsed });
+        }
+    }, 60000);
+}
+
+if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', stopWtWatchTracking);
+    window.addEventListener('beforeunload', stopWtWatchTracking);
+}
+
 function handlePlayerStateChange(event) {
     const YT = window.YT;
     if (!YT || !event) return;
@@ -389,6 +430,7 @@ function handlePlayerStateChange(event) {
     if (state === YT.PlayerState.PLAYING) {
         wtState.needsTapToSync = false;
         renderTapToSyncOverlay();
+        startWtWatchTracking();
         // When playback genuinely starts, snap to target time if drifted
         if (!wtState.suppressLocalSync && wtState.data?.isPlaying) {
             const target = computeTargetTime(wtState.data);
@@ -398,12 +440,15 @@ function handlePlayerStateChange(event) {
             }
         }
     } else if (state === YT.PlayerState.ENDED) {
+        stopWtWatchTracking();
         const curVid = wtState.data?.currentVideo?.videoId;
         if (curVid && wtState.lastEndedVideoId === curVid) return;
         wtState.lastEndedVideoId = curVid || null;
         if (isHostUser()) {
             playNextInQueue({ auto: true });
         }
+    } else if (state === YT.PlayerState.PAUSED || state === YT.PlayerState.UNSTARTED || state === YT.PlayerState.CUED) {
+        stopWtWatchTracking();
     }
 
     updateTransportUi();
@@ -621,6 +666,7 @@ export async function addVideoFromUrl(rawInput) {
                 updatedAt: serverTimestamp()
             };
             await update(getWtRef(wtState.roomId), payload);
+            window.Orion?.stats?.trackWatchTogether?.({ videosAdded: 1 });
             showNotification(`Now playing: ${escapeHTML(meta.title)}`, 'success');
         } else {
             const qRef = push(getWtRef(wtState.roomId, 'queue'));
@@ -628,6 +674,7 @@ export async function addVideoFromUrl(rawInput) {
                 ...videoEntry,
                 addedAt: serverTimestamp()
             });
+            window.Orion?.stats?.trackWatchTogether?.({ videosAdded: 1 });
             showNotification(`Added to queue: ${escapeHTML(meta.title)}`, 'success');
         }
         return true;
@@ -816,6 +863,7 @@ export function detachVoiceRoom() {
         try { wtState.roomUnsub(); } catch (_) {}
         wtState.roomUnsub = null;
     }
+    stopWtWatchTracking();
     stopTimers();
     destroyPlayer();
     wtState.roomId = null;
@@ -993,6 +1041,7 @@ export function closeLocalOverlay(destroyPlayerInstance = false) {
     document.body.classList.remove('wt-open', 'wt-minimized');
 
     if (destroyPlayerInstance) {
+        stopWtWatchTracking();
         destroyPlayer();
     }
     notifyVoiceUi();

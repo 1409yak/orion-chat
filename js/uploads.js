@@ -926,6 +926,47 @@ function removeUploadProgressBubble(tempEl) {
     }
 }
 
+function getMediaDurationSec(file) {
+    return new Promise((resolve) => {
+        try {
+            if (!file || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function' || typeof document === 'undefined') {
+                resolve(0);
+                return;
+            }
+            const mime = String(file.type || '').toLowerCase();
+            const name = String(file.name || '').toLowerCase();
+            const isVideoFile = mime.startsWith('video/') || (!mime && /\.(mp4|mov|webm|mkv|avi|m4v)$/i.test(name));
+            const isAudioFile = mime.startsWith('audio/') || (!mime && /\.(mp3|wav|ogg|m4a|aac|opus|flac)$/i.test(name));
+            if (!isVideoFile && !isAudioFile) {
+                resolve(0);
+                return;
+            }
+            const el = document.createElement(isVideoFile ? 'video' : 'audio');
+            el.preload = 'metadata';
+            const objectUrl = URL.createObjectURL(file);
+            let settled = false;
+            const done = (val) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                try {
+                    el.removeAttribute('src');
+                    el.load();
+                } catch (_) {}
+                try { URL.revokeObjectURL(objectUrl); } catch (_) {}
+                const n = Number(val);
+                resolve(Number.isFinite(n) && n > 0 ? Math.round(n) : 0);
+            };
+            const timer = setTimeout(() => done(0), 2500);
+            el.addEventListener('loadedmetadata', () => done(el.duration), { once: true });
+            el.addEventListener('error', () => done(0), { once: true });
+            el.src = objectUrl;
+        } catch (_) {
+            resolve(0);
+        }
+    });
+}
+
 function detectChatUploadMediaKind(file) {
     const mime = String(file?.type || '').toLowerCase();
     const name = String(file?.name || '').toLowerCase();
@@ -1264,6 +1305,32 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = ori
         }
 
         await update(msgRef, msgPayload);
+
+        // Non-blocking Year-in-Review media stat tracking (including Share to Orion)
+        try {
+            if (!isBugReportsDest) {
+                const fileMime = String(selectedFile?.type || '').toLowerCase();
+                const fileNameLower = String(selectedFile?.name || '').toLowerCase();
+                const isGifFile = isImage && (fileMime === 'image/gif' || /\.gif$/i.test(fileNameLower));
+                const isAudioFile = !isImage && !isVideo && (fileMime.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|opus|flac)$/i.test(fileNameLower));
+                const statKind = isGifFile ? 'gif' : (isImage ? 'photo' : (isVideo ? 'video' : (isAudioFile ? 'voice_note' : 'file')));
+                const fileBytes = Number(selectedFile?.size || 0);
+                const knownDuration = Number(stagedItem?.durationSec || 0);
+                const reportMedia = (durSec) => {
+                    window.Orion?.stats?.trackMedia?.({
+                        kind: statKind,
+                        count: 1,
+                        durationSec: Number.isFinite(durSec) && durSec > 0 ? Math.round(durSec) : 0,
+                        bytes: Number.isFinite(fileBytes) && fileBytes > 0 ? fileBytes : 0
+                    });
+                };
+                if (knownDuration > 0 || (statKind !== 'video' && statKind !== 'voice_note')) {
+                    reportMedia(knownDuration);
+                } else {
+                    getMediaDurationSec(selectedFile).then(reportMedia).catch(() => reportMedia(0));
+                }
+            }
+        } catch (_) {}
 
         uploadFinished = true;
         clearTimeout(revealTimer);

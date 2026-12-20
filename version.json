@@ -1,8 +1,8 @@
 {
-  "version": "2.0.94",
-  "notes": "Fixed upward chat scroll snapping back to bottom by removing content-visibility: auto on message rows, disarming auto-scroll immediately on upward scroll intent, and scoping ResizeObserver/media-load pinning strictly to the initial chat-open window.",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.94/bundle.zip",
-  "checksum": "e9bd690b36cf97f7a13063edb28cd2cf632f7ea52d78721457b52eec48bf975d",
+  "version": "2.0.95",
+  "notes": "Added silent year-scoped background statistics tracking (stats-tracker.js) under userStats/<year>/<uid> for future Year-in-Review recaps (2027->2028 and beyond).",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.95/bundle.zip",
+  "checksum": "9ba0bb208f2e2a3893b7fce8ec7b377c35ae31564efdf1dca28b87207a7c0917",
   "postToUpdates": false,
   "androidApk": {
     "version": "2.0.83",

@@ -1094,6 +1094,8 @@ async function openLobby(chatId, gameId) {
     unoUiState.minimized = false;
     if (initialVal?.lastDrawEvent?.id && (Date.now() - Number(initialVal.lastDrawEvent.timestamp || 0)) > 2500) {
         unoUiState.lastPlayedDrawEventId = initialVal.lastDrawEvent.id;
+        unoUiState.seenStatDrawEventIds = unoUiState.seenStatDrawEventIds || new Set();
+        unoUiState.seenStatDrawEventIds.add(initialVal.lastDrawEvent.id);
     }
 
     unoUiState.matchUnsub = onValue(gRef, (mSnap) => {
@@ -1104,6 +1106,38 @@ async function openLobby(chatId, gameId) {
             return;
         }
         unoUiState.matchData = val;
+        // Track own drawn cards & Mercy Rule eliminations without double-counting
+        try {
+            const myUidStat = getMyUid();
+            if (myUidStat && val.players?.[myUidStat]) {
+                unoUiState.seenStatDrawEventIds = unoUiState.seenStatDrawEventIds || new Set();
+                unoUiState.seenStatKoKeys = unoUiState.seenStatKoKeys || new Set();
+                const drawEvt = val.lastDrawEvent;
+                if (drawEvt?.id && drawEvt.targetUid === myUidStat && !unoUiState.seenStatDrawEventIds.has(drawEvt.id)) {
+                    const evtAgeMs = Date.now() - Number(drawEvt.timestamp || 0);
+                    unoUiState.seenStatDrawEventIds.add(drawEvt.id);
+                    const drawCnt = Number(drawEvt.count || 0);
+                    if (drawCnt > 0 && evtAgeMs < 15000) {
+                        window.Orion?.stats?.trackGame?.({
+                            gameId: 'uno_no_mercy',
+                            extra: { unoCardsDrawn: drawCnt }
+                        });
+                    }
+                }
+                if (val.players[myUidStat].eliminated === true) {
+                    const elimAt = Number(val.players[myUidStat].eliminatedAt || 0);
+                    const isFreshElim = !elimAt || (Date.now() - elimAt < 30000);
+                    const koKey = `${gameId}:${val.startedAt || 0}:ko`;
+                    if (isFreshElim && !unoUiState.seenStatKoKeys.has(koKey)) {
+                        unoUiState.seenStatKoKeys.add(koKey);
+                        window.Orion?.stats?.trackGame?.({
+                            gameId: 'uno_no_mercy',
+                            extra: { unoMercyEliminations: 1 }
+                        });
+                    }
+                }
+            }
+        } catch (_) {}
         handlePostMatchEffects(val);
         syncModalVisibility();
         renderUnoOverlay();
@@ -1141,6 +1175,17 @@ async function handlePostMatchEffects(match) {
             }
             update(ref(db, `messages/${chatId}/${match.inviteMsgId}`), { expired: true }).catch(() => {});
         }
+    }
+
+    // Record Year-in-Review stats for every participating client (wins AND losses)
+    if (match.players?.[myUid]) {
+        const statRoundKey = `${gameId}:${match.startedAt || match.finishedAt || 0}`;
+        window.Orion?.stats?.trackGame?.({
+            gameId: 'uno_no_mercy',
+            played: 1,
+            won: match.winnerUid === myUid ? 1 : 0,
+            roundKey: statRoundKey
+        });
     }
 
     // Record Games Leaderboard points cleanly once per match per client
@@ -1357,6 +1402,14 @@ async function submitSelectedCardsPlay(chosenWildColor = null) {
 
     if (!res?.committed) {
         showNotification(txError || 'Move could not be completed (table state changed).', 'info');
+    } else {
+        const plusCardsCount = selectedCards.filter((c) => isDrawCard(c)).length;
+        if (plusCardsCount > 0) {
+            window.Orion?.stats?.trackGame?.({
+                gameId: 'uno_no_mercy',
+                extra: { unoPlusCardsPlayed: plusCardsCount }
+            });
+        }
     }
 }
 

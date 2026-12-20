@@ -1019,6 +1019,7 @@ async function toggleReaction(messageId, emoji) {
             await remove(reactionRef);
         } else {
             await set(reactionRef, true);
+            window.Orion?.stats?.trackReaction?.();
             if (safeKey.startsWith('stk_')) {
                 const stkId = safeKey.slice(4);
                 if (stkId) {
@@ -1215,7 +1216,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.94';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.95';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -10991,6 +10992,8 @@ async function sendMessage(eventOrUnused = null, options = null) {
         }
 
         if (stickerToSend) {
+            const isGifSticker = Boolean(payload.stickerIsGif);
+            window.Orion?.stats?.trackMedia?.({ kind: isGifSticker ? 'gif' : 'sticker', count: 1 });
             const targetPackId = stickerPackIdToSend || findPackByStickerId(stickerToSend)?.id;
             if (targetPackId) {
                 runTransaction(ref(db, `sticker_packs/${targetPackId}/usageCount`), (curr) => (Number(curr || 0) + 1)).catch(() => {});
@@ -10999,6 +11002,16 @@ async function sendMessage(eventOrUnused = null, options = null) {
                 runTransaction(ref(db, `stickerStats/${stickerToSend}/usageCount`), (curr) => (Number(curr || 0) + 1)).catch(() => {});
                 set(ref(db, `stickerStats/${stickerToSend}/usedBy/${myUid}`), true).catch(() => {});
             }
+        } else if (destChatId !== BUG_REPORTS_CHANNEL_ID) {
+            const isGroupOrCh = Boolean(orionState.currentChatData?.isGroup || orionState.currentChatData?.isChannel || orionState.currentChatData?.groupId);
+            window.Orion?.stats?.trackMessage?.({
+                chatId: destChatId,
+                chatType: isGroupOrCh ? 'group' : 'dm',
+                groupId: orionState.currentChatData?.groupId || null,
+                text: payload.text || '',
+                isReply: Boolean(payload.reply_to),
+                mentionCount: Array.isArray(payload.mentions) ? payload.mentions.length : 0
+            });
         }
 
         userRecentMessages.push({ text: txt, timestamp: currentTime });
