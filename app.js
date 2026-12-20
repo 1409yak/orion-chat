@@ -1216,7 +1216,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.105';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.106';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -1485,15 +1485,20 @@ function getSafeApkDownloadUrl(rawUrl) {
 function syncAndroidApkDownloadUi(manifestArg = null) {
     const manifest = manifestArg || orionState.activeOtaManifest || window.latestVersionData || null;
     const apk = manifest?.androidApk && typeof manifest.androidApk === 'object' ? manifest.androidApk : null;
-    const apkUrl = getSafeApkDownloadUrl(apk?.url);
-    const cleanVer = apk?.version ? String(apk.version).replace(/^v+/i, '').trim() : '';
+    const apkUrl = getSafeApkDownloadUrl(manifest?.apkUrl || apk?.url);
+    const rawVer = manifest?.apkVersion || apk?.version || '';
+    const cleanVer = rawVer ? String(rawVer).replace(/^v+/i, '').trim() : '';
     const noteText = apk?.note ? String(apk.note).trim() : '';
     const sizeText = apk?.size ? String(apk.size).trim() : '';
-    const subtitleParts = [noteText || 'Includes Android Share menu support & Mobile Voice Calls', sizeText].filter(Boolean);
+    const subtitleParts = [noteText || 'Native Android Back button, Share menu & Mobile Voice Calls', sizeText].filter(Boolean);
+
+    const isUpdatesChannel = orionState.currentChatId === 'channel_orion_updates';
+    if (document.body) {
+        document.body.classList.toggle('orion-updates-channel-active', isUpdatesChannel);
+    }
 
     const bannerEl = document.getElementById('updates-apk-banner');
     if (bannerEl) {
-        const isUpdatesChannel = orionState.currentChatId === 'channel_orion_updates';
         if (isUpdatesChannel && apkUrl) {
             const pillEl = document.getElementById('updates-apk-version-pill');
             const subEl = document.getElementById('updates-apk-subtitle');
@@ -1507,7 +1512,15 @@ function syncAndroidApkDownloadUi(manifestArg = null) {
                 }
             }
             if (subEl) subEl.textContent = subtitleParts.join(' \u00b7 ');
-            if (dlBtn) dlBtn.href = apkUrl;
+            if (dlBtn) {
+                dlBtn.href = apkUrl;
+                dlBtn.onclick = (e) => {
+                    if (window.Capacitor?.isNativePlatform?.()) {
+                        e.preventDefault();
+                        try { window.open(apkUrl, '_system'); } catch (_) { window.location.href = apkUrl; }
+                    }
+                };
+            }
             bannerEl.style.display = 'flex';
         } else {
             bannerEl.style.display = 'none';
@@ -1532,7 +1545,7 @@ function syncAndroidApkDownloadUi(manifestArg = null) {
 
 async function ensureOtaManifestForApk() {
     const existing = orionState.activeOtaManifest || window.latestVersionData;
-    if (existing?.androidApk?.url) {
+    if (existing?.apkUrl || existing?.androidApk?.url) {
         syncAndroidApkDownloadUi(existing);
         return existing;
     }

@@ -21708,6 +21708,10 @@ body.orion-beta .voice-connected-desktop-bar {
 }
 
 /* ---------------- PERMANENT UPDATES CHANNEL ANDROID APK BANNER ---------------- */
+body:not(.orion-updates-channel-active) #updates-apk-banner {
+    display: none !important;
+}
+
 .updates-apk-banner {
     display: flex;
     align-items: center;
@@ -21721,6 +21725,15 @@ body.orion-beta .voice-connected-desktop-bar {
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     flex-shrink: 0;
+    position: relative;
+    z-index: 25;
+}
+
+#pinned-message-banner,
+.pinned-message-banner {
+    flex-shrink: 0;
+    position: relative;
+    z-index: 25;
 }
 
 .updates-apk-left {
