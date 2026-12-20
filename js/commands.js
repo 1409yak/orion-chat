@@ -5819,6 +5819,7 @@ async function openPollResultsModal(messageId, pollData) {
             const name = cachedName || getDisplayName(uData) || 'Unknown User';
             const pic = cachedPic || uData.profilePic || '';
             currentChatMemberNames.set(uid, name);
+            if (typeof window.scheduleMentionRefresh === 'function') window.scheduleMentionRefresh();
             if (pic) currentChatMemberPics.set(uid, pic);
             voterProfilesMap.set(uid, { name, pic });
         } catch (_) {
@@ -5970,12 +5971,13 @@ async function togglePollVote(messageId, optionIndex) {
     } catch (_) {}
 }
 
-export function populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe, isUserMentioned) {
+export function populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe, isUserMentioned, options = {}) {
     const cont = document.getElementById('messages-container');
 
-    wrap.className = (isMe ? 'msg-wrapper sent' : 'msg-wrapper rcv') + ' sticker-msg';
+    wrap.className = (isMe ? 'msg-wrapper sent' : 'msg-wrapper rcv') + ' sticker-msg has-media';
     if (isConsecutive) wrap.classList.add('consecutive');
     if (isUserMentioned) wrap.classList.add('user-mentioned');
+    if (options?.eagerMedia) wrap.classList.add('is-recent-msg');
 
     const bubble = document.createElement('div');
     bubble.className = 'msg-bubble sticker-bubble';
@@ -6009,16 +6011,27 @@ export function populateStickerMessageElement(wrap, msg, isConsecutive, messageI
             stickerImg.src = stickerUrl;
             stickerImg.alt = getStickerDisplayName(stickerMeta);
             stickerImg.className = 'chat-sticker sticker-img';
-            stickerImg.loading = 'lazy';
+            stickerImg.loading = options?.eagerMedia ? 'eager' : 'lazy';
             stickerImg.decoding = 'async';
             stickerImg.referrerPolicy = 'no-referrer';
             stickerImg.setAttribute('referrerpolicy', 'no-referrer');
-            stickerImg.onerror = () => window.handleDriveImgError(stickerImg, resolvedRaw, isAnimatedGif ? null : 420);
-            stickerImg.onload = () => {
-                if (cont && (orionState.userPinnedToBottom || window.isUserNearBottom())) {
-                    cont.scrollTop = cont.scrollHeight;
+            const snapOnStickerLoad = () => {
+                stickerImg.classList.add('sticker-loaded');
+                const liveCont = document.getElementById('messages-container') || cont;
+                if (liveCont && (window.isOrionStickToBottom ? window.isOrionStickToBottom() : orionState.userPinnedToBottom)) {
+                    liveCont.scrollTop = liveCont.scrollHeight;
                 }
             };
+            stickerImg.addEventListener('load', snapOnStickerLoad, { once: true });
+            stickerImg.onerror = () => {
+                if (!stickerImg.dataset.driveFallbackTried) {
+                    window.handleDriveImgError(stickerImg, resolvedRaw, isAnimatedGif ? null : 420);
+                }
+                stickerImg.classList.add('sticker-loaded');
+            };
+            if (stickerImg.complete && stickerImg.naturalWidth > 0) {
+                snapOnStickerLoad();
+            }
             stickerImg.onclick = (e) => {
                 e.stopPropagation();
                 openStickerPackPreview(msg.stickerId, msg.packId || stickerMeta?.packId || null, resolvedRaw);

@@ -108,7 +108,7 @@ async function replyToMessage(messageId, text, senderName, senderId = null) {
     }
     if (window.innerWidth <= 768) {
         const feed = document.getElementById('messages-container') || document.getElementById('chat-messages');
-        if (feed && (feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 140 || orionState.userPinnedToBottom)) {
+        if (feed && (feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 140 || (window.isOrionStickToBottom ? window.isOrionStickToBottom() : orionState.userPinnedToBottom))) {
             requestAnimationFrame(() => {
                 feed.scrollTop = feed.scrollHeight;
                 if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
@@ -1142,7 +1142,12 @@ async function setupCapacitorPushNotifications(uid) {
             const notifData = notification?.data || {};
             const myUid = auth.currentUser?.uid;
             const isReplyToMe = Boolean(myUid && notifData.replyToSenderId && notifData.replyToSenderId === myUid);
-            const isMention = Boolean(isReplyToMe || /@(?:everyone|here)\b/i.test(notification?.body || ''));
+            const isMention = Boolean(
+                isReplyToMe ||
+                (typeof window.Orion?.isUserMentionedInMessage === 'function'
+                    ? window.Orion.isUserMentionedInMessage(notification?.body || '', myUid, currentChatMemberNames)
+                    : /@(?:everyone|here)\b/i.test(notification?.body || ''))
+            );
             notifyIncomingMessage({
                 chatId: notifData.chatId,
                 title: notification.title || 'New Message',
@@ -1210,7 +1215,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.92';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.93';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -2162,7 +2167,12 @@ onMessage(messaging, (payload) => {
     const incomingChatId = payload.data?.chatId;
     const myUid = auth.currentUser?.uid;
     const isReplyToMe = Boolean(myUid && payload.data?.replyToSenderId && payload.data.replyToSenderId === myUid);
-    const isMention = Boolean(isReplyToMe || /@(?:everyone|here)\b/i.test(body));
+    const isMention = Boolean(
+        isReplyToMe ||
+        (typeof window.Orion?.isUserMentionedInMessage === 'function'
+            ? window.Orion.isUserMentionedInMessage(body, myUid, currentChatMemberNames)
+            : /@(?:everyone|here)\b/i.test(body))
+    );
 
     notifyIncomingMessage({
         chatId: incomingChatId,
@@ -3297,7 +3307,17 @@ window.addEventListener('keydown', (e) => {
 
         const mentionDropdown = document.getElementById('mention-dropdown');
         if (mentionDropdown && mentionDropdown.style.display !== 'none' && isElementVisible(mentionDropdown)) {
-            mentionDropdown.style.display = 'none';
+            if (typeof window.closeMentionDropdown === 'function') {
+                window.closeMentionDropdown();
+            } else {
+                mentionDropdown.style.display = 'none';
+                orionState.isMentionMode = false;
+                orionState.mentionStartIndex = -1;
+                orionState.mentionQuery = '';
+                orionState.mentionMatches = [];
+                orionState.mentionActiveIndex = 0;
+                orionState.mentionSelectedIndex = 0;
+            }
             stopEsc();
             return;
         }
@@ -6608,7 +6628,8 @@ async function openChat(chatId, title) {
 
     const cont = document.getElementById('messages-container');
     orionState.unreadBelowCount = 0;
-    orionState.userPinnedToBottom = true;
+    if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
+    else orionState.userPinnedToBottom = true;
     updateJumpToBottomButton(true);
 
     // Subtle "Load older messages" pill at the top of the feed (shown when batch has >= 50 messages)
@@ -6649,7 +6670,8 @@ async function openChat(chatId, title) {
                     const { id: mId, data: mData } = cachedList[i];
                     if (!mData) continue;
                     const sUid = mData.sender_id || mData.sender;
-                    const el = buildMessageElement(mId, mData, Boolean(prevSender && prevSender === sUid));
+                    const isRecentEager = i >= cachedList.length - 8;
+                    const el = buildMessageElement(mId, mData, Boolean(prevSender && prevSender === sUid), { eagerMedia: isRecentEager });
                     prevSender = sUid;
                     lastSenderId = sUid;
                     frag.appendChild(el);
@@ -6659,6 +6681,7 @@ async function openChat(chatId, title) {
                 }
                 cont.replaceChildren(frag);
                 cont.querySelectorAll('.msg-wrapper[data-msg-id]').forEach(el => window.updateMessageGrouping(el));
+                if (typeof window.syncRecentMessageFlags === 'function') window.syncRecentMessageFlags(cont);
                 const firstUnreadId = findFirstUnreadMessageId(cachedList, auth.currentUser?.uid, prevLastReadTs, wasUnreadOnOpen);
                 if (firstUnreadId) {
                     const targetEl = cont.querySelector(`[data-msg-id="${firstUnreadId}"]`);
@@ -6666,29 +6689,26 @@ async function openChat(chatId, title) {
                     window.syncDateDividers(cont);
                     if (dividerEl) {
                         cont.scrollTop = Math.max(0, dividerEl.offsetTop - 52);
-                        orionState.userPinnedToBottom = window.isUserNearBottom();
+                        if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(window.isUserNearBottom());
+                        else orionState.userPinnedToBottom = window.isUserNearBottom();
                     }
                 } else {
                     clearUnreadMessagesDivider(false);
                     window.syncDateDividers(cont);
-                    if (cacheEntry.scrollTop === null || cacheEntry.scrollTop === undefined) {
-                        orionState.userPinnedToBottom = true;
-                        cont.scrollTop = cont.scrollHeight;
-                    } else {
-                        cont.scrollTop = cacheEntry.scrollTop;
-                        orionState.userPinnedToBottom = window.isUserNearBottom();
-                    }
+                    if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
+                    else orionState.userPinnedToBottom = true;
+                    cacheEntry.scrollTop = null;
+                    cont.scrollTop = cont.scrollHeight;
                     const latestTs = getLatestLoadedMessageTimestamp(cacheEntry, cont);
                     if (latestTs > 0) saveChatLastReadTimestamp(chatId, latestTs);
                 }
             }
             if (!cont.querySelector('.chat-unread-divider')) {
-                if (cacheEntry.scrollTop === null || cacheEntry.scrollTop === undefined) {
-                    orionState.userPinnedToBottom = true;
-                    cont.scrollTop = cont.scrollHeight;
-                }
+                if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
+                else orionState.userPinnedToBottom = true;
+                cont.scrollTop = cont.scrollHeight;
             }
-            updateJumpToBottomButton(orionState.userPinnedToBottom);
+            updateJumpToBottomButton(window.isOrionStickToBottom ? window.isOrionStickToBottom() : orionState.userPinnedToBottom);
         } else {
             cont.replaceChildren(loadOlderBtn);
             if (window._skeletonTimer) {
@@ -7143,6 +7163,7 @@ async function openChat(chatId, title) {
             const myName = getDisplayName(window.currentUserData || { displayName: auth.currentUser.displayName, email: auth.currentUser.email });
             const myPic = window.currentUserData?.profilePic || '';
             currentChatMemberNames.set(myUid, myName);
+            if (typeof window.scheduleMentionRefresh === 'function') window.scheduleMentionRefresh();
             if (myPic) currentChatMemberPics.set(myUid, myPic);
         }
     } else {
@@ -7463,26 +7484,138 @@ async function openChat(chatId, title) {
         }
     };
 
+    // Rock-solid sticky-bottom state, real user scroll detection & media-aware ResizeObserver
+    let lastObservedScrollTop = cont.scrollTop;
+    let lastObservedScrollHeight = cont.scrollHeight;
+    let lastUserScrollIntentAt = 0;
+
+    const markUserScrollIntent = () => {
+        lastUserScrollIntentAt = Date.now();
+    };
+    const onFeedKeyScroll = (e) => {
+        if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) {
+            markUserScrollIntent();
+        }
+    };
+    cont.addEventListener('wheel', markUserScrollIntent, { passive: true });
+    cont.addEventListener('touchmove', markUserScrollIntent, { passive: true });
+    cont.addEventListener('pointerdown', markUserScrollIntent, { passive: true });
+    cont.addEventListener('keydown', onFeedKeyScroll, { passive: true });
+
+    const snapFeedToBottomIfSticky = () => {
+        if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
+        if (orionState.isJumpingToPinned || isLoadingOlderMessages) return;
+        if (!(window.isOrionStickToBottom ? window.isOrionStickToBottom() : orionState.userPinnedToBottom)) return;
+        cont.scrollTop = cont.scrollHeight;
+        lastObservedScrollTop = cont.scrollTop;
+        lastObservedScrollHeight = cont.scrollHeight;
+        cacheEntry.scrollTop = null;
+        orionState.unreadBelowCount = 0;
+        updateJumpToBottomButton(true);
+    };
+
+    const mediaResizeObserver = (typeof ResizeObserver !== 'undefined')
+        ? new ResizeObserver(() => {
+            if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
+            const nextHeight = cont.scrollHeight;
+            const grew = nextHeight > lastObservedScrollHeight;
+            if (grew) {
+                lastObservedScrollHeight = nextHeight;
+                snapFeedToBottomIfSticky();
+            } else if ((window.isOrionStickToBottom ? window.isOrionStickToBottom() : orionState.userPinnedToBottom) && !orionState.isJumpingToPinned && !isLoadingOlderMessages) {
+                const dist = cont.scrollHeight - cont.scrollTop - cont.clientHeight;
+                if (dist > 2) {
+                    cont.scrollTop = cont.scrollHeight;
+                    lastObservedScrollTop = cont.scrollTop;
+                    lastObservedScrollHeight = cont.scrollHeight;
+                }
+            } else {
+                lastObservedScrollHeight = nextHeight;
+            }
+        })
+        : null;
+
+    let observedChildrenSet = null;
+    let feedMutationObserver = null;
+    if (mediaResizeObserver) {
+        observedChildrenSet = new Set();
+        mediaResizeObserver.observe(cont);
+        const observeChildEl = (node) => {
+            if (node && node.nodeType === 1 && !observedChildrenSet.has(node)) {
+                observedChildrenSet.add(node);
+                mediaResizeObserver.observe(node);
+            }
+        };
+        Array.from(cont.children).forEach(observeChildEl);
+        if (typeof MutationObserver !== 'undefined') {
+            feedMutationObserver = new MutationObserver((mutations) => {
+                for (const m of mutations) {
+                    m.addedNodes.forEach(observeChildEl);
+                    m.removedNodes.forEach((node) => {
+                        if (node && node.nodeType === 1 && observedChildrenSet.has(node)) {
+                            observedChildrenSet.delete(node);
+                            try { mediaResizeObserver.unobserve(node); } catch (_) {}
+                        }
+                    });
+                }
+                if (cont.scrollHeight > lastObservedScrollHeight) {
+                    lastObservedScrollHeight = cont.scrollHeight;
+                    snapFeedToBottomIfSticky();
+                }
+            });
+            feedMutationObserver.observe(cont, { childList: true });
+        }
+    }
+
     // Smart auto-scroll, top pagination auto-load & Jump-to-bottom listener
     const onChatScroll = () => {
         if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
-        orionState.userPinnedToBottom = window.isUserNearBottom();
-        cacheEntry.scrollTop = orionState.userPinnedToBottom ? null : cont.scrollTop;
+        const currentScrollTop = cont.scrollTop;
+        const distFromBottom = cont.scrollHeight - currentScrollTop - cont.clientHeight;
+        const scrolledUp = currentScrollTop < lastObservedScrollTop - 2;
+        const isRecentUserScroll = (Date.now() - lastUserScrollIntentAt) < 1200;
+
+        if (distFromBottom <= 60) {
+            if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
+            else orionState.userPinnedToBottom = true;
+            orionState.unreadBelowCount = 0;
+        } else if (distFromBottom > 120 && (isRecentUserScroll || scrolledUp)) {
+            if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(false);
+            else orionState.userPinnedToBottom = false;
+        }
+
+        lastObservedScrollTop = currentScrollTop;
+        lastObservedScrollHeight = cont.scrollHeight;
+        const isPinned = window.isOrionStickToBottom ? window.isOrionStickToBottom() : orionState.userPinnedToBottom;
+        cacheEntry.scrollTop = isPinned ? null : currentScrollTop;
         updateJumpToBottomButton();
 
-        if (initialLoadDone && hasMoreMessages && !isLoadingOlderMessages && cont.scrollTop <= 80 && cont.scrollHeight > cont.clientHeight + 40) {
+        if (initialLoadDone && hasMoreMessages && !isLoadingOlderMessages && currentScrollTop <= 80 && cont.scrollHeight > cont.clientHeight + 40) {
             loadOlderMessages();
         }
 
         if (!orionState.isJumpingToPinned && cont.scrollHeight > cont.clientHeight + 20) {
-            const distFromBottom = cont.scrollHeight - cont.scrollTop - cont.clientHeight;
             if (distFromBottom <= 60) {
                 resetPinnedCycleToLatest();
             }
         }
     };
     cont.addEventListener('scroll', onChatScroll, { passive: true });
-    window.registerChatCleanup(() => cont.removeEventListener('scroll', onChatScroll));
+    window.registerChatCleanup(() => {
+        cont.removeEventListener('scroll', onChatScroll);
+        cont.removeEventListener('wheel', markUserScrollIntent);
+        cont.removeEventListener('touchmove', markUserScrollIntent);
+        cont.removeEventListener('pointerdown', markUserScrollIntent);
+        cont.removeEventListener('keydown', onFeedKeyScroll);
+        if (feedMutationObserver) {
+            try { feedMutationObserver.disconnect(); } catch (_) {}
+            feedMutationObserver = null;
+        }
+        if (mediaResizeObserver) {
+            try { mediaResizeObserver.disconnect(); } catch (_) {}
+        }
+        if (observedChildrenSet) observedChildrenSet.clear();
+    });
 
     const msgQuery = query(ref(db, msgBasePath), orderByKey(), limitToLast(CHAT_PAGE_SIZE));
 
@@ -7554,7 +7687,8 @@ async function openChat(chatId, title) {
                 return;
             }
 
-            const shouldAutoScroll = !initialLoadDone || window.isUserNearBottom() || senderUid === auth.currentUser?.uid;
+            const isPinnedNow = window.isOrionStickToBottom ? window.isOrionStickToBottom() : orionState.userPinnedToBottom;
+            const shouldAutoScroll = !initialLoadDone || isPinnedNow || window.isUserNearBottom() || senderUid === auth.currentUser?.uid;
             const myUid = auth.currentUser?.uid;
             const isIncomingFromOther = Boolean(senderUid && senderUid !== myUid);
 
@@ -7577,7 +7711,7 @@ async function openChat(chatId, title) {
             }
 
             const isConsecutive = Boolean(lastSenderId && senderUid === lastSenderId);
-            const msgEl = buildMessageElement(msgId, msgData, isConsecutive, { isLive: Boolean(initialLoadDone) });
+            const msgEl = buildMessageElement(msgId, msgData, isConsecutive, { isLive: Boolean(initialLoadDone), eagerMedia: true });
             window.insertMessageInOrder(cont, msgEl);
             window.updateMessageGrouping(msgEl);
             let nextMsgEl = msgEl.nextElementSibling;
@@ -7588,6 +7722,7 @@ async function openChat(chatId, title) {
                 window.updateMessageGrouping(nextMsgEl);
             }
             window.syncDateDividers(cont);
+            if (typeof window.syncRecentMessageFlags === 'function') window.syncRecentMessageFlags(cont);
 
             lastSenderId = senderUid;
 
@@ -7598,10 +7733,13 @@ async function openChat(chatId, title) {
             }
 
             if (shouldAutoScroll) {
-                orionState.userPinnedToBottom = true;
+                if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
+                else orionState.userPinnedToBottom = true;
                 cacheEntry.scrollTop = null;
                 orionState.unreadBelowCount = 0;
                 cont.scrollTop = cont.scrollHeight;
+                lastObservedScrollTop = cont.scrollTop;
+                lastObservedScrollHeight = cont.scrollHeight;
                 updateJumpToBottomButton(true);
             } else {
                 orionState.unreadBelowCount++;
@@ -7778,13 +7916,15 @@ async function openChat(chatId, title) {
             frag.appendChild(loadOlderBtn);
             let prevSender = null;
 
-            for (const item of batch) {
+            for (let i = 0; i < batch.length; i++) {
+                const item = batch[i];
                 const msgData = item.data;
                 if (!item.id || !msgData) continue;
                 cacheEntry.messages.set(item.id, msgData);
                 const senderUid = msgData.sender_id || msgData.sender;
                 markMessageViewedIfNeeded(item.id, senderUid);
-                const el = buildMessageElement(item.id, msgData, Boolean(prevSender && prevSender === senderUid));
+                const isRecentEager = i >= batch.length - 8;
+                const el = buildMessageElement(item.id, msgData, Boolean(prevSender && prevSender === senderUid), { eagerMedia: isRecentEager });
                 prevSender = senderUid;
                 lastSenderId = senderUid;
                 frag.appendChild(el);
@@ -7792,6 +7932,7 @@ async function openChat(chatId, title) {
 
             cont.replaceChildren(frag);
             cont.querySelectorAll('.msg-wrapper[data-msg-id]').forEach(el => window.updateMessageGrouping(el));
+            if (typeof window.syncRecentMessageFlags === 'function') window.syncRecentMessageFlags(cont);
 
             if (firstUnreadId) {
                 const targetUnreadEl = cont.querySelector(`[data-msg-id="${firstUnreadId}"]`);
@@ -7813,15 +7954,20 @@ async function openChat(chatId, title) {
     if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
     initialLoadDone = true;
     if (didRenderUnreadDivider) {
-        orionState.userPinnedToBottom = window.isUserNearBottom();
-        cacheEntry.scrollTop = orionState.userPinnedToBottom ? null : cont.scrollTop;
+        const pinnedAfterUnread = window.isUserNearBottom();
+        if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(pinnedAfterUnread);
+        else orionState.userPinnedToBottom = pinnedAfterUnread;
+        cacheEntry.scrollTop = pinnedAfterUnread ? null : cont.scrollTop;
         orionState.unreadBelowCount = 0;
         updateJumpToBottomButton();
     } else {
-        orionState.userPinnedToBottom = true;
+        if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
+        else orionState.userPinnedToBottom = true;
         cacheEntry.scrollTop = null;
         orionState.unreadBelowCount = 0;
         cont.scrollTop = cont.scrollHeight;
+        lastObservedScrollTop = cont.scrollTop;
+        lastObservedScrollHeight = cont.scrollHeight;
         updateJumpToBottomButton(true);
         const latestTs = getLatestLoadedMessageTimestamp(cacheEntry, cont);
         if (latestTs > 0) saveChatLastReadTimestamp(chatId, latestTs);
@@ -8590,6 +8736,7 @@ function buildReactionsContainer(messageId, reactionsMap) {
                 const uData = uSnap.val();
                 const name = uData?.displayName || (uData?.email ? uData.email.split('@')[0] : "User");
                 currentChatMemberNames.set(uid, name);
+                if (typeof window.scheduleMentionRefresh === 'function') window.scheduleMentionRefresh();
                 return name;
             } catch (_) {
                 return "User";
@@ -8718,80 +8865,61 @@ function resolveMentionTarget(rawName) {
     return { uid, isSelf };
 }
 
-function formatOrionMentionsInHtml(htmlContent) {
-    if (!htmlContent || !htmlContent.includes('@')) return htmlContent;
-
-    const memberEntries = [];
-    const seenLower = new Set();
-    if (currentChatMemberNames && currentChatMemberNames.size > 0) {
-        currentChatMemberNames.forEach((name, uid) => {
-            const cleanName = String(name || '').trim();
-            if (!cleanName) return;
-            const lower = cleanName.toLowerCase();
-            if (seenLower.has(lower)) return;
-            seenLower.add(lower);
-            memberEntries.push({ name: cleanName, escapedHtml: escapeHTML(cleanName), uid: String(uid) });
-        });
+function formatOrionMentionsInHtml(htmlContent, messageMentions = null) {
+    if (!htmlContent || !String(htmlContent).includes('@')) return htmlContent;
+    if (typeof window.Orion?.formatMentionsInHtml === 'function') {
+        return window.Orion.formatMentionsInHtml(htmlContent, currentChatMemberNames, messageMentions);
     }
-    if (window.orionUserProfileCache && typeof window.orionUserProfileCache.forEach === 'function') {
-        window.orionUserProfileCache.forEach((prof, uid) => {
-            const cleanName = String(prof?.username || prof?.displayName || prof?.name || '').trim();
-            if (!cleanName) return;
-            const lower = cleanName.toLowerCase();
-            if (seenLower.has(lower)) return;
-            seenLower.add(lower);
-            memberEntries.push({ name: cleanName, escapedHtml: escapeHTML(cleanName), uid: String(uid) });
-        });
-    }
-    memberEntries.sort((a, b) => b.escapedHtml.length - a.escapedHtml.length);
-
-    const placeholders = [];
-    const createMentionSpan = (displayHtml, rawKey, uid, isSelf) => {
-        const cls = isSelf ? 'orion-mention orion-mention--self' : 'orion-mention';
-        const uidAttr = uid ? ` data-uid="${escapeHTML(uid)}"` : '';
-        return `<span class="${cls}" data-mention="${escapeHTML(rawKey)}"${uidAttr}>@${displayHtml}</span>`;
-    };
-
-    const segments = String(htmlContent).split(/(<[^>]+>)/g);
-    let insideAnchorOrCode = 0;
-
-    for (let i = 0; i < segments.length; i++) {
-        const seg = segments[i];
-        if (!seg) continue;
-        if (seg.startsWith('<') && seg.endsWith('>')) {
-            if (/^<(a|code|pre)\b/i.test(seg)) insideAnchorOrCode++;
-            else if (/^<\/(a|code|pre)>/i.test(seg) && insideAnchorOrCode > 0) insideAnchorOrCode--;
-            continue;
-        }
-        if (insideAnchorOrCode > 0 || !seg.includes('@')) continue;
-
-        let textSeg = seg;
-        // 1. Match known chat member names (including multi-word display names)
-        for (const member of memberEntries) {
-            const rxStr = member.escapedHtml.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            const memberRx = new RegExp(`(^|[\\s(\\[{"'\\u2018\\u201C]|&quot;|&#039;|&gt;)@${rxStr}(?=$|[\\s.,!?;:)\\]}"'\\u2019\\u201D<]|&quot;|&#039;|&lt;)`, 'gi');
-            textSeg = textSeg.replace(memberRx, (full, prefix) => {
-                const { uid, isSelf } = resolveMentionTarget(member.name);
-                const idx = placeholders.length;
-                placeholders.push(createMentionSpan(member.escapedHtml, member.name, uid || member.uid, isSelf));
-                return `${prefix}ORIONMENTIONTOK${idx}END`;
-            });
-        }
-
-        // 2. Match @everyone, @here, and valid @username handles (never matching email addresses)
-        const genericRx = /(^|[\s(\[{"'\u2018\u201C]|&quot;|&#039;|&gt;)@([A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,30}[A-Za-z0-9_])?)(?=$|[\s.,!?;:)\]}"'\u2019\u201D<]|&quot;|&#039;|&lt;)/g;
-        textSeg = textSeg.replace(genericRx, (full, prefix, handle) => {
-            const { uid, isSelf } = resolveMentionTarget(handle);
-            const idx = placeholders.length;
-            placeholders.push(createMentionSpan(escapeHTML(handle), handle, uid, isSelf));
-            return `${prefix}ORIONMENTIONTOK${idx}END`;
-        });
-
-        segments[i] = textSeg.replace(/ORIONMENTIONTOK(\d+)END/g, (_, idx) => placeholders[Number(idx)] || '');
-    }
-
-    return segments.join('');
+    return htmlContent;
 }
+
+window.syncRecentMessageFlags = function(container = document.getElementById('messages-container')) {
+    if (!container) return;
+    const rows = Array.from(container.querySelectorAll('.msg-wrapper[data-msg-id]'));
+    const cutoff = Math.max(0, rows.length - 15);
+    for (let i = 0; i < rows.length; i++) {
+        rows[i].classList.toggle('is-recent-msg', i >= cutoff);
+    }
+};
+
+let _mentionRefreshTimer = null;
+window.refreshRenderedMentions = function(container = document.getElementById('messages-container')) {
+    if (!container || !orionState.currentChatId) return;
+    const cacheEntry = window.chatMessageCache?.get(orionState.currentChatId);
+    const myUid = auth.currentUser?.uid || '';
+    const rows = container.querySelectorAll('.msg-wrapper[data-msg-id]');
+    rows.forEach((wrap) => {
+        const msgId = wrap.dataset.msgId;
+        if (!msgId) return;
+        const cachedMsg = cacheEntry?.messages?.get(msgId) || null;
+        const rawText = cachedMsg?.text ?? wrap.dataset.textValue ?? '';
+        const hasMentionsMeta = Boolean(cachedMsg && Array.isArray(cachedMsg.mentions) && cachedMsg.mentions.length > 0);
+        if ((!rawText || !String(rawText).includes('@')) && !hasMentionsMeta) return;
+        if (wrap.classList.contains('system-event-divider') || wrap.classList.contains('poll-msg') || wrap.classList.contains('sticker-msg')) return;
+        const msgObj = cachedMsg || { text: rawText, sender_id: wrap.dataset.senderId || '' };
+        if (msgObj.quoteText || parseQuoteCommand(msgObj.text)) return;
+        const textNode = wrap.querySelector('.msg-text-body');
+        if (textNode) {
+            const { htmlContent } = buildFormattedMessageHtml(msgObj);
+            if (htmlContent && textNode.innerHTML !== htmlContent) {
+                textNode.innerHTML = htmlContent;
+                if (window.twemoji) twemoji.parse(textNode);
+            }
+        }
+        const senderUid = msgObj.sender_id || msgObj.sender || msgObj.senderId || '';
+        const isMeRow = Boolean(myUid && senderUid === myUid);
+        const isMentioned = !isMeRow && Boolean(window.Orion?.isUserMentionedInMessage?.(msgObj, myUid, currentChatMemberNames));
+        wrap.classList.toggle('user-mentioned', isMentioned);
+    });
+};
+
+window.scheduleMentionRefresh = function() {
+    if (_mentionRefreshTimer) clearTimeout(_mentionRefreshTimer);
+    _mentionRefreshTimer = setTimeout(() => {
+        _mentionRefreshTimer = null;
+        window.refreshRenderedMentions();
+    }, 90);
+};
 
 function buildFormattedMessageHtml(msg, formattedOverride = null) {
     if (msg && msg.quoteText) {
@@ -8846,7 +8974,7 @@ function buildFormattedMessageHtml(msg, formattedOverride = null) {
         htmlContent = "";
     }
 
-    htmlContent = formatOrionMentionsInHtml(htmlContent);
+    htmlContent = formatOrionMentionsInHtml(htmlContent, msg?.mentions || null);
     return { htmlContent, formatted };
 }
 
@@ -9205,23 +9333,24 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
     wrap.dataset.textValue = msg.text || '';
     wrap.dataset.mediaKey = `${msg.imageUrl || ''}|${msg.videoUrl || ''}|${msg.fileUrl || ''}`;
 
-    const isMe = senderUid === auth.currentUser?.uid;
+    const myUid = auth.currentUser?.uid || '';
+    const isMe = senderUid === myUid;
     const isSystem = senderUid === 'system' || msg.type === 'system';
     const isGameInviteMsg = Boolean(msg.gameInvite || msg.isGameInvite);
-    const myName = document.getElementById('current-user-name')?.innerText || '';
-    const escapedMyName = myName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const myMentionRegex = myName ? new RegExp(`@${escapedMyName}\\b`, 'i') : null;
-    const everyoneMentionRegex = /@everyone\b/i;
-    const isUserMentioned = !isMe && msg.text && ((myMentionRegex && myMentionRegex.test(msg.text)) || everyoneMentionRegex.test(msg.text));
+    const isUserMentioned = !isMe && Boolean(
+        window.Orion?.isUserMentionedInMessage?.(msg, myUid, currentChatMemberNames)
+    );
+    const shouldEagerMedia = Boolean(options?.eagerMedia);
 
     if (msg.poll) {
         const pollEl = populatePollMessageElement(wrap, msg, isConsecutive, messageId, isMe, isUserMentioned);
         if (options?.isLive) pollEl?.classList.add('msg-enter-live');
+        if (shouldEagerMedia) pollEl?.classList.add('is-recent-msg');
         return pollEl;
     }
 
     if (msg.stickerId) {
-        const stkEl = populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe, isUserMentioned);
+        const stkEl = populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe, isUserMentioned, { eagerMedia: shouldEagerMedia });
         if (options?.isLive) stkEl?.classList.add('msg-enter-live');
         return stkEl;
     }
@@ -9246,6 +9375,9 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
     }
     if (options?.isLive) {
         wrap.classList.add('msg-enter-live');
+    }
+    if (shouldEagerMedia) {
+        wrap.classList.add('is-recent-msg');
     }
 
     const bubble = document.createElement('div');
@@ -9350,6 +9482,9 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
     const { htmlContent, formatted } = buildFormattedMessageHtml(msg);
     bubble.classList.toggle('orion-quote-bubble', Boolean(formatted.isQuoteCard));
     const hasMediaAttachment = Boolean(formatted.imageUrls.length > 0 || msg.videoUrl || msg.fileUrl || msg.type === 'file');
+    if (hasMediaAttachment || formatted.youtubeId || formatted.tiktokId || formatted.tiktokShort || formatted.instagramId) {
+        wrap.classList.add('has-media');
+    }
 
     if (msg.metadata && msg.metadata.type === 'app_update' && !msg.text?.includes('[UPDATE_VERSION:')) {
         const updateVersion = msg.metadata.version || CURRENT_APP_VERSION;
@@ -9377,7 +9512,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         img.dataset.rawUrl = url;
         img.dataset.senderName = msg.sender_name || msg.senderName || (isMe ? 'You' : 'Photo');
         img.className = 'chat-embedded-image';
-        img.loading = 'lazy';
+        img.loading = shouldEagerMedia ? 'eager' : 'lazy';
         img.decoding = 'async';
         img.referrerPolicy = 'no-referrer';
         img.setAttribute('referrerpolicy', 'no-referrer');
@@ -9400,17 +9535,20 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         };
         const markLoaded = () => {
             img.classList.add('img-loaded');
-            if (cont && (orionState.userPinnedToBottom || window.isUserNearBottom())) {
-                cont.scrollTop = cont.scrollHeight;
+            imgWrap.classList.add('is-loaded');
+            const liveCont = document.getElementById('messages-container') || cont;
+            if (liveCont && (window.isOrionStickToBottom ? window.isOrionStickToBottom() : orionState.userPinnedToBottom)) {
+                liveCont.scrollTop = liveCont.scrollHeight;
             }
         };
-        img.onload = markLoaded;
+        img.addEventListener('load', markLoaded, { once: true });
         img.onerror = () => {
             if (!img.dataset.driveFallbackTried && window.extractDriveFileId(url)) {
                 window.handleDriveImgError(img, url);
                 return;
             }
             img.classList.add('img-loaded');
+            imgWrap.classList.add('is-loaded');
         };
         if (img.complete && img.naturalWidth > 0) {
             markLoaded();
@@ -9458,11 +9596,24 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         videoWrap.addEventListener('click', handleVideoMediaInteract);
 
         let fellBackToPreview = false;
+        const onVideoReadySnap = () => {
+            videoWrap.classList.add('is-loaded');
+            const liveCont = document.getElementById('messages-container') || cont;
+            if (liveCont && (window.isOrionStickToBottom ? window.isOrionStickToBottom() : orionState.userPinnedToBottom)) {
+                liveCont.scrollTop = liveCont.scrollHeight;
+            }
+        };
+        videoEl.addEventListener('loadedmetadata', onVideoReadySnap, { once: true });
+        videoEl.addEventListener('loadeddata', onVideoReadySnap, { once: true });
         videoEl.onerror = () => {
             if (fellBackToPreview || !previewIframeUrl) return;
             fellBackToPreview = true;
-            videoWrap.className = 'drive-video-wrapper';
+            videoWrap.className = 'drive-video-wrapper is-loaded';
             videoWrap.innerHTML = `<iframe src="${previewIframeUrl}" referrerpolicy="no-referrer" allowfullscreen></iframe>`;
+            const liveCont = document.getElementById('messages-container') || cont;
+            if (liveCont && (window.isOrionStickToBottom ? window.isOrionStickToBottom() : orionState.userPinnedToBottom)) {
+                liveCont.scrollTop = liveCont.scrollHeight;
+            }
         };
 
         videoWrap.appendChild(videoEl);
@@ -9690,6 +9841,9 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
         const { htmlContent, formatted } = buildFormattedMessageHtml(msg);
         if (patchBubble) patchBubble.classList.toggle('orion-quote-bubble', Boolean(formatted.isQuoteCard));
         const hasMediaAttachment = Boolean(formatted.imageUrls.length > 0 || msg.videoUrl || msg.fileUrl || msg.type === 'file');
+        wrap.classList.toggle('has-media', Boolean(hasMediaAttachment || formatted.youtubeId || formatted.tiktokId || formatted.tiktokShort || formatted.instagramId));
+        const isMePatchMent = (msg.sender_id || msg.sender || msg.senderId) === auth.currentUser?.uid;
+        wrap.classList.toggle('user-mentioned', !isMePatchMent && Boolean(window.Orion?.isUserMentionedInMessage?.(msg, auth.currentUser?.uid || '', currentChatMemberNames)));
         let textNode = msgContent.querySelector('.msg-text-body');
         const shouldShowText = Boolean(!isGameInviteMsg && (htmlContent || (!hasMediaAttachment && !formatted.youtubeId && !formatted.tiktokId && !formatted.tiktokShort && !formatted.instagramId && formatted.joinChatIds.length === 0)));
 
@@ -9735,13 +9889,13 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
     }
 }
 
-function renderMessage(msg, isConsecutive = false, messageId) {
+function renderMessage(msg, isConsecutive = false, messageId, options = {}) {
     const existing = document.getElementById(`msg-${messageId}`);
     if (existing) {
         patchMessageElementInPlace(existing, messageId, msg);
         return existing;
     }
-    const el = buildMessageElement(messageId, msg, isConsecutive);
+    const el = buildMessageElement(messageId, msg, isConsecutive, options);
     const cont = document.getElementById('messages-container');
     if (cont) {
         window.insertMessageInOrder(cont, el);
@@ -9750,6 +9904,7 @@ function renderMessage(msg, isConsecutive = false, messageId) {
             window.updateMessageGrouping(el.nextElementSibling);
         }
         window.syncDateDividers(cont);
+        if (typeof window.syncRecentMessageFlags === 'function') window.syncRecentMessageFlags(cont);
     }
     return el;
 }
@@ -9973,11 +10128,12 @@ async function renderMembersList(msnap, groupCreatorId) {
     });
     const memberDetails = await Promise.all(memberDetailsPromises);
 
-    // Populate names cache for tooltips
+    // Populate names cache for tooltips & refresh any cold-loaded @mentions
     memberDetails.forEach(m => {
         currentChatMemberNames.set(m.uid, m.displayName);
         currentChatMemberPics.set(m.uid, m.profilePic);
     });
+    if (typeof window.scheduleMentionRefresh === 'function') window.scheduleMentionRefresh();
 
     // Prioritize users currently marked as online, then group creator, then alphabetically
     memberDetails.sort((a, b) => {
@@ -10099,8 +10255,12 @@ async function renderMembersList(msnap, groupCreatorId) {
                 applyNameplateToElement(div, uData.nameplate, isPremium);
                 twemoji.parse(div);
                 
-                // Update cache for tooltips
+                // Update cache for tooltips & refresh mentions if display name changed
+                const prevCachedName = currentChatMemberNames.get(member.uid);
                 currentChatMemberNames.set(member.uid, displayUsername);
+                if (prevCachedName !== displayUsername && typeof window.scheduleMentionRefresh === 'function') {
+                    window.scheduleMentionRefresh();
+                }
                 currentChatMemberPics.set(member.uid, pfp);
                 currentChatMemberBadges.set(member.uid, memberRole);
                 updateMessageAvatarsForUser(member.uid, pfp); // Update avatars in existing messages
@@ -10179,6 +10339,8 @@ function updateMessageAvatarsForUser(targetUid, newPfp) {
 
 function restoreComposerFocusAndScroll(feed, keepFocus) {
     if (feed) {
+        if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
+        else orionState.userPinnedToBottom = true;
         try {
             feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
         } catch (_) {
@@ -10453,6 +10615,8 @@ async function sendMessage(eventOrUnused = null, options = null) {
         const captionText = txt;
         const attachmentsToSend = orionState.stagedAttachments.slice();
         const replyToPayload = orionState.currentReplyMessage ? { ...orionState.currentReplyMessage } : null;
+        const pendingSelectedMentions = Array.isArray(orionState.selectedMentions) ? orionState.selectedMentions.slice() : [];
+        orionState.selectedMentions = [];
 
         if (input) {
             input.value = '';
@@ -10475,6 +10639,7 @@ async function sendMessage(eventOrUnused = null, options = null) {
             clearUnreadMessagesDivider(true);
             saveChatLastReadTimestamp(destChatId, currentTime);
             orionState.userPinnedToBottom = true;
+            orionState.stickToBottom = true;
             orionState.unreadBelowCount = 0;
             updateJumpToBottomButton(true);
             if (typeof resetPinnedCycleToLatest === 'function') resetPinnedCycleToLatest();
@@ -10489,7 +10654,8 @@ async function sendMessage(eventOrUnused = null, options = null) {
             await sendStagedAttachmentMessage(att, {
                 destChatId,
                 captionText: idx === 0 ? captionText : '',
-                replyToPayload: idx === 0 ? replyToPayload : null
+                replyToPayload: idx === 0 ? replyToPayload : null,
+                selectedMentions: idx === 0 ? pendingSelectedMentions : []
             });
         }
 
@@ -10523,10 +10689,17 @@ async function sendMessage(eventOrUnused = null, options = null) {
         try {
             const editBasePath = getChatMessagesBasePath(orionState.currentChatId, myUid);
             if (!editBasePath) return;
-            await update(ref(db, `${editBasePath}/${orionState.currentEditingMessage}`), {
+            const editSelectedMentions = Array.isArray(orionState.selectedMentions) ? orionState.selectedMentions.slice() : [];
+            orionState.selectedMentions = [];
+            const editMentions = (typeof window.Orion?.resolveMessageMentions === 'function')
+                ? window.Orion.resolveMessageMentions(txt, currentChatMemberNames, editSelectedMentions)
+                : [];
+            const editUpdate = {
                 text: txt,
-                edited_at: serverTimestamp()
-            });
+                edited_at: serverTimestamp(),
+                mentions: editMentions.length > 0 ? editMentions : null
+            };
+            await update(ref(db, `${editBasePath}/${orionState.currentEditingMessage}`), editUpdate);
             exitEditMode();
             if (input) {
                 input.value = '';
@@ -10554,6 +10727,8 @@ async function sendMessage(eventOrUnused = null, options = null) {
         : (document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User');
 
     const localTimestamp = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+    const pendingSelectedMentions = Array.isArray(orionState.selectedMentions) ? orionState.selectedMentions.slice() : [];
+    orionState.selectedMentions = [];
     const payload = {
         sender_id: myUid,
         sender_name: identityName,
@@ -10561,6 +10736,12 @@ async function sendMessage(eventOrUnused = null, options = null) {
         createdAt: serverTimestamp(),
         timestamp: localTimestamp
     };
+    if (!stickerToSend && payload.text && typeof window.Orion?.resolveMessageMentions === 'function') {
+        const resolvedMentions = window.Orion.resolveMessageMentions(payload.text, currentChatMemberNames, pendingSelectedMentions);
+        if (resolvedMentions.length > 0) {
+            payload.mentions = resolvedMentions;
+        }
+    }
     if (resolvedQuotePayload) {
         payload.quoteText = resolvedQuotePayload.quoteText;
         payload.quoteAuthorName = resolvedQuotePayload.quoteAuthorName || '';
@@ -10620,13 +10801,14 @@ async function sendMessage(eventOrUnused = null, options = null) {
         const lastMsgEl = Array.from(feed.children).reverse().find(el => el.dataset?.msgId);
         const prevDayKey = lastMsgEl ? window.getDateKey(lastMsgEl.dataset.timestamp) : null;
         const isConsecutive = Boolean(lastMsgEl && lastMsgEl.dataset.senderId === myUid);
-        optimisticEl = buildMessageElement(msgId, optimisticPayload, isConsecutive, { isLive: true });
+        optimisticEl = buildMessageElement(msgId, optimisticPayload, isConsecutive, { isLive: true, eagerMedia: true });
         optimisticEl.classList.add('msg-pending');
         window.insertMessageInOrder(feed, optimisticEl);
         window.updateMessageGrouping(optimisticEl);
         if (prevDayKey !== window.getDateKey(localTimestamp) || !feed.querySelector('.chat-date-divider')) {
             window.syncDateDividers(feed);
         }
+        if (typeof window.syncRecentMessageFlags === 'function') window.syncRecentMessageFlags(feed);
         if (queueEntry && typeof window.applyPendingBubbleState === 'function') {
             window.applyPendingBubbleState(optimisticEl, queueEntry);
         }
@@ -10663,7 +10845,8 @@ async function sendMessage(eventOrUnused = null, options = null) {
     if (feed) {
         clearUnreadMessagesDivider(true);
         saveChatLastReadTimestamp(destChatId, localTimestamp);
-        orionState.userPinnedToBottom = true;
+        if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
+        else orionState.userPinnedToBottom = true;
         orionState.unreadBelowCount = 0;
         updateJumpToBottomButton(true);
         if (typeof resetPinnedCycleToLatest === 'function') resetPinnedCycleToLatest();
@@ -10996,106 +11179,270 @@ function autoResizeMessageInput() {
     }
 })();
 
-messageInput.onkeydown = (e) => {
-    if (e.key === 'Escape') {
-        exitEditMode();
-        exitReplyMode();
-        closeMentionDropdown();
+const MENTION_IGNORED_KEYS = new Set([
+    'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight',
+    'Shift', 'Control', 'Alt', 'Meta', 'Enter', 'Tab', 'Escape'
+]);
+
+function getMentionAutocompleteCandidates() {
+    const byLower = new Map();
+    const addCand = (rawName, uid = '', isSpecial = false) => {
+        const cleanName = String(rawName || '').trim().replace(/^@+/, '');
+        if (!cleanName) return;
+        const lower = cleanName.toLowerCase();
+        const existing = byLower.get(lower);
+        if (existing) {
+            if (!existing.uid && uid) existing.uid = String(uid);
+            return;
+        }
+        byLower.set(lower, { uid: uid ? String(uid) : '', name: cleanName, isSpecial: Boolean(isSpecial) });
+    };
+
+    const isGroupOrChannel = Boolean(
+        orionState.currentChatCreatorId ||
+        orionState.currentChatData?.isGroup ||
+        orionState.currentChatData?.isChannel ||
+        orionState.currentChatData?.groupId
+    );
+    if (isGroupOrChannel) {
+        addCand('everyone', '', true);
+        addCand('here', '', true);
     }
 
-    if (orionState.isMentionMode) {
-        const items = document.querySelectorAll('.mention-item');
-        if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            orionState.mentionSelectedIndex = (orionState.mentionSelectedIndex + 1) % items.length;
-            renderMentionDropdownList();
-        } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            orionState.mentionSelectedIndex = (orionState.mentionSelectedIndex - 1 + items.length) % items.length;
-            renderMentionDropdownList();
-        } else if (e.key === 'Enter' || e.key === 'Tab') {
-            if (items.length > 0) {
-                e.preventDefault();
-                items[orionState.mentionSelectedIndex].click();
-            }
-        }
-    } else if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        sendMessage();
+    if (currentChatMemberNames && currentChatMemberNames.size > 0) {
+        currentChatMemberNames.forEach((name, uid) => {
+            addCand(name, uid, false);
+        });
     }
-};
+    return Array.from(byLower.values());
+}
+
+function updateMentionActiveHighlight() {
+    const dropdown = document.getElementById('mention-dropdown');
+    if (!dropdown) return;
+    const matches = Array.isArray(orionState.mentionMatches) ? orionState.mentionMatches : [];
+    if (matches.length === 0) return;
+    const idx = Math.max(0, Math.min(matches.length - 1, Number(orionState.mentionActiveIndex || 0)));
+    orionState.mentionActiveIndex = idx;
+    orionState.mentionSelectedIndex = idx;
+
+    const items = dropdown.querySelectorAll('.mention-item');
+    items.forEach((item, i) => {
+        const isActive = i === idx;
+        item.classList.toggle('active', isActive);
+        item.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+    const activeEl = items[idx];
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+        activeEl.scrollIntoView({ block: 'nearest' });
+    }
+}
+
+function selectMentionCandidate(candidate) {
+    if (!candidate || !candidate.name || !messageInput) return;
+    const text = messageInput.value;
+    const startIdx = Number(orionState.mentionStartIndex);
+    const cursorPos = typeof messageInput.selectionStart === 'number' ? messageInput.selectionStart : text.length;
+    if (startIdx < 0 || startIdx > text.length) {
+        closeMentionDropdown();
+        return;
+    }
+    const before = text.substring(0, startIdx);
+    const after = text.substring(cursorPos);
+    const inserted = `@${candidate.name} `;
+    messageInput.value = `${before}${inserted}${after}`;
+    const nextCursor = before.length + inserted.length;
+
+    if (!candidate.isSpecial && candidate.uid) {
+        if (!Array.isArray(orionState.selectedMentions)) orionState.selectedMentions = [];
+        const exists = orionState.selectedMentions.some((m) => m && m.uid === candidate.uid && m.name === candidate.name);
+        if (!exists) {
+            orionState.selectedMentions.push({ uid: String(candidate.uid), name: String(candidate.name) });
+        }
+    }
+
+    closeMentionDropdown();
+    if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+    if (typeof updateInputButtons === 'function') updateInputButtons();
+    if (!orionState.currentEditingMessage && orionState.currentChatId) {
+        scheduleChatDraftSave(orionState.currentChatId, messageInput.value);
+    }
+    try {
+        messageInput.focus({ preventScroll: true });
+    } catch (_) {
+        messageInput.focus();
+    }
+    try {
+        messageInput.setSelectionRange(nextCursor, nextCursor);
+    } catch (_) {}
+}
 
 function closeMentionDropdown() {
     orionState.isMentionMode = false;
     orionState.mentionStartIndex = -1;
-    document.getElementById('mention-dropdown').style.display = 'none';
+    orionState.mentionQuery = '';
+    orionState.mentionMatches = [];
+    orionState.mentionActiveIndex = 0;
+    orionState.mentionSelectedIndex = 0;
+    const dropdown = document.getElementById('mention-dropdown');
+    if (dropdown) {
+        dropdown.style.display = 'none';
+        dropdown.innerHTML = '';
+    }
 }
+window.closeMentionDropdown = closeMentionDropdown;
 
 function renderMentionDropdownList(filter = "") {
     const dropdown = document.getElementById('mention-dropdown');
-    let candidates = Array.from(currentChatMemberNames.values());
-    if (orionState.currentChatCreatorId) { // Check if it's a group chat context
-        candidates.unshift("everyone");
-    }
-    const filtered = candidates.filter(name => name.toLowerCase().includes(filter.toLowerCase()));
+    if (!dropdown) return;
+    const queryStr = String(filter ?? '');
+    const queryLower = queryStr.toLowerCase();
+    const candidates = getMentionAutocompleteCandidates();
+    const filtered = queryLower
+        ? candidates.filter((cand) => cand.name.toLowerCase().includes(queryLower))
+        : candidates;
 
     if (filtered.length === 0) {
         closeMentionDropdown();
         return;
     }
 
+    // Preserve active index only if the exact query hasn't changed; otherwise reset to 0
+    if (orionState.mentionQuery !== queryStr) {
+        orionState.mentionActiveIndex = 0;
+        orionState.mentionSelectedIndex = 0;
+    }
+    orionState.mentionQuery = queryStr;
+    orionState.mentionMatches = filtered;
+    if (orionState.mentionActiveIndex < 0 || orionState.mentionActiveIndex >= filtered.length) {
+        orionState.mentionActiveIndex = 0;
+    }
+    orionState.mentionSelectedIndex = orionState.mentionActiveIndex;
+
+    const escapedFilter = escapeHTML(queryStr).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const highlightRx = queryStr ? new RegExp(`(${escapedFilter})`, 'gi') : null;
+
     dropdown.innerHTML = '';
-    filtered.forEach((name, index) => {
+    filtered.forEach((cand, index) => {
         const div = document.createElement('div');
-        div.className = `mention-item ${index === orionState.mentionSelectedIndex ? 'active' : ''}`;
-        
-        let highlightedName = escapeHTML(name);
-        if (filter) {
-            const regex = new RegExp(`(${filter})`, 'gi');
-            highlightedName = highlightedName.replace(regex, '<span class="mention-match">$1</span>');
+        const isActive = index === orionState.mentionActiveIndex;
+        div.className = `mention-item ${isActive ? 'active' : ''}`;
+        div.setAttribute('role', 'option');
+        div.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        if (cand.uid) div.dataset.uid = cand.uid;
+        div.dataset.name = cand.name;
+
+        let highlightedName = escapeHTML(cand.name);
+        if (highlightRx) {
+            highlightRx.lastIndex = 0;
+            highlightedName = highlightedName.replace(highlightRx, '<span class="mention-match">$1</span>');
         }
-        
+
         div.innerHTML = `
             <div class="mention-avatar">${window.getOrionSvg('user', 15)}</div>
             <span class="mention-name">${highlightedName}</span>
         `;
 
-        div.onclick = () => {
-            const text = messageInput.value;
-            const before = text.substring(0, orionState.mentionStartIndex);
-            const after = text.substring(messageInput.selectionStart);
-            messageInput.value = `${before}@${name} ${after}`;
-            closeMentionDropdown();
-            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
-            if (typeof updateInputButtons === 'function') updateInputButtons();
-            if (!orionState.currentEditingMessage && orionState.currentChatId) {
-                scheduleChatDraftSave(orionState.currentChatId, messageInput.value);
-            }
-            messageInput.focus();
+        div.onmousedown = (ev) => {
+            ev.preventDefault();
+        };
+        div.onclick = (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            selectMentionCandidate(cand);
         };
         dropdown.appendChild(div);
     });
-    twemoji.parse(dropdown);
+    if (window.twemoji) twemoji.parse(dropdown);
 
     dropdown.style.display = 'flex';
-    // Ensure index doesn't go out of bounds after filtering
-    if (orionState.mentionSelectedIndex >= filtered.length) orionState.mentionSelectedIndex = 0;
+    const activeEl = dropdown.querySelector('.mention-item.active');
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+        activeEl.scrollIntoView({ block: 'nearest' });
+    }
 }
 
+messageInput.onkeydown = (e) => {
+    const dropdown = document.getElementById('mention-dropdown');
+    const isMentionOpen = Boolean(
+        orionState.isMentionMode &&
+        dropdown &&
+        dropdown.style.display !== 'none' &&
+        Array.isArray(orionState.mentionMatches) &&
+        orionState.mentionMatches.length > 0
+    );
+
+    if (isMentionOpen) {
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            e.stopPropagation();
+            const len = orionState.mentionMatches.length;
+            orionState.mentionActiveIndex = (Number(orionState.mentionActiveIndex || 0) + 1) % len;
+            orionState.mentionSelectedIndex = orionState.mentionActiveIndex;
+            updateMentionActiveHighlight();
+            return;
+        }
+        if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            e.stopPropagation();
+            const len = orionState.mentionMatches.length;
+            orionState.mentionActiveIndex = (Number(orionState.mentionActiveIndex || 0) - 1 + len) % len;
+            orionState.mentionSelectedIndex = orionState.mentionActiveIndex;
+            updateMentionActiveHighlight();
+            return;
+        }
+        if (e.key === 'Enter' || e.key === 'Tab') {
+            e.preventDefault();
+            e.stopPropagation();
+            const idx = Math.max(0, Math.min(orionState.mentionMatches.length - 1, Number(orionState.mentionActiveIndex || 0)));
+            selectMentionCandidate(orionState.mentionMatches[idx]);
+            return;
+        }
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            closeMentionDropdown();
+            return;
+        }
+        return;
+    }
+
+    if (e.key === 'Escape') {
+        exitEditMode();
+        exitReplyMode();
+        closeMentionDropdown();
+        return;
+    }
+
+    if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+    }
+};
+
+messageInput.onkeyup = (e) => {
+    if (MENTION_IGNORED_KEYS.has(e?.key)) return;
+};
+
 messageInput.oninput = (e) => {
+    if (e && e.key && MENTION_IGNORED_KEYS.has(e.key)) return;
     const val = e.target.value;
-    const cursor = e.target.selectionStart;
-    const lastChar = val.charAt(cursor - 1);
+    const cursor = typeof e.target.selectionStart === 'number' ? e.target.selectionStart : val.length;
     const textBeforeCursor = val.substring(0, cursor);
-    
-    // Detect @ trigger (at start of line or after a space)
-    const mentionMatch = textBeforeCursor.match(/@(\w*)$/);
-    
+
+    // Detect @ trigger (start of line or after whitespace/opening punct), allowing spaces for multi-word names
+    const mentionMatch = textBeforeCursor.match(/(?:^|[\s(\[{"'\u2018\u201C])@([^@\n\r]*)$/);
+
     if (mentionMatch) {
-        orionState.isMentionMode = true;
-        orionState.mentionStartIndex = textBeforeCursor.lastIndexOf('@');
-        const query = mentionMatch[1];
-        renderMentionDropdownList(query);
+        const rawQuery = mentionMatch[1] || '';
+        const atIndex = textBeforeCursor.lastIndexOf('@');
+        if (rawQuery.length <= 40) {
+            orionState.isMentionMode = true;
+            orionState.mentionStartIndex = atIndex;
+            renderMentionDropdownList(rawQuery);
+        } else {
+            closeMentionDropdown();
+        }
     } else {
         closeMentionDropdown();
     }
@@ -13968,7 +14315,7 @@ function saveChatScrollToCache(chatIdToSave) {
     const feed = document.getElementById('messages-container');
     if (!feed) return;
     const entry = window.chatMessageCache.get(chatIdToSave);
-    entry.scrollTop = (orionState.userPinnedToBottom || window.isUserNearBottom()) ? null : feed.scrollTop;
+    entry.scrollTop = ((window.isOrionStickToBottom ? window.isOrionStickToBottom() : orionState.userPinnedToBottom) || window.isUserNearBottom()) ? null : feed.scrollTop;
     window.chatMessageCache.delete(chatIdToSave);
     window.chatMessageCache.set(chatIdToSave, entry);
 }
@@ -16244,7 +16591,7 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
             const h = Math.ceil(composer.getBoundingClientRect().height || 0);
             if (h > 0 && h !== lastHeight) {
                 const wasNearBottom = msgContainer
-                    ? (msgContainer.scrollHeight - msgContainer.scrollTop - msgContainer.clientHeight) < 120
+                    ? ((window.isOrionStickToBottom ? window.isOrionStickToBottom() : orionState.userPinnedToBottom) || (msgContainer.scrollHeight - msgContainer.scrollTop - msgContainer.clientHeight) < 120)
                     : false;
                 lastHeight = h;
                 if (typeof window.positionReplyPreview === 'function') {

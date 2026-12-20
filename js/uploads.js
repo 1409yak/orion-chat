@@ -884,6 +884,7 @@ function showUploadProgressBubble(mediaKind = 'photo', fileName = '') {
         </div>
     `;
     feed.appendChild(tempEl);
+    if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
     feed.scrollTop = feed.scrollHeight;
     return tempEl;
 }
@@ -1123,7 +1124,7 @@ function stageAttachmentsForComposer(fileList, sourceLabel = 'File') {
 
 window.stageAttachmentsForComposer = stageAttachmentsForComposer;
 
-export async function sendStagedAttachmentMessage(stagedItem, { destChatId = orionState.currentChatId, captionText = '', replyToPayload = null, onProgress = null } = {}) {
+export async function sendStagedAttachmentMessage(stagedItem, { destChatId = orionState.currentChatId, captionText = '', replyToPayload = null, selectedMentions = null, onProgress = null } = {}) {
     const file = stagedItem?.file || stagedItem;
     if (!file) return;
     if (!destChatId) {
@@ -1238,6 +1239,17 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = ori
             msgPayload.reply_to = replyToPayload;
         }
 
+        if (cleanCaption && typeof window.Orion?.resolveMessageMentions === 'function') {
+            const resolvedMentions = window.Orion.resolveMessageMentions(
+                cleanCaption,
+                currentChatMemberNames,
+                Array.isArray(selectedMentions) ? selectedMentions : (Array.isArray(orionState.selectedMentions) ? orionState.selectedMentions : null)
+            );
+            if (resolvedMentions.length > 0) {
+                msgPayload.mentions = resolvedMentions;
+            }
+        }
+
         if (isOtherFile) {
             const uploadedFileId = window.extractDriveFileId(driveUrl) || '';
             const directFileUrl = uploadedFileId
@@ -1256,7 +1268,7 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = ori
         uploadFinished = true;
         clearTimeout(revealTimer);
         if (orionState.currentChatId === destChatId && msgId) {
-            renderMessage({ ...msgPayload, timestamp: localTimestamp }, false, msgId);
+            renderMessage({ ...msgPayload, timestamp: localTimestamp }, false, msgId, { eagerMedia: true });
         }
         removeUploadProgressBubble(uploadBubbleEl);
         uploadBubbleEl = null;
@@ -1286,21 +1298,22 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = ori
                 const members = membersSnap.val();
                 const replyTargetUid = replyToPayload?.senderId || '';
                 if (members) {
-                    const isEveryoneOrHereMentioned = cleanCaption
-                        ? /(?:^|[\s(\[{"'\u2018\u201C])@(?:everyone|here)(?=$|[\s.,!?;:)\]}"'\u2019\u201D<])/i.test(cleanCaption)
-                        : false;
+                    const mentionCheckUsers = currentChatMemberNames;
                     Object.keys(members).forEach(uid => {
                         if (uid !== auth.currentUser.uid) {
                             chatUpdates[`/unread/${uid}/${destChatId}`] = true;
                             const isDirectReply = Boolean(replyTargetUid && replyTargetUid === uid);
-                            let isNameMentioned = false;
-                            if (cleanCaption) {
-                                const targetName = currentChatMemberNames.get(uid);
-                                const escapedTarget = targetName ? String(targetName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
-                                const mentionRegex = escapedTarget ? new RegExp(`@${escapedTarget}\\b`, 'i') : null;
-                                isNameMentioned = Boolean(mentionRegex && mentionRegex.test(cleanCaption));
-                            }
-                            if (isEveryoneOrHereMentioned || isDirectReply || isNameMentioned) {
+                            const targetName = orionState.currentChatId === destChatId ? currentChatMemberNames.get(uid) : null;
+                            const isNameMentioned = Boolean(
+                                (cleanCaption || msgPayload.mentions?.length) &&
+                                window.Orion?.isUserMentionedInMessage?.(
+                                    msgPayload,
+                                    uid,
+                                    mentionCheckUsers,
+                                    targetName ? [targetName] : null
+                                )
+                            );
+                            if (isDirectReply || isNameMentioned) {
                                 chatUpdates[`/mentions/${uid}/${destChatId}`] = increment(1);
                             }
                         }

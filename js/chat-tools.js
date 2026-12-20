@@ -309,7 +309,7 @@ export function clearChatEmptyState(container) {
 window.isUserNearBottom = () => {
     const feed = document.getElementById('messages-container');
     if (!feed) return true;
-    return (feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 120;
+    return (feed.scrollHeight - feed.scrollTop - feed.clientHeight) <= 120;
 };
 
 export function updateJumpToBottomButton(forceHide = false) {
@@ -363,7 +363,8 @@ if (jumpToBottomBtnEl) {
             feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
         }
         orionState.unreadBelowCount = 0;
-        orionState.userPinnedToBottom = true;
+        if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
+        else orionState.userPinnedToBottom = true;
         const badge = document.getElementById('jump-to-bottom-badge');
         if (badge) badge.style.display = 'none';
         jumpToBottomBtnEl.style.display = 'none';
@@ -404,7 +405,7 @@ window.positionReplyPreview = function() {
         // Auto-anchor scroll to bottom when reply/edit bar hovers above composer
         if (!hadPreview && hasPreview && feed) {
             const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
-            if (distFromBottom < 140) {
+            if ((window.isOrionStickToBottom && window.isOrionStickToBottom()) || distFromBottom < 140) {
                 requestAnimationFrame(() => {
                     feed.scrollTop = feed.scrollHeight;
                 });
@@ -1008,6 +1009,7 @@ export function updatePinnedMessageBanner(chatData, expectedChatId = orionState.
             const resolved = getDisplayName(uVal);
             if (resolved) {
                 currentChatMemberNames.set(senderUid, resolved);
+                if (typeof window.scheduleMentionRefresh === 'function') window.scheduleMentionRefresh();
                 pinItem.senderName = resolved;
                 renderActivePinnedBannerItem();
             }
@@ -1331,7 +1333,7 @@ window.openDesktopContextMenuForWrap = function(wrap, clientX, clientY) {
                 spoilerEl.setAttribute('aria-label', 'Hide spoiler');
                 return;
             }
-            if (!e.target.closest('a, .orion-mention')) {
+            if (!e.target.closest('a, .orion-mention, .mention-pill')) {
                 e.stopPropagation();
                 spoilerEl.classList.remove('is-revealed');
                 spoilerEl.setAttribute('aria-label', 'Reveal spoiler');
@@ -1339,7 +1341,7 @@ window.openDesktopContextMenuForWrap = function(wrap, clientX, clientY) {
             }
         }
 
-        const mentionEl = e.target.closest('.orion-mention');
+        const mentionEl = e.target.closest('.orion-mention, .mention-pill');
         if (!mentionEl) return;
         const mentionUid = mentionEl.dataset.uid || '';
         const mentionRaw = mentionEl.dataset.mention || '';
@@ -1979,15 +1981,21 @@ window.addEventListener('click', (e) => {
 
                 const replyToSenderId = entry.payload?.reply_to?.senderId || entry.payload?.replyTo?.senderId || '';
                 if (members) {
-                    const isEveryoneOrHereMentioned = /(?:^|[\s(\[{"'\u2018\u201C])@(?:everyone|here)(?=$|[\s.,!?;:)\]}"'\u2019\u201D<])/i.test(txt);
+                    const msgForMention = { text: txt, mentions: entry.payload?.mentions || null };
                     Object.keys(members).forEach(uid => {
                         if (uid !== myUid) {
                             metaUpdates[`/unread/${uid}/${destChatId}`] = true;
                             const targetName = orionState.currentChatId === destChatId ? currentChatMemberNames.get(uid) : null;
-                            const escapedTarget = targetName ? String(targetName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
-                            const mentionRegex = escapedTarget ? new RegExp(`@${escapedTarget}\\b`, 'i') : null;
                             const isDirectReplyToUser = Boolean(replyToSenderId && replyToSenderId === uid);
-                            if (isEveryoneOrHereMentioned || isDirectReplyToUser || (mentionRegex && mentionRegex.test(txt))) {
+                            const isMentioned = Boolean(
+                                window.Orion?.isUserMentionedInMessage?.(
+                                    msgForMention,
+                                    uid,
+                                    currentChatMemberNames,
+                                    targetName ? [targetName] : null
+                                )
+                            );
+                            if (isDirectReplyToUser || isMentioned) {
                                 metaUpdates[`/mentions/${uid}/${destChatId}`] = increment(1);
                             }
                         }
@@ -3592,6 +3600,9 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
                 hideFormattingToolbar();
                 return;
             }
+            if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Shift', 'Control', 'Alt', 'Meta', 'Enter', 'Tab'].includes(e.key)) {
+                return;
+            }
             isContextAnchored = false;
             scheduleSelectionToolbarSync();
         });
@@ -3836,9 +3847,11 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
                 const card = buildLinkPreviewCardElement(meta, rawUrl);
                 const reactionsOrBefore = msgContent.querySelector('.yt-embed-wrapper, .tt-embed-wrapper, .ig-embed-wrapper, .join-card-embed');
                 msgContent.insertBefore(card, reactionsOrBefore || null);
+                const parentWrap = msgContent.closest('.msg-wrapper');
+                if (parentWrap) parentWrap.classList.add('has-media');
 
                 const feed = document.getElementById('messages-container');
-                if (feed && orionState.userPinnedToBottom) {
+                if (feed && (window.isOrionStickToBottom ? window.isOrionStickToBottom() : orionState.userPinnedToBottom)) {
                     feed.scrollTop = feed.scrollHeight;
                 }
             }).catch(() => {});
@@ -4053,27 +4066,8 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
         if (!myUid || !msgData) return false;
         const replySender = msgData.reply_to?.senderId || msgData.replyTo?.senderId || '';
         if (replySender && replySender === myUid) return true;
-        const text = String(msgData.text || '');
-        if (!text) return false;
-        if (/(?:^|[\s(\[{"'\u2018\u201C])@(?:everyone|here)(?=$|[\s.,!?;:)\]}"'\u2019\u201D<])/i.test(text)) {
-            return true;
-        }
-        const names = new Set();
-        const addName = (v) => {
-            const c = String(v || '').trim().replace(/^@+/, '');
-            if (c) names.add(c);
-        };
-        addName(document.getElementById('current-user-name')?.innerText);
-        addName(window.currentUsername);
-        addName(window.currentUserData?.displayName);
-        addName(window.currentUserData?.username);
-        addName(auth.currentUser?.displayName);
-        if (auth.currentUser?.email) addName(String(auth.currentUser.email).split('@')[0]);
-
-        for (const n of names) {
-            const escaped = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            const rx = new RegExp(`(?:^|[\\s(\\[{"'\\u2018\\u201C])@${escaped}(?=$|[\\s.,!?;:)\\]}"'\\u2019\\u201D<])`, 'i');
-            if (rx.test(text)) return true;
+        if (typeof window.Orion?.isUserMentionedInMessage === 'function') {
+            return Boolean(window.Orion.isUserMentionedInMessage(msgData, myUid, currentChatMemberNames));
         }
         return false;
     }
@@ -4685,6 +4679,9 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
                 if (source.stickerIsGif) fwdPayload.stickerIsGif = true;
                 fwdPayload.text = '[Sticker]';
             }
+            if (Array.isArray(source.mentions) && source.mentions.length > 0) {
+                fwdPayload.mentions = source.mentions;
+            }
 
             await set(fwdRef, fwdPayload);
             finalLastMsg = computeForwardLastMsgSummary(fwdPayload);
@@ -4697,12 +4694,16 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
                 const membersSnap = await get(ref(db, `members/${target.chatId}`));
                 const members = membersSnap.val() || {};
                 const combinedText = [commentTxt, fwdPayload.text].filter(Boolean).join('\n');
-                const isEveryoneMentioned = /(?:^|[\s(\[{"'\u2018\u201C])@(?:everyone|here)(?=$|[\s.,!?;:)\]}"'\u2019\u201D<])/i.test(combinedText);
+                const fwdMentions = Array.isArray(source.mentions) ? source.mentions : [];
+                const combinedMsgObj = { text: combinedText, mentions: fwdMentions.length > 0 ? fwdMentions : null };
 
                 Object.keys(members).forEach((uid) => {
                     if (uid !== myUid) {
                         metaUpdates[`/unread/${uid}/${target.chatId}`] = true;
-                        if (isEveryoneMentioned) {
+                        const isMentioned = Boolean(
+                            window.Orion?.isUserMentionedInMessage?.(combinedMsgObj, uid, currentChatMemberNames)
+                        );
+                        if (isMentioned) {
                             metaUpdates[`/mentions/${uid}/${target.chatId}`] = increment(1);
                         }
                     }
