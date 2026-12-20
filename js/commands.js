@@ -160,6 +160,7 @@ export function cleanupLobbyCardListeners() {
 export function normalizeGameTypeKey(rawType) {
     const t = String(rawType || '').toLowerCase().trim();
     if (t === 'uno' || t.includes('uno')) return 'uno';
+    if (t === 'monopoly' || t.includes('monopoly')) return 'monopoly';
     if (t === 'wordle' || t === 'word rush') return 'wordle';
     if (t === 'doodle' || t === 'doodle dash') return 'doodle';
     if (t === 'spy' || t.includes('spy')) return 'spy';
@@ -169,6 +170,7 @@ export function normalizeGameTypeKey(rawType) {
 export function getGameDisplayTitle(rawType) {
     const key = normalizeGameTypeKey(rawType);
     if (key === 'uno') return 'UNO No Mercy';
+    if (key === 'monopoly') return 'Monopoly';
     if (key === 'wordle') return 'Word Rush';
     if (key === 'doodle') return 'Doodle Dash';
     if (key === 'spy') return 'Spy';
@@ -178,6 +180,7 @@ export function getGameDisplayTitle(rawType) {
 function getGameEmojiIcon(rawType) {
     const key = normalizeGameTypeKey(rawType);
     if (key === 'uno') return '🃏';
+    if (key === 'monopoly') return '🎩';
     if (key === 'wordle') return '📝';
     if (key === 'doodle') return '🎨';
     if (key === 'spy') return '🕵️';
@@ -187,6 +190,7 @@ function getGameEmojiIcon(rawType) {
 function getGameBadgeLabel(rawType) {
     const key = normalizeGameTypeKey(rawType);
     if (key === 'uno') return 'NO MERCY';
+    if (key === 'monopoly') return 'MONOPOLY';
     if (key === 'wordle') return 'WORD RUSH';
     if (key === 'doodle') return 'DOODLE';
     if (key === 'spy') return 'SPY';
@@ -502,6 +506,14 @@ export async function setupGameLobby(gameType = 'flags', existingGameId = null) 
             await window.OrionUno?.openLobby?.(orionState.currentChatId, existingGameId);
         } else {
             await window.OrionUno?.createOrOpenLobby?.(orionState.currentChatId);
+        }
+        return;
+    }
+    if (normalizeGameTypeKey(gameType) === 'monopoly') {
+        if (existingGameId) {
+            await window.OrionMonopoly?.openLobby?.(orionState.currentChatId, existingGameId);
+        } else {
+            await window.OrionMonopoly?.createOrOpenLobby?.(orionState.currentChatId);
         }
         return;
     }
@@ -4325,6 +4337,10 @@ window.openActiveOrionGameFromEmbed = async function(inviteType, gameId, chatId,
         await window.OrionUno?.openLobby?.(chatId, gameId);
         return;
     }
+    if (gType === 'monopoly') {
+        await window.OrionMonopoly?.openLobby?.(chatId, gameId);
+        return;
+    }
     let resolvedData = gameData;
     if (!resolvedData) {
         try {
@@ -6153,6 +6169,14 @@ function setupInputAreaListeners() {
         };
     }
 
+    const selectMonopolyGame = document.getElementById('select-monopoly-game');
+    if (selectMonopolyGame) {
+        selectMonopolyGame.onclick = () => {
+            closeAnimatedModal(document.getElementById('games-library-modal'));
+            setupGameLobby('monopoly');
+        };
+    }
+
     const cancelGameBtn = document.getElementById('cancel-game-btn');
     if (cancelGameBtn) {
         cancelGameBtn.onclick = async () => {
@@ -6837,8 +6861,8 @@ setupComposerCountdownPicker();
         const outcome = computeMyMatchOutcome(normalizedType, gameData, sortedRoster, myUid);
         if (!outcome) return null;
 
-        // Year-in-Review game stats (UNO is tracked in uno-no-mercy.js so losses & extras are captured accurately)
-        if (normalizedType !== 'uno') {
+        // Year-in-Review game stats (UNO & Monopoly track stats in their own modules so losses & extras are captured accurately)
+        if (normalizedType !== 'uno' && normalizedType !== 'monopoly') {
             const statGameIdMap = { wordle: 'word_rush', spy: 'spy', flags: 'flags', doodle: 'doodle' };
             const statGameId = statGameIdMap[normalizedType] || normalizedType;
             const roundKey = `${matchGameId}:${gameData?.startedAt || gameData?.finishedAt || 0}`;

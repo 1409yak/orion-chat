@@ -393,3 +393,5 @@
 - *App Lag:* DOM bloat and media RAM leaks. Solution: Capped group chat initial load to 15 messages and explicitly nullified image src/blob references to trigger garbage collection.
 - *Excessive Network Requests:* App redownloaded identical chat history on every room open. Solution: Implemented stale-while-revalidate local caching to load instantly from disk and background-sync delta changes.
 
+
+- *Classic Monopoly Mini-Game (`monopoly.js`):* Added a 2–6 player classic 40-space Monopoly game in Orion's full-screen minimizable arena with property buying, houses/hotels, mortgaging, live in-turn property/cash trading, Jail/Chance/Community Chest decks, strict non-negative balance End Turn lock with Bankruptcy asset transfer, and 2028 recap stat tracking.

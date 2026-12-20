@@ -1216,7 +1216,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.95';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.96';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -3515,7 +3515,7 @@ syncVisualViewport();
 // COORDINATED MOBILE OVERLAY MANAGER, BOTTOM SHEETS & BACK NAVIGATION STACK
 // =========================================================================
 (function initMobileOverlayCoordinatorAndBackStack() {
-    const PROTECTED_GAME_IDS = ['flag-game-lobby-modal', 'flag-game-screen', 'wordle-game-screen', 'doodle-game-screen', 'spy-game-ui', 'orion-uno-modal'];
+    const PROTECTED_GAME_IDS = ['flag-game-lobby-modal', 'flag-game-screen', 'wordle-game-screen', 'doodle-game-screen', 'spy-game-ui', 'orion-uno-modal', 'orion-monopoly-modal'];
     const isElVisible = (el) => {
         if (!el || !el.isConnected) return false;
         const cs = window.getComputedStyle(el);
@@ -3872,9 +3872,14 @@ syncVisualViewport();
 
         // Minimize any open full-screen mini-game on Android Back instead of kicking player out
         const anyGameVisible = PROTECTED_GAME_IDS.some(id => isElVisible(document.getElementById(id)));
-        if (anyGameVisible || window.OrionUno?.isOpen?.()) {
+        if (anyGameVisible || window.OrionUno?.isOpen?.() || window.OrionMonopoly?.isOpen?.()) {
             if (window.Orion?.activeGame && !window.Orion.activeGame.minimized && typeof window.Orion.minimizeActiveGame === 'function') {
                 window.Orion.minimizeActiveGame();
+                return true;
+            }
+            const monopolyModal = document.getElementById('orion-monopoly-modal');
+            if ((monopolyModal && isElVisible(monopolyModal)) || window.OrionMonopoly?.isOpen?.()) {
+                window.OrionMonopoly?.minimize?.();
                 return true;
             }
             const unoModal = document.getElementById('orion-uno-modal');
@@ -8538,6 +8543,9 @@ function getGameEmbedVisualMeta(inviteType) {
     if (inviteType === 'uno') {
         return { accentClass: 'is-uno', title: "UNO: Show 'Em No Mercy", iconName: 'gamepad', isBeta: false };
     }
+    if (inviteType === 'monopoly') {
+        return { accentClass: 'is-monopoly', title: 'Monopoly', iconName: 'crown', isBeta: false };
+    }
     if (inviteType === 'spy') {
         return { accentClass: 'is-spy', title: 'Spy', iconName: 'search', isBeta: false };
     }
@@ -8564,14 +8572,22 @@ function buildMiniPlayerChipHtml(playerObj) {
 
 async function closeLobbyFromEmbedCard(chatId, messageId, gameId, inviteType) {
     if (!chatId || !gameId) return;
-    const root = inviteType === 'uno' ? 'unoGames' : 'games';
+    const root = inviteType === 'uno' ? 'unoGames' : (inviteType === 'monopoly' ? 'monopolyGames' : 'games');
     try {
-        await remove(ref(db, `${root}/${chatId}/${gameId}`));
+        if (inviteType === 'monopoly') {
+            await update(ref(db, `${root}/${chatId}/${gameId}`), {
+                status: 'closed',
+                phase: 'closed',
+                closedAt: Date.now()
+            });
+        } else {
+            await remove(ref(db, `${root}/${chatId}/${gameId}`));
+        }
     } catch (err) {
         console.warn('[Game] Close lobby error:', err);
     }
     if (messageId) {
-        update(ref(db, `messages/${chatId}/${messageId}`), { expired: true }).catch(() => {});
+        update(ref(db, `messages/${chatId}/${messageId}`), { expired: true, gameStatus: 'closed' }).catch(() => {});
     }
 }
 
@@ -8587,7 +8603,7 @@ function renderGameEmbedCardState(cardEl, { chatId, messageId, gameId, inviteTyp
             .map(([uid, p]) => ({ uid, ...(p || {}) }))
             .filter((p) => !p.leftLobby)
         : [];
-    const status = !gameData || msgData?.expired
+    const status = !gameData || msgData?.expired || gameData?.status === 'closed'
         ? 'closed'
         : (gameData.status === 'finished'
             ? 'finished'
@@ -8635,8 +8651,8 @@ function renderGameEmbedCardState(cardEl, { chatId, messageId, gameId, inviteTyp
 
     if (status === 'finished') {
         let winnerName = '';
-        if (inviteType === 'uno' && gameData?.winnerUid) {
-            winnerName = gameData.players?.[gameData.winnerUid]?.name || 'Winner';
+        if ((inviteType === 'uno' || inviteType === 'monopoly') && gameData?.winnerUid) {
+            winnerName = gameData.winnerName || gameData.players?.[gameData.winnerUid]?.name || 'Winner';
         } else if (Array.isArray(gameData?.matchWinnerUids) && gameData.matchWinnerUids.length > 0) {
             winnerName = gameData.matchWinnerUids.map((u) => gameData.players?.[u]?.name || 'Player').join(' & ');
         } else if (gameData?.results) {
@@ -8652,7 +8668,7 @@ function renderGameEmbedCardState(cardEl, { chatId, messageId, gameId, inviteTyp
             <div class="orion-embed-ended-row">
                 <div class="orion-embed-outcome ${winnerName ? 'is-winner' : 'is-muted'}">${outcomeLabel}</div>
                 <div class="orion-embed-ended-actions">
-                    ${inviteType !== 'uno' ? '<button type="button" class="orion-embed-mini-btn" data-embed-action="podium">Podium</button>' : ''}
+                    ${(inviteType !== 'uno' && inviteType !== 'monopoly') ? '<button type="button" class="orion-embed-mini-btn" data-embed-action="podium">Podium</button>' : ''}
                     <button type="button" class="orion-embed-mini-btn is-primary" data-embed-action="play-again">Play Again</button>
                 </div>
             </div>
@@ -8679,7 +8695,7 @@ function renderGameEmbedCardState(cardEl, { chatId, messageId, gameId, inviteTyp
         let actionHtml = '';
         if (isInLocked && !myFinished) {
             actionHtml = '<button type="button" class="glass-btn-primary orion-embed-action-btn" data-embed-action="rejoin">Open Game</button>';
-        } else if (isInLocked && myFinished && inviteType !== 'uno') {
+        } else if (isInLocked && myFinished && inviteType !== 'uno' && inviteType !== 'monopoly') {
             actionHtml = '<button type="button" class="glass-btn-primary orion-embed-action-btn" data-embed-action="live-podium">View Live Podium</button>';
         }
 
@@ -8697,6 +8713,8 @@ function renderGameEmbedCardState(cardEl, { chatId, messageId, gameId, inviteTyp
             }
             if (inviteType === 'uno') {
                 setupGameLobby('uno', gameId);
+            } else if (inviteType === 'monopoly') {
+                setupGameLobby('monopoly', gameId);
             } else if (typeof window.openActiveOrionGameFromEmbed === 'function') {
                 window.openActiveOrionGameFromEmbed(inviteType, gameId, chatId, gameData);
             } else {
@@ -8773,7 +8791,7 @@ function attachLobbyCardListener(chatId, messageId, gameId, cardEl, msgData = nu
     const prevUnsub = activeLobbyCardUnsubs.get(messageId);
     if (typeof prevUnsub === 'function') prevUnsub();
 
-    const targetRoot = initialInviteType === 'uno' ? 'unoGames' : 'games';
+    const targetRoot = initialInviteType === 'uno' ? 'unoGames' : (initialInviteType === 'monopoly' ? 'monopolyGames' : 'games');
     const unsub = onValue(ref(db, `${targetRoot}/${chatId}/${gameId}`), (snap) => {
         if (!cardEl.isConnected || orionState.currentChatId !== chatId) return;
         const gameData = snap.val();
@@ -10562,6 +10580,23 @@ async function sendMessage(eventOrUnused = null, options = null) {
             return;
         }
         await window.OrionUno?.createOrOpenLobby?.(orionState.currentChatId);
+        return;
+    }
+
+    if (!stickerToSend && !hasStaged && txt && /^\/monopoly(?:\s+([\s\S]*))?$/i.test(txt)) {
+        if (!hasOverrideText && input) {
+            input.value = '';
+            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+            clearChatDraft(orionState.currentChatId);
+            updateInputButtons();
+            if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('send');
+        }
+        restoreComposerFocusAndScroll(null, shouldKeepInputFocus);
+        if (!orionState.currentChatId || isSystemChannelId(orionState.currentChatId) || isSavedMessagesChatId(orionState.currentChatId)) {
+            showNotification('Start Monopoly inside a DM or group chat.', 'info');
+            return;
+        }
+        await window.OrionMonopoly?.createOrOpenLobby?.(orionState.currentChatId);
         return;
     }
 

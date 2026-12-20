@@ -226,6 +226,12 @@
         ".write": "auth != null && (root.child('members').child($chatId).child(auth.uid).exists() || root.child('chats').child($chatId).child('members').child(auth.uid).exists() || (root.child('chats').child($chatId).child('groupId').exists() && root.child('groups').child(root.child('chats').child($chatId).child('groupId').val()).child('members').child(auth.uid).exists()))"
       }
     },
+    "monopolyGames": {
+      "$chatId": {
+        ".read": "auth != null && (root.child('members').child($chatId).child(auth.uid).exists() || root.child('chats').child($chatId).child('members').child(auth.uid).exists() || (root.child('chats').child($chatId).child('groupId').exists() && root.child('groups').child(root.child('chats').child($chatId).child('groupId').val()).child('members').child(auth.uid).exists()))",
+        ".write": "auth != null && (root.child('members').child($chatId).child(auth.uid).exists() || root.child('chats').child($chatId).child('members').child(auth.uid).exists() || (root.child('chats').child($chatId).child('groupId').exists() && root.child('groups').child(root.child('chats').child($chatId).child('groupId').val()).child('members').child(auth.uid).exists()))"
+      }
+    },
     "adminRequests": {
       ".read": "root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true'",
       "$reqId": {

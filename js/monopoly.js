@@ -1,0 +1,2720 @@
+/* OrionWeb/js/monopoly.js — Classic 2-6 Player Multiplayer Monopoly */
+
+import {
+    Orion,
+    db,
+    auth,
+    showNotification,
+    escapeHTML,
+    getDisplayName,
+    getChatMessagesBasePath,
+    isSystemChannelId,
+    isSavedMessagesChatId,
+    ref,
+    get,
+    set,
+    update,
+    push,
+    onValue,
+    onDisconnect,
+    runTransaction,
+    serverTimestamp
+} from './config.js';
+
+const MONOPOLY_MIN_PLAYERS = 2;
+const MONOPOLY_MAX_PLAYERS = 6;
+const MONOPOLY_NODE = 'monopolyGames';
+const MAX_GAME_LOG = 80;
+const JAIL_INDEX = 10;
+const GO_TO_JAIL_INDEX = 30;
+const FREE_PARKING_INDEX = 20;
+const GO_SALARY = 200;
+const JAIL_FINE = 50;
+
+const TOKENS = [
+    { id: 'car', emoji: '🚗', name: 'Car', color: '#ef4444' },
+    { id: 'hat', emoji: '🎩', name: 'Top Hat', color: '#a78bfa' },
+    { id: 'dog', emoji: '🐕', name: 'Dog', color: '#38bdf8' },
+    { id: 'ship', emoji: '🚢', name: 'Ship', color: '#10b981' },
+    { id: 'boot', emoji: '🥾', name: 'Boot', color: '#f59e0b' },
+    { id: 'gem', emoji: '💎', name: 'Diamond', color: '#f472b6' }
+];
+
+const COLOR_GROUPS = {
+    brown: { label: 'Brown', hex: '#8b5a2b', spaces: [1, 3] },
+    lightblue: { label: 'Light Blue', hex: '#38bdf8', spaces: [6, 8, 9] },
+    pink: { label: 'Pink', hex: '#ec4899', spaces: [11, 13, 14] },
+    orange: { label: 'Orange', hex: '#f97316', spaces: [16, 18, 19] },
+    red: { label: 'Red', hex: '#ef4444', spaces: [21, 23, 24] },
+    yellow: { label: 'Yellow', hex: '#eab308', spaces: [26, 27, 29] },
+    green: { label: 'Green', hex: '#22c55e', spaces: [31, 32, 34] },
+    darkblue: { label: 'Dark Blue', hex: '#3b82f6', spaces: [37, 39] },
+    railroad: { label: 'Railroad', hex: '#94a3b8', spaces: [5, 15, 25, 35] },
+    utility: { label: 'Utility', hex: '#cbd5e1', spaces: [12, 28] }
+};
+
+// Classic 40-space board definition in exact standard order
+const BOARD = [
+    { idx: 0, type: 'go', name: 'GO', short: 'GO', icon: '🏁' },
+    { idx: 1, type: 'street', group: 'brown', name: 'Mediterranean Ave', short: 'Medit.', price: 60, houseCost: 50, mortgage: 30, rent: [2, 10, 30, 90, 160, 250] },
+    { idx: 2, type: 'chest', name: 'Community Chest', short: 'Chest', icon: '🎁' },
+    { idx: 3, type: 'street', group: 'brown', name: 'Baltic Ave', short: 'Baltic', price: 60, houseCost: 50, mortgage: 30, rent: [4, 20, 60, 180, 320, 450] },
+    { idx: 4, type: 'tax', name: 'Income Tax', short: 'Tax', amount: 200, icon: '💸' },
+    { idx: 5, type: 'railroad', group: 'railroad', name: 'Reading Railroad', short: 'Reading', price: 200, mortgage: 100, icon: '🚂' },
+    { idx: 6, type: 'street', group: 'lightblue', name: 'Oriental Ave', short: 'Oriental', price: 100, houseCost: 50, mortgage: 50, rent: [6, 30, 90, 270, 400, 550] },
+    { idx: 7, type: 'chance', name: 'Chance', short: 'Chance', icon: '❓' },
+    { idx: 8, type: 'street', group: 'lightblue', name: 'Vermont Ave', short: 'Vermont', price: 100, houseCost: 50, mortgage: 50, rent: [6, 30, 90, 270, 400, 550] },
+    { idx: 9, type: 'street', group: 'lightblue', name: 'Connecticut Ave', short: 'Conn.', price: 120, houseCost: 50, mortgage: 60, rent: [8, 40, 100, 300, 450, 600] },
+    { idx: 10, type: 'jail', name: 'Jail / Just Visiting', short: 'Jail', icon: '⛓️' },
+    { idx: 11, type: 'street', group: 'pink', name: 'St. Charles Place', short: 'Charles', price: 140, houseCost: 100, mortgage: 70, rent: [10, 50, 150, 450, 625, 750] },
+    { idx: 12, type: 'utility', group: 'utility', name: 'Electric Company', short: 'Electric', price: 150, mortgage: 75, icon: '⚡' },
+    { idx: 13, type: 'street', group: 'pink', name: 'States Ave', short: 'States', price: 140, houseCost: 100, mortgage: 70, rent: [10, 50, 150, 450, 625, 750] },
+    { idx: 14, type: 'street', group: 'pink', name: 'Virginia Ave', short: 'Virginia', price: 160, houseCost: 100, mortgage: 80, rent: [12, 60, 180, 500, 700, 900] },
+    { idx: 15, type: 'railroad', group: 'railroad', name: 'Pennsylvania RR', short: 'Penn RR', price: 200, mortgage: 100, icon: '🚂' },
+    { idx: 16, type: 'street', group: 'orange', name: 'St. James Place', short: 'St James', price: 180, houseCost: 100, mortgage: 90, rent: [14, 70, 200, 550, 750, 950] },
+    { idx: 17, type: 'chest', name: 'Community Chest', short: 'Chest', icon: '🎁' },
+    { idx: 18, type: 'street', group: 'orange', name: 'Tennessee Ave', short: 'Tenn.', price: 180, houseCost: 100, mortgage: 90, rent: [14, 70, 200, 550, 750, 950] },
+    { idx: 19, type: 'street', group: 'orange', name: 'New York Ave', short: 'NY Ave', price: 200, houseCost: 100, mortgage: 100, rent: [16, 80, 220, 600, 800, 1000] },
+    { idx: 20, type: 'freeparking', name: 'Free Parking', short: 'Parking', icon: '🅿️' },
+    { idx: 21, type: 'street', group: 'red', name: 'Kentucky Ave', short: 'Kentucky', price: 220, houseCost: 150, mortgage: 110, rent: [18, 90, 250, 700, 875, 1050] },
+    { idx: 22, type: 'chance', name: 'Chance', short: 'Chance', icon: '❓' },
+    { idx: 23, type: 'street', group: 'red', name: 'Indiana Ave', short: 'Indiana', price: 220, houseCost: 150, mortgage: 110, rent: [18, 90, 250, 700, 875, 1050] },
+    { idx: 24, type: 'street', group: 'red', name: 'Illinois Ave', short: 'Illinois', price: 240, houseCost: 150, mortgage: 120, rent: [20, 100, 300, 750, 925, 1100] },
+    { idx: 25, type: 'railroad', group: 'railroad', name: 'B. & O. Railroad', short: 'B.&O. RR', price: 200, mortgage: 100, icon: '🚂' },
+    { idx: 26, type: 'street', group: 'yellow', name: 'Atlantic Ave', short: 'Atlantic', price: 260, houseCost: 150, mortgage: 130, rent: [22, 110, 330, 800, 975, 1150] },
+    { idx: 27, type: 'street', group: 'yellow', name: 'Ventnor Ave', short: 'Ventnor', price: 260, houseCost: 150, mortgage: 130, rent: [22, 110, 330, 800, 975, 1150] },
+    { idx: 28, type: 'utility', group: 'utility', name: 'Water Works', short: 'Water', price: 150, mortgage: 75, icon: '💧' },
+    { idx: 29, type: 'street', group: 'yellow', name: 'Marvin Gardens', short: 'Marvin', price: 280, houseCost: 150, mortgage: 140, rent: [24, 120, 360, 850, 1025, 1200] },
+    { idx: 30, type: 'gotojail', name: 'Go To Jail', short: 'Go Jail', icon: '🚓' },
+    { idx: 31, type: 'street', group: 'green', name: 'Pacific Ave', short: 'Pacific', price: 300, houseCost: 200, mortgage: 150, rent: [26, 130, 390, 900, 1100, 1275] },
+    { idx: 32, type: 'street', group: 'green', name: 'North Carolina Ave', short: 'N. Car.', price: 300, houseCost: 200, mortgage: 150, rent: [26, 130, 390, 900, 1100, 1275] },
+    { idx: 33, type: 'chest', name: 'Community Chest', short: 'Chest', icon: '🎁' },
+    { idx: 34, type: 'street', group: 'green', name: 'Pennsylvania Ave', short: 'Penn Ave', price: 320, houseCost: 200, mortgage: 160, rent: [28, 150, 450, 1000, 1200, 1400] },
+    { idx: 35, type: 'railroad', group: 'railroad', name: 'Short Line', short: 'Short Ln', price: 200, mortgage: 100, icon: '🚂' },
+    { idx: 36, type: 'chance', name: 'Chance', short: 'Chance', icon: '❓' },
+    { idx: 37, type: 'street', group: 'darkblue', name: 'Park Place', short: 'Park Pl', price: 350, houseCost: 200, mortgage: 175, rent: [35, 175, 500, 1100, 1300, 1500] },
+    { idx: 38, type: 'tax', name: 'Luxury Tax', short: 'Lux Tax', amount: 100, icon: '💍' },
+    { idx: 39, type: 'street', group: 'darkblue', name: 'Boardwalk', short: 'Boardwk', price: 400, houseCost: 200, mortgage: 200, rent: [50, 200, 600, 1400, 1700, 2000] }
+];
+
+const CHANCE_DECK = [
+    { id: 'ch_go', title: 'Advance to GO', text: 'Advance to GO (Collect $200).', kind: 'move', target: 0 },
+    { id: 'ch_illinois', title: 'Advance to Illinois Ave', text: 'Advance to Illinois Avenue. If you pass GO, collect $200.', kind: 'move', target: 24 },
+    { id: 'ch_stcharles', title: 'Advance to St. Charles', text: 'Advance to St. Charles Place. If you pass GO, collect $200.', kind: 'move', target: 11 },
+    { id: 'ch_util', title: 'Nearest Utility', text: 'Advance to nearest Utility. If owned, roll dice and pay owner 10× roll.', kind: 'nearest_utility' },
+    { id: 'ch_rr1', title: 'Nearest Railroad', text: 'Advance to nearest Railroad. If owned, pay 2× normal rent.', kind: 'nearest_rr' },
+    { id: 'ch_rr2', title: 'Nearest Railroad', text: 'Advance to nearest Railroad. If owned, pay 2× normal rent.', kind: 'nearest_rr' },
+    { id: 'ch_dividend', title: 'Bank Dividend', text: 'Bank pays you dividend of $50.', kind: 'collect', amount: 50 },
+    { id: 'ch_jailfree', title: 'Get Out of Jail Free', text: 'Keep this card until needed or trade it to another player.', kind: 'jail_free' },
+    { id: 'ch_back3', title: 'Go Back 3 Spaces', text: 'Go back 3 spaces.', kind: 'back', steps: 3 },
+    { id: 'ch_gotojail', title: 'Go To Jail', text: 'Go directly to Jail. Do not pass GO, do not collect $200.', kind: 'goto_jail' },
+    { id: 'ch_repairs', title: 'General Repairs', text: 'Make general repairs on your properties: $25 per house, $100 per hotel.', kind: 'repairs', house: 25, hotel: 100 },
+    { id: 'ch_speeding', title: 'Speeding Fine', text: 'Pay speeding fine of $15.', kind: 'pay', amount: 15 },
+    { id: 'ch_reading', title: 'Reading Railroad', text: 'Take a trip to Reading Railroad. If you pass GO, collect $200.', kind: 'move', target: 5 },
+    { id: 'ch_boardwalk', title: 'Advance to Boardwalk', text: 'Take a walk on the Boardwalk!', kind: 'move', target: 39 },
+    { id: 'ch_chairman', title: 'Elected Chairman', text: 'Pay each other active player $50.', kind: 'pay_each', amount: 50 },
+    { id: 'ch_loan', title: 'Building Loan Matures', text: 'Your building loan matures. Collect $150.', kind: 'collect', amount: 150 }
+];
+
+const CHEST_DECK = [
+    { id: 'cc_go', title: 'Advance to GO', text: 'Advance to GO (Collect $200).', kind: 'move', target: 0 },
+    { id: 'cc_bank_err', title: 'Bank Error', text: 'Bank error in your favor. Collect $200.', kind: 'collect', amount: 200 },
+    { id: 'cc_doctor', title: "Doctor's Fee", text: 'Pay doctor fee of $50.', kind: 'pay', amount: 50 },
+    { id: 'cc_stock', title: 'Sale of Stock', text: 'From sale of stock you get $50.', kind: 'collect', amount: 50 },
+    { id: 'cc_jailfree', title: 'Get Out of Jail Free', text: 'Keep this card until needed or trade it to another player.', kind: 'jail_free' },
+    { id: 'cc_gotojail', title: 'Go To Jail', text: 'Go directly to Jail. Do not pass GO, do not collect $200.', kind: 'goto_jail' },
+    { id: 'cc_holiday', title: 'Holiday Fund Matures', text: 'Holiday fund matures. Collect $100.', kind: 'collect', amount: 100 },
+    { id: 'cc_tax_refund', title: 'Income Tax Refund', text: 'Income tax refund. Collect $20.', kind: 'collect', amount: 20 },
+    { id: 'cc_birthday', title: 'Happy Birthday!', text: 'Collect $10 from every other active player.', kind: 'collect_each', amount: 10 },
+    { id: 'cc_life_ins', title: 'Life Insurance', text: 'Life insurance matures. Collect $100.', kind: 'collect', amount: 100 },
+    { id: 'cc_hospital', title: 'Hospital Fees', text: 'Pay hospital fees of $100.', kind: 'pay', amount: 100 },
+    { id: 'cc_school', title: 'School Fees', text: 'Pay school fees of $50.', kind: 'pay', amount: 50 },
+    { id: 'cc_consult', title: 'Consultancy Fee', text: 'Receive $25 consultancy fee.', kind: 'collect', amount: 25 },
+    { id: 'cc_repairs', title: 'Street Repairs', text: 'You are assessed for street repairs: $40 per house, $115 per hotel.', kind: 'repairs', house: 40, hotel: 115 },
+    { id: 'cc_beauty', title: 'Beauty Contest', text: 'Second prize in a beauty contest! Collect $10.', kind: 'collect', amount: 10 },
+    { id: 'cc_inherit', title: 'Inheritance', text: 'You inherit $100.', kind: 'collect', amount: 100 }
+];
+
+const ui = {
+    chatId: null,
+    gameId: null,
+    match: null,
+    unsub: null,
+    disconnectRef: null,
+    minimized: false,
+    mobileTab: 'turn',
+    selectedSpaceIdx: null,
+    dismissedCardEventId: null,
+    lastDiceEventId: null,
+    diceRolling: false,
+    diceTimer: null,
+    diceFaces: [1, 1],
+    tokenVisualPos: {},
+    tokenAnimTimers: {},
+    tradeOpen: false,
+    tradeCounterBase: null,
+    tradeTargetUid: '',
+    tradeOfferProps: new Set(),
+    tradeReqProps: new Set(),
+    tradeOfferCash: 0,
+    tradeReqCash: 0,
+    tradeOfferJail: 0,
+    tradeReqJail: 0,
+    confirmBankruptOpen: false,
+    recordedStatsKeys: new Set(),
+    postedFinishMsgGameId: null,
+    lastLogCount: 0,
+    mutating: false,
+    eventsBound: false
+};
+
+const getMyUid = () => auth.currentUser?.uid || '';
+
+function getMyProfile() {
+    const uid = getMyUid();
+    const uData = window.currentUserData || {};
+    const name = getDisplayName(uData) || document.getElementById('current-user-name')?.innerText?.trim() || auth.currentUser?.displayName || 'Player';
+    return {
+        uid,
+        name: String(name || 'Player').slice(0, 24),
+        avatar: String(uData.profilePic || '')
+    };
+}
+
+function fmtMoney(n) {
+    const num = Math.round(Number(n) || 0);
+    if (num < 0) return `-$${Math.abs(num).toLocaleString('en-US')}`;
+    return `$${num.toLocaleString('en-US')}`;
+}
+
+function shuffleArray(arr) {
+    const out = arr.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+}
+
+function getGameRef(chatId, gameId) {
+    return ref(db, `${MONOPOLY_NODE}/${chatId}/${gameId}`);
+}
+
+function cloneMatch(val) {
+    return val ? JSON.parse(JSON.stringify(val)) : null;
+}
+
+function normalizeList(val) {
+    if (Array.isArray(val)) return val.slice();
+    if (val && typeof val === 'object') {
+        return Object.keys(val).sort((a, b) => Number(a) - Number(b)).map((k) => val[k]);
+    }
+    return [];
+}
+
+function getTokenMeta(tokenId) {
+    return TOKENS.find((t) => t.id === tokenId) || TOKENS[0];
+}
+
+function pickFirstAvailableToken(playersMap) {
+    const used = new Set(Object.values(playersMap || {}).map((p) => p?.tokenId).filter(Boolean));
+    return (TOKENS.find((t) => !used.has(t.id)) || TOKENS[0]).id;
+}
+
+function isOwnableSpace(space) {
+    return space && (space.type === 'street' || space.type === 'railroad' || space.type === 'utility');
+}
+
+function getOrderedSeats(match) {
+    const players = match?.players || {};
+    const rawOrder = normalizeList(match?.playerOrder);
+    const seen = new Set();
+    const out = [];
+    rawOrder.forEach((u) => {
+        if (u && players[u] && !seen.has(u)) {
+            seen.add(u);
+            out.push(u);
+        }
+    });
+    Object.keys(players).forEach((u) => {
+        if (u && !seen.has(u)) {
+            seen.add(u);
+            out.push(u);
+        }
+    });
+    return out;
+}
+
+function getActiveSeats(match) {
+    return getOrderedSeats(match).filter((uid) => !match?.players?.[uid]?.bankrupt);
+}
+
+function getCurrentTurnUid(match) {
+    if (!match || match.status !== 'playing') return '';
+    const seats = getOrderedSeats(match);
+    if (!seats.length) return '';
+    const idx = ((Number(match.turnIndex) || 0) % seats.length + seats.length) % seats.length;
+    if (!match.players?.[seats[idx]]?.bankrupt) return seats[idx];
+    const active = getActiveSeats(match);
+    return active[0] || '';
+}
+
+function getPropState(match, spaceIdx) {
+    const props = match?.properties || {};
+    const entry = props[String(spaceIdx)];
+    if (!entry || typeof entry !== 'object') {
+        return { owner: null, houses: 0, mortgaged: false };
+    }
+    return {
+        owner: entry.owner || null,
+        houses: Math.max(0, Math.min(5, Number(entry.houses) || 0)),
+        mortgaged: Boolean(entry.mortgaged)
+    };
+}
+
+function setPropState(match, spaceIdx, nextObj) {
+    if (!match.properties || typeof match.properties !== 'object') match.properties = {};
+    if (!nextObj || !nextObj.owner) {
+        delete match.properties[String(spaceIdx)];
+    } else {
+        match.properties[String(spaceIdx)] = {
+            owner: nextObj.owner,
+            houses: Math.max(0, Math.min(5, Number(nextObj.houses) || 0)),
+            mortgaged: Boolean(nextObj.mortgaged)
+        };
+    }
+}
+
+function ownsFullColorSet(match, uid, groupKey) {
+    const grp = COLOR_GROUPS[groupKey];
+    if (!grp || !uid) return false;
+    return grp.spaces.every((idx) => getPropState(match, idx).owner === uid);
+}
+
+function groupHasAnyMortgage(match, groupKey) {
+    const grp = COLOR_GROUPS[groupKey];
+    if (!grp) return false;
+    return grp.spaces.some((idx) => getPropState(match, idx).mortgaged);
+}
+
+function groupTotalHouses(match, groupKey) {
+    const grp = COLOR_GROUPS[groupKey];
+    if (!grp) return 0;
+    return grp.spaces.reduce((acc, idx) => acc + getPropState(match, idx).houses, 0);
+}
+
+function getOwnedSpaces(match, uid) {
+    const out = [];
+    BOARD.forEach((sp) => {
+        if (isOwnableSpace(sp) && getPropState(match, sp.idx).owner === uid) {
+            out.push(sp.idx);
+        }
+    });
+    return out;
+}
+
+function getCountOwnedInGroup(match, uid, groupKey) {
+    const grp = COLOR_GROUPS[groupKey];
+    if (!grp || !uid) return 0;
+    return grp.spaces.filter((idx) => getPropState(match, idx).owner === uid).length;
+}
+
+function calculateRent(match, spaceIdx, diceTotal = 0, multiplier = 1) {
+    const sp = BOARD[spaceIdx];
+    if (!isOwnableSpace(sp)) return 0;
+    const ps = getPropState(match, spaceIdx);
+    if (!ps.owner || ps.mortgaged) return 0;
+
+    if (sp.type === 'railroad') {
+        const count = getCountOwnedInGroup(match, ps.owner, 'railroad');
+        const tiers = [0, 25, 50, 100, 200];
+        return (tiers[Math.min(4, count)] || 25) * multiplier;
+    }
+    if (sp.type === 'utility') {
+        const count = getCountOwnedInGroup(match, ps.owner, 'utility');
+        const mult = multiplier >= 10 ? 10 : (count >= 2 ? 10 : 4);
+        return Math.max(1, Number(diceTotal) || 7) * mult;
+    }
+    if (ps.houses > 0) {
+        return sp.rent[Math.min(5, ps.houses)] || sp.rent[0];
+    }
+    const base = sp.rent[0] || 0;
+    const fullSet = ownsFullColorSet(match, ps.owner, sp.group) && !groupHasAnyMortgage(match, sp.group);
+    return fullSet ? base * 2 : base;
+}
+
+function canBuildHouse(match, uid, spaceIdx) {
+    const sp = BOARD[spaceIdx];
+    const p = match?.players?.[uid];
+    if (!sp || sp.type !== 'street' || !p || p.bankrupt) return { ok: false, reason: '' };
+    const ps = getPropState(match, spaceIdx);
+    if (ps.owner !== uid) return { ok: false, reason: 'Not owned' };
+    if (!ownsFullColorSet(match, uid, sp.group)) return { ok: false, reason: 'Own full color set to build' };
+    if (groupHasAnyMortgage(match, sp.group)) return { ok: false, reason: 'Unmortgage all in set first' };
+    if (ps.houses >= 5) return { ok: false, reason: 'Hotel already built' };
+    const grpSpaces = COLOR_GROUPS[sp.group].spaces;
+    const minHouses = Math.min(...grpSpaces.map((i) => getPropState(match, i).houses));
+    if (ps.houses > minHouses) return { ok: false, reason: 'Build evenly across set' };
+    if (p.cash < sp.houseCost) return { ok: false, reason: `Need ${fmtMoney(sp.houseCost)}` };
+    return { ok: true, cost: sp.houseCost, isHotel: ps.houses === 4 };
+}
+
+function canSellHouse(match, uid, spaceIdx) {
+    const sp = BOARD[spaceIdx];
+    const p = match?.players?.[uid];
+    if (!sp || sp.type !== 'street' || !p || p.bankrupt) return { ok: false, reason: '' };
+    const ps = getPropState(match, spaceIdx);
+    if (ps.owner !== uid) return { ok: false, reason: 'Not owned' };
+    if (ps.houses <= 0) return { ok: false, reason: 'No buildings' };
+    const grpSpaces = COLOR_GROUPS[sp.group].spaces;
+    const maxHouses = Math.max(...grpSpaces.map((i) => getPropState(match, i).houses));
+    if (ps.houses < maxHouses) return { ok: false, reason: 'Sell evenly across set' };
+    return { ok: true, refund: Math.floor(sp.houseCost / 2), isHotel: ps.houses === 5 };
+}
+
+function canMortgage(match, uid, spaceIdx) {
+    const sp = BOARD[spaceIdx];
+    const p = match?.players?.[uid];
+    if (!isOwnableSpace(sp) || !p || p.bankrupt) return { ok: false, reason: '' };
+    const ps = getPropState(match, spaceIdx);
+    if (ps.owner !== uid) return { ok: false, reason: 'Not owned' };
+    if (ps.mortgaged) return { ok: false, reason: 'Already mortgaged' };
+    if (sp.type === 'street' && groupTotalHouses(match, sp.group) > 0) {
+        return { ok: false, reason: 'Sell all houses in color set first' };
+    }
+    return { ok: true, value: sp.mortgage };
+}
+
+function canUnmortgage(match, uid, spaceIdx) {
+    const sp = BOARD[spaceIdx];
+    const p = match?.players?.[uid];
+    if (!isOwnableSpace(sp) || !p || p.bankrupt) return { ok: false, reason: '' };
+    const ps = getPropState(match, spaceIdx);
+    if (ps.owner !== uid) return { ok: false, reason: 'Not owned' };
+    if (!ps.mortgaged) return { ok: false, reason: 'Not mortgaged' };
+    const cost = Math.round(sp.mortgage * 1.1);
+    if (p.cash < cost) return { ok: false, reason: `Need ${fmtMoney(cost)}` };
+    return { ok: true, cost };
+}
+
+function isPropertyTradeable(match, uid, spaceIdx) {
+    const sp = BOARD[spaceIdx];
+    if (!isOwnableSpace(sp)) return false;
+    const ps = getPropState(match, spaceIdx);
+    if (ps.owner !== uid) return false;
+    if (sp.type === 'street' && groupTotalHouses(match, sp.group) > 0) return false;
+    return true;
+}
+
+function getNetWorth(match, uid) {
+    const p = match?.players?.[uid];
+    if (!p) return 0;
+    let total = Number(p.cash) || 0;
+    getOwnedSpaces(match, uid).forEach((idx) => {
+        const sp = BOARD[idx];
+        const ps = getPropState(match, idx);
+        total += ps.mortgaged ? sp.mortgage : sp.price;
+        if (sp.type === 'street' && ps.houses > 0) {
+            total += ps.houses * Math.floor(sp.houseCost / 2);
+        }
+    });
+    return total;
+}
+
+function ensureStatsBucket(match, uid) {
+    if (!match.stats || typeof match.stats !== 'object') match.stats = {};
+    if (!match.stats[uid] || typeof match.stats[uid] !== 'object') {
+        match.stats[uid] = { propertiesBought: 0, rentCollected: 0, tradesDone: 0 };
+    }
+    return match.stats[uid];
+}
+
+function pushLog(match, text) {
+    const log = normalizeList(match.log);
+    log.push({
+        id: `l_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        text: String(text || '').slice(0, 180),
+        ts: Date.now()
+    });
+    match.log = log.slice(-MAX_GAME_LOG);
+}
+
+// Strict non-negative balance & zero-money-duplication accounting
+function chargePlayer(match, debtorUid, creditorUidOrBank, amount, reason = 'Payment', isRent = false) {
+    const amt = Math.max(0, Math.round(Number(amount) || 0));
+    const debtor = match.players?.[debtorUid];
+    if (!debtor || amt <= 0) return 0;
+
+    const paidNow = Math.max(0, Math.min(debtor.cash, amt));
+    const isBank = !creditorUidOrBank || creditorUidOrBank === 'bank' || !match.players?.[creditorUidOrBank];
+
+    if (isBank) {
+        if (match.freeParkingJackpotEnabled && paidNow > 0) {
+            match.freeParkingPot = (Number(match.freeParkingPot) || 0) + paidNow;
+        }
+    } else {
+        const cred = match.players[creditorUidOrBank];
+        if (cred && !cred.bankrupt && paidNow > 0) {
+            cred.cash = (Number(cred.cash) || 0) + paidNow;
+            if (isRent) {
+                const sb = ensureStatsBucket(match, creditorUidOrBank);
+                sb.rentCollected = (Number(sb.rentCollected) || 0) + paidNow;
+            }
+        }
+    }
+
+    debtor.cash = (Number(debtor.cash) || 0) - amt;
+    if (debtor.cash < 0) {
+        const prevCred = debtor.debt?.creditorUid;
+        const effectiveCred = isBank ? (prevCred && prevCred !== 'bank' ? prevCred : 'bank') : creditorUidOrBank;
+        debtor.debt = {
+            creditorUid: effectiveCred,
+            unpaid: Math.abs(debtor.cash),
+            reason: String(reason || 'Debt'),
+            isRent: Boolean(isRent || debtor.debt?.isRent)
+        };
+        pushLog(match, `⚠️ ${debtor.name} owes ${fmtMoney(debtor.debt.unpaid)} (${reason}). Raise cash or declare bankruptcy!`);
+    } else {
+        debtor.debt = null;
+    }
+    return amt;
+}
+
+function creditPlayer(match, uid, amount) {
+    const amt = Math.max(0, Math.round(Number(amount) || 0));
+    const p = match.players?.[uid];
+    if (!p || amt <= 0) return;
+
+    const prevCash = Number(p.cash) || 0;
+    const prevDebt = prevCash < 0 ? Math.abs(prevCash) : 0;
+    const appliedToDebt = Math.min(prevDebt, amt);
+
+    if (appliedToDebt > 0 && p.debt) {
+        const credUid = p.debt.creditorUid;
+        if (credUid && credUid !== 'bank' && match.players?.[credUid] && !match.players[credUid].bankrupt) {
+            match.players[credUid].cash = (Number(match.players[credUid].cash) || 0) + appliedToDebt;
+            if (p.debt.isRent) {
+                const sb = ensureStatsBucket(match, credUid);
+                sb.rentCollected = (Number(sb.rentCollected) || 0) + appliedToDebt;
+            }
+        } else if (credUid === 'bank' && match.freeParkingJackpotEnabled) {
+            match.freeParkingPot = (Number(match.freeParkingPot) || 0) + appliedToDebt;
+        }
+    }
+
+    p.cash = prevCash + amt;
+    if (p.cash >= 0) {
+        if (prevDebt > 0) {
+            pushLog(match, `✅ ${p.name} cleared their debt!`);
+        }
+        p.debt = null;
+    } else if (p.debt) {
+        p.debt.unpaid = Math.abs(p.cash);
+    } else {
+        p.debt = { creditorUid: 'bank', unpaid: Math.abs(p.cash), reason: 'Debt', isRent: false };
+    }
+}
+
+function movePlayerTo(match, uid, targetIdx, awardGo = true) {
+    const p = match.players?.[uid];
+    if (!p) return false;
+    const from = Number(p.position) || 0;
+    const to = ((targetIdx % 40) + 40) % 40;
+    let passedGo = false;
+    if (awardGo && (to < from || (targetIdx >= 40))) {
+        passedGo = true;
+        creditPlayer(match, uid, GO_SALARY);
+        pushLog(match, `🏁 ${p.name} passed GO and collected ${fmtMoney(GO_SALARY)}!`);
+    }
+    p.position = to;
+    match.lastMoveEvent = {
+        id: `m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        uid,
+        from,
+        to,
+        passedGo,
+        ts: Date.now()
+    };
+    return passedGo;
+}
+
+function sendPlayerToJail(match, uid, reason = '') {
+    const p = match.players?.[uid];
+    if (!p) return;
+    const fromPos = Number(p.position) || 0;
+    p.position = JAIL_INDEX;
+    p.inJail = true;
+    p.jailTurns = 0;
+    match.canRollAgain = false;
+    match.doublesCount = 0;
+    match.phase = 'post_roll';
+    match.pendingBuySpace = null;
+    match.lastMoveEvent = {
+        id: `j_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        uid,
+        from: fromPos,
+        to: JAIL_INDEX,
+        jailed: true,
+        ts: Date.now()
+    };
+    pushLog(match, `⛓️ ${p.name} was sent to Jail${reason ? ` (${reason})` : ''}!`);
+}
+
+function drawDeckCard(match, deckType) {
+    const deckKey = deckType === 'chance' ? 'chanceDeck' : 'chestDeck';
+    const baseDeck = deckType === 'chance' ? CHANCE_DECK : CHEST_DECK;
+    let deck = normalizeList(match[deckKey]);
+    if (!deck.length) {
+        deck = shuffleArray(baseDeck.map((c) => c.id));
+    }
+    const cardId = deck.shift();
+    const card = baseDeck.find((c) => c.id === cardId) || baseDeck[0];
+    // Non-Get-Out-Of-Jail cards go to the bottom immediately
+    if (card.kind !== 'jail_free') {
+        deck.push(card.id);
+    }
+    match[deckKey] = deck;
+    return card;
+}
+
+function resolveLanding(match, uid, diceTotal, options = {}) {
+    const p = match.players?.[uid];
+    if (!p || p.bankrupt) return;
+    const sp = BOARD[p.position];
+    if (!sp) return;
+
+    const rrMult = Number(options.rrMultiplier) || 1;
+    const utilMult = Number(options.utilMultiplier) || 0;
+
+    if (sp.type === 'go') {
+        if (!options.alreadyPaidGo) {
+            // Landing directly on GO from regular roll already awarded GO if wrapped
+            pushLog(match, `🏁 ${p.name} landed on GO!`);
+        }
+        match.phase = 'post_roll';
+        return;
+    }
+
+    if (sp.type === 'jail') {
+        pushLog(match, `👀 ${p.name} is just visiting Jail.`);
+        match.phase = 'post_roll';
+        return;
+    }
+
+    if (sp.type === 'freeparking') {
+        if (match.freeParkingJackpotEnabled && Number(match.freeParkingPot) > 0) {
+            const pot = Number(match.freeParkingPot) || 0;
+            match.freeParkingPot = 0;
+            creditPlayer(match, uid, pot);
+            pushLog(match, `🅿️ ${p.name} hit Free Parking Jackpot and collected ${fmtMoney(pot)}!`);
+        } else {
+            pushLog(match, `🅿️ ${p.name} parked safely on Free Parking.`);
+        }
+        match.phase = 'post_roll';
+        return;
+    }
+
+    if (sp.type === 'gotojail') {
+        sendPlayerToJail(match, uid, 'landed on Go To Jail');
+        return;
+    }
+
+    if (sp.type === 'tax') {
+        pushLog(match, `💸 ${p.name} landed on ${sp.name} (${fmtMoney(sp.amount)}).`);
+        chargePlayer(match, uid, 'bank', sp.amount, sp.name, false);
+        match.phase = 'post_roll';
+        return;
+    }
+
+    if (sp.type === 'chance' || sp.type === 'chest') {
+        if (options.skipCard) {
+            match.phase = 'post_roll';
+            return;
+        }
+        const card = drawDeckCard(match, sp.type);
+        match.lastCardEvent = {
+            id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            deck: sp.type,
+            uid,
+            playerName: p.name,
+            title: card.title,
+            text: card.text,
+            ts: Date.now()
+        };
+        pushLog(match, `${sp.type === 'chance' ? '❓ Chance' : '🎁 Chest'}: ${p.name} drew "${card.title}" — ${card.text}`);
+        applyCardEffect(match, uid, card, diceTotal);
+        return;
+    }
+
+    if (isOwnableSpace(sp)) {
+        const ps = getPropState(match, sp.idx);
+        if (!ps.owner) {
+            match.pendingBuySpace = sp.idx;
+            match.phase = 'awaiting_buy';
+            pushLog(match, `🏷️ ${p.name} landed on unowned ${sp.name} (${fmtMoney(sp.price)}).`);
+            return;
+        }
+        if (ps.owner === uid) {
+            pushLog(match, `🏠 ${p.name} landed on their own ${sp.name}.`);
+            match.phase = 'post_roll';
+            return;
+        }
+        const owner = match.players?.[ps.owner];
+        if (!owner || owner.bankrupt) {
+            match.phase = 'post_roll';
+            return;
+        }
+        if (ps.mortgaged) {
+            pushLog(match, `💤 ${sp.name} is mortgaged — ${p.name} pays $0 rent.`);
+            match.phase = 'post_roll';
+            return;
+        }
+        const rent = sp.type === 'utility' && utilMult >= 10
+            ? Math.max(1, Number(diceTotal) || 7) * 10
+            : calculateRent(match, sp.idx, diceTotal, rrMult);
+        pushLog(match, `💰 ${p.name} pays ${fmtMoney(rent)} rent to ${owner.name} for ${sp.name}.`);
+        chargePlayer(match, uid, ps.owner, rent, `${sp.name} rent`, true);
+        match.phase = 'post_roll';
+    }
+}
+
+function applyCardEffect(match, uid, card, diceTotal) {
+    const p = match.players?.[uid];
+    if (!p || !card) return;
+
+    if (card.kind === 'collect') {
+        creditPlayer(match, uid, card.amount);
+        match.phase = 'post_roll';
+        return;
+    }
+    if (card.kind === 'pay') {
+        chargePlayer(match, uid, 'bank', card.amount, card.title, false);
+        match.phase = 'post_roll';
+        return;
+    }
+    if (card.kind === 'jail_free') {
+        p.jailFreeCards = (Number(p.jailFreeCards) || 0) + 1;
+        match.phase = 'post_roll';
+        return;
+    }
+    if (card.kind === 'goto_jail') {
+        sendPlayerToJail(match, uid, card.title);
+        return;
+    }
+    if (card.kind === 'move') {
+        const passed = movePlayerTo(match, uid, card.target, true);
+        resolveLanding(match, uid, diceTotal, { alreadyPaidGo: passed });
+        return;
+    }
+    if (card.kind === 'back') {
+        const target = (Number(p.position) - (card.steps || 3) + 40) % 40;
+        movePlayerTo(match, uid, target, false);
+        resolveLanding(match, uid, diceTotal, { skipCard: false });
+        return;
+    }
+    if (card.kind === 'nearest_rr') {
+        const rrs = [5, 15, 25, 35];
+        const pos = Number(p.position) || 0;
+        const nextRr = rrs.find((r) => r > pos) ?? rrs[0];
+        const passed = movePlayerTo(match, uid, nextRr, true);
+        resolveLanding(match, uid, diceTotal, { rrMultiplier: 2, alreadyPaidGo: passed });
+        return;
+    }
+    if (card.kind === 'nearest_utility') {
+        const utils = [12, 28];
+        const pos = Number(p.position) || 0;
+        const nextU = utils.find((u) => u > pos) ?? utils[0];
+        const passed = movePlayerTo(match, uid, nextU, true);
+        // Roll fresh dice for 10x utility rule when owned
+        const d1 = 1 + Math.floor(Math.random() * 6);
+        const d2 = 1 + Math.floor(Math.random() * 6);
+        const ps = getPropState(match, nextU);
+        if (ps.owner && ps.owner !== uid && !ps.mortgaged) {
+            match.lastDiceEvent = {
+                id: `du_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                uid,
+                d1, d2, total: d1 + d2, isDouble: d1 === d2,
+                ts: Date.now()
+            };
+        }
+        resolveLanding(match, uid, d1 + d2, { utilMultiplier: 10, alreadyPaidGo: passed });
+        return;
+    }
+    if (card.kind === 'repairs') {
+        let total = 0;
+        getOwnedSpaces(match, uid).forEach((idx) => {
+            const ps = getPropState(match, idx);
+            if (ps.houses >= 5) total += card.hotel;
+            else if (ps.houses > 0) total += ps.houses * card.house;
+        });
+        if (total > 0) {
+            pushLog(match, `🔨 ${p.name} owes ${fmtMoney(total)} for property repairs.`);
+            chargePlayer(match, uid, 'bank', total, card.title, false);
+        } else {
+            pushLog(match, `🔨 ${p.name} owns no buildings — $0 repairs.`);
+        }
+        match.phase = 'post_roll';
+        return;
+    }
+    if (card.kind === 'pay_each') {
+        const others = getActiveSeats(match).filter((o) => o !== uid);
+        let totalOwed = 0;
+        others.forEach((otherUid) => {
+            totalOwed += card.amount;
+            const other = match.players?.[otherUid];
+            if (other && !other.bankrupt) {
+                const payable = Math.max(0, Math.min(p.cash, card.amount));
+                if (payable > 0) other.cash = (Number(other.cash) || 0) + payable;
+                p.cash = (Number(p.cash) || 0) - card.amount;
+                if (p.cash < 0) {
+                    p.debt = { creditorUid: otherUid, unpaid: Math.abs(p.cash), reason: card.title, isRent: false };
+                }
+            }
+        });
+        if (p.cash >= 0) p.debt = null;
+        else pushLog(match, `⚠️ ${p.name} owes ${fmtMoney(Math.abs(p.cash))} (${card.title}). Raise cash or declare bankruptcy!`);
+        if (totalOwed > 0) pushLog(match, `💳 ${p.name} paid ${fmtMoney(card.amount)} to each active player.`);
+        match.phase = 'post_roll';
+        return;
+    }
+    if (card.kind === 'collect_each') {
+        const others = getActiveSeats(match).filter((o) => o !== uid);
+        others.forEach((otherUid) => {
+            chargePlayer(match, otherUid, uid, card.amount, card.title, false);
+        });
+        match.phase = 'post_roll';
+    }
+}
+
+function advanceToNextPlayer(match) {
+    const seats = getOrderedSeats(match);
+    if (!seats.length) return;
+    let idx = ((Number(match.turnIndex) || 0) % seats.length + seats.length) % seats.length;
+    for (let step = 0; step < seats.length; step++) {
+        idx = (idx + 1) % seats.length;
+        const cand = seats[idx];
+        if (!match.players?.[cand]?.bankrupt) {
+            match.turnIndex = idx;
+            match.phase = 'pre_roll';
+            match.canRollAgain = false;
+            match.doublesCount = 0;
+            match.pendingBuySpace = null;
+            match.turnCount = (Number(match.turnCount) || 0) + 1;
+            if (match.activeTrade && match.activeTrade.fromUid !== cand && match.activeTrade.toUid !== cand) {
+                // Clear stale trades from previous turn
+                match.activeTrade = null;
+            }
+            pushLog(match, `➡️ It's ${match.players[cand].name}'s turn.`);
+            return;
+        }
+    }
+}
+
+function checkWinCondition(match) {
+    const active = getActiveSeats(match);
+    if (active.length === 1 && match.status === 'playing') {
+        const winnerUid = active[0];
+        const winner = match.players?.[winnerUid];
+        match.status = 'finished';
+        match.phase = 'finished';
+        match.winnerUid = winnerUid;
+        match.winnerName = winner?.name || 'Winner';
+        match.winnerNetWorth = getNetWorth(match, winnerUid);
+        match.finishedAt = Date.now();
+        match.activeTrade = null;
+        match.pendingBuySpace = null;
+        pushLog(match, `🏆 ${match.winnerName} wins Monopoly with ${fmtMoney(match.winnerNetWorth)} net worth!`);
+        return true;
+    }
+    if (active.length === 0 && match.status === 'playing') {
+        match.status = 'closed';
+        match.phase = 'closed';
+        match.closedAt = Date.now();
+        match.activeTrade = null;
+        return true;
+    }
+    return false;
+}
+
+async function runAtomicUpdate(mutatorFn) {
+    if (!ui.chatId || !ui.gameId) return null;
+    if (ui.mutating) return null;
+    ui.mutating = true;
+    try {
+        const gRef = getGameRef(ui.chatId, ui.gameId);
+        let abortedReason = null;
+        const tx = await runTransaction(gRef, (curr) => {
+            if (!curr) return curr;
+            const next = cloneMatch(curr);
+            const ok = mutatorFn(next, (msg) => { abortedReason = msg; });
+            if (ok === false) return undefined;
+            next.updatedAt = Date.now();
+            return next;
+        });
+        if (!tx.committed && abortedReason) {
+            showNotification(abortedReason, 'error');
+        }
+        return tx;
+    } catch (err) {
+        console.error('[Monopoly] Transaction error:', err);
+        showNotification('Could not sync move. Please retry.', 'error');
+        return null;
+    } finally {
+        ui.mutating = false;
+    }
+}
+
+async function syncInviteEmbedStatus(chatId, inviteMsgId, status) {
+    if (!chatId || !inviteMsgId) return;
+    const isEnded = status === 'closed' || status === 'finished';
+    try {
+        await update(ref(db, `messages/${chatId}/${inviteMsgId}`), {
+            expired: isEnded,
+            gameStatus: status,
+            status
+        });
+    } catch (_) {}
+}
+
+async function postChatNotice(chatId, text) {
+    if (!chatId || !text || isSystemChannelId(chatId) || isSavedMessagesChatId(chatId)) return;
+    const p = getMyProfile();
+    const base = getChatMessagesBasePath(chatId, p.uid);
+    if (!base) return;
+    try {
+        const msgRef = push(ref(db, base));
+        await set(msgRef, {
+            sender_id: p.uid,
+            sender_name: p.name,
+            text,
+            createdAt: serverTimestamp(),
+            timestamp: Date.now()
+        });
+    } catch (_) {}
+}
+
+function getSessionPayload() {
+    const m = ui.match;
+    if (!m || !ui.chatId || !ui.gameId) return null;
+    const myUid = getMyUid();
+    const turnUid = getCurrentTurnUid(m);
+    const isYourTurn = m.status === 'playing' && turnUid === myUid;
+    let statusText = 'Waiting in Lobby';
+    if (m.status === 'finished') statusText = `Winner: ${m.winnerName || 'Done'}`;
+    else if (m.status === 'playing') {
+        const me = m.players?.[myUid];
+        if (me && me.cash < 0) statusText = `In Debt (${fmtMoney(me.cash)})!`;
+        else if (isYourTurn) statusText = 'Your Turn!';
+        else statusText = `${m.players?.[turnUid]?.name || 'Player'}'s Turn`;
+    }
+    return {
+        type: 'monopoly',
+        chatId: ui.chatId,
+        gameId: ui.gameId,
+        title: 'Monopoly',
+        icon: '🎩',
+        statusText,
+        isYourTurn,
+        minimized: ui.minimized,
+        onMinimize: () => minimizeMonopoly(),
+        onRestore: () => restoreMonopoly(),
+        onLeave: () => handleLeaveOrClose()
+    };
+}
+
+function syncVisibilityAndSession() {
+    const modal = document.getElementById('orion-monopoly-modal');
+    const hasMatch = Boolean(ui.chatId && ui.gameId && ui.match && ui.match.status !== 'closed');
+    if (modal) {
+        modal.style.display = (hasMatch && !ui.minimized) ? 'flex' : 'none';
+    }
+    if (hasMatch && typeof window.Orion?.setActiveGameSession === 'function') {
+        window.Orion.setActiveGameSession(getSessionPayload());
+    } else if (window.Orion?.activeGame?.type === 'monopoly') {
+        window.Orion?.clearActiveGameSession?.('monopoly');
+    }
+}
+
+function minimizeMonopoly() {
+    ui.minimized = true;
+    syncVisibilityAndSession();
+}
+
+function restoreMonopoly() {
+    ui.minimized = false;
+    syncVisibilityAndSession();
+    render();
+}
+
+function detachListener() {
+    if (typeof ui.unsub === 'function') {
+        try { ui.unsub(); } catch (_) {}
+        ui.unsub = null;
+    }
+    if (ui.disconnectRef) {
+        try { onDisconnect(ui.disconnectRef).cancel(); } catch (_) {}
+        ui.disconnectRef = null;
+    }
+    Object.values(ui.tokenAnimTimers).forEach((id) => clearTimeout(id));
+    ui.tokenAnimTimers = {};
+    if (ui.diceTimer) {
+        clearInterval(ui.diceTimer);
+        ui.diceTimer = null;
+    }
+    ui.chatId = null;
+    ui.gameId = null;
+    ui.match = null;
+    ui.minimized = false;
+    ui.selectedSpaceIdx = null;
+    ui.tradeOpen = false;
+    ui.confirmBankruptOpen = false;
+    syncVisibilityAndSession();
+}
+
+async function createLobbyInChat(chatId) {
+    if (!auth.currentUser) {
+        showNotification('Please sign in to play Monopoly.', 'error');
+        return;
+    }
+    if (!chatId || isSystemChannelId(chatId) || isSavedMessagesChatId(chatId)) {
+        showNotification('Start Monopoly inside a DM or group chat.', 'info');
+        return;
+    }
+    const me = getMyProfile();
+    const gameRef = push(ref(db, `${MONOPOLY_NODE}/${chatId}`));
+    const gameId = gameRef.key;
+
+    const initialLobby = {
+        id: gameId,
+        gameId,
+        chatId,
+        type: 'monopoly',
+        gameType: 'Monopoly',
+        status: 'lobby',
+        phase: 'lobby',
+        hostUid: me.uid,
+        hostName: me.name,
+        startingCash: 1500,
+        freeParkingJackpotEnabled: false,
+        freeParkingPot: 0,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        turnIndex: 0,
+        turnCount: 1,
+        doublesCount: 0,
+        canRollAgain: false,
+        playerOrder: [me.uid],
+        players: {
+            [me.uid]: {
+                uid: me.uid,
+                name: me.name,
+                avatar: me.avatar,
+                tokenId: TOKENS[0].id,
+                cash: 1500,
+                position: 0,
+                inJail: false,
+                jailTurns: 0,
+                jailFreeCards: 0,
+                bankrupt: false,
+                joinedAt: Date.now()
+            }
+        },
+        properties: {},
+        log: [{ id: 'l_0', text: `🎩 ${me.name} opened a Monopoly lobby.`, ts: Date.now() }]
+    };
+
+    await set(gameRef, initialLobby);
+
+    const msgBase = getChatMessagesBasePath(chatId, me.uid);
+    if (msgBase) {
+        const msgRef = push(ref(db, msgBase));
+        await set(msgRef, {
+            sender_id: me.uid,
+            sender_name: me.name,
+            text: `🎩 ${me.name} started a **Monopoly** lobby!`,
+            gameInvite: true,
+            isGameInvite: true,
+            gameType: 'monopoly',
+            type: 'monopoly',
+            gameId,
+            gameStatus: 'lobby',
+            createdAt: serverTimestamp(),
+            timestamp: Date.now()
+        });
+        await update(gameRef, { inviteMsgId: msgRef.key }).catch(() => {});
+        if (typeof window.scrollToBottom === 'function') window.scrollToBottom();
+    }
+
+    await openLobby(chatId, gameId);
+}
+
+async function openLobby(chatId, gameId) {
+    if (!chatId || !gameId || !auth.currentUser) return;
+    ensureModalDom();
+    if (ui.chatId === chatId && ui.gameId === gameId && ui.match && typeof ui.unsub === 'function') {
+        ui.minimized = false;
+        syncVisibilityAndSession();
+        render();
+        return;
+    }
+    detachListener();
+
+    const gRef = getGameRef(chatId, gameId);
+    const snap = await get(gRef);
+    if (!snap.exists()) {
+        showNotification('This Monopoly lobby has closed or expired.', 'info');
+        return;
+    }
+    const initial = snap.val();
+    if (initial.status === 'closed') {
+        if (initial.inviteMsgId) syncInviteEmbedStatus(chatId, initial.inviteMsgId, 'closed');
+        showNotification('This Monopoly lobby is closed.', 'info');
+        return;
+    }
+
+    const me = getMyProfile();
+    if (initial.status === 'lobby' && !initial.players?.[me.uid]) {
+        const count = Object.keys(initial.players || {}).length;
+        if (count >= MONOPOLY_MAX_PLAYERS) {
+            showNotification(`Monopoly lobby is full (${MONOPOLY_MAX_PLAYERS} players max).`, 'error');
+            return;
+        }
+        await runTransaction(gRef, (curr) => {
+            if (!curr || curr.status !== 'lobby') return curr;
+            const next = cloneMatch(curr);
+            if (!next.players) next.players = {};
+            const order = getOrderedSeats(next);
+            if (!next.players[me.uid] && order.length < MONOPOLY_MAX_PLAYERS) {
+                next.players[me.uid] = {
+                    uid: me.uid,
+                    name: me.name,
+                    avatar: me.avatar,
+                    tokenId: pickFirstAvailableToken(next.players),
+                    cash: Number(next.startingCash) || 1500,
+                    position: 0,
+                    inJail: false,
+                    jailTurns: 0,
+                    jailFreeCards: 0,
+                    bankrupt: false,
+                    joinedAt: Date.now()
+                };
+                order.push(me.uid);
+                next.playerOrder = order;
+                pushLog(next, `👋 ${me.name} joined the lobby.`);
+                next.updatedAt = Date.now();
+            }
+            return next;
+        });
+    } else if (initial.status === 'playing' && !initial.players?.[me.uid]) {
+        showNotification('This Monopoly game is already in progress.', 'info');
+        return;
+    }
+
+    ui.chatId = chatId;
+    ui.gameId = gameId;
+    ui.minimized = false;
+    ui.selectedSpaceIdx = null;
+    ui.tradeOpen = false;
+    ui.confirmBankruptOpen = false;
+
+    if (initial.lastDiceEvent?.id) {
+        ui.lastDiceEventId = initial.lastDiceEvent.id;
+        ui.diceFaces = [initial.lastDiceEvent.d1 || 1, initial.lastDiceEvent.d2 || 1];
+    }
+    if (initial.lastCardEvent?.id) {
+        ui.dismissedCardEventId = initial.lastCardEvent.id;
+    }
+    Object.values(initial.players || {}).forEach((p) => {
+        if (p?.uid) ui.tokenVisualPos[p.uid] = Number(p.position) || 0;
+    });
+
+    ui.unsub = onValue(gRef, (mSnap) => {
+        const val = mSnap.val();
+        if (!val || val.status === 'closed') {
+            if (val?.inviteMsgId) syncInviteEmbedStatus(chatId, val.inviteMsgId, 'closed');
+            detachListener();
+            showNotification('Monopoly lobby closed.', 'info');
+            return;
+        }
+        handleIncomingEffects(val);
+        ui.match = val;
+        if (val.status === 'finished') {
+            handleMatchFinishedEffects(val);
+        }
+        syncVisibilityAndSession();
+        render();
+    });
+}
+
+function handleIncomingEffects(val) {
+    const de = val.lastDiceEvent;
+    if (de?.id && de.id !== ui.lastDiceEventId) {
+        ui.lastDiceEventId = de.id;
+        triggerDiceAnimation(de.d1 || 1, de.d2 || 1);
+    }
+    const me = val.players || {};
+    Object.values(me).forEach((p) => {
+        if (!p?.uid) return;
+        const targetPos = Number(p.position) || 0;
+        const currPos = ui.tokenVisualPos[p.uid];
+        if (currPos === undefined) {
+            ui.tokenVisualPos[p.uid] = targetPos;
+        } else if (currPos !== targetPos) {
+            animateTokenMove(p.uid, currPos, targetPos, Boolean(val.lastMoveEvent?.uid === p.uid && val.lastMoveEvent?.jailed));
+        }
+    });
+}
+
+function triggerDiceAnimation(d1, d2) {
+    if (ui.diceTimer) clearInterval(ui.diceTimer);
+    ui.diceRolling = true;
+    let ticks = 0;
+    ui.diceTimer = setInterval(() => {
+        ticks++;
+        if (ticks < 7) {
+            ui.diceFaces = [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)];
+            updateDiceDomOnly();
+        } else {
+            clearInterval(ui.diceTimer);
+            ui.diceTimer = null;
+            ui.diceRolling = false;
+            ui.diceFaces = [d1, d2];
+            updateDiceDomOnly();
+        }
+    }, 65);
+}
+
+function updateDiceDomOnly() {
+    const els = document.querySelectorAll('#orion-monopoly-modal .mp-die');
+    if (els.length >= 2) {
+        els[0].innerHTML = renderDieFaceHtml(ui.diceFaces[0]);
+        els[1].innerHTML = renderDieFaceHtml(ui.diceFaces[1]);
+        els.forEach((el) => el.classList.toggle('is-rolling', ui.diceRolling));
+    }
+}
+
+function animateTokenMove(uid, fromPos, toPos, isInstantJump = false) {
+    if (ui.tokenAnimTimers[uid]) {
+        clearTimeout(ui.tokenAnimTimers[uid]);
+        delete ui.tokenAnimTimers[uid];
+    }
+    if (isInstantJump) {
+        ui.tokenVisualPos[uid] = toPos;
+        renderBoardTokensOnly();
+        return;
+    }
+    const forwardDist = (toPos - fromPos + 40) % 40;
+    const backwardDist = (fromPos - toPos + 40) % 40;
+    const isBackward = backwardDist > 0 && backwardDist <= 4 && forwardDist > 10;
+    const steps = isBackward ? backwardDist : forwardDist;
+    if (steps === 0 || steps > 24) {
+        ui.tokenVisualPos[uid] = toPos;
+        renderBoardTokensOnly();
+        return;
+    }
+    let step = 0;
+    const tick = () => {
+        step++;
+        const next = isBackward ? (fromPos - step + 40) % 40 : (fromPos + step) % 40;
+        ui.tokenVisualPos[uid] = next;
+        renderBoardTokensOnly();
+        if (step < steps) {
+            ui.tokenAnimTimers[uid] = setTimeout(tick, 95);
+        } else {
+            delete ui.tokenAnimTimers[uid];
+        }
+    };
+    tick();
+}
+
+function renderBoardTokensOnly() {
+    const board = document.querySelector('#orion-monopoly-modal .mp-board');
+    if (!board || !ui.match) return;
+    board.querySelectorAll('.mp-tile-tokens').forEach((c) => { c.innerHTML = ''; });
+    getOrderedSeats(ui.match).forEach((uid) => {
+        const p = ui.match.players?.[uid];
+        if (!p || p.bankrupt) return;
+        const pos = ui.tokenVisualPos[uid] !== undefined ? ui.tokenVisualPos[uid] : (Number(p.position) || 0);
+        const slot = board.querySelector(`.mp-tile[data-space="${pos}"] .mp-tile-tokens`);
+        if (slot) {
+            const tm = getTokenMeta(p.tokenId);
+            const span = document.createElement('span');
+            span.className = `mp-token-dot${p.inJail ? ' is-jailed' : ''}${uid === getCurrentTurnUid(ui.match) ? ' is-active-turn' : ''}`;
+            span.style.borderColor = tm.color;
+            span.style.boxShadow = `0 0 8px ${tm.color}66`;
+            span.title = `${p.name}${p.inJail ? ' (In Jail)' : ''}`;
+            span.textContent = tm.emoji;
+            slot.appendChild(span);
+        }
+    });
+}
+
+function handleMatchFinishedEffects(val) {
+    const myUid = getMyUid();
+    const gId = ui.gameId;
+    if (!gId || !val.finishedAt) return;
+    if (val.inviteMsgId && ui.postedFinishMsgGameId !== gId) {
+        ui.postedFinishMsgGameId = gId;
+        syncInviteEmbedStatus(ui.chatId, val.inviteMsgId, 'finished');
+    }
+    const statKey = `${gId}:${val.finishedAt}`;
+    if (myUid && val.players?.[myUid] && !ui.recordedStatsKeys.has(statKey)) {
+        ui.recordedStatsKeys.add(statKey);
+        const isWinner = val.winnerUid === myUid;
+        const myStats = val.stats?.[myUid] || {};
+        window.Orion?.stats?.trackGame?.({
+            gameId: 'monopoly',
+            played: 1,
+            won: isWinner ? 1 : 0,
+            roundKey: statKey,
+            extra: {
+                monopolyPropertiesBought: Number(myStats.propertiesBought) || 0,
+                monopolyRentCollected: Math.round(Number(myStats.rentCollected) || 0)
+            }
+        });
+    }
+}
+
+// =========================================================================
+// ACTIONS
+// =========================================================================
+
+async function selectLobbyToken(tokenId) {
+    const myUid = getMyUid();
+    if (!myUid) return;
+    await runAtomicUpdate((next, abort) => {
+        if (next.status !== 'lobby') return false;
+        const taken = Object.values(next.players || {}).some((p) => p?.uid !== myUid && p?.tokenId === tokenId);
+        if (taken) { abort('That token is already taken.'); return false; }
+        if (next.players?.[myUid]) next.players[myUid].tokenId = tokenId;
+        return true;
+    });
+}
+
+async function updateLobbyOption(key, value) {
+    const myUid = getMyUid();
+    await runAtomicUpdate((next) => {
+        if (next.status !== 'lobby' || next.hostUid !== myUid) return false;
+        if (key === 'startingCash') {
+            const cash = Number(value) === 2000 ? 2000 : 1500;
+            next.startingCash = cash;
+            Object.values(next.players || {}).forEach((p) => { if (p) p.cash = cash; });
+        } else if (key === 'freeParkingJackpotEnabled') {
+            next.freeParkingJackpotEnabled = Boolean(value);
+        }
+        return true;
+    });
+}
+
+async function startMatch() {
+    const myUid = getMyUid();
+    const res = await runAtomicUpdate((next, abort) => {
+        if (next.status !== 'lobby' || next.hostUid !== myUid) return false;
+        const seats = getOrderedSeats(next);
+        if (seats.length < MONOPOLY_MIN_PLAYERS) {
+            abort(`Need at least ${MONOPOLY_MIN_PLAYERS} players to start.`);
+            return false;
+        }
+        const startCash = Number(next.startingCash) === 2000 ? 2000 : 1500;
+        next.status = 'playing';
+        next.phase = 'pre_roll';
+        next.startedAt = Date.now();
+        next.turnIndex = 0;
+        next.turnCount = 1;
+        next.doublesCount = 0;
+        next.canRollAgain = false;
+        next.freeParkingPot = 0;
+        next.properties = {};
+        next.activeTrade = null;
+        next.pendingBuySpace = null;
+        next.playerOrder = shuffleArray(seats);
+        next.chanceDeck = shuffleArray(CHANCE_DECK.map((c) => c.id));
+        next.chestDeck = shuffleArray(CHEST_DECK.map((c) => c.id));
+        next.stats = {};
+        next.playerOrder.forEach((uid) => {
+            const p = next.players[uid];
+            if (!p) return;
+            p.cash = startCash;
+            p.position = 0;
+            p.inJail = false;
+            p.jailTurns = 0;
+            p.jailFreeCards = 0;
+            p.bankrupt = false;
+            p.debt = null;
+            next.stats[uid] = { propertiesBought: 0, rentCollected: 0, tradesDone: 0 };
+        });
+        const firstUid = next.playerOrder[0];
+        pushLog(next, `🎲 Monopoly started! ${next.players[firstUid]?.name || 'Player 1'} rolls first.`);
+        return true;
+    });
+    if (res?.committed && ui.match?.inviteMsgId) {
+        syncInviteEmbedStatus(ui.chatId, ui.match.inviteMsgId, 'playing');
+    }
+}
+
+async function handleLeaveOrClose() {
+    const m = ui.match;
+    const chatId = ui.chatId;
+    const gameId = ui.gameId;
+    const myUid = getMyUid();
+    if (!m || !chatId || !gameId) { detachListener(); return; }
+
+    if (m.status === 'finished' || m.status === 'closed') {
+        detachListener();
+        return;
+    }
+
+    if (m.status === 'lobby') {
+        const isHost = m.hostUid === myUid;
+        if (isHost) {
+            await update(getGameRef(chatId, gameId), { status: 'closed', phase: 'closed', closedAt: Date.now() }).catch(() => {});
+            await syncInviteEmbedStatus(chatId, m.inviteMsgId, 'closed');
+            detachListener();
+            return;
+        }
+        const tx = await runAtomicUpdate((next) => {
+            if (next.status !== 'lobby') return false;
+            delete next.players?.[myUid];
+            next.playerOrder = getOrderedSeats(next).filter((u) => u !== myUid);
+            if (next.playerOrder.length === 0) {
+                next.status = 'closed';
+                next.phase = 'closed';
+                next.closedAt = Date.now();
+            } else if (next.hostUid === myUid) {
+                next.hostUid = next.playerOrder[0];
+                next.hostName = next.players[next.hostUid]?.name || 'Host';
+            }
+            return true;
+        });
+        const after = tx?.snapshot?.val();
+        if (after?.status === 'closed' || (after && getOrderedSeats(after).length === 0)) {
+            await syncInviteEmbedStatus(chatId, m.inviteMsgId, 'closed');
+        }
+        detachListener();
+        return;
+    }
+
+    // Active game: allow minimize or confirm forfeit/bankruptcy
+    const ok = window.confirm('Leave this active Monopoly match? Leaving will declare you bankrupt.');
+    if (!ok) return;
+    await declareBankruptcyAction(true);
+    detachListener();
+}
+
+async function rollDiceAction() {
+    const myUid = getMyUid();
+    await runAtomicUpdate((next, abort) => {
+        if (next.status !== 'playing') return false;
+        if (getCurrentTurnUid(next) !== myUid) { abort('Not your turn.'); return false; }
+        const p = next.players[myUid];
+        if (!p || p.bankrupt) return false;
+        if (p.cash < 0) { abort('Clear your negative balance first!'); return false; }
+        const canRoll = next.phase === 'pre_roll' || (next.phase === 'post_roll' && next.canRollAgain && !p.inJail);
+        if (!canRoll) return false;
+
+        const d1 = 1 + Math.floor(Math.random() * 6);
+        const d2 = 1 + Math.floor(Math.random() * 6);
+        const total = d1 + d2;
+        const isDouble = d1 === d2;
+
+        next.lastDiceEvent = {
+            id: `d_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            uid: myUid,
+            d1, d2, total, isDouble,
+            ts: Date.now()
+        };
+
+        if (p.inJail) {
+            if (isDouble) {
+                p.inJail = false;
+                p.jailTurns = 0;
+                next.canRollAgain = false;
+                next.doublesCount = 0;
+                pushLog(next, `🎲 ${p.name} rolled doubles (${d1}+${d2}) and escaped Jail!`);
+                const target = (p.position + total) % 40;
+                const passed = movePlayerTo(next, myUid, target, true);
+                resolveLanding(next, myUid, total, { alreadyPaidGo: passed });
+            } else {
+                p.jailTurns = (Number(p.jailTurns) || 0) + 1;
+                if (p.jailTurns >= 3) {
+                    p.inJail = false;
+                    p.jailTurns = 0;
+                    pushLog(next, `🎲 ${p.name} rolled ${d1}+${d2} (3rd failed try) — pays ${fmtMoney(JAIL_FINE)} fine and leaves Jail!`);
+                    chargePlayer(next, myUid, 'bank', JAIL_FINE, 'Jail bail (3rd attempt)', false);
+                    next.canRollAgain = false;
+                    const target = (p.position + total) % 40;
+                    const passed = movePlayerTo(next, myUid, target, true);
+                    if (p.cash >= 0) {
+                        resolveLanding(next, myUid, total, { alreadyPaidGo: passed });
+                    } else {
+                        next.phase = 'post_roll';
+                    }
+                } else {
+                    next.canRollAgain = false;
+                    next.phase = 'post_roll';
+                    pushLog(next, `🎲 ${p.name} rolled ${d1}+${d2} — still in Jail (${p.jailTurns}/3 attempts).`);
+                }
+            }
+            return true;
+        }
+
+        if (isDouble) {
+            next.doublesCount = (Number(next.doublesCount) || 0) + 1;
+            if (next.doublesCount >= 3) {
+                pushLog(next, `🎲 ${p.name} rolled 3rd consecutive double (${d1}+${d2})!`);
+                sendPlayerToJail(next, myUid, '3 consecutive doubles');
+                return true;
+            }
+            next.canRollAgain = true;
+            pushLog(next, `🎲 ${p.name} rolled DOUBLES ${d1}+${d2} = ${total}!`);
+        } else {
+            next.doublesCount = 0;
+            next.canRollAgain = false;
+            pushLog(next, `🎲 ${p.name} rolled ${d1}+${d2} = ${total}.`);
+        }
+
+        const target = (Number(p.position) + total) % 40;
+        const passed = movePlayerTo(next, myUid, target, target < Number(p.position));
+        resolveLanding(next, myUid, total, { alreadyPaidGo: passed });
+        return true;
+    });
+}
+
+async function payJailFineAction() {
+    const myUid = getMyUid();
+    await runAtomicUpdate((next, abort) => {
+        if (next.status !== 'playing' || getCurrentTurnUid(next) !== myUid) return false;
+        const p = next.players[myUid];
+        if (!p?.inJail || next.phase !== 'pre_roll') return false;
+        if (p.cash < JAIL_FINE) { abort(`Need ${fmtMoney(JAIL_FINE)} to pay bail.`); return false; }
+        chargePlayer(next, myUid, 'bank', JAIL_FINE, 'Jail bail', false);
+        p.inJail = false;
+        p.jailTurns = 0;
+        pushLog(next, `💵 ${p.name} paid ${fmtMoney(JAIL_FINE)} to leave Jail.`);
+        return true;
+    });
+}
+
+async function useJailCardAction() {
+    const myUid = getMyUid();
+    await runAtomicUpdate((next, abort) => {
+        if (next.status !== 'playing' || getCurrentTurnUid(next) !== myUid) return false;
+        const p = next.players[myUid];
+        if (!p?.inJail || next.phase !== 'pre_roll') return false;
+        if ((Number(p.jailFreeCards) || 0) <= 0) { abort('No Get Out of Jail Free card.'); return false; }
+        p.jailFreeCards -= 1;
+        p.inJail = false;
+        p.jailTurns = 0;
+        pushLog(next, `🃏 ${p.name} used a Get Out of Jail Free card!`);
+        return true;
+    });
+}
+
+async function buyPropertyAction(spaceIdx) {
+    const myUid = getMyUid();
+    await runAtomicUpdate((next, abort) => {
+        if (next.status !== 'playing' || getCurrentTurnUid(next) !== myUid) return false;
+        if (next.phase !== 'awaiting_buy' || Number(next.pendingBuySpace) !== Number(spaceIdx)) return false;
+        const sp = BOARD[spaceIdx];
+        const p = next.players[myUid];
+        if (!isOwnableSpace(sp) || getPropState(next, spaceIdx).owner) return false;
+        if (p.cash < sp.price) { abort(`Not enough cash for ${sp.name}.`); return false; }
+        p.cash -= sp.price;
+        setPropState(next, spaceIdx, { owner: myUid, houses: 0, mortgaged: false });
+        const sb = ensureStatsBucket(next, myUid);
+        sb.propertiesBought = (Number(sb.propertiesBought) || 0) + 1;
+        next.pendingBuySpace = null;
+        next.phase = 'post_roll';
+        pushLog(next, `🏡 ${p.name} bought ${sp.name} for ${fmtMoney(sp.price)}!`);
+        return true;
+    });
+    ui.selectedSpaceIdx = null;
+}
+
+async function skipBuyAction() {
+    const myUid = getMyUid();
+    await runAtomicUpdate((next) => {
+        if (next.status !== 'playing' || getCurrentTurnUid(next) !== myUid) return false;
+        if (next.phase !== 'awaiting_buy') return false;
+        const sp = BOARD[next.pendingBuySpace];
+        if (sp) pushLog(next, `⏭️ ${next.players[myUid]?.name || 'Player'} passed on ${sp.name}.`);
+        next.pendingBuySpace = null;
+        next.phase = 'post_roll';
+        return true;
+    });
+    ui.selectedSpaceIdx = null;
+}
+
+async function buildHouseAction(spaceIdx) {
+    const myUid = getMyUid();
+    await runAtomicUpdate((next, abort) => {
+        if (next.status !== 'playing' || getCurrentTurnUid(next) !== myUid) { abort('Manage properties on your turn.'); return false; }
+        const chk = canBuildHouse(next, myUid, spaceIdx);
+        if (!chk.ok) { abort(chk.reason || 'Cannot build here.'); return false; }
+        const p = next.players[myUid];
+        const ps = getPropState(next, spaceIdx);
+        p.cash -= chk.cost;
+        setPropState(next, spaceIdx, { ...ps, houses: ps.houses + 1 });
+        pushLog(next, `${chk.isHotel ? '🏨' : '🏠'} ${p.name} built a ${chk.isHotel ? 'Hotel' : 'House'} on ${BOARD[spaceIdx].name} (${fmtMoney(chk.cost)}).`);
+        return true;
+    });
+}
+
+async function sellHouseAction(spaceIdx) {
+    const myUid = getMyUid();
+    await runAtomicUpdate((next, abort) => {
+        if (next.status !== 'playing' || getCurrentTurnUid(next) !== myUid) { abort('Manage properties on your turn.'); return false; }
+        const chk = canSellHouse(next, myUid, spaceIdx);
+        if (!chk.ok) { abort(chk.reason || 'Cannot sell here.'); return false; }
+        const ps = getPropState(next, spaceIdx);
+        setPropState(next, spaceIdx, { ...ps, houses: ps.houses - 1 });
+        creditPlayer(next, myUid, chk.refund);
+        pushLog(next, `💵 ${next.players[myUid].name} sold a ${chk.isHotel ? 'Hotel' : 'House'} on ${BOARD[spaceIdx].name} (+${fmtMoney(chk.refund)}).`);
+        return true;
+    });
+}
+
+async function mortgageAction(spaceIdx) {
+    const myUid = getMyUid();
+    await runAtomicUpdate((next, abort) => {
+        if (next.status !== 'playing' || getCurrentTurnUid(next) !== myUid) { abort('Manage properties on your turn.'); return false; }
+        const chk = canMortgage(next, myUid, spaceIdx);
+        if (!chk.ok) { abort(chk.reason || 'Cannot mortgage.'); return false; }
+        const ps = getPropState(next, spaceIdx);
+        setPropState(next, spaceIdx, { ...ps, mortgaged: true });
+        creditPlayer(next, myUid, chk.value);
+        pushLog(next, `🏦 ${next.players[myUid].name} mortgaged ${BOARD[spaceIdx].name} (+${fmtMoney(chk.value)}).`);
+        return true;
+    });
+}
+
+async function unmortgageAction(spaceIdx) {
+    const myUid = getMyUid();
+    await runAtomicUpdate((next, abort) => {
+        if (next.status !== 'playing' || getCurrentTurnUid(next) !== myUid) { abort('Manage properties on your turn.'); return false; }
+        const chk = canUnmortgage(next, myUid, spaceIdx);
+        if (!chk.ok) { abort(chk.reason || 'Cannot unmortgage.'); return false; }
+        const p = next.players[myUid];
+        const ps = getPropState(next, spaceIdx);
+        p.cash -= chk.cost;
+        setPropState(next, spaceIdx, { ...ps, mortgaged: false });
+        pushLog(next, `✨ ${p.name} unmortgaged ${BOARD[spaceIdx].name} (${fmtMoney(chk.cost)}).`);
+        return true;
+    });
+}
+
+async function endTurn() {
+    const myUid = getMyUid();
+    const cur = ui.match;
+    if (!cur || cur.status !== 'playing') return;
+    if (getCurrentTurnUid(cur) !== myUid) return;
+    // HARD LOCK: never allow ending turn while balance is negative
+    const me = cur.players?.[myUid];
+    if (me && Number(me.cash) < 0) {
+        showNotification(`Balance is ${fmtMoney(me.cash)}! Raise cash or Declare Bankruptcy before ending your turn.`, 'error');
+        return;
+    }
+    if (cur.phase === 'awaiting_buy') {
+        showNotification('Buy or skip the property first.', 'info');
+        return;
+    }
+    if (cur.phase === 'pre_roll') {
+        showNotification('Roll the dice first!', 'info');
+        return;
+    }
+    await runAtomicUpdate((next, abort) => {
+        if (next.status !== 'playing' || getCurrentTurnUid(next) !== myUid) return false;
+        const p = next.players[myUid];
+        if (!p || p.cash < 0) {
+            abort(`Balance is ${fmtMoney(p?.cash || 0)}! Clear debt or declare bankruptcy.`);
+            return false;
+        }
+        if (next.phase !== 'post_roll') return false;
+        advanceToNextPlayer(next);
+        return true;
+    });
+}
+
+async function declareBankruptcyAction(silentConfirm = false) {
+    const myUid = getMyUid();
+    if (!silentConfirm) ui.confirmBankruptOpen = false;
+    const tx = await runAtomicUpdate((next) => {
+        if (next.status !== 'playing') return false;
+        const p = next.players?.[myUid];
+        if (!p || p.bankrupt) return false;
+
+        const wasMyTurn = getCurrentTurnUid(next) === myUid;
+        const credUid = p.debt?.creditorUid && p.debt.creditorUid !== 'bank' && !next.players?.[p.debt.creditorUid]?.bankrupt
+            ? p.debt.creditorUid
+            : null;
+        const credName = credUid ? (next.players[credUid]?.name || 'creditor') : 'Bank';
+
+        getOwnedSpaces(next, myUid).forEach((idx) => {
+            const ps = getPropState(next, idx);
+            if (credUid) {
+                setPropState(next, idx, { owner: credUid, houses: 0, mortgaged: ps.mortgaged });
+            } else {
+                setPropState(next, idx, null);
+            }
+        });
+        const cards = Number(p.jailFreeCards) || 0;
+        if (cards > 0 && credUid && next.players[credUid]) {
+            next.players[credUid].jailFreeCards = (Number(next.players[credUid].jailFreeCards) || 0) + cards;
+        }
+        p.jailFreeCards = 0;
+        p.bankrupt = true;
+        p.bankruptAt = Date.now();
+        p.cash = 0;
+        p.debt = null;
+        p.inJail = false;
+
+        if (next.activeTrade && (next.activeTrade.fromUid === myUid || next.activeTrade.toUid === myUid)) {
+            next.activeTrade = null;
+        }
+
+        pushLog(next, `🏳️ ${p.name} declared BANKRUPTCY! Assets transferred to ${credName}.`);
+
+        const ended = checkWinCondition(next);
+        if (!ended && wasMyTurn) {
+            advanceToNextPlayer(next);
+        }
+        return true;
+    });
+
+    const after = tx?.snapshot?.val();
+    if (after && after.status === 'finished') {
+        postChatNotice(ui.chatId, `🏆 ${after.winnerName} won the Monopoly match (${fmtMoney(after.winnerNetWorth)} net worth)!`);
+    } else if (tx?.committed && ui.match?.players?.[myUid]) {
+        postChatNotice(ui.chatId, `🏳️ ${ui.match.players[myUid].name} went bankrupt in Monopoly!`);
+    }
+}
+
+// =========================================================================
+// TRADING ACTIONS
+// =========================================================================
+
+function openTradeBuilder(counterTrade = null) {
+    const m = ui.match;
+    const myUid = getMyUid();
+    if (!m || m.status !== 'playing') return;
+    if (!counterTrade && getCurrentTurnUid(m) !== myUid) {
+        showNotification('You can start a trade on your turn.', 'info');
+        return;
+    }
+    const others = getActiveSeats(m).filter((u) => u !== myUid);
+    if (!others.length) return;
+
+    ui.tradeOpen = true;
+    ui.tradeCounterBase = counterTrade || null;
+    if (counterTrade) {
+        // Flip the incoming trade for countering
+        ui.tradeTargetUid = counterTrade.fromUid;
+        ui.tradeOfferProps = new Set(normalizeList(counterTrade.requestProps));
+        ui.tradeReqProps = new Set(normalizeList(counterTrade.offerProps));
+        ui.tradeOfferCash = Math.min(Math.max(0, Number(m.players[myUid]?.cash) || 0), Number(counterTrade.requestCash) || 0);
+        ui.tradeReqCash = Math.min(Math.max(0, Number(m.players[counterTrade.fromUid]?.cash) || 0), Number(counterTrade.offerCash) || 0);
+        ui.tradeOfferJail = Math.min(Number(m.players[myUid]?.jailFreeCards) || 0, Number(counterTrade.requestJailCards) || 0);
+        ui.tradeReqJail = Math.min(Number(m.players[counterTrade.fromUid]?.jailFreeCards) || 0, Number(counterTrade.offerJailCards) || 0);
+    } else {
+        ui.tradeTargetUid = others[0];
+        ui.tradeOfferProps = new Set();
+        ui.tradeReqProps = new Set();
+        ui.tradeOfferCash = 0;
+        ui.tradeReqCash = 0;
+        ui.tradeOfferJail = 0;
+        ui.tradeReqJail = 0;
+    }
+    render();
+}
+
+async function sendTradeOffer() {
+    const myUid = getMyUid();
+    const toUid = ui.tradeTargetUid;
+    if (!toUid || toUid === myUid) return;
+
+    const offerProps = Array.from(ui.tradeOfferProps);
+    const reqProps = Array.from(ui.tradeReqProps);
+    const offerCash = Math.max(0, Math.round(Number(ui.tradeOfferCash) || 0));
+    const reqCash = Math.max(0, Math.round(Number(ui.tradeReqCash) || 0));
+    const offerJail = Math.max(0, Math.round(Number(ui.tradeOfferJail) || 0));
+    const reqJail = Math.max(0, Math.round(Number(ui.tradeReqJail) || 0));
+
+    if (!offerProps.length && !reqProps.length && !offerCash && !reqCash && !offerJail && !reqJail) {
+        showNotification('Add at least one property, cash, or card to the trade.', 'info');
+        return;
+    }
+
+    const res = await runAtomicUpdate((next, abort) => {
+        if (next.status !== 'playing') return false;
+        const fromP = next.players?.[myUid];
+        const toP = next.players?.[toUid];
+        if (!fromP || fromP.bankrupt || !toP || toP.bankrupt) { abort('Player unavailable.'); return false; }
+        const isCounter = Boolean(ui.tradeCounterBase && next.activeTrade?.id === ui.tradeCounterBase.id && next.activeTrade?.toUid === myUid);
+        if (!isCounter && getCurrentTurnUid(next) !== myUid) { abort('Trades can only be initiated on your turn.'); return false; }
+        if (offerCash > Math.max(0, fromP.cash)) { abort('Insufficient cash for offer.'); return false; }
+        if (reqCash > Math.max(0, toP.cash)) { abort(`${toP.name} does not have that much cash.`); return false; }
+        if (offerJail > (Number(fromP.jailFreeCards) || 0) || reqJail > (Number(toP.jailFreeCards) || 0)) {
+            abort('Invalid Jail Free card count.');
+            return false;
+        }
+        if (!offerProps.every((i) => isPropertyTradeable(next, myUid, i))) {
+            abort('One of your offered properties cannot be traded (check houses).');
+            return false;
+        }
+        if (!reqProps.every((i) => isPropertyTradeable(next, toUid, i))) {
+            abort('One of the requested properties cannot be traded (check houses).');
+            return false;
+        }
+        next.activeTrade = {
+            id: `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            fromUid: myUid,
+            fromName: fromP.name,
+            toUid,
+            toName: toP.name,
+            offerProps,
+            requestProps: reqProps,
+            offerCash,
+            requestCash: reqCash,
+            offerJailCards: offerJail,
+            requestJailCards: reqJail,
+            ts: Date.now()
+        };
+        pushLog(next, `🤝 ${fromP.name} sent a trade offer to ${toP.name}.`);
+        return true;
+    });
+
+    if (res?.committed) {
+        ui.tradeOpen = false;
+        ui.tradeCounterBase = null;
+        render();
+    }
+}
+
+async function respondToTrade(decision) {
+    const myUid = getMyUid();
+    const t = ui.match?.activeTrade;
+    if (!t) return;
+    if (decision === 'counter') {
+        openTradeBuilder(t);
+        return;
+    }
+    if (decision === 'decline' || decision === 'cancel') {
+        await runAtomicUpdate((next) => {
+            if (!next.activeTrade || next.activeTrade.id !== t.id) return false;
+            if (next.activeTrade.toUid !== myUid && next.activeTrade.fromUid !== myUid) return false;
+            const actor = next.players?.[myUid]?.name || 'Player';
+            pushLog(next, decision === 'cancel' ? `❌ ${actor} cancelled the trade offer.` : `❌ ${actor} declined the trade offer.`);
+            next.activeTrade = null;
+            return true;
+        });
+        return;
+    }
+    if (decision === 'accept') {
+        await runAtomicUpdate((next, abort) => {
+            const tr = next.activeTrade;
+            if (!tr || tr.id !== t.id || tr.toUid !== myUid) return false;
+            const fromP = next.players?.[tr.fromUid];
+            const toP = next.players?.[tr.toUid];
+            if (!fromP || fromP.bankrupt || !toP || toP.bankrupt) {
+                next.activeTrade = null;
+                abort('Trade player is no longer active.');
+                return false;
+            }
+            const oProps = normalizeList(tr.offerProps).map(Number);
+            const rProps = normalizeList(tr.requestProps).map(Number);
+            const oCash = Math.max(0, Math.round(Number(tr.offerCash) || 0));
+            const rCash = Math.max(0, Math.round(Number(tr.requestCash) || 0));
+            const oJail = Math.max(0, Math.round(Number(tr.offerJailCards) || 0));
+            const rJail = Math.max(0, Math.round(Number(tr.requestJailCards) || 0));
+
+            if (oCash > Math.max(0, fromP.cash) || rCash > Math.max(0, toP.cash)) {
+                next.activeTrade = null;
+                abort('Cash changed — trade could not be completed.');
+                return false;
+            }
+            if (!oProps.every((i) => isPropertyTradeable(next, tr.fromUid, i)) || !rProps.every((i) => isPropertyTradeable(next, tr.toUid, i))) {
+                next.activeTrade = null;
+                abort('Property state changed — trade cancelled.');
+                return false;
+            }
+            if (oJail > (Number(fromP.jailFreeCards) || 0) || rJail > (Number(toP.jailFreeCards) || 0)) {
+                next.activeTrade = null;
+                abort('Card count changed — trade cancelled.');
+                return false;
+            }
+
+            // Deduct positive cash first, then credit via creditPlayer so any debt auto-pays down cleanly!
+            if (oCash > 0) fromP.cash -= oCash;
+            if (rCash > 0) toP.cash -= rCash;
+            if (rCash > 0) creditPlayer(next, tr.fromUid, rCash);
+            if (oCash > 0) creditPlayer(next, tr.toUid, oCash);
+
+            oProps.forEach((idx) => {
+                const ps = getPropState(next, idx);
+                setPropState(next, idx, { owner: tr.toUid, houses: 0, mortgaged: ps.mortgaged });
+            });
+            rProps.forEach((idx) => {
+                const ps = getPropState(next, idx);
+                setPropState(next, idx, { owner: tr.fromUid, houses: 0, mortgaged: ps.mortgaged });
+            });
+            if (oJail > 0) {
+                fromP.jailFreeCards -= oJail;
+                toP.jailFreeCards = (Number(toP.jailFreeCards) || 0) + oJail;
+            }
+            if (rJail > 0) {
+                toP.jailFreeCards -= rJail;
+                fromP.jailFreeCards = (Number(fromP.jailFreeCards) || 0) + rJail;
+            }
+
+            const oSummary = [
+                ...oProps.map((i) => BOARD[i]?.short || ''),
+                oCash > 0 ? fmtMoney(oCash) : '',
+                oJail > 0 ? `${oJail} Jail Card` : ''
+            ].filter(Boolean).join(', ') || 'nothing';
+            const rSummary = [
+                ...rProps.map((i) => BOARD[i]?.short || ''),
+                rCash > 0 ? fmtMoney(rCash) : '',
+                rJail > 0 ? `${rJail} Jail Card` : ''
+            ].filter(Boolean).join(', ') || 'nothing';
+
+            ensureStatsBucket(next, tr.fromUid).tradesDone += 1;
+            ensureStatsBucket(next, tr.toUid).tradesDone += 1;
+            next.activeTrade = null;
+            pushLog(next, `✅ Trade accepted! ${fromP.name} gave [${oSummary}] for ${toP.name}'s [${rSummary}].`);
+            return true;
+        });
+    }
+}
+
+// =========================================================================
+// DOM & RENDERING
+// =========================================================================
+
+function getGridPosForSpace(idx) {
+    if (idx >= 0 && idx <= 10) return { row: 11, col: 11 - idx };
+    if (idx >= 11 && idx <= 19) return { row: 11 - (idx - 10), col: 1 };
+    if (idx >= 20 && idx <= 30) return { row: 1, col: idx - 19 };
+    return { row: idx - 29, col: 11 };
+}
+
+function getEdgeClass(idx) {
+    if (idx === 0 || idx === 10 || idx === 20 || idx === 30) return 'is-corner';
+    if (idx > 0 && idx < 10) return 'edge-bottom';
+    if (idx > 10 && idx < 20) return 'edge-left';
+    if (idx > 20 && idx < 30) return 'edge-top';
+    return 'edge-right';
+}
+
+function renderDieFaceHtml(val) {
+    const map = {
+        1: [[50, 50]],
+        2: [[28, 28], [72, 72]],
+        3: [[28, 28], [50, 50], [72, 72]],
+        4: [[28, 28], [72, 28], [28, 72], [72, 72]],
+        5: [[28, 28], [72, 28], [50, 50], [28, 72], [72, 72]],
+        6: [[28, 24], [72, 24], [28, 50], [72, 50], [28, 76], [72, 76]]
+    };
+    const pips = map[val] || map[1];
+    return `<svg viewBox="0 0 100 100" aria-hidden="true">${pips.map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="10" fill="currentColor"/>`).join('')}</svg>`;
+}
+
+function ensureModalDom() {
+    let modal = document.getElementById('orion-monopoly-modal');
+    if (modal) return modal;
+    modal = document.createElement('div');
+    modal.id = 'orion-monopoly-modal';
+    modal.className = 'orion-monopoly-modal';
+    modal.style.display = 'none';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-label', 'Monopoly Game');
+    modal.innerHTML = `<div class="mp-shell" id="mp-shell-root"></div>`;
+    document.body.appendChild(modal);
+
+    if (!ui.eventsBound) {
+        ui.eventsBound = true;
+        modal.addEventListener('click', handleModalClick);
+        modal.addEventListener('input', handleModalInput);
+        modal.addEventListener('change', handleModalChange);
+    }
+    return modal;
+}
+
+function handleModalInput(e) {
+    const t = e.target;
+    if (t.id === 'mp-trade-offer-cash') {
+        const myMax = Math.max(0, Number(ui.match?.players?.[getMyUid()]?.cash) || 0);
+        ui.tradeOfferCash = Math.max(0, Math.min(myMax, Math.round(Number(t.value) || 0)));
+    } else if (t.id === 'mp-trade-req-cash') {
+        const targetMax = Math.max(0, Number(ui.match?.players?.[ui.tradeTargetUid]?.cash) || 0);
+        ui.tradeReqCash = Math.max(0, Math.min(targetMax, Math.round(Number(t.value) || 0)));
+    }
+}
+
+function handleModalChange(e) {
+    const t = e.target;
+    if (t.id === 'mp-trade-partner') {
+        ui.tradeTargetUid = t.value;
+        ui.tradeReqProps.clear();
+        ui.tradeReqCash = 0;
+        ui.tradeReqJail = 0;
+        render();
+    } else if (t.dataset.mpOpt === 'startingCash') {
+        updateLobbyOption('startingCash', Number(t.value));
+    } else if (t.dataset.mpOpt === 'freeParking') {
+        updateLobbyOption('freeParkingJackpotEnabled', t.checked);
+    }
+}
+
+function handleModalClick(e) {
+    const btn = e.target.closest('[data-mp-act]');
+    if (!btn) {
+        if (e.target.classList.contains('mp-overlay-backdrop')) {
+            if (e.target.dataset.closeBackdrop === 'deed' && ui.match?.phase !== 'awaiting_buy') {
+                ui.selectedSpaceIdx = null;
+                render();
+            } else if (e.target.dataset.closeBackdrop === 'trade') {
+                ui.tradeOpen = false;
+                ui.tradeCounterBase = null;
+                render();
+            } else if (e.target.dataset.closeBackdrop === 'card') {
+                if (ui.match?.lastCardEvent?.id) ui.dismissedCardEventId = ui.match.lastCardEvent.id;
+                render();
+            }
+        }
+        return;
+    }
+
+    const act = btn.dataset.mpAct;
+    const idx = btn.dataset.idx !== undefined ? Number(btn.dataset.idx) : null;
+
+    switch (act) {
+        case 'minimize': minimizeMonopoly(); break;
+        case 'leave': handleLeaveOrClose(); break;
+        case 'token': selectLobbyToken(btn.dataset.tokenId); break;
+        case 'start': startMatch(); break;
+        case 'opt-cash': updateLobbyOption('startingCash', Number(btn.dataset.val)); break;
+        case 'opt-jackpot': updateLobbyOption('freeParkingJackpotEnabled', btn.dataset.val === '1'); break;
+        case 'roll': rollDiceAction(); break;
+        case 'pay-bail': payJailFineAction(); break;
+        case 'use-jail-card': useJailCardAction(); break;
+        case 'end-turn': endTurn(); break;
+        case 'buy': buyPropertyAction(idx); break;
+        case 'skip-buy': skipBuyAction(); break;
+        case 'inspect':
+            if (idx !== null && isOwnableSpace(BOARD[idx])) {
+                ui.selectedSpaceIdx = idx;
+                render();
+            }
+            break;
+        case 'close-deed':
+            if (ui.match?.phase === 'awaiting_buy' && Number(ui.match.pendingBuySpace) === ui.selectedSpaceIdx && getCurrentTurnUid(ui.match) === getMyUid()) {
+                skipBuyAction();
+            } else {
+                ui.selectedSpaceIdx = null;
+                render();
+            }
+            break;
+        case 'build': buildHouseAction(idx); break;
+        case 'sell': sellHouseAction(idx); break;
+        case 'mortgage': mortgageAction(idx); break;
+        case 'unmortgage': unmortgageAction(idx); break;
+        case 'open-trade': openTradeBuilder(); break;
+        case 'close-trade': ui.tradeOpen = false; ui.tradeCounterBase = null; render(); break;
+        case 'toggle-offer-prop':
+            if (ui.tradeOfferProps.has(idx)) ui.tradeOfferProps.delete(idx);
+            else ui.tradeOfferProps.add(idx);
+            render();
+            break;
+        case 'toggle-req-prop':
+            if (ui.tradeReqProps.has(idx)) ui.tradeReqProps.delete(idx);
+            else ui.tradeReqProps.add(idx);
+            render();
+            break;
+        case 'toggle-offer-jail': {
+            const max = Number(ui.match?.players?.[getMyUid()]?.jailFreeCards) || 0;
+            ui.tradeOfferJail = ui.tradeOfferJail > 0 ? 0 : Math.min(1, max);
+            render();
+            break;
+        }
+        case 'toggle-req-jail': {
+            const max = Number(ui.match?.players?.[ui.tradeTargetUid]?.jailFreeCards) || 0;
+            ui.tradeReqJail = ui.tradeReqJail > 0 ? 0 : Math.min(1, max);
+            render();
+            break;
+        }
+        case 'send-trade': sendTradeOffer(); break;
+        case 'trade-accept': respondToTrade('accept'); break;
+        case 'trade-decline': respondToTrade('decline'); break;
+        case 'trade-cancel': respondToTrade('cancel'); break;
+        case 'trade-counter': respondToTrade('counter'); break;
+        case 'ask-bankrupt': ui.confirmBankruptOpen = true; render(); break;
+        case 'cancel-bankrupt': ui.confirmBankruptOpen = false; render(); break;
+        case 'confirm-bankrupt': declareBankruptcyAction(false); break;
+        case 'dismiss-card':
+            if (ui.match?.lastCardEvent?.id) ui.dismissedCardEventId = ui.match.lastCardEvent.id;
+            render();
+            break;
+        case 'tab':
+            ui.mobileTab = btn.dataset.tab || 'turn';
+            render();
+            break;
+        case 'play-again':
+            createLobbyInChat(ui.chatId);
+            break;
+    }
+}
+
+function renderTopBar(m) {
+    const isLobby = m.status === 'lobby';
+    const isFinished = m.status === 'finished';
+    const badge = isLobby ? 'LOBBY' : (isFinished ? 'FINISHED' : `TURN ${Number(m.turnCount) || 1}`);
+    const potHtml = m.freeParkingJackpotEnabled && !isLobby
+        ? `<span class="mp-pot-pill" title="Free Parking Jackpot">🅿️ ${fmtMoney(m.freeParkingPot || 0)}</span>`
+        : '';
+    return `
+        <header class="mp-topbar">
+            <div class="mp-topbar-left">
+                <span class="mp-brand-icon">🎩</span>
+                <span class="mp-brand-title">Monopoly</span>
+                <span class="mp-status-badge">${badge}</span>
+                ${potHtml}
+            </div>
+            <div class="mp-topbar-actions">
+                <button type="button" class="mp-top-btn" data-mp-act="minimize" title="Minimize to chat">─</button>
+                <button type="button" class="mp-top-btn is-danger" data-mp-act="leave" title="${isLobby ? 'Leave Lobby' : (isFinished ? 'Close' : 'Leave Match')}">${isFinished ? 'Close' : 'Leave'}</button>
+            </div>
+        </header>
+    `;
+}
+
+function renderLobby(m) {
+    const myUid = getMyUid();
+    const isHost = m.hostUid === myUid;
+    const seats = getOrderedSeats(m);
+    const takenByOther = new Set();
+    seats.forEach((uid) => {
+        if (uid !== myUid && m.players?.[uid]?.tokenId) takenByOther.add(m.players[uid].tokenId);
+    });
+    const myToken = m.players?.[myUid]?.tokenId || TOKENS[0].id;
+
+    const playersHtml = seats.map((uid) => {
+        const p = m.players[uid];
+        const tm = getTokenMeta(p.tokenId);
+        const avatarInner = p.avatar
+            ? `<img src="${escapeHTML(window.toDisplayableDriveImageUrl?.(p.avatar) || p.avatar)}" alt="" referrerpolicy="no-referrer">`
+            : `<span>${escapeHTML((p.name || '?')[0].toUpperCase())}</span>`;
+        return `
+            <div class="mp-lobby-player" style="--token-color:${tm.color}">
+                <div class="mp-lobby-avatar">${avatarInner}</div>
+                <div class="mp-lobby-pinfo">
+                    <strong>${escapeHTML(p.name)}${uid === m.hostUid ? ' <span class="mp-host-tag">HOST</span>' : ''}</strong>
+                    <small>${tm.emoji} ${escapeHTML(tm.name)}</small>
+                </div>
+                <span class="mp-lobby-token-badge" style="background:${tm.color}22;border-color:${tm.color}">${tm.emoji}</span>
+            </div>
+        `;
+    }).join('');
+
+    const tokenPickerHtml = TOKENS.map((t) => {
+        const selected = myToken === t.id;
+        const taken = takenByOther.has(t.id);
+        return `
+            <button type="button" class="mp-token-pick${selected ? ' is-selected' : ''}${taken ? ' is-taken' : ''}"
+                data-mp-act="token" data-token-id="${t.id}" style="--token-color:${t.color}" ${taken ? 'disabled' : ''}>
+                <span class="mp-token-emoji">${t.emoji}</span>
+                <span class="mp-token-name">${t.name}</span>
+            </button>
+        `;
+    }).join('');
+
+    const startCash = Number(m.startingCash) === 2000 ? 2000 : 1500;
+    const jackpotOn = Boolean(m.freeParkingJackpotEnabled);
+
+    return `
+        ${renderTopBar(m)}
+        <div class="mp-lobby-wrap">
+            <div class="mp-lobby-card">
+                <div class="mp-lobby-hero">
+                    <h2>🎩 Classic Monopoly</h2>
+                    <p>2–6 Players · Buy, Build, Trade &amp; Bankrupt Your Rivals</p>
+                </div>
+
+                <div class="mp-lobby-section">
+                    <div class="mp-sec-label">Players (${seats.length}/${MONOPOLY_MAX_PLAYERS})</div>
+                    <div class="mp-lobby-players">${playersHtml}</div>
+                </div>
+
+                <div class="mp-lobby-section">
+                    <div class="mp-sec-label">Choose Your Token</div>
+                    <div class="mp-token-grid">${tokenPickerHtml}</div>
+                </div>
+
+                <div class="mp-lobby-section mp-lobby-options">
+                    <div class="mp-opt-row">
+                        <span>Starting Cash</span>
+                        <div class="mp-seg">
+                            <button type="button" class="mp-seg-btn${startCash === 1500 ? ' is-active' : ''}" data-mp-act="opt-cash" data-val="1500" ${isHost ? '' : 'disabled'}>$1,500</button>
+                            <button type="button" class="mp-seg-btn${startCash === 2000 ? ' is-active' : ''}" data-mp-act="opt-cash" data-val="2000" ${isHost ? '' : 'disabled'}>$2,000 Fast</button>
+                        </div>
+                    </div>
+                    <div class="mp-opt-row">
+                        <span>Free Parking Jackpot</span>
+                        <div class="mp-seg">
+                            <button type="button" class="mp-seg-btn${!jackpotOn ? ' is-active' : ''}" data-mp-act="opt-jackpot" data-val="0" ${isHost ? '' : 'disabled'}>Off</button>
+                            <button type="button" class="mp-seg-btn${jackpotOn ? ' is-active' : ''}" data-mp-act="opt-jackpot" data-val="1" ${isHost ? '' : 'disabled'}>On</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mp-lobby-footer">
+                    ${isHost
+                        ? `<button type="button" class="mp-btn-primary mp-btn-lg" data-mp-act="start" ${seats.length >= MONOPOLY_MIN_PLAYERS ? '' : 'disabled'}>${seats.length >= MONOPOLY_MIN_PLAYERS ? 'Start Game' : `Need ${MONOPOLY_MIN_PLAYERS - seats.length} More Player`}</button>`
+                        : `<div class="mp-wait-host">Waiting for ${escapeHTML(m.hostName || 'host')} to start…</div>`}
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function renderDebtBanner(m) {
+    const myUid = getMyUid();
+    const me = m.players?.[myUid];
+    if (!me || me.bankrupt || Number(me.cash) >= 0) return '';
+    return `
+        <div class="mp-debt-banner" role="alert">
+            <span>⚠️ Balance is <strong>${fmtMoney(me.cash)}</strong> — Mortgage, sell houses, trade, or Declare Bankruptcy</span>
+            <button type="button" class="mp-btn-bankrupt" data-mp-act="ask-bankrupt">🏳️ Declare Bankruptcy</button>
+        </div>
+    `;
+}
+
+function renderTileHtml(m, sp) {
+    const gp = getGridPosForSpace(sp.idx);
+    const edge = getEdgeClass(sp.idx);
+    const ps = getPropState(m, sp.idx);
+    const owner = ps.owner ? m.players?.[ps.owner] : null;
+    const ownerColor = owner ? getTokenMeta(owner.tokenId).color : '';
+    const grpHex = sp.group ? (COLOR_GROUPS[sp.group]?.hex || '#64748b') : '';
+    const clickable = isOwnableSpace(sp);
+
+    let buildingsHtml = '';
+    if (ps.houses >= 5) buildingsHtml = `<span class="mp-bldg-hotel">🏨</span>`;
+    else if (ps.houses > 0) buildingsHtml = `<span class="mp-bldg-houses">${'🏠'.repeat(ps.houses)}</span>`;
+
+    const ownerDot = ownerColor ? `<span class="mp-owner-dot" style="background:${ownerColor}" title="Owned by ${escapeHTML(owner.name)}"></span>` : '';
+    const bandHtml = sp.type === 'street' ? `<div class="mp-color-band" style="background:${grpHex}">${buildingsHtml}</div>` : '';
+    const priceText = isOwnableSpace(sp) ? `$${sp.price}` : (sp.type === 'tax' ? `-$${sp.amount}` : '');
+
+    return `
+        <div class="mp-tile ${edge}${ps.mortgaged ? ' is-mortgaged' : ''}${ownerColor ? ' is-owned' : ''}${clickable ? ' is-clickable' : ''}"
+             data-space="${sp.idx}"
+             ${clickable ? `data-mp-act="inspect" data-idx="${sp.idx}"` : ''}
+             style="grid-row:${gp.row};grid-column:${gp.col};${ownerColor ? `--owner-color:${ownerColor};` : ''}"
+             title="${escapeHTML(sp.name)}${owner ? ` — ${escapeHTML(owner.name)}` : ''}">
+            ${bandHtml}
+            ${ownerDot}
+            <div class="mp-tile-body">
+                ${sp.icon ? `<span class="mp-tile-icon">${sp.icon}</span>` : ''}
+                <span class="mp-tile-name">${escapeHTML(sp.short)}</span>
+                ${priceText ? `<span class="mp-tile-price">${priceText}</span>` : ''}
+            </div>
+            ${ps.mortgaged ? '<div class="mp-mort-overlay">M</div>' : ''}
+            <div class="mp-tile-tokens"></div>
+        </div>
+    `;
+}
+
+function renderActionControls(m, compact = false) {
+    const myUid = getMyUid();
+    const me = m.players?.[myUid];
+    const turnUid = getCurrentTurnUid(m);
+    const isMyTurn = turnUid === myUid && me && !me.bankrupt;
+    const isNegative = Boolean(me && Number(me.cash) < 0);
+    const canRoll = isMyTurn && !isNegative && (m.phase === 'pre_roll' || (m.phase === 'post_roll' && m.canRollAgain && !me.inJail));
+    const canEnd = isMyTurn && !isNegative && m.phase === 'post_roll' && !m.canRollAgain;
+    const canTrade = isMyTurn && getActiveSeats(m).length >= 2;
+    const showBuyBtn = isMyTurn && m.phase === 'awaiting_buy' && m.pendingBuySpace !== null && m.pendingBuySpace !== undefined;
+
+    if (!isMyTurn) {
+        const tp = m.players?.[turnUid];
+        return `<div class="mp-waiting-turn">${tp ? `${getTokenMeta(tp.tokenId).emoji} <strong>${escapeHTML(tp.name)}</strong>'s turn` : 'Waiting…'}</div>`;
+    }
+
+    const jailRow = (me.inJail && m.phase === 'pre_roll') ? `
+        <div class="mp-jail-actions">
+            <button type="button" class="mp-btn-sec" data-mp-act="pay-bail" ${me.cash >= JAIL_FINE ? '' : 'disabled'}>Pay $${JAIL_FINE}</button>
+            ${(Number(me.jailFreeCards) || 0) > 0 ? `<button type="button" class="mp-btn-sec" data-mp-act="use-jail-card">Use Card (${me.jailFreeCards})</button>` : ''}
+        </div>
+    ` : '';
+
+    return `
+        ${jailRow}
+        <div class="mp-actions-row${compact ? ' is-compact' : ''}">
+            ${showBuyBtn ? `<button type="button" class="mp-btn-primary" data-mp-act="inspect" data-idx="${m.pendingBuySpace}">View Deed</button>` : ''}
+            ${canRoll ? `<button type="button" class="mp-btn-primary" data-mp-act="roll">🎲 ${m.canRollAgain ? 'Roll Again!' : 'Roll Dice'}</button>` : ''}
+            ${canTrade ? `<button type="button" class="mp-btn-sec" data-mp-act="open-trade">🤝 Trade</button>` : ''}
+            ${isNegative
+                ? `<button type="button" class="mp-btn-sec" disabled title="Resolve negative balance first">End Turn</button>
+                   <button type="button" class="mp-btn-bankrupt" data-mp-act="ask-bankrupt">🏳️ Declare Bankruptcy</button>`
+                : `<button type="button" class="mp-btn-end" data-mp-act="end-turn" ${canEnd ? '' : 'disabled'}>End Turn</button>`}
+        </div>
+    `;
+}
+
+function renderCenterHub(m) {
+    const turnUid = getCurrentTurnUid(m);
+    const tp = m.players?.[turnUid];
+    const tm = tp ? getTokenMeta(tp.tokenId) : null;
+    const isMyTurn = turnUid === getMyUid();
+    const logs = normalizeList(m.log).slice(-4).reverse();
+
+    return `
+        <div class="mp-center-hub">
+            <div class="mp-hub-turn${isMyTurn ? ' is-mine' : ''}" style="${tm ? `--turn-color:${tm.color}` : ''}">
+                <span>${tm ? tm.emoji : '🎲'}</span>
+                <strong>${isMyTurn ? 'YOUR TURN' : `${escapeHTML(tp?.name || 'Player')}'s Turn`}</strong>
+                ${tp?.inJail ? '<span class="mp-jail-chip">IN JAIL</span>' : ''}
+            </div>
+
+            ${m.freeParkingJackpotEnabled ? `<div class="mp-hub-pot">🅿️ Jackpot: <strong>${fmtMoney(m.freeParkingPot || 0)}</strong></div>` : ''}
+
+            <div class="mp-dice-tray">
+                <div class="mp-die${ui.diceRolling ? ' is-rolling' : ''}">${renderDieFaceHtml(ui.diceFaces[0])}</div>
+                <div class="mp-die${ui.diceRolling ? ' is-rolling' : ''}">${renderDieFaceHtml(ui.diceFaces[1])}</div>
+            </div>
+
+            <div class="mp-hub-actions">${renderActionControls(m, false)}</div>
+
+            <div class="mp-hub-log">
+                ${logs.map((l) => `<div class="mp-hub-log-line">${escapeHTML(l.text)}</div>`).join('')}
+            </div>
+        </div>
+    `;
+}
+
+function renderPlayersList(m) {
+    const turnUid = getCurrentTurnUid(m);
+    return getOrderedSeats(m).map((uid) => {
+        const p = m.players[uid];
+        const tm = getTokenMeta(p.tokenId);
+        const owned = getOwnedSpaces(m, uid);
+        const groupCounts = {};
+        owned.forEach((idx) => {
+            const g = BOARD[idx]?.group;
+            if (g) groupCounts[g] = (groupCounts[g] || 0) + 1;
+        });
+        const pills = Object.entries(groupCounts).map(([g, cnt]) => {
+            const info = COLOR_GROUPS[g];
+            if (!info) return '';
+            const full = cnt === info.spaces.length;
+            return `<span class="mp-grp-pill${full ? ' is-full' : ''}" style="background:${info.hex}33;border-color:${info.hex};color:#fff">${cnt}/${info.spaces.length}</span>`;
+        }).join('');
+        const isNeg = Number(p.cash) < 0;
+        return `
+            <div class="mp-player-card${uid === turnUid && !p.bankrupt ? ' is-turn' : ''}${p.bankrupt ? ' is-bankrupt' : ''}" style="--p-color:${tm.color}">
+                <div class="mp-pc-top">
+                    <span class="mp-pc-token">${tm.emoji}</span>
+                    <span class="mp-pc-name">${escapeHTML(p.name)}${uid === getMyUid() ? ' (You)' : ''}</span>
+                    <span class="mp-pc-cash${isNeg ? ' is-neg' : ''}">${p.bankrupt ? 'BANKRUPT' : fmtMoney(p.cash)}</span>
+                </div>
+                <div class="mp-pc-meta">
+                    ${p.inJail ? '<span class="mp-mini-tag is-warn">In Jail</span>' : ''}
+                    ${(Number(p.jailFreeCards) || 0) > 0 ? `<span class="mp-mini-tag">🗝️×${p.jailFreeCards}</span>` : ''}
+                    <div class="mp-pc-pills">${pills}</div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function renderMyPropertiesList(m) {
+    const myUid = getMyUid();
+    const owned = getOwnedSpaces(m, myUid);
+    if (!owned.length) {
+        return `<div class="mp-empty-hint">You don't own any properties yet.</div>`;
+    }
+    return owned.map((idx) => {
+        const sp = BOARD[idx];
+        const ps = getPropState(m, idx);
+        const hex = COLOR_GROUPS[sp.group]?.hex || '#64748b';
+        const bldg = ps.houses >= 5 ? '🏨' : (ps.houses > 0 ? '🏠'.repeat(ps.houses) : '');
+        return `
+            <button type="button" class="mp-my-prop-row${ps.mortgaged ? ' is-mortgaged' : ''}" data-mp-act="inspect" data-idx="${idx}">
+                <span class="mp-prop-swatch" style="background:${hex}"></span>
+                <span class="mp-prop-label">${escapeHTML(sp.name)}</span>
+                <span class="mp-prop-meta">${ps.mortgaged ? 'Mortgaged' : (bldg || fmtMoney(sp.mortgage))}</span>
+            </button>
+        `;
+    }).join('');
+}
+
+function renderFullLog(m) {
+    const logs = normalizeList(m.log).slice().reverse();
+    return logs.map((l) => `<div class="mp-log-item">${escapeHTML(l.text)}</div>`).join('');
+}
+
+function renderDeedOverlay(m) {
+    const myUid = getMyUid();
+    const isMyBuy = getCurrentTurnUid(m) === myUid && m.phase === 'awaiting_buy' && m.pendingBuySpace !== null && m.pendingBuySpace !== undefined;
+    const idx = ui.selectedSpaceIdx !== null ? ui.selectedSpaceIdx : (isMyBuy ? Number(m.pendingBuySpace) : null);
+    if (idx === null || !isOwnableSpace(BOARD[idx])) return '';
+
+    const sp = BOARD[idx];
+    const ps = getPropState(m, idx);
+    const owner = ps.owner ? m.players?.[ps.owner] : null;
+    const hex = COLOR_GROUPS[sp.group]?.hex || '#475569';
+    const isMine = ps.owner === myUid;
+    const isMyTurn = getCurrentTurnUid(m) === myUid;
+    const me = m.players?.[myUid];
+    const unmortCost = Math.round(sp.mortgage * 1.1);
+
+    let rentRows = '';
+    if (sp.type === 'street') {
+        rentRows = `
+            <div class="mp-rent-row"><span>Base Rent</span><span>${fmtMoney(sp.rent[0])}</span></div>
+            <div class="mp-rent-row"><span>Full Color Set (2×)</span><span>${fmtMoney(sp.rent[0] * 2)}</span></div>
+            <div class="mp-rent-row"><span>🏠 1 House</span><span>${fmtMoney(sp.rent[1])}</span></div>
+            <div class="mp-rent-row"><span>🏠🏠 2 Houses</span><span>${fmtMoney(sp.rent[2])}</span></div>
+            <div class="mp-rent-row"><span>🏠🏠🏠 3 Houses</span><span>${fmtMoney(sp.rent[3])}</span></div>
+            <div class="mp-rent-row"><span>🏠🏠🏠🏠 4 Houses</span><span>${fmtMoney(sp.rent[4])}</span></div>
+            <div class="mp-rent-row is-hotel"><span>🏨 Hotel</span><span>${fmtMoney(sp.rent[5])}</span></div>
+            <div class="mp-deed-meta">Build Cost: ${fmtMoney(sp.houseCost)} each · Mortgage: ${fmtMoney(sp.mortgage)}</div>
+        `;
+    } else if (sp.type === 'railroad') {
+        rentRows = `
+            <div class="mp-rent-row"><span>1 Railroad Owned</span><span>$25</span></div>
+            <div class="mp-rent-row"><span>2 Railroads Owned</span><span>$50</span></div>
+            <div class="mp-rent-row"><span>3 Railroads Owned</span><span>$100</span></div>
+            <div class="mp-rent-row"><span>4 Railroads Owned</span><span>$200</span></div>
+            <div class="mp-deed-meta">Mortgage Value: ${fmtMoney(sp.mortgage)}</div>
+        `;
+    } else {
+        rentRows = `
+            <div class="mp-rent-row"><span>1 Utility Owned</span><span>4× Dice Roll</span></div>
+            <div class="mp-rent-row"><span>Both Utilities Owned</span><span>10× Dice Roll</span></div>
+            <div class="mp-deed-meta">Mortgage Value: ${fmtMoney(sp.mortgage)}</div>
+        `;
+    }
+
+    let actionsHtml = '';
+    if (isMyBuy && Number(m.pendingBuySpace) === idx) {
+        const canAfford = me && me.cash >= sp.price;
+        actionsHtml = `
+            <button type="button" class="mp-btn-primary" data-mp-act="buy" data-idx="${idx}" ${canAfford ? '' : 'disabled'}>Buy for ${fmtMoney(sp.price)}</button>
+            <button type="button" class="mp-btn-sec" data-mp-act="skip-buy">Skip / Pass</button>
+        `;
+    } else if (isMine && isMyTurn && m.status === 'playing') {
+        const b = canBuildHouse(m, myUid, idx);
+        const s = canSellHouse(m, myUid, idx);
+        const mg = canMortgage(m, myUid, idx);
+        const um = canUnmortgage(m, myUid, idx);
+        const btns = [];
+        if (sp.type === 'street') {
+            btns.push(`<button type="button" class="mp-btn-primary" data-mp-act="build" data-idx="${idx}" ${b.ok ? '' : 'disabled'} title="${escapeHTML(b.reason || '')}">${ps.houses === 4 ? 'Build 🏨' : 'Build 🏠'} (${fmtMoney(sp.houseCost)})</button>`);
+            if (ps.houses > 0) {
+                btns.push(`<button type="button" class="mp-btn-sec" data-mp-act="sell" data-idx="${idx}" ${s.ok ? '' : 'disabled'} title="${escapeHTML(s.reason || '')}">Sell ${ps.houses === 5 ? '🏨' : '🏠'} (+${fmtMoney(Math.floor(sp.houseCost / 2))})</button>`);
+            }
+        }
+        if (ps.mortgaged) {
+            btns.push(`<button type="button" class="mp-btn-sec" data-mp-act="unmortgage" data-idx="${idx}" ${um.ok ? '' : 'disabled'} title="${escapeHTML(um.reason || '')}">Unmortgage (${fmtMoney(unmortCost)})</button>`);
+        } else {
+            btns.push(`<button type="button" class="mp-btn-sec" data-mp-act="mortgage" data-idx="${idx}" ${mg.ok ? '' : 'disabled'} title="${escapeHTML(mg.reason || '')}">Mortgage (+${fmtMoney(sp.mortgage)})</button>`);
+        }
+        actionsHtml = btns.join('') + `<button type="button" class="mp-btn-ghost" data-mp-act="close-deed">Close</button>`;
+    } else {
+        actionsHtml = `<button type="button" class="mp-btn-ghost" data-mp-act="close-deed">Close</button>`;
+    }
+
+    return `
+        <div class="mp-overlay-backdrop" data-close-backdrop="deed">
+            <div class="mp-deed-card">
+                <div class="mp-deed-header" style="background:${hex}">
+                    <span class="mp-deed-sub">TITLE DEED · ${sp.price ? fmtMoney(sp.price) : ''}</span>
+                    <h3>${escapeHTML(sp.name)}</h3>
+                </div>
+                <div class="mp-deed-owner">
+                    ${owner ? `Owner: <strong>${escapeHTML(owner.name)}</strong>${ps.mortgaged ? ' <span class="mp-mini-tag is-warn">MORTGAGED</span>' : ''}` : 'Unowned Bank Property'}
+                </div>
+                <div class="mp-deed-rents">${rentRows}</div>
+                <div class="mp-deed-actions">${actionsHtml}</div>
+            </div>
+        </div>
+    `;
+}
+
+function renderCardReveal(m) {
+    const ce = m.lastCardEvent;
+    if (!ce?.id || ce.id === ui.dismissedCardEventId) return '';
+    const isChance = ce.deck === 'chance';
+    return `
+        <div class="mp-overlay-backdrop" data-close-backdrop="card">
+            <div class="mp-event-card ${isChance ? 'is-chance' : 'is-chest'}">
+                <div class="mp-ev-icon">${isChance ? '❓' : '🎁'}</div>
+                <div class="mp-ev-deck">${isChance ? 'CHANCE' : 'COMMUNITY CHEST'}</div>
+                <h3>${escapeHTML(ce.title)}</h3>
+                <p>${escapeHTML(ce.text)}</p>
+                <small>Drawn by ${escapeHTML(ce.playerName || 'Player')}</small>
+                <button type="button" class="mp-btn-primary" data-mp-act="dismiss-card">Got it</button>
+            </div>
+        </div>
+    `;
+}
+
+function renderTradeBuilder(m) {
+    if (!ui.tradeOpen) return '';
+    const myUid = getMyUid();
+    const others = getActiveSeats(m).filter((u) => u !== myUid);
+    if (!others.length) return '';
+    if (!others.includes(ui.tradeTargetUid)) ui.tradeTargetUid = others[0];
+    const me = m.players[myUid];
+    const target = m.players[ui.tradeTargetUid];
+    const myMaxCash = Math.max(0, Number(me?.cash) || 0);
+    const targetMaxCash = Math.max(0, Number(target?.cash) || 0);
+
+    const renderPropChecks = (ownerUid, selectedSet, actName) => {
+        const list = getOwnedSpaces(m, ownerUid).filter((i) => isPropertyTradeable(m, ownerUid, i));
+        if (!list.length) return `<div class="mp-empty-hint">No tradeable properties</div>`;
+        return list.map((idx) => {
+            const sp = BOARD[idx];
+            const ps = getPropState(m, idx);
+            const checked = selectedSet.has(idx);
+            const hex = COLOR_GROUPS[sp.group]?.hex || '#64748b';
+            return `
+                <button type="button" class="mp-trade-prop${checked ? ' is-selected' : ''}" data-mp-act="${actName}" data-idx="${idx}">
+                    <span class="mp-prop-swatch" style="background:${hex}"></span>
+                    <span>${escapeHTML(sp.short)}${ps.mortgaged ? ' (M)' : ''}</span>
+                    <span class="mp-trade-check">${checked ? '✓' : ''}</span>
+                </button>
+            `;
+        }).join('');
+    };
+
+    return `
+        <div class="mp-overlay-backdrop" data-close-backdrop="trade">
+            <div class="mp-trade-modal">
+                <div class="mp-trade-head">
+                    <h3>🤝 ${ui.tradeCounterBase ? 'Counter Trade Offer' : 'Build Trade Offer'}</h3>
+                    <button type="button" class="mp-top-btn" data-mp-act="close-trade">✕</button>
+                </div>
+                <div class="mp-trade-partner-row">
+                    <label for="mp-trade-partner">Trading with:</label>
+                    <select id="mp-trade-partner" ${ui.tradeCounterBase ? 'disabled' : ''}>
+                        ${others.map((u) => `<option value="${u}" ${u === ui.tradeTargetUid ? 'selected' : ''}>${getTokenMeta(m.players[u].tokenId).emoji} ${escapeHTML(m.players[u].name)} (${fmtMoney(m.players[u].cash)})</option>`).join('')}
+                    </select>
+                </div>
+                <div class="mp-trade-cols">
+                    <div class="mp-trade-col">
+                        <h4>You Offer (${fmtMoney(myMaxCash)} max)</h4>
+                        <input id="mp-trade-offer-cash" type="number" min="0" max="${myMaxCash}" value="${ui.tradeOfferCash}" placeholder="$0">
+                        ${(Number(me?.jailFreeCards) || 0) > 0 ? `<button type="button" class="mp-trade-prop${ui.tradeOfferJail > 0 ? ' is-selected' : ''}" data-mp-act="toggle-offer-jail"><span>🗝️ Get Out of Jail Free</span><span class="mp-trade-check">${ui.tradeOfferJail > 0 ? '✓' : ''}</span></button>` : ''}
+                        <div class="mp-trade-props-list">${renderPropChecks(myUid, ui.tradeOfferProps, 'toggle-offer-prop')}</div>
+                    </div>
+                    <div class="mp-trade-col">
+                        <h4>You Request (${fmtMoney(targetMaxCash)} max)</h4>
+                        <input id="mp-trade-req-cash" type="number" min="0" max="${targetMaxCash}" value="${ui.tradeReqCash}" placeholder="$0">
+                        ${(Number(target?.jailFreeCards) || 0) > 0 ? `<button type="button" class="mp-trade-prop${ui.tradeReqJail > 0 ? ' is-selected' : ''}" data-mp-act="toggle-req-jail"><span>🗝️ Get Out of Jail Free</span><span class="mp-trade-check">${ui.tradeReqJail > 0 ? '✓' : ''}</span></button>` : ''}
+                        <div class="mp-trade-props-list">${renderPropChecks(ui.tradeTargetUid, ui.tradeReqProps, 'toggle-req-prop')}</div>
+                    </div>
+                </div>
+                <div class="mp-trade-foot">
+                    <button type="button" class="mp-btn-sec" data-mp-act="close-trade">Cancel</button>
+                    <button type="button" class="mp-btn-primary" data-mp-act="send-trade">Send Offer</button>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function renderIncomingTrade(m) {
+    const tr = m.activeTrade;
+    if (!tr || ui.tradeOpen) return '';
+    const myUid = getMyUid();
+    const isRecipient = tr.toUid === myUid;
+    const isSender = tr.fromUid === myUid;
+    if (!isRecipient && !isSender) return '';
+
+    const fmtBundle = (props, cash, jail) => {
+        const items = [];
+        if (cash > 0) items.push(`<strong>${fmtMoney(cash)}</strong>`);
+        normalizeList(props).forEach((i) => {
+            const sp = BOARD[Number(i)];
+            if (sp) items.push(escapeHTML(sp.name));
+        });
+        if (jail > 0) items.push(`🗝️ ${jail} Jail Free Card`);
+        return items.length ? items.join('<br>') : '<em>Nothing</em>';
+    };
+
+    return `
+        <div class="mp-overlay-backdrop">
+            <div class="mp-trade-modal is-incoming">
+                <div class="mp-trade-head">
+                    <h3>🤝 ${isRecipient ? `Trade Offer from ${escapeHTML(tr.fromName)}` : `Waiting for ${escapeHTML(tr.toName)}…`}</h3>
+                </div>
+                <div class="mp-trade-cols">
+                    <div class="mp-trade-col">
+                        <h4>${escapeHTML(tr.fromName)} gives</h4>
+                        <div class="mp-trade-bundle">${fmtBundle(tr.offerProps, tr.offerCash, tr.offerJailCards)}</div>
+                    </div>
+                    <div class="mp-trade-col">
+                        <h4>${escapeHTML(tr.toName)} gives</h4>
+                        <div class="mp-trade-bundle">${fmtBundle(tr.requestProps, tr.requestCash, tr.requestJailCards)}</div>
+                    </div>
+                </div>
+                <div class="mp-trade-foot">
+                    ${isRecipient ? `
+                        <button type="button" class="mp-btn-primary" data-mp-act="trade-accept">Accept</button>
+                        <button type="button" class="mp-btn-sec" data-mp-act="trade-counter">Counter</button>
+                        <button type="button" class="mp-btn-bankrupt" data-mp-act="trade-decline">Decline</button>
+                    ` : `
+                        <button type="button" class="mp-btn-sec" data-mp-act="trade-cancel">Cancel Offer</button>
+                    `}
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function renderBankruptConfirm(m) {
+    if (!ui.confirmBankruptOpen) return '';
+    const me = m.players?.[getMyUid()];
+    const credUid = me?.debt?.creditorUid;
+    const credName = credUid && credUid !== 'bank' && m.players?.[credUid] ? m.players[credUid].name : 'the Bank';
+    return `
+        <div class="mp-overlay-backdrop">
+            <div class="mp-event-card is-danger">
+                <div class="mp-ev-icon">🏳️</div>
+                <h3>Declare Bankruptcy?</h3>
+                <p>All your remaining properties and Jail Free cards will transfer to <strong>${escapeHTML(credName)}</strong> and you will be eliminated.</p>
+                <div class="mp-deed-actions">
+                    <button type="button" class="mp-btn-bankrupt" data-mp-act="confirm-bankrupt">Confirm Bankruptcy</button>
+                    <button type="button" class="mp-btn-sec" data-mp-act="cancel-bankrupt">Cancel</button>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function renderWinnerScreen(m) {
+    const winner = m.players?.[m.winnerUid];
+    const tm = winner ? getTokenMeta(winner.tokenId) : TOKENS[0];
+    const propCount = m.winnerUid ? getOwnedSpaces(m, m.winnerUid).length : 0;
+    const standings = getOrderedSeats(m).map((uid) => ({
+        uid,
+        p: m.players[uid],
+        nw: getNetWorth(m, uid),
+        props: getOwnedSpaces(m, uid).length
+    })).sort((a, b) => (a.p.bankrupt === b.p.bankrupt ? b.nw - a.nw : (a.p.bankrupt ? 1 : -1)));
+
+    return `
+        ${renderTopBar(m)}
+        <div class="mp-winner-wrap">
+            <div class="mp-winner-card">
+                <div class="mp-winner-crown">🏆</div>
+                <h2>${tm.emoji} ${escapeHTML(m.winnerName || 'Winner')} Wins!</h2>
+                <div class="mp-winner-stats">
+                    <div><strong>${fmtMoney(m.winnerNetWorth || 0)}</strong><span>Net Worth</span></div>
+                    <div><strong>${Number(m.turnCount) || 1}</strong><span>Turns Played</span></div>
+                    <div><strong>${propCount}</strong><span>Properties</span></div>
+                </div>
+                <div class="mp-winner-table">
+                    ${standings.map((s, idx) => `
+                        <div class="mp-wt-row${s.uid === m.winnerUid ? ' is-first' : ''}">
+                            <span>#${idx + 1} ${getTokenMeta(s.p.tokenId).emoji} ${escapeHTML(s.p.name)}</span>
+                            <span>${s.p.bankrupt ? 'Bankrupt' : `${fmtMoney(s.nw)} · ${s.props} props`}</span>
+                        </div>
+                    `).join('')}
+                </div>
+                <div class="mp-deed-actions">
+                    <button type="button" class="mp-btn-primary" data-mp-act="play-again">Play Again</button>
+                    <button type="button" class="mp-btn-sec" data-mp-act="leave">Close</button>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function render() {
+    const root = document.getElementById('mp-shell-root');
+    const m = ui.match;
+    if (!root || !m) return;
+
+    if (m.status === 'lobby') {
+        root.innerHTML = renderLobby(m);
+        return;
+    }
+    if (m.status === 'finished') {
+        root.innerHTML = renderWinnerScreen(m);
+        return;
+    }
+
+    const tilesHtml = BOARD.map((sp) => renderTileHtml(m, sp)).join('');
+
+    root.innerHTML = `
+        ${renderTopBar(m)}
+        ${renderDebtBanner(m)}
+        <div class="mp-arena">
+            <div class="mp-board-stage">
+                <div class="mp-board">
+                    ${tilesHtml}
+                    ${renderCenterHub(m)}
+                </div>
+            </div>
+            <div class="mp-mobile-quickbar">${renderActionControls(m, true)}</div>
+            <aside class="mp-sidebar">
+                <div class="mp-side-section">
+                    <div class="mp-sec-label">Players</div>
+                    <div class="mp-players-list">${renderPlayersList(m)}</div>
+                </div>
+                <div class="mp-side-section">
+                    <div class="mp-sec-label">My Properties</div>
+                    <div class="mp-my-props">${renderMyPropertiesList(m)}</div>
+                </div>
+                <div class="mp-side-section mp-log-section">
+                    <div class="mp-sec-label">Game Log</div>
+                    <div class="mp-log-list">${renderFullLog(m)}</div>
+                </div>
+            </aside>
+            <div class="mp-mobile-drawer">
+                <div class="mp-mob-tabs">
+                    <button type="button" class="mp-mob-tab${ui.mobileTab === 'turn' ? ' is-active' : ''}" data-mp-act="tab" data-tab="turn">Turn</button>
+                    <button type="button" class="mp-mob-tab${ui.mobileTab === 'players' ? ' is-active' : ''}" data-mp-act="tab" data-tab="players">Players</button>
+                    <button type="button" class="mp-mob-tab${ui.mobileTab === 'properties' ? ' is-active' : ''}" data-mp-act="tab" data-tab="properties">Props</button>
+                    <button type="button" class="mp-mob-tab${ui.mobileTab === 'log' ? ' is-active' : ''}" data-mp-act="tab" data-tab="log">Log</button>
+                </div>
+                <div class="mp-mob-body">
+                    ${ui.mobileTab === 'turn' ? renderActionControls(m, false) : ''}
+                    ${ui.mobileTab === 'players' ? `<div class="mp-players-list">${renderPlayersList(m)}</div>` : ''}
+                    ${ui.mobileTab === 'properties' ? `<div class="mp-my-props">${renderMyPropertiesList(m)}</div>` : ''}
+                    ${ui.mobileTab === 'log' ? `<div class="mp-log-list">${renderFullLog(m)}</div>` : ''}
+                </div>
+            </div>
+        </div>
+        ${renderDeedOverlay(m)}
+        ${renderCardReveal(m)}
+        ${renderTradeBuilder(m)}
+        ${renderIncomingTrade(m)}
+        ${renderBankruptConfirm(m)}
+    `;
+
+    renderBoardTokensOnly();
+}
+
+const OrionMonopoly = {
+    createOrOpenLobby: createLobbyInChat,
+    openLobby,
+    minimize: minimizeMonopoly,
+    restore: restoreMonopoly,
+    closeOverlay: handleLeaveOrClose,
+    isOpen: () => Boolean(ui.chatId && ui.gameId && ui.match && !ui.minimized && ui.match.status !== 'closed'),
+    BOARD,
+    COLOR_GROUPS,
+    TOKENS
+};
+
+if (typeof window !== 'undefined') {
+    window.OrionMonopoly = OrionMonopoly;
+    window.Orion = window.Orion || Orion;
+    window.Orion.monopoly = OrionMonopoly;
+}
+
+export default OrionMonopoly;
