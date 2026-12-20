@@ -1216,7 +1216,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.101';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.102';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -2014,6 +2014,7 @@ function toggleSidebarDrawer() {
 }
 
 async function dismissKeyboard() {
+    if (window._orionSendingKeepFocus) return;
     try {
         const input = document.getElementById('message-input');
         if (input && document.activeElement === input) {
@@ -3489,9 +3490,42 @@ document.getElementById('logout-btn').onclick = async () => {
     }
 };
 
+let lastVisualViewportHeight = (window.visualViewport ? window.visualViewport.height : window.innerHeight);
+let keyboardPinTimers = [];
+
+function cancelKeyboardAutoScrollTimers() {
+    while (keyboardPinTimers.length > 0) {
+        clearTimeout(keyboardPinTimers.pop());
+    }
+}
+
+function scheduleKeyboardBottomPin() {
+    cancelKeyboardAutoScrollTimers();
+    if (!orionState.currentChatId || orionState.userScrolledUp) return;
+    const pinNow = () => {
+        if (!orionState.currentChatId || orionState.userScrolledUp) return;
+        const feed = document.getElementById('messages-container');
+        if (!feed) return;
+        orionState.isProgrammaticScroll = true;
+        feed.scrollTop = feed.scrollHeight;
+        requestAnimationFrame(() => {
+            if (!orionState.userScrolledUp && feed.isConnected) {
+                orionState.isProgrammaticScroll = true;
+                feed.scrollTop = feed.scrollHeight;
+            }
+            setTimeout(() => { orionState.isProgrammaticScroll = false; }, 60);
+        });
+    };
+    requestAnimationFrame(pinNow);
+    keyboardPinTimers.push(setTimeout(pinNow, 120));
+    keyboardPinTimers.push(setTimeout(pinNow, 280));
+}
+
 function syncVisualViewport() {
     const vv = window.visualViewport;
     const h = vv ? vv.height : window.innerHeight;
+    const prevH = lastVisualViewportHeight;
+    lastVisualViewportHeight = h;
     if (vv) {
         document.documentElement.style.setProperty('--vvh', `${Math.round(h)}px`);
     }
@@ -3502,6 +3536,10 @@ function syncVisualViewport() {
         }
     } else {
         document.documentElement.style.setProperty('--app-height', '100dvh');
+    }
+    // Keyboard opening shrinks viewport height — keep latest messages pinned if user didn't scroll up
+    if (h < prevH - 20 && !orionState.userScrolledUp) {
+        scheduleKeyboardBottomPin();
     }
 }
 
@@ -6725,8 +6763,29 @@ async function openChat(chatId, title) {
         }
     }
 
+    const syncTypingReserveClass = (isActive) => {
+        const active = Boolean(isActive);
+        const centerCol = document.querySelector('.chat-center-column');
+        const glassMain = document.querySelector('.glass-main');
+        const feedEl = document.getElementById('messages-container');
+        if (centerCol) centerCol.classList.toggle('has-typing', active);
+        if (glassMain) glassMain.classList.toggle('has-typing', active);
+        if (feedEl) feedEl.classList.toggle('has-typing', active);
+        if (active && feedEl && !orionState.userScrolledUp) {
+            orionState.isProgrammaticScroll = true;
+            requestAnimationFrame(() => {
+                if (!orionState.userScrolledUp && feedEl.isConnected) {
+                    orionState.isProgrammaticScroll = true;
+                    feedEl.scrollTop = feedEl.scrollHeight;
+                }
+                setTimeout(() => { orionState.isProgrammaticScroll = false; }, 60);
+            });
+        }
+    };
+
     const typingIndicator = document.getElementById('typing-indicator') || createTypingIndicator();
     typingIndicator.classList.remove('is-active');
+    syncTypingReserveClass(false);
     typingIndicator.style.display = (isSystemChannelId(chatId) || isSavedMessages) ? 'none' : '';
     typingIndicator.style.visibility = 'hidden';
     typingIndicator.innerHTML = '';
@@ -7111,6 +7170,7 @@ async function openChat(chatId, title) {
             typingIndicator.classList.add('is-active');
             typingIndicator.style.display = '';
             typingIndicator.style.visibility = 'visible';
+            syncTypingReserveClass(true);
             if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
 
             if (soonestExpiryMs !== null) {
@@ -7123,6 +7183,7 @@ async function openChat(chatId, title) {
             typingIndicator.style.display = (isSystemChannelId(chatId) || isSavedMessages) ? 'none' : '';
             typingIndicator.style.visibility = 'hidden';
             typingIndicator.innerHTML = '';
+            syncTypingReserveClass(false);
             if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
         }
     };
@@ -7142,6 +7203,7 @@ async function openChat(chatId, title) {
                 typingIndicator.classList.remove('is-active');
                 typingIndicator.style.visibility = 'hidden';
                 typingIndicator.innerHTML = '';
+                syncTypingReserveClass(false);
             }
             const myUid = auth.currentUser?.uid;
             if (myUid) {
@@ -7496,10 +7558,12 @@ async function openChat(chatId, title) {
     //     timer expires OR the very first user scroll-up / pointer interaction disarms it.
     let lastObservedScrollTop = cont.scrollTop;
     let lastObservedScrollHeight = cont.scrollHeight;
+    let lastContainerHeight = cont.clientHeight;
     let touchStartY = null;
     let initialPinTimer = null;
     let userCanceledInitialPin = false;
     orionState.userScrolledUp = false;
+    orionState.isProgrammaticScroll = false;
     let mediaResizeObserver = null;
     let observedChildrenSet = null;
     let feedMutationObserver = null;
@@ -7619,7 +7683,11 @@ async function openChat(chatId, title) {
     const onFeedWheel = (e) => {
         if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
         if (e && e.deltaY < 0) {
-            orionState.userScrolledUp = true;
+            cancelKeyboardAutoScrollTimers();
+            const dist = cont.scrollHeight - cont.scrollTop - cont.clientHeight;
+            if (dist > 60 || cont.scrollHeight > cont.clientHeight + 20) {
+                orionState.userScrolledUp = true;
+            }
             disarmInitialPin(true);
             if (typeof window.setOrionIsAtBottom === 'function') window.setOrionIsAtBottom(false);
             else orionState.isAtBottom = false;
@@ -7634,8 +7702,9 @@ async function openChat(chatId, title) {
         if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
         const t = e?.touches?.[0];
         if (!t) return;
-        if (touchStartY !== null && t.clientY > touchStartY + 4) {
+        if (touchStartY !== null && t.clientY > touchStartY + 8) {
             // Finger moving DOWN = scrolling UP toward older messages
+            cancelKeyboardAutoScrollTimers();
             orionState.userScrolledUp = true;
             disarmInitialPin(true);
             if (typeof window.setOrionIsAtBottom === 'function') window.setOrionIsAtBottom(false);
@@ -7647,10 +7716,10 @@ async function openChat(chatId, title) {
     };
     const onFeedPointerDown = (e) => {
         if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
-        // Only treat grabbing the scrollbar edge as upward scroll intent (regular taps on bubbles/media stay pinned)
         if (e && e.pointerType === 'mouse') {
             const rect = cont.getBoundingClientRect();
             if (e.clientX >= rect.right - 18) {
+                cancelKeyboardAutoScrollTimers();
                 orionState.userScrolledUp = true;
                 disarmInitialPin(true);
             }
@@ -7659,6 +7728,7 @@ async function openChat(chatId, title) {
     const onFeedKeyScroll = (e) => {
         if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
         if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') {
+            cancelKeyboardAutoScrollTimers();
             orionState.userScrolledUp = true;
             disarmInitialPin(true);
             if (typeof window.setOrionIsAtBottom === 'function') window.setOrionIsAtBottom(false);
@@ -7684,20 +7754,25 @@ async function openChat(chatId, title) {
     const onChatScroll = () => {
         if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
         const currentScrollTop = cont.scrollTop;
-        const distFromBottom = cont.scrollHeight - currentScrollTop - cont.clientHeight;
-        const scrolledUp = currentScrollTop < lastObservedScrollTop - 4;
+        const curClientHeight = cont.clientHeight;
+        const containerShrank = curClientHeight < lastContainerHeight - 4;
+        lastContainerHeight = curClientHeight;
+        const distFromBottom = cont.scrollHeight - currentScrollTop - curClientHeight;
 
-        if (scrolledUp) {
-            orionState.userScrolledUp = true;
-            disarmInitialPin(true);
-            if (typeof window.setOrionIsAtBottom === 'function') window.setOrionIsAtBottom(false);
-            else orionState.isAtBottom = false;
-        } else if (distFromBottom <= 60) {
+        if (distFromBottom <= 60) {
             orionState.userScrolledUp = false;
             if (typeof window.setOrionIsAtBottom === 'function') window.setOrionIsAtBottom(true);
             else orionState.isAtBottom = true;
             orionState.unreadBelowCount = 0;
-        } else if (distFromBottom > 110 && !orionState.initialPinActive) {
+        } else if (orionState.isProgrammaticScroll || containerShrank) {
+            // Never let keyboard resize, typing/reply padding change, or programmatic snap flag userScrolledUp!
+            if (containerShrank && !orionState.userScrolledUp) {
+                scheduleKeyboardBottomPin();
+            }
+        } else if (currentScrollTop < lastObservedScrollTop - 4 && distFromBottom > 60) {
+            // Genuine scroll event moving upward away from bottom
+            disarmInitialPin(true);
+            orionState.userScrolledUp = true;
             if (typeof window.setOrionIsAtBottom === 'function') window.setOrionIsAtBottom(false);
             else orionState.isAtBottom = false;
         }
@@ -7806,13 +7881,13 @@ async function openChat(chatId, title) {
                 return;
             }
 
-            // Sample bottom position BEFORE inserting any new message DOM!
+            // Sample scroll intent BEFORE inserting any new message DOM!
             const myUid = auth.currentUser?.uid;
             const isOwnMessage = Boolean(senderUid && senderUid === myUid);
             const wasNearBottom = isNearBottom(cont, 110);
             const shouldAutoScroll = (!initialLoadDone && orionState.initialPinActive && !orionState.userScrolledUp) ||
                 isOwnMessage ||
-                (!orionState.userScrolledUp && wasNearBottom);
+                (!orionState.userScrolledUp && (wasNearBottom || initialLoadDone));
             const isIncomingFromOther = Boolean(senderUid && senderUid !== myUid);
 
             if (!initialLoadDone || !isIncomingFromOther || window.isActivelyReadingChat(chatId)) {
@@ -7864,10 +7939,13 @@ async function openChat(chatId, title) {
                 const snapToBottomIfAllowed = () => {
                     if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
                     if (orionState.userScrolledUp && !isOwnMessage) return;
+                    orionState.isProgrammaticScroll = true;
                     cont.scrollTop = cont.scrollHeight;
                     lastObservedScrollTop = cont.scrollTop;
                     lastObservedScrollHeight = cont.scrollHeight;
+                    setTimeout(() => { orionState.isProgrammaticScroll = false; }, 60);
                 };
+                snapToBottomIfAllowed();
                 requestAnimationFrame(() => {
                     snapToBottomIfAllowed();
                 });
@@ -10504,24 +10582,36 @@ function restoreComposerFocusAndScroll(feed, keepFocus) {
         orionState.unreadBelowCount = 0;
         if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
         else orionState.userPinnedToBottom = true;
-        // Snap synchronously inside the same frame as clearing textarea so viewport never bounces
+        orionState.isProgrammaticScroll = true;
         feed.scrollTop = feed.scrollHeight;
         requestAnimationFrame(() => {
             if (!orionState.userScrolledUp && feed.isConnected) {
+                orionState.isProgrammaticScroll = true;
                 feed.scrollTop = feed.scrollHeight;
             }
+            setTimeout(() => { orionState.isProgrammaticScroll = false; }, 60);
         });
     }
     if (keepFocus) {
         const inp = document.getElementById('message-input');
-        // Only focus if focus was actually lost (redundant .focus() causes IME bounce on Android)
+        // Never call .focus() if already focused (avoids Android IME bounce/tweak)
         if (inp && !inp.disabled && document.activeElement !== inp) {
             try { inp.focus({ preventScroll: true }); } catch (_) { inp.focus(); }
         }
     }
 }
 
+function armSendingKeepFocusWindow() {
+    window._orionSendingKeepFocus = true;
+    if (window._orionSendingKeepFocusTimer) clearTimeout(window._orionSendingKeepFocusTimer);
+    window._orionSendingKeepFocusTimer = setTimeout(() => {
+        window._orionSendingKeepFocus = false;
+        window._orionSendingKeepFocusTimer = null;
+    }, 120);
+}
+
 async function sendMessage(eventOrUnused = null, options = null) {
+    armSendingKeepFocusWindow();
     // Clear typing status immediately on send
     updateTypingStatus(false);
     if (orionState.typingTimeout) {
@@ -11112,27 +11202,31 @@ async function sendMessage(eventOrUnused = null, options = null) {
 const sendBtn = document.getElementById('send-btn');
 
 if (sendBtn) {
-    // Discord/Telegram focus-proof send button: NEVER blur #message-input or bounce the mobile keyboard
+    // Non-focusable div[role="button"] send trigger: zero blur / zero keyboard jump on Android & iOS
     let touchStartPos = null;
     let lastTouchSendAt = 0;
 
-    sendBtn.addEventListener('mousedown', (e) => {
+    const blockFocusSteal = (e) => {
         e.preventDefault();
+        e.stopPropagation();
         const inp = document.getElementById('message-input');
         orionState.keepComposerFocusOnSend = Boolean(inp && document.activeElement === inp);
-    }, { passive: false });
+        if (orionState.keepComposerFocusOnSend) armSendingKeepFocusWindow();
+    };
+
+    sendBtn.addEventListener('pointerdown', blockFocusSteal, { passive: false });
+    sendBtn.addEventListener('mousedown', blockFocusSteal, { passive: false });
 
     sendBtn.addEventListener('touchstart', (e) => {
-        e.preventDefault();
+        blockFocusSteal(e);
         const touch = e.touches?.[0];
         touchStartPos = touch ? { x: touch.clientX, y: touch.clientY } : null;
         sendBtn.classList.add('active');
-        const inp = document.getElementById('message-input');
-        orionState.keepComposerFocusOnSend = Boolean(inp && document.activeElement === inp);
     }, { passive: false });
 
     sendBtn.addEventListener('touchend', (e) => {
         e.preventDefault();
+        e.stopPropagation();
         sendBtn.classList.remove('active');
         const touch = e.changedTouches?.[0];
         let withinBounds = true;
@@ -11148,6 +11242,7 @@ if (sendBtn) {
         touchStartPos = null;
         if (withinBounds && !sendBtn.classList.contains('is-empty')) {
             lastTouchSendAt = Date.now();
+            armSendingKeepFocusWindow();
             sendMessage(e);
         }
     }, { passive: false });
@@ -11158,8 +11253,10 @@ if (sendBtn) {
     });
 
     sendBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
         if (Date.now() - lastTouchSendAt < 600) return;
         if (sendBtn.classList.contains('is-empty')) return;
+        armSendingKeepFocusWindow();
         sendMessage(e);
     });
 }
@@ -11198,7 +11295,20 @@ function syncComposerTypingMode(reason = 'sync') {
 
 if (messageInput) {
     messageInput.addEventListener('input', () => syncComposerTypingMode('input'));
-    messageInput.addEventListener('focus', () => syncComposerTypingMode('focus'));
+    messageInput.addEventListener('focus', () => {
+        syncComposerTypingMode('focus');
+        if (!orionState.userScrolledUp) scheduleKeyboardBottomPin();
+    });
+    // Safety net: ONLY re-focus if an Android keyboard drops focus during the 120ms send window
+    messageInput.addEventListener('blur', () => {
+        if (window._orionSendingKeepFocus && !messageInput.disabled) {
+            requestAnimationFrame(() => {
+                if (window._orionSendingKeepFocus && !messageInput.disabled && document.activeElement !== messageInput) {
+                    try { messageInput.focus({ preventScroll: true }); } catch (_) { messageInput.focus(); }
+                }
+            });
+        }
+    });
 }
 
 const composerExpandToolsBtn = document.getElementById('composer-expand-tools-btn');
@@ -11352,6 +11462,7 @@ function autoResizeMessageInput() {
 
         msgFeedEl.addEventListener('touchmove', (e) => {
             if (window.innerWidth > 768 || e.touches.length !== 1) return;
+            if (window._orionSendingKeepFocus || e.target.closest?.('.composer-wrapper, #send-btn, #message-input')) return;
             const inp = document.getElementById('message-input');
             if (!inp || document.activeElement !== inp) return;
             const dx = e.touches[0].clientX - feedScrollTouchX;
@@ -11367,8 +11478,8 @@ function autoResizeMessageInput() {
                 feedScrollMoved = false;
                 return;
             }
-            if (window._orionSuppressSwipeClick) return;
-            if (e.target.closest('button, a, input, textarea, select, .msg-quick-actions, .chat-embedded-image, .image-embed-wrapper')) return;
+            if (window._orionSuppressSwipeClick || window._orionSendingKeepFocus) return;
+            if (e.target.closest('button, a, input, textarea, select, .composer-wrapper, #send-btn, #message-input, .msg-quick-actions, .chat-embedded-image, .image-embed-wrapper')) return;
             const inp = document.getElementById('message-input');
             if (inp && document.activeElement === inp) {
                 inp.blur();
@@ -14577,6 +14688,9 @@ function exitChat() {
         typingEl.style.display = 'none';
         typingEl.style.visibility = 'hidden';
         typingEl.innerHTML = '';
+        document.querySelector('.chat-center-column')?.classList.remove('has-typing');
+        document.querySelector('.glass-main')?.classList.remove('has-typing');
+        document.getElementById('messages-container')?.classList.remove('has-typing');
     }
     dismissKeyboard();
     if (typeof window.closeInChatSearch === 'function') window.closeInChatSearch();

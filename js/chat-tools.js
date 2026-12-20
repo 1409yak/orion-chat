@@ -401,6 +401,8 @@ window.positionReplyPreview = function() {
     }
     if (centerCol) {
         centerCol.classList.toggle('has-reply', hasPreview);
+    const feedEl = document.getElementById('messages-container');
+    if (feedEl) feedEl.classList.toggle('has-reply', hasPreview);
     }
     if (chatContainer) {
         const hadPreview = chatContainer.classList.contains('o2-has-docked-preview');

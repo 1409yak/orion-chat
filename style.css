@@ -25779,9 +25779,28 @@ body.theme-christmas #messages-container {
     box-sizing: border-box !important;
 }
 
+body.orion-beta .glass-main #messages-container,
+#messages-container {
+    padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+body.orion-beta .glass-main.has-typing #messages-container,
+.chat-center-column.has-typing #messages-container,
+#messages-container.has-typing {
+    padding-bottom: calc(110px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
 body.orion-beta .glass-main.o2-has-docked-preview #messages-container,
-.chat-center-column.has-reply #messages-container {
-    padding-bottom: calc(138px + env(safe-area-inset-bottom, 0px)) !important;
+.chat-center-column.has-reply #messages-container,
+#messages-container.has-reply {
+    padding-bottom: calc(140px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+body.orion-beta .glass-main.has-typing.o2-has-docked-preview #messages-container,
+body.orion-beta .glass-main.has-typing.has-reply #messages-container,
+.chat-center-column.has-typing.has-reply #messages-container,
+#messages-container.has-typing.has-reply {
+    padding-bottom: calc(168px + env(safe-area-inset-bottom, 0px)) !important;
 }
 
 body.orion-beta .glass-main.o2-has-staged-attachments #messages-container {
@@ -25889,22 +25908,28 @@ body.orion-beta #edit-preview-bar .edit-info {
 body.orion-beta #typing-indicator {
     position: absolute !important;
     left: 16px !important;
-    right: 16px !important;
-    bottom: calc(100% + 4px) !important;
+    right: auto !important;
+    bottom: calc(100% + 6px) !important;
     top: auto !important;
     transform: none !important;
     margin: 0 !important;
-    width: auto !important;
-    background: transparent !important;
+    width: fit-content !important;
+    max-width: calc(100% - 32px) !important;
+    background: rgba(12, 18, 22, 0.88) !important;
+    backdrop-filter: blur(8px) !important;
+    -webkit-backdrop-filter: blur(8px) !important;
+    border: 1px solid rgba(255, 255, 255, 0.08) !important;
+    border-radius: 999px !important;
     pointer-events: none !important;
-    padding: 0 4px !important;
+    padding: 4px 10px !important;
     z-index: 28 !important;
     box-sizing: border-box !important;
 }
 
 .glass-input-area.has-reply #typing-indicator,
+.chat-center-column.has-reply #typing-indicator,
 body.orion-beta .glass-main.o2-has-docked-preview #typing-indicator {
-    bottom: calc(100% + 62px) !important;
+    bottom: calc(100% + 64px) !important;
 }
 
 .glass-input-area #bugs-suggestions-composer-bar,
