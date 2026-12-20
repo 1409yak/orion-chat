@@ -372,26 +372,10 @@ if (jumpToBottomBtnEl) {
 }
 
 window.positionReplyPreview = function() {
-    const membersPanel = document.getElementById('chat-members-sidebar') || document.querySelector('.glass-members-sidebar');
     const chatContainer = document.getElementById('chat-container');
+    const centerCol = document.querySelector('.chat-center-column');
     const inputArea = document.querySelector('.glass-input-area');
     const feed = document.getElementById('messages-container');
-    const isBetaMembersCollapsed = document.body.classList.contains('orion-beta-members-collapsed');
-    let rightOffset = 18;
-    let betaMembersWidth = 0;
-
-    if (membersPanel && membersPanel.offsetParent !== null && !isBetaMembersCollapsed) {
-        const panelStyle = window.getComputedStyle(membersPanel);
-        const rect = membersPanel.getBoundingClientRect();
-        if (panelStyle.position !== 'fixed' && panelStyle.display !== 'none' && rect.width > 0) {
-            betaMembersWidth = Math.ceil(rect.width);
-            rightOffset = betaMembersWidth + 18;
-        }
-    }
-
-    if (chatContainer) {
-        chatContainer.style.setProperty('--o2-members-offset', `${betaMembersWidth}px`);
-    }
 
     let activePreviewHeight = 0;
     ['reply-preview-bar', 'edit-preview-bar'].forEach(id => {
@@ -407,14 +391,20 @@ window.positionReplyPreview = function() {
         }
     });
 
+    const hasPreview = activePreviewHeight > 0;
+    if (inputArea) {
+        inputArea.classList.toggle('has-reply', hasPreview);
+    }
+    if (centerCol) {
+        centerCol.classList.toggle('has-reply', hasPreview);
+    }
     if (chatContainer) {
         const hadPreview = chatContainer.classList.contains('o2-has-docked-preview');
-        const hasPreview = activePreviewHeight > 0;
         chatContainer.classList.toggle('o2-has-docked-preview', hasPreview);
-        // Auto-anchor scroll to bottom when reply/edit bar opens near bottom
+        // Auto-anchor scroll to bottom when reply/edit bar hovers above composer
         if (!hadPreview && hasPreview && feed) {
             const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
-            if (distFromBottom < 120) {
+            if (distFromBottom < 140) {
                 requestAnimationFrame(() => {
                     feed.scrollTop = feed.scrollHeight;
                 });
@@ -427,10 +417,11 @@ window.positionReplyPreview = function() {
 
     const jumpBtn = document.getElementById('jump-to-bottom-btn');
     if (jumpBtn) {
-        const inputAreaHeight = inputArea ? Math.ceil(inputArea.getBoundingClientRect().height) : 74;
+        const inputAreaHeight = inputArea ? Math.ceil(inputArea.getBoundingClientRect().height) : 68;
+        const replyOffset = hasPreview ? (activePreviewHeight + 10) : 0;
         jumpBtn.style.left = 'auto';
-        jumpBtn.style.right = `${rightOffset}px`;
-        jumpBtn.style.bottom = `${Math.max(76, inputAreaHeight + 10)}px`;
+        jumpBtn.style.right = '18px';
+        jumpBtn.style.bottom = `${Math.max(76, inputAreaHeight + replyOffset + 10)}px`;
     }
 };
 
