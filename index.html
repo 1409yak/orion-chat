@@ -648,14 +648,16 @@
 
             <div class="chat-body-wrapper">
                 <div class="chat-center-column">
-                    <div id="messages-container" class="messages-container"></div>
+                    <div class="chat-stage">
+                        <div id="messages-container" class="messages-container"></div>
+                        <div class="chat-bottom-fade" aria-hidden="true"></div>
 
-                    <button type="button" id="jump-to-bottom-btn" class="jump-to-bottom-btn" aria-label="Jump to latest messages" style="display: none;">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><polyline points="19 12 12 19 5 12"></polyline></svg>
-                        <span id="jump-to-bottom-badge" class="jump-to-bottom-badge" style="display: none;">0</span>
-                    </button>
+                        <button type="button" id="jump-to-bottom-btn" class="jump-to-bottom-btn" aria-label="Jump to latest messages" style="display: none;">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><polyline points="19 12 12 19 5 12"></polyline></svg>
+                            <span id="jump-to-bottom-badge" class="jump-to-bottom-badge" style="display: none;">0</span>
+                        </button>
 
-                    <div class="glass-input-area chat-input-bar">
+                        <div class="glass-input-area chat-input-bar">
                 <div id="typing-indicator" style="display:none;"></div>
                 <div id="mention-dropdown" class="mention-dropdown" style="display: none;"></div>
                 <div id="emoji-picker" class="emoji-picker-panel" style="display: none;">
@@ -789,6 +791,7 @@
                     </button>
                 </div>
             </div>
+                    </div>
                 </div>
                 <div id="chat-members-sidebar" class="glass-members-sidebar">
                     <div class="mobile-members-header">
@@ -1389,7 +1392,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.91</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.92</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">

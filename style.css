@@ -4199,21 +4199,15 @@ button:not(:disabled):active {
     display: none;
 }
 
-.msg-quick-actions:not(.msg-quick-actions--context) {
+.msg-quick-actions:not(.msg-quick-actions--context),
+.message-actions,
+.msg-actions,
+.message-hover-bar,
+.hover-actions {
     display: none !important;
 }
 
 @media (hover: hover) and (pointer: fine) {
-    .msg-quick-actions:not(.msg-quick-actions--context) {
-        display: flex !important;
-    }
-
-    .msg-wrapper:not(.system-msg):hover .msg-quick-actions:not(.msg-quick-actions--context) {
-        opacity: 1;
-        pointer-events: auto;
-        transform: translateY(0);
-    }
-
     .msg-quick-actions.msg-quick-actions--context .msg-qa-more-btn {
         display: none !important;
     }
@@ -14280,23 +14274,8 @@ body.orion-beta .chat-media-link-row {
     transform: translateY(-50%) scale(1.08) !important;
 }
 
-/* Hover Quick Actions in top-right corner (desktop hover only) */
-@media (hover: hover) and (pointer: fine) {
-    body.orion-beta .msg-quick-actions:not(.msg-quick-actions--context) {
-        left: auto !important;
-        right: 12px !important;
-        top: -14px;
-        z-index: 15;
-        background: var(--o2-bg-elevated);
-        border: 1px solid var(--o2-border-strong);
-        border-radius: 9px;
-        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
-        backdrop-filter: none;
-        -webkit-backdrop-filter: none;
-    }
-}
-
-body.orion-beta .msg-quick-actions.msg-quick-actions--context {
+/* Context menu pill only — legacy hover toolbar removed */
+.msg-quick-actions.msg-quick-actions--context {
     background: var(--o2-bg-elevated);
     border: 1px solid var(--o2-border-strong);
     border-radius: 10px;
@@ -25661,6 +25640,33 @@ body.liquid-glass .user-profile-btn.has-nameplate:has(> .orion-nameplate-clip)::
     border: none !important;
 }
 
+.chat-stage {
+    position: relative !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    overflow: hidden !important;
+    background: transparent !important;
+}
+
+.chat-bottom-fade {
+    position: absolute !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    height: calc(110px + env(safe-area-inset-bottom, 0px)) !important;
+    z-index: 10 !important;
+    pointer-events: none !important;
+    background: linear-gradient(
+        to bottom,
+        rgba(0, 0, 0, 0) 0%,
+        rgba(0, 0, 0, 0.16) 35%,
+        rgba(0, 0, 0, 0.56) 72%,
+        rgba(0, 0, 0, 0.88) 100%
+    ) !important;
+}
+
 #chat-members-sidebar,
 .glass-members-sidebar {
     flex-shrink: 0;
@@ -25672,27 +25678,30 @@ body.liquid-glass .user-profile-btn.has-nameplate:has(> .orion-nameplate-clip)::
 #messages,
 body.orion-beta #messages-container,
 body.theme-christmas #messages-container {
-    flex: 1 1 auto !important;
-    min-height: 0 !important;
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
     overflow-y: auto !important;
+    z-index: 1 !important;
     background: transparent !important;
     background-image: none !important;
     border: none !important;
     box-shadow: none !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
-    padding-bottom: 10px !important;
+    padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)) !important;
     margin-bottom: 0 !important;
-    box-sizing: border-box;
+    box-sizing: border-box !important;
 }
 
 body.orion-beta .glass-main.o2-has-docked-preview #messages-container,
 .chat-center-column.has-reply #messages-container {
-    padding-bottom: 64px !important;
+    padding-bottom: calc(138px + env(safe-area-inset-bottom, 0px)) !important;
 }
 
 body.orion-beta .glass-main.o2-has-staged-attachments #messages-container {
-    padding-bottom: 12px !important;
+    padding-bottom: calc(146px + env(safe-area-inset-bottom, 0px)) !important;
 }
 
 body.orion-beta .glass-main #messages-container > .msg-wrapper:last-of-type,
@@ -25853,11 +25862,10 @@ body.liquid-glass .glass-input-area,
 body.liquid-glass .chat-input-bar,
 body[class*="theme-"] .glass-input-area,
 body[class*="theme-"] .chat-input-bar {
-    position: relative !important;
-    left: auto !important;
-    right: auto !important;
-    bottom: auto !important;
-    flex-shrink: 0 !important;
+    position: absolute !important;
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
     width: 100% !important;
     display: flex !important;
     flex-direction: column !important;
@@ -25870,7 +25878,7 @@ body[class*="theme-"] .chat-input-bar {
     box-shadow: none !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
-    pointer-events: auto !important;
+    pointer-events: none !important;
     padding: 0 12px calc(10px + env(safe-area-inset-bottom, 0px)) 12px !important;
     margin: 0 !important;
     box-sizing: border-box !important;
@@ -25901,14 +25909,21 @@ body[class*="theme-"] .chat-input-bar {
 .chat-input-bar .input-wrapper,
 .glass-input-area #message-input-wrapper,
 .chat-input-bar #message-input-wrapper,
-.glass-input-area #typing-indicator,
-.chat-input-bar #typing-indicator,
 .glass-input-area #reply-preview-bar,
 .chat-input-bar #reply-preview-bar,
 .glass-input-area #edit-preview-bar,
 .chat-input-bar #edit-preview-bar,
+.glass-input-area #bugs-suggestions-composer-bar,
+.chat-input-bar #bugs-suggestions-composer-bar,
 .glass-input-area .composer-attachment-tray,
 .chat-input-bar .composer-attachment-tray,
+.glass-input-area .upload-progress-wrapper,
+.glass-input-area #mention-dropdown,
+.glass-input-area #emoji-picker,
+.glass-input-area #plus-menu,
+.glass-input-area #camera-mode-popover,
+.glass-input-area #countdown-picker-popover,
+.glass-input-area #group-muted-banner,
 .glass-input-area button,
 .chat-input-bar button {
     pointer-events: auto !important;
@@ -25934,10 +25949,10 @@ body.orion-beta #message-input-wrapper,
 body.orion-beta .input-wrapper,
 body.liquid-glass #message-input-wrapper,
 body.liquid-glass .input-wrapper {
-    background: rgba(14, 24, 21, 0.84) !important;
+    background: rgba(12, 20, 17, 0.72) !important;
     backdrop-filter: blur(12px) !important;
     -webkit-backdrop-filter: blur(12px) !important;
-    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+    border: 1px solid rgba(255, 255, 255, 0.11) !important;
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.32) !important;
     border-radius: 999px !important;
 }
@@ -28940,6 +28955,8 @@ select optgroup {
  * ===================================================================== */
 
 body.no-active-chat .glass-input-area,
+body.no-active-chat .chat-bottom-fade,
+.glass-main.no-active-chat .chat-bottom-fade,
 body.no-active-chat .chat-input-bar,
 body.no-active-chat .composer-wrapper,
 body.no-active-chat .chat-input-container,

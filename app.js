@@ -1210,7 +1210,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.91';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.92';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -9134,7 +9134,6 @@ function createMessageAvatarNode(senderUid, isSystem = false, senderRole = null)
 function assembleMessageWrapper(wrap, { messageId, msg, senderUid, isMe, isSystem, bubble }) {
     if (!isSystem) {
         wrap._quickActionsContext = { messageId, msg, bubble, isMe };
-        wrap.appendChild(buildQuickActionsBar(messageId, msg, bubble, wrap, isMe));
     }
 
     const avatarCol = createMessageAvatarNode(senderUid, isSystem, msg?.sender_role || null);
@@ -9622,11 +9621,13 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
 
     const isMePatch = (msg.sender_id || msg.sender || msg.senderId) === auth.currentUser?.uid;
     const isSysPatch = (msg.sender_id || msg.sender) === 'system' || msg.type === 'system';
-    const existingQuickBar = wrap.querySelector('.msg-quick-actions');
     const patchBubble = wrap.querySelector('.msg-bubble');
-    if (existingQuickBar && !isSysPatch) {
+    if (!isSysPatch) {
         wrap._quickActionsContext = { messageId, msg, bubble: patchBubble, isMe: isMePatch };
-        existingQuickBar.replaceWith(buildQuickActionsBar(messageId, msg, patchBubble, wrap, isMePatch));
+    }
+    const existingQuickBar = wrap.querySelector('.msg-quick-actions:not(.msg-quick-actions--context)');
+    if (existingQuickBar) {
+        existingQuickBar.remove();
     }
 
     // Update Poll in place without rebuilding or moving wrapper
