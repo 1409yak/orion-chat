@@ -216,6 +216,8 @@ function drawCardsFromDeck(match, count) {
 }
 
 function getEffectiveRequiredStackValue(match) {
+    const lastDrawVal = Number(match?.lastDrawCardValue || 0);
+    if (lastDrawVal > 0) return lastDrawVal;
     const req = Number(match?.requiredStackValue || 0);
     if (req > 0) return req;
     const discard = Array.isArray(match?.discardPile) ? match.discardPile : [];
@@ -226,10 +228,7 @@ function getEffectiveRequiredStackValue(match) {
 function isSingleLeadCardLegal(card, match, hand = null) {
     if (!card || !match) return false;
     if (match.phase === 'color_roulette' && match.pendingChoiceUid) {
-        if (!selectedCards.every((c) => c.value === 'wild_roulette')) {
-            return { valid: false, reason: 'Only a Wild Color Roulette card can pass this Roulette' };
-        }
-        return { valid: true, isRoulettePass: true };
+        return card.value === 'wild_roulette';
     }
     if (match.pendingSkip && match.pendingSkip.targetUid) {
         return card.value === 'skip';
@@ -524,6 +523,7 @@ function checkAndFinalizeWinner(match) {
 
     const clearPendingState = () => {
         match.pendingDraw = 0;
+        match.lastDrawCardValue = 0;
         match.requiredStackValue = 0;
         match.pendingSkip = null;
         match.pendingChoiceUid = null;
@@ -700,8 +700,10 @@ function executeCardPlayOnMatch(match, actorUid, cardIds, chosenWildColor = null
     // Draw stacking (+2, +4, +6, +10, Wild Reverse +4)
     if (isStackingContext || comboDrawSum > 0) {
         const wildRev4Count = playedCards.filter((c) => c.value === 'wild_reverse_4').length;
+        const topDrawVal = getCardDrawAmount(lastPlayed);
         match.pendingDraw = Number(match.pendingDraw || 0) + comboDrawSum;
-        match.requiredStackValue = getCardDrawAmount(lastPlayed);
+        match.lastDrawCardValue = topDrawVal;
+        match.requiredStackValue = topDrawVal;
         match.lastAttackUid = actorUid;
         // Wild Reverse +4 flips direction cleanly in 2P AND still sends the stack to opponent!
         finalizeTurnAdvance(match, {
@@ -760,9 +762,7 @@ function executeCardPlayOnMatch(match, actorUid, cardIds, chosenWildColor = null
             };
             match.turnIndex = nextTargetIdx;
             match.phase = 'turn';
-            if (legality.isRoulettePass) {
-        pushMatchLog(match, `🔄 ${actorName} passed the Wild Color Roulette!`);
-    } else if (wasSkipBlock) {
+            if (wasSkipBlock) {
                 pushMatchLog(match, `🚫 Skip deflected (×${chainCount}) to ${nextTargetPlayer.name || 'Player'} — they can block it too!`);
             } else {
                 pushMatchLog(match, `🚫 Incoming Skip on ${nextTargetPlayer.name || 'Player'} — they can block with a Skip!`);
@@ -1323,6 +1323,7 @@ async function startMatchFromLobby() {
         next.discardPile = startCard ? [startCard] : [];
         next.activeColor = startCard?.color && COLOR_LIST.includes(startCard.color) ? startCard.color : 'red';
         next.pendingDraw = 0;
+        next.lastDrawCardValue = 0;
         next.requiredStackValue = 0;
         next.pendingSkip = null;
         next.pendingChoiceUid = null;
@@ -1376,6 +1377,7 @@ async function restartNewRoundInSameLobby() {
         next.discardPile = startCard ? [startCard] : [];
         next.activeColor = startCard?.color && COLOR_LIST.includes(startCard.color) ? startCard.color : 'red';
         next.pendingDraw = 0;
+        next.lastDrawCardValue = 0;
         next.requiredStackValue = 0;
         next.pendingSkip = null;
         next.pendingChoiceUid = null;

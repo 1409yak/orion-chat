@@ -2288,7 +2288,191 @@ body.theme-hacker .uv-banner { background: linear-gradient(135deg, #001a00, #003
 }
 
 .picker-glider-thumb {
-    width: calc(50% - 4px) !important;
+    width: calc(33.333% - 3px) !important;
+}
+
+#picker-tab-content-gifs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-content: start;
+}
+
+.saved-gifs-empty {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 6px;
+    padding: 28px 14px;
+    color: rgba(255, 255, 255, 0.58);
+    font-size: 12.5px;
+    line-height: 1.45;
+}
+
+.saved-gif-tile {
+    position: relative;
+    border-radius: 10px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    aspect-ratio: 4 / 3;
+    cursor: pointer;
+    transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+.saved-gif-tile:hover {
+    transform: translateY(-1px);
+    border-color: var(--o2-accent, var(--accent, #7000ff));
+}
+
+.saved-gif-tile img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.saved-gif-remove-btn {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(10, 12, 18, 0.82);
+    color: #ffffff;
+    font-size: 14px;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.saved-gif-tile:hover .saved-gif-remove-btn,
+.saved-gif-tile:focus-within .saved-gif-remove-btn {
+    opacity: 1;
+}
+
+@media (max-width: 768px) {
+    .saved-gif-remove-btn {
+        opacity: 0.92;
+    }
+}
+
+.saved-gif-remove-btn:hover {
+    background: rgba(239, 68, 68, 0.88);
+    border-color: rgba(248, 113, 113, 0.8);
+}
+
+.image-embed-wrapper.is-gif-embed {
+    position: relative;
+}
+
+.save-gif-pill-btn {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 6;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    border: 1px solid rgba(250, 204, 21, 0.45);
+    background: rgba(12, 15, 24, 0.78);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: #fde047;
+    font-size: 11px;
+    font-weight: 700;
+    font-family: inherit;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.16s ease, transform 0.14s ease, background 0.14s ease;
+}
+
+.image-embed-wrapper.is-gif-embed:hover .save-gif-pill-btn,
+.image-embed-wrapper.is-gif-embed:focus-within .save-gif-pill-btn,
+.msg-wrapper.show-gif-save .save-gif-pill-btn {
+    opacity: 1;
+}
+
+@media (max-width: 768px) {
+    .save-gif-pill-btn {
+        opacity: 0.88;
+    }
+}
+
+.save-gif-pill-btn:hover {
+    background: rgba(250, 204, 21, 0.22);
+    transform: scale(1.03);
+}
+
+/* File attachment card polish */
+.chat-file-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    max-width: 320px;
+    min-width: 210px;
+}
+.chat-file-card-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: rgba(112, 0, 255, 0.18);
+    border: 1px solid rgba(112, 0, 255, 0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    flex-shrink: 0;
+}
+.chat-file-card-meta {
+    flex: 1 1 0%;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.chat-file-card-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: #fff;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.chat-file-card-size {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.58);
+}
+.chat-file-card-dl {
+    flex-shrink: 0;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+.chat-file-card-dl:hover {
+    background: rgba(255, 255, 255, 0.2);
 }
 
 .picker-tab-content {
@@ -25816,6 +26000,67 @@ body.orion-beta .glass-main.has-typing.has-reply #messages-container,
     padding-bottom: calc(168px + env(safe-area-inset-bottom, 0px)) !important;
 }
 
+/* Bug/Suggestion selector bar & Upload progress bar clearance */
+.glass-main.has-bugs-bar #messages-container,
+.chat-center-column.has-bugs-bar #messages-container,
+#messages-container.has-bugs-bar {
+    padding-bottom: calc(134px + env(safe-area-inset-bottom, 0px)) !important;
+}
+.glass-main.has-bugs-bar.has-typing #messages-container,
+.chat-center-column.has-bugs-bar.has-typing #messages-container,
+#messages-container.has-bugs-bar.has-typing {
+    padding-bottom: calc(162px + env(safe-area-inset-bottom, 0px)) !important;
+}
+.glass-main.has-bugs-bar.has-reply #messages-container,
+.glass-main.has-bugs-bar.o2-has-docked-preview #messages-container,
+.chat-center-column.has-bugs-bar.has-reply #messages-container,
+#messages-container.has-bugs-bar.has-reply {
+    padding-bottom: calc(192px + env(safe-area-inset-bottom, 0px)) !important;
+}
+.glass-main.has-bugs-bar.has-typing.has-reply #messages-container,
+.glass-main.has-bugs-bar.has-typing.o2-has-docked-preview #messages-container,
+.chat-center-column.has-bugs-bar.has-typing.has-reply #messages-container,
+#messages-container.has-bugs-bar.has-typing.has-reply {
+    padding-bottom: calc(220px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+.glass-main.has-upload-bar #messages-container,
+.chat-center-column.has-upload-bar #messages-container,
+#messages-container.has-upload-bar {
+    padding-bottom: calc(122px + env(safe-area-inset-bottom, 0px)) !important;
+}
+.glass-main.has-upload-bar.has-bugs-bar #messages-container,
+.chat-center-column.has-upload-bar.has-bugs-bar #messages-container,
+#messages-container.has-upload-bar.has-bugs-bar {
+    padding-bottom: calc(174px + env(safe-area-inset-bottom, 0px)) !important;
+}
+.glass-main.has-upload-bar.has-typing #messages-container,
+.chat-center-column.has-upload-bar.has-typing #messages-container,
+#messages-container.has-upload-bar.has-typing {
+    padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px)) !important;
+}
+.glass-main.has-upload-bar.has-reply #messages-container,
+.glass-main.has-upload-bar.o2-has-docked-preview #messages-container,
+.chat-center-column.has-upload-bar.has-reply #messages-container,
+#messages-container.has-upload-bar.has-reply {
+    padding-bottom: calc(180px + env(safe-area-inset-bottom, 0px)) !important;
+}
+.glass-main.has-upload-bar.has-bugs-bar.has-typing.has-reply #messages-container,
+.chat-center-column.has-upload-bar.has-bugs-bar.has-typing.has-reply #messages-container,
+#messages-container.has-upload-bar.has-bugs-bar.has-typing.has-reply {
+    padding-bottom: calc(250px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+/* VIP badge pill inside full profile modal */
+.orion-uv-vip-pill {
+    background: linear-gradient(135deg, rgba(250, 204, 21, 0.22), rgba(245, 158, 11, 0.14)) !important;
+    border: 1px solid rgba(250, 204, 21, 0.55) !important;
+    color: #fde047 !important;
+    font-weight: 800 !important;
+    letter-spacing: 0.04em;
+    box-shadow: 0 0 10px rgba(250, 204, 21, 0.16);
+}
+
 body.orion-beta .glass-main.o2-has-staged-attachments #messages-container {
     padding-bottom: calc(146px + env(safe-area-inset-bottom, 0px)) !important;
 }
@@ -27284,9 +27529,15 @@ body.orion-beta .glass-main.o2-has-docked-preview .input-wrapper {
 }
 
 .chat-item-top-row .chat-title-row {
-    flex: 1 1 auto;
+    flex: 1 1 0%;
     min-width: 0;
     font-size: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.chat-item-top-row .chat-title-row strong {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -27360,15 +27611,10 @@ body.orion-beta .glass-main.o2-has-docked-preview .input-wrapper {
     background: rgba(255, 255, 255, 0.12);
 }
 
-/* Strictly show gear icon ONLY on the currently active/selected channel row */
-@media (hover: hover) and (pointer: fine) {
-    .chat-item.active .sidebar-channel-settings-btn,
-    .channel-item.active .sidebar-channel-settings-btn,
-    .voice-channel-row.is-active .sidebar-channel-settings-btn {
-        display: inline-flex;
-        opacity: 1;
-        pointer-events: auto;
-    }
+/* Inline edit/gear buttons removed from sidebar channel rows; use right-click (PC) or long-press (Mobile) or header gear */
+.sidebar-channel-settings-btn {
+    display: none !important;
+    pointer-events: none !important;
 }
 
 .orion-cs-section-card {

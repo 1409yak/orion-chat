@@ -4309,8 +4309,18 @@ function fetchMyProfile(uid) {
             } catch (_) {}
         }
         
+        window.hasActivePremium = function(uData) {
+            if (!uData || typeof uData !== 'object') return false;
+            const uIsAdmin = uData.role === 'admin' || uData.isAdmin === true || String(uData.isAdmin).toLowerCase() === 'true';
+            if (uIsAdmin) return true;
+            const hasFlag = uData.type === 'Premium' || uData.isPremium === true || String(uData.isPremium).toLowerCase() === 'true';
+            if (!hasFlag) return false;
+            const exp = Number(uData.premiumUntil || 0);
+            if (Number.isFinite(exp) && exp > 0 && exp <= Date.now()) return false;
+            return true;
+        };
         const isAdmin = data.role === 'admin' || data.isAdmin === true || String(data.isAdmin).toLowerCase() === "true";
-        const isPremium = isAdmin || data.type === "Premium";
+        const isPremium = window.hasActivePremium(data);
         const displayType = isAdmin ? "Admin" : (data.type || "Basic");
         
         // Update global premium status for the emoji picker and upload permissions
@@ -4617,7 +4627,9 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
     const viewedIsAdmin = userData.isAdmin === true || String(userData.isAdmin).toLowerCase() === "true";
     const viewedRawType = userData.type || "Basic";
     const viewedDisplayType = viewedIsAdmin ? "Admin" : viewedRawType;
-    const isTargetPremium = viewedIsAdmin || viewedRawType === "Premium";
+    const isTargetPremium = typeof window.hasActivePremium === 'function'
+        ? window.hasActivePremium(userData)
+        : (viewedIsAdmin || viewedRawType === "Premium");
     const viewTypeElem = document.getElementById('view-user-type');
     if (viewTypeElem) {
         viewTypeElem.innerText = viewedDisplayType;
@@ -4667,6 +4679,27 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
         } else {
             roleBadgeEl.style.display = 'none';
         }
+    }
+
+    const vipBadgeEl = document.getElementById('uv-vip-badge');
+    if (vipBadgeEl) {
+        const isUserVipModal = Boolean(
+            userData?.vip === true || String(userData?.vip).toLowerCase() === 'true' ||
+            userData?.isVip === true || String(userData?.isVip).toLowerCase() === 'true' ||
+            String(userData?.role || '').toLowerCase() === 'vip' ||
+            String(userData?.type || '').toLowerCase() === 'vip' ||
+            (Array.isArray(userData?.badges) && userData.badges.some((b) => String(b).toLowerCase() === 'vip')) ||
+            (userData?.badges && typeof userData.badges === 'object' && Boolean(userData.badges.vip)) ||
+            (isGroupChat && String(orionState.currentChatMemberData?.[targetUid]?.role || '').toLowerCase() === 'vip') ||
+            (isGroupChat && typeof window.Orion?.getMemberRoleObjects === 'function' &&
+                window.Orion.getMemberRoleObjects(chatInfo?.groupId || chatId, targetUid).some((r) => {
+                    const rid = String(r?.id || '').toLowerCase();
+                    const rname = String(r?.name || '').toLowerCase();
+                    const rbadge = String(r?.badge || '').toLowerCase();
+                    return rid === 'vip' || rname === 'vip' || rname.startsWith('vip ') || rbadge === 'vip';
+                }))
+        );
+        vipBadgeEl.style.display = isUserVipModal ? 'inline-flex' : 'none';
     }
 
     const uvCopyIdBtn = document.getElementById('uv-copy-id-btn');
@@ -4887,17 +4920,22 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
         if (chatId && isGroupChat && (amICreator || amIAdmin || amIMod) && !targetIsCreator) {
             const modSection = makeSection('Group Roles & Moderation');
             
-            // Discord-Style Role Assignment (Creator or Admin)
+            // Discord-Style Role Assignment (Creator or Admin) — unified modern roles modal
             if (amICreator || amIAdmin) {
                 const targetRole = targetMemberRole || 'member';
                 const targetRoleInfo = getGroupRoleInfo(targetRole);
+                const roleGroupId = chatInfo?.groupId || chatId;
                 modSection.appendChild(makeActionRow(
-                    `Role: ${targetRoleInfo.label}`,
+                    `Manage Roles (${targetRoleInfo.label})`,
                     window.getOrionSvg('tag', 16),
                     false,
                     () => {
                         closeAnimatedModal(document.getElementById('user-view-modal'));
-                        openGroupRoleModal(targetUid, chatId, targetRole, getDisplayName(userData));
+                        if (typeof window.Orion?.openGroupRolesModal === 'function') {
+                            window.Orion.openGroupRolesModal(roleGroupId, 'roles');
+                        } else {
+                            openGroupRoleModal(targetUid, chatId, targetRole, getDisplayName(userData));
+                        }
                     }
                 ));
             }
@@ -5154,6 +5192,9 @@ function initApp(myUid) {
     loadNotificationSettings();
     if (typeof window.startChatNotificationsListener === 'function') {
         window.startChatNotificationsListener(myUid);
+    }
+    if (typeof window.startSavedGifsListener === 'function') {
+        window.startSavedGifsListener(myUid);
     }
 
     onValue(ref(db, `friend_requests/${myUid}`), (snapshot) => {
@@ -5996,9 +6037,7 @@ async function renderChatLink(chatId, data, myUid) {
              canManageTextChannel(chatId, data))
         );
         const settingsGearSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"></path></svg>`;
-        const settingsBtnHtml = (isSubChannel && canOpenChSettings)
-            ? `<button type="button" class="sidebar-channel-settings-btn" title="Channel Settings" aria-label="Channel Settings">${settingsGearSvg}</button>`
-            : '';
+        const settingsBtnHtml = '';
 
         div.innerHTML = isSubChannel ? `
             ${iconHtml}
@@ -6641,10 +6680,14 @@ async function openChat(chatId, title) {
         retentionBadgeEl.style.display = isSavedMessages ? 'none' : '';
     }
 
+    const isBugReportChannel = chatId === 'channel_bug_reports';
     const bugComposerBar = document.getElementById('bugs-suggestions-composer-bar');
-    if (bugComposerBar) bugComposerBar.style.display = chatId === 'channel_bug_reports' ? 'flex' : 'none';
+    if (bugComposerBar) bugComposerBar.style.display = isBugReportChannel ? 'flex' : 'none';
+    [document.querySelector('.glass-main'), document.querySelector('.chat-center-column'), document.getElementById('messages-container')].forEach((el) => {
+        if (el) el.classList.toggle('has-bugs-bar', isBugReportChannel);
+    });
     const bugHeaderBtn = document.getElementById('open-bug-suggestion-modal-btn');
-    if (bugHeaderBtn) bugHeaderBtn.style.display = chatId === 'channel_bug_reports' ? 'inline-flex' : 'none';
+    if (bugHeaderBtn) bugHeaderBtn.style.display = isBugReportChannel ? 'inline-flex' : 'none';
     if (typeof window.syncComposerChristmasTreeVisibility === 'function') {
         window.syncComposerChristmasTreeVisibility();
     }
@@ -7339,13 +7382,14 @@ async function openChat(chatId, title) {
 
             Object.entries(allGames).forEach(([gId, gData]) => {
                 if (!gData || typeof gData !== 'object') return;
-                if (gData.status === 'lobby') {
-                    const pCount = Object.keys(gData.players || {}).length;
+                if (gData.status === 'lobby' || gData.status === 'waiting') {
+                    const playersObj = gData.players || {};
+                    const humanCount = Object.values(playersObj).filter((p) => p && !p.isBot && !p.bot).length;
                     const createdAt = Number(gData.createdAt || gData.updatedAt || 0);
-                    const isStale = createdAt > 0 && (now - createdAt > 2 * 60 * 60 * 1000);
+                    const isStale = createdAt > 0 && (now - createdAt > 20 * 60 * 1000);
                     const emptyExpired = Boolean(gData.emptySince && (now - gData.emptySince > 5 * 60 * 1000));
-                    if (pCount === 0 || isStale || emptyExpired) {
-                        if (pCount === 0 || isStale) {
+                    if (humanCount === 0 || isStale || emptyExpired) {
+                        if (humanCount === 0 || isStale) {
                             update(ref(db, `games/${chatId}/${gId}`), {
                                 status: 'closed',
                                 closedAt: serverTimestamp()
@@ -9788,9 +9832,14 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
 
     const { htmlContent, formatted } = buildFormattedMessageHtml(msg);
     bubble.classList.toggle('orion-quote-bubble', Boolean(formatted.isQuoteCard));
-    const hasMediaAttachment = Boolean(formatted.imageUrls.length > 0 || msg.videoUrl || msg.fileUrl || msg.type === 'file');
+    const hasMediaAttachment = Boolean(formatted.imageUrls.length > 0 || msg.gifUrl || msg.type === 'gif' || msg.videoUrl || msg.fileUrl || msg.type === 'file');
     if (hasMediaAttachment || formatted.youtubeId || formatted.tiktokId || formatted.tiktokShort || formatted.instagramId) {
         wrap.classList.add('has-media');
+    }
+
+    const renderUrls = Array.isArray(formatted.imageUrls) ? [...formatted.imageUrls] : [];
+    if (msg.gifUrl && !renderUrls.includes(msg.gifUrl)) {
+        renderUrls.push(msg.gifUrl);
     }
 
     if (msg.metadata && msg.metadata.type === 'app_update' && !msg.text?.includes('[UPDATE_VERSION:')) {
@@ -9806,9 +9855,10 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         msgContent.appendChild(updateCard);
     }
 
-    formatted.imageUrls.forEach(url => {
+    renderUrls.forEach(url => {
+        const isGifMedia = Boolean(msg.type === 'gif' || msg.gifUrl === url || (typeof window.isGifUrl === 'function' && window.isGifUrl(url)));
         const imgWrap = document.createElement('div');
-        imgWrap.className = 'image-embed-wrapper';
+        imgWrap.className = `image-embed-wrapper${isGifMedia ? ' is-gif-embed' : ''}`;
         imgWrap.style.borderRadius = '10px';
         imgWrap.style.display = 'flex';
         imgWrap.style.alignItems = 'center';
@@ -9861,6 +9911,22 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
             markLoaded();
         }
         imgWrap.appendChild(img);
+        if (isGifMedia && !msg.fromSavedGif && typeof window.isGifSaved === 'function' && !window.isGifSaved(url)) {
+            const saveBtn = document.createElement('button');
+            saveBtn.type = 'button';
+            saveBtn.className = 'save-gif-pill-btn';
+            saveBtn.dataset.gifNorm = typeof window.normalizeGifUrl === 'function' ? window.normalizeGifUrl(url) : url;
+            saveBtn.innerHTML = '&#11088; Save GIF';
+            saveBtn.title = 'Save to your GIFs menu';
+            saveBtn.onclick = (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                if (typeof window.saveOrionGif === 'function') {
+                    window.saveOrionGif(url);
+                }
+            };
+            imgWrap.appendChild(saveBtn);
+        }
         msgContent.appendChild(imgWrap);
     });
 
@@ -10501,13 +10567,18 @@ async function renderMembersList(msnap, groupCreatorId) {
         for (const member of section.members) {
             const div = document.createElement('div');
             div.className = 'member-item';
+            div.dataset.uid = member.uid;
+            div.setAttribute('role', 'button');
+            div.setAttribute('tabindex', '0');
             
             // Real-time profile listener for this specific member (status, name, nameplate)
             const userRef = ref(db, `users/${member.uid}`);
             const userOff = onValue(userRef, (uSnap) => {
                 const uData = uSnap.val() || {};
                 const isAdmin = uData.isAdmin === true || String(uData.isAdmin).toLowerCase() === "true";
-                const isPremium = isAdmin || uData.type === "Premium";
+                const isPremium = typeof window.hasActivePremium === 'function'
+                    ? window.hasActivePremium(uData)
+                    : (isAdmin || uData.type === "Premium");
                 const resolvedPlate = resolveNameplateId(uData.nameplate);
                 userNameplateCache.set(member.uid, resolvedPlate);
                 const hasHat = window.userHasSantaHat(member.uid, resolvedPlate);
@@ -14780,6 +14851,12 @@ function exitChat() {
     if (typeof window.syncChatHeaderToolButtons === 'function') window.syncChatHeaderToolButtons(null);
     const bugComposerBar = document.getElementById('bugs-suggestions-composer-bar');
     if (bugComposerBar) bugComposerBar.style.display = 'none';
+    [document.querySelector('.glass-main'), document.querySelector('.chat-center-column'), document.getElementById('messages-container')].forEach((el) => {
+        if (el) {
+            el.classList.remove('has-bugs-bar');
+            el.classList.remove('has-upload-bar');
+        }
+    });
     const bugHeaderBtn = document.getElementById('open-bug-suggestion-modal-btn');
     if (bugHeaderBtn) bugHeaderBtn.style.display = 'none';
     const exitChevron = document.getElementById('chat-title-chevron');
@@ -15261,32 +15338,38 @@ async function renderEmojiPicker() {
 
     const emojisBtn = document.getElementById('picker-tab-emojis');
     const stickersBtn = document.getElementById('picker-tab-stickers');
+    const gifsBtn = document.getElementById('picker-tab-gifs');
     const thumb = document.querySelector('.picker-glider-thumb');
     const emojisTabContent = document.getElementById('picker-tab-content-emojis');
     const stickersTabContent = document.getElementById('picker-tab-content-stickers');
+    const gifsTabContent = document.getElementById('picker-tab-content-gifs');
 
     if (!emojisBtn || !stickersBtn || !emojisTabContent || !stickersTabContent) return;
 
     const switchTab = (tab) => {
-        orionState.activePickerTab = tab;
-        if (tab === 'emojis') {
-            emojisBtn.classList.add('active');
-            stickersBtn.classList.remove('active');
-            if (thumb) thumb.style.transform = 'translateX(0%)';
-            emojisTabContent.style.display = 'grid';
-            stickersTabContent.style.display = 'none';
-        } else {
-            stickersBtn.classList.add('active');
-            emojisBtn.classList.remove('active');
-            if (thumb) thumb.style.transform = 'translateX(calc(100% + 4px))';
-            stickersTabContent.style.display = 'flex';
-            emojisTabContent.style.display = 'none';
-            renderPickerStickers();
+        const nextTab = (tab === 'gifs' && gifsBtn && gifsTabContent) ? 'gifs' : (tab === 'stickers' ? 'stickers' : 'emojis');
+        orionState.activePickerTab = nextTab;
+        emojisBtn.classList.toggle('active', nextTab === 'emojis');
+        stickersBtn.classList.toggle('active', nextTab === 'stickers');
+        if (gifsBtn) gifsBtn.classList.toggle('active', nextTab === 'gifs');
+
+        if (thumb) {
+            if (nextTab === 'emojis') thumb.style.transform = 'translateX(0%)';
+            else if (nextTab === 'stickers') thumb.style.transform = 'translateX(calc(100% + 2px))';
+            else thumb.style.transform = 'translateX(calc(200% + 4px))';
         }
+
+        emojisTabContent.style.display = nextTab === 'emojis' ? 'grid' : 'none';
+        stickersTabContent.style.display = nextTab === 'stickers' ? 'flex' : 'none';
+        if (gifsTabContent) gifsTabContent.style.display = nextTab === 'gifs' ? 'grid' : 'none';
+
+        if (nextTab === 'stickers') renderPickerStickers();
+        else if (nextTab === 'gifs' && typeof window.renderPickerGifs === 'function') window.renderPickerGifs();
     };
 
     emojisBtn.onclick = (e) => { e.stopPropagation(); switchTab('emojis'); };
     stickersBtn.onclick = (e) => { e.stopPropagation(); switchTab('stickers'); };
+    if (gifsBtn) gifsBtn.onclick = (e) => { e.stopPropagation(); switchTab('gifs'); };
 
     if (emojisTabContent.children.length === 0) {
         emojiList.forEach(emoji => {

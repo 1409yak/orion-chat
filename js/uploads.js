@@ -860,6 +860,19 @@ function getUploadProgressTargetLabel(fileName, mediaKind = 'file') {
     return cleanName || 'file';
 }
 
+function syncUploadBarState() {
+    const feed = document.getElementById('messages-container');
+    const hasActiveUpload = Boolean(feed && feed.querySelector('.upload-progress-wrapper'));
+    const targets = [
+        document.querySelector('.glass-main'),
+        document.querySelector('.chat-center-column'),
+        feed
+    ];
+    targets.forEach((el) => {
+        if (el) el.classList.toggle('has-upload-bar', hasActiveUpload);
+    });
+}
+
 function showUploadProgressBubble(mediaKind = 'photo', fileName = '') {
     const feed = document.getElementById('messages-container');
     if (!feed) return null;
@@ -884,6 +897,7 @@ function showUploadProgressBubble(mediaKind = 'photo', fileName = '') {
         </div>
     `;
     feed.appendChild(tempEl);
+    syncUploadBarState();
     if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
     feed.scrollTop = feed.scrollHeight;
     return tempEl;
@@ -924,6 +938,7 @@ function removeUploadProgressBubble(tempEl) {
     if (tempEl && tempEl.parentNode) {
         tempEl.remove();
     }
+    syncUploadBarState();
 }
 
 function getMediaDurationSec(file) {
@@ -1116,7 +1131,7 @@ function stageAttachmentsForComposer(fileList, sourceLabel = 'File') {
     }
 
     const maxSizeBytes = window.getUserMaxUploadBytes();
-    const allowAnyFile = window.isGlobalAdmin();
+    const allowAnyFile = Boolean(window.isGlobalAdmin?.() || orionState.isCurrentUserPremium);
     let stagedCount = 0;
 
     for (const file of files) {
@@ -1131,7 +1146,7 @@ function stageAttachmentsForComposer(fileList, sourceLabel = 'File') {
 
         const kind = detectChatUploadMediaKind(file);
         if (kind.isOtherFile && !allowAnyFile) {
-            showNotification("Only administrators can upload non-media files.", "error");
+            showNotification("Sending general files is a Premium feature. Upgrade to Premium to share PDFs, ZIPs, docs & more!", "info");
             continue;
         }
 
@@ -1460,6 +1475,15 @@ if (chatContainerDropTarget) {
 }
 
 const fileUploadInput = document.getElementById('file-upload-input');
+const generalFileUploadInput = document.getElementById('general-file-upload-input');
+const uploadGeneralFileOption = document.getElementById('upload-general-file-option');
+
+window.syncFileUploadAcceptAttribute = function() {
+    const canSendGeneral = Boolean(window.isGlobalAdmin?.() || orionState.isCurrentUserPremium);
+    if (fileUploadInput) {
+        fileUploadInput.setAttribute('accept', canSendGeneral ? 'image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z,.apk,.mp3,.wav,.ogg,.m4a,.json,.xml,.md,application/pdf,application/zip,audio/*' : 'image/*,video/*');
+    }
+};
 
 if (fileUploadInput) {
     fileUploadInput.onchange = (e) => {
@@ -1472,6 +1496,36 @@ if (fileUploadInput) {
             fileUploadInput.value = '';
         }
     };
+}
+
+if (generalFileUploadInput) {
+    generalFileUploadInput.onchange = (e) => {
+        const selectedFiles = e.target.files ? Array.from(e.target.files) : [];
+        if (selectedFiles.length === 0) return;
+
+        try {
+            stageAttachmentsForComposer(selectedFiles, 'File');
+        } finally {
+            generalFileUploadInput.value = '';
+        }
+    };
+}
+
+if (uploadGeneralFileOption) {
+    uploadGeneralFileOption.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const plusMenu = document.getElementById('plus-menu');
+        if (plusMenu) {
+            plusMenu.classList.add('hidden');
+            plusMenu.style.display = 'none';
+        }
+        const canSendGeneral = Boolean(window.isGlobalAdmin?.() || orionState.isCurrentUserPremium);
+        if (!canSendGeneral) {
+            showNotification("Sending general files (PDF, ZIP, DOCX, APK, MP3, etc.) is a Premium feature!", "info");
+            return;
+        }
+        generalFileUploadInput?.click();
+    });
 }
 
 window.openPcCameraModal = async function() {

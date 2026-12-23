@@ -421,11 +421,14 @@ export function openGroupRoleModal(targetUid, chatId, currentRole = 'member', ta
     list.innerHTML = '';
 
     const myUid = auth.currentUser ? auth.currentUser.uid : null;
-    const amICreator = myUid && myUid === orionState.currentChatCreatorId;
+    const gidForRole = orionState.currentChatData?.groupId || chatId;
+    const amICreator = isGroupCreatorOrGlobalAdmin(gidForRole, myUid);
 
     GROUP_ROLES.forEach(role => {
-        // Only group creator can grant or assign the 'admin' role
-        if (role.id === 'admin' && !amICreator) return;
+        // Strictly lock admin-power roles ('admin', 'co_admin', 'co-admin') to Group Creator / Global Admin
+        const roleIdLower = String(role.id || '').toLowerCase();
+        const isAdminPowerRole = roleIdLower === 'admin' || roleIdLower === 'co_admin' || roleIdLower === 'co-admin';
+        if (isAdminPowerRole && !amICreator) return;
 
         const card = document.createElement('div');
         const isActive = (currentRole || 'member') === role.id;
@@ -517,7 +520,11 @@ export function updateGroupMuteUI(groupData, chatData = orionState.currentChatDa
 
     const myUid = auth.currentUser.uid;
     const amIProtectedAdmin = window.isGlobalAdmin() || window.isGroupAdmin(groupData, myUid, { chatData, memberData: orionState.currentChatMemberData });
-    let muteData = !amIProtectedAdmin && isGroup && groupData && groupData.mutedUsers && groupData.mutedUsers[myUid];
+    let muteData = !amIProtectedAdmin && isGroup && groupData && (
+        groupData.mutedUsers?.[myUid] ||
+        groupData.muted?.[myUid] ||
+        null
+    );
     if (muteData === true) {
         muteData = { mutedUntil: 4102444800000, reason: "Muted by a moderator" };
     }
@@ -925,12 +932,17 @@ window.confirmMute = async function(groupId, targetUserId) {
             }
         }
 
-        await update(ref(db, `groups/${groupId}/mutedUsers/${targetUserId}`), {
+        const mutePayload = {
             mutedUntil: mutedUntil,
             reason: reason,
             mutedBy: auth.currentUser.uid,
             timestamp: Date.now()
-        });
+        };
+        const muteUpdates = {
+            [`groups/${groupId}/mutedUsers/${targetUserId}`]: mutePayload,
+            [`groups/${groupId}/muted/${targetUserId}`]: mutePayload
+        };
+        await update(ref(db), muteUpdates);
         const modal = document.getElementById('mute-modal');
         if (modal) modal.remove();
         const liveBtn = document.querySelector(`#group-info-members-list .mute-toggle-btn[data-mute-uid="${CSS.escape(String(targetUserId))}"]`);

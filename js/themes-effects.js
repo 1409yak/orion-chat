@@ -1420,11 +1420,14 @@ export async function enforcePremiumEntitlement(uid, userData) {
         userData.isAdmin === true ||
         String(userData.isAdmin).toLowerCase() === 'true'
     );
-    const hasPremium = isAdmin || Boolean(
-        userData.type === 'Premium' ||
-        userData.isPremium === true ||
-        String(userData.isPremium).toLowerCase() === 'true'
-    );
+    const hasPremium = typeof window.hasActivePremium === 'function'
+        ? window.hasActivePremium(userData)
+        : (isAdmin || Boolean(
+            (userData.type === 'Premium' ||
+             userData.isPremium === true ||
+             String(userData.isPremium).toLowerCase() === 'true') &&
+            (!(Number(userData.premiumUntil || 0) > 0) || Number(userData.premiumUntil) > Date.now())
+        ));
     if (hasPremium) return true;
 
     const currentTheme = userData.theme || '';

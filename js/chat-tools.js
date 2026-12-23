@@ -3952,17 +3952,24 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
         const uid = auth?.currentUser?.uid;
         if (!uid || !chatId || !isChatNotifEligible(chatId)) return;
         const targetRef = ref(db, `userSettings/${uid}/chatNotifications/${chatId}`);
+        const globalMutedRef = ref(db, `users/${uid}/mutedChats/${chatId}`);
 
         try {
             if (mode === 'all') {
                 orionState.chatNotificationPrefs.delete(chatId);
                 await remove(targetRef);
+                remove(globalMutedRef).catch(() => {});
                 showNotification('Notifications: All Messages', 'info');
             } else {
                 const mutedUntil = (mode === 'muted' && durationMs > 0) ? (Date.now() + durationMs) : 0;
                 const payload = { mode, mutedUntil };
                 orionState.chatNotificationPrefs.set(chatId, payload);
                 await set(targetRef, payload);
+                if (mode === 'muted') {
+                    set(globalMutedRef, { muted: true, mutedUntil, updatedAt: Date.now() }).catch(() => {});
+                } else {
+                    remove(globalMutedRef).catch(() => {});
+                }
                 if (mode === 'mentions') {
                     showNotification('Notifications: Mentions Only (@)', 'info');
                 } else if (mutedUntil > 0) {
@@ -4157,6 +4164,275 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
     window.openChatNotifMenu = openChatNotifMenu;
     window.closeChatNotifMenu = closeChatNotifMenu;
 })();
+
+// =====================================================================
+// UNIFIED HELPERS: MEDIA BLUR, PROFILE POPOVER ALIAS & SAVED GIFS
+// =====================================================================
+window.blurActiveInputForMedia = function() {
+    const active = document.activeElement;
+    if (active && active.id === 'message-input' && typeof active.blur === 'function') {
+        try { active.blur(); } catch (_) {}
+    }
+};
+
+// Expose unified alias for profile popover opening
+if (typeof window.openMiniProfilePopover === 'function' && typeof window.openUserProfilePopover !== 'function') {
+    window.openUserProfilePopover = function(uid, anchorEl) {
+        if (uid && typeof uid === 'object') {
+            return window.openMiniProfilePopover(uid);
+        }
+        return window.openMiniProfilePopover({
+            targetUid: uid,
+            anchorEl: anchorEl || null,
+            chatId: orionState.currentChatId,
+            groupCreatorId: orionState.currentChatCreatorId || null
+        });
+    };
+}
+
+// Delegated fallback for clicking/tapping any row in the group MEMBERS panel (desktop + mobile)
+(function initMembersPanelDelegation() {
+    const attach = () => {
+        const list = document.getElementById('members-list-content');
+        if (!list || list.dataset.delegatedClickBound === '1') return;
+        list.dataset.delegatedClickBound = '1';
+        list.addEventListener('click', (e) => {
+            const row = e.target.closest?.('.member-item');
+            if (!row) return;
+            const uid = row.dataset?.uid;
+            if (!uid) return;
+            e.stopPropagation();
+            if (typeof window.openMiniProfilePopover === 'function') {
+                window.openMiniProfilePopover({
+                    targetUid: uid,
+                    anchorEl: row,
+                    chatId: orionState.currentChatId,
+                    groupCreatorId: orionState.currentChatCreatorId || null
+                });
+            } else if (typeof window.openUserProfilePopover === 'function') {
+                window.openUserProfilePopover(uid, row);
+            }
+        });
+    };
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', attach, { once: true });
+    } else {
+        attach();
+    }
+})();
+
+// Saved GIFs system synced via RTDB at users/${uid}/savedGifs/${gifId}
+(function initSavedGifsSystem() {
+    const savedGifsMap = new Map(); // gifId -> { id, url, normUrl, addedAt }
+    const savedGifNormSet = new Set();
+    let savedGifsUnsub = null;
+
+    function normalizeGifUrl(rawUrl) {
+        const str = String(rawUrl || '').trim();
+        if (!str) return '';
+        try {
+            const u = new URL(str);
+            const dropParams = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'cid', 'rid', 'ct', 't', '_'];
+            dropParams.forEach((p) => u.searchParams.delete(p));
+            const cleanPath = u.pathname.replace(/\/+$/, '');
+            const qs = u.searchParams.toString();
+            return `${u.protocol.toLowerCase()}//${u.host.toLowerCase()}${cleanPath}${qs ? '?' + qs : ''}`;
+        } catch (_) {
+            return str.split('#')[0].replace(/\/+$/, '').toLowerCase();
+        }
+    }
+
+    function isGifUrl(rawUrl) {
+        const s = String(rawUrl || '').trim().toLowerCase();
+        if (!s) return false;
+        if (/\.gif(\?|#|$)/i.test(s)) return true;
+        if (/^https?:\/\/(media\d*\.giphy\.com|i\.giphy\.com|giphy\.com\/media|media\.tenor\.com|c\.tenor\.com|tenor\.com\/view)/i.test(s)) return true;
+        return false;
+    }
+
+    function isGifSaved(rawUrl) {
+        const norm = normalizeGifUrl(rawUrl);
+        return Boolean(norm && savedGifNormSet.has(norm));
+    }
+
+    function hideSaveButtonsForUrl(rawUrl) {
+        const norm = normalizeGifUrl(rawUrl);
+        if (!norm) return;
+        document.querySelectorAll('.save-gif-pill-btn[data-gif-norm]').forEach((btn) => {
+            if (btn.dataset.gifNorm === norm) {
+                btn.remove();
+            }
+        });
+    }
+
+    async function sendSavedGif(url) {
+        const chatId = orionState.currentChatId;
+        const myUid = auth?.currentUser?.uid;
+        if (!chatId || !myUid || !url) return;
+        const identityName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User';
+        const localTs = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+        try {
+            const msgRef = push(ref(db, `messages/${chatId}`));
+            await set(msgRef, {
+                sender_id: myUid,
+                sender_name: identityName,
+                text: '',
+                type: 'gif',
+                gifUrl: url,
+                fromSavedGif: true,
+                createdAt: serverTimestamp(),
+                timestamp: localTs
+            });
+            window.Orion?.stats?.trackMedia?.({ kind: 'gif' });
+            if (typeof window.closeEmojiPickerPanel === 'function') {
+                window.closeEmojiPickerPanel();
+            } else {
+                const ep = document.getElementById('emoji-picker');
+                if (ep) ep.style.display = 'none';
+            }
+        } catch (err) {
+            console.error('[SavedGIFs] Send failed:', err);
+            showNotification('Failed to send GIF', 'error');
+        }
+    }
+
+    async function saveOrionGif(rawUrl) {
+        const uid = auth?.currentUser?.uid;
+        const url = String(rawUrl || '').trim();
+        if (!uid || !url) return false;
+        const norm = normalizeGifUrl(url);
+        if (!norm || savedGifNormSet.has(norm)) {
+            hideSaveButtonsForUrl(url);
+            return false;
+        }
+        try {
+            const newRef = push(ref(db, `users/${uid}/savedGifs`));
+            const entry = { url, addedAt: Date.now() };
+            await set(newRef, entry);
+            savedGifsMap.set(newRef.key, { id: newRef.key, url, normUrl: norm, addedAt: entry.addedAt });
+            savedGifNormSet.add(norm);
+            hideSaveButtonsForUrl(url);
+            if (orionState.activePickerTab === 'gifs') renderPickerGifs();
+            showNotification('GIF saved to your GIFs menu!', 'success');
+            return true;
+        } catch (err) {
+            console.error('[SavedGIFs] Save failed:', err);
+            showNotification('Could not save GIF', 'error');
+            return false;
+        }
+    }
+
+    async function removeSavedGif(gifId) {
+        const uid = auth?.currentUser?.uid;
+        if (!uid || !gifId) return;
+        const entry = savedGifsMap.get(gifId);
+        try {
+            await remove(ref(db, `users/${uid}/savedGifs/${gifId}`));
+            if (entry) {
+                savedGifsMap.delete(gifId);
+                savedGifNormSet.clear();
+                savedGifsMap.forEach((v) => { if (v.normUrl) savedGifNormSet.add(v.normUrl); });
+            }
+            if (orionState.activePickerTab === 'gifs') renderPickerGifs();
+            showNotification('GIF removed', 'info');
+        } catch (err) {
+            console.error('[SavedGIFs] Remove failed:', err);
+            showNotification('Failed to remove GIF', 'error');
+        }
+    }
+
+    function renderPickerGifs() {
+        const container = document.getElementById('picker-tab-content-gifs');
+        if (!container) return;
+        container.innerHTML = '';
+
+        const items = Array.from(savedGifsMap.values()).sort((a, b) => Number(b.addedAt || 0) - Number(a.addedAt || 0));
+        if (items.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'saved-gifs-empty';
+            empty.innerHTML = `<strong>No saved GIFs yet</strong><span>Hover or tap any GIF in chat and press <b>Save GIF</b> to keep it here across Web &amp; Android.</span>`;
+            container.appendChild(empty);
+            return;
+        }
+
+        items.forEach((item) => {
+            const tile = document.createElement('div');
+            tile.className = 'saved-gif-tile';
+            tile.title = 'Click to send GIF';
+            tile.innerHTML = `
+                <img src="${escapeHTML(item.url)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Saved GIF">
+                <button type="button" class="saved-gif-remove-btn" title="Remove GIF" aria-label="Remove saved GIF">&times;</button>
+            `;
+            tile.onclick = (e) => {
+                if (e.target.closest('.saved-gif-remove-btn')) return;
+                e.stopPropagation();
+                sendSavedGif(item.url);
+            };
+            const removeBtn = tile.querySelector('.saved-gif-remove-btn');
+            if (removeBtn) {
+                removeBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    removeSavedGif(item.id);
+                };
+            }
+            container.appendChild(tile);
+        });
+    }
+
+    function startSavedGifsListener(uid) {
+        if (savedGifsUnsub) {
+            try { savedGifsUnsub(); } catch (_) {}
+            savedGifsUnsub = null;
+        }
+        savedGifsMap.clear();
+        savedGifNormSet.clear();
+        if (!uid) return;
+
+        savedGifsUnsub = onValue(ref(db, `users/${uid}/savedGifs`), (snap) => {
+            savedGifsMap.clear();
+            savedGifNormSet.clear();
+            const val = snap.val() || {};
+            Object.entries(val).forEach(([gifId, entry]) => {
+                const url = typeof entry === 'string' ? entry : entry?.url;
+                if (!url) return;
+                const normUrl = normalizeGifUrl(url);
+                savedGifsMap.set(gifId, {
+                    id: gifId,
+                    url,
+                    normUrl,
+                    addedAt: Number(entry?.addedAt || 0)
+                });
+                if (normUrl) savedGifNormSet.add(normUrl);
+            });
+            savedGifNormSet.forEach((norm) => {
+                document.querySelectorAll('.save-gif-pill-btn[data-gif-norm]').forEach((btn) => {
+                    if (btn.dataset.gifNorm === norm) btn.remove();
+                });
+            });
+            if (orionState.activePickerTab === 'gifs') renderPickerGifs();
+        });
+    }
+
+    window.normalizeGifUrl = normalizeGifUrl;
+    window.isGifUrl = isGifUrl;
+    window.isGifSaved = isGifSaved;
+    window.saveOrionGif = saveOrionGif;
+    window.removeSavedGif = removeSavedGif;
+    window.renderPickerGifs = renderPickerGifs;
+    window.startSavedGifsListener = startSavedGifsListener;
+    if (window.Orion) {
+        window.Orion.savedGifs = {
+            normalizeGifUrl,
+            isGifUrl,
+            isGifSaved,
+            saveGif: saveOrionGif,
+            removeGif: removeSavedGif,
+            renderPickerGifs,
+            startListener: startSavedGifsListener
+        };
+    }
+})();
+
 
 // Register callbacks for upstream modules
 Orion.fn.clearChatEmptyState = clearChatEmptyState;
@@ -5606,7 +5882,9 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         const presenceCls = isOnline ? 'online' : (isIdle ? 'idle' : 'offline');
 
         const isAdmin = userData?.isAdmin === true || String(userData?.isAdmin).toLowerCase() === 'true' || userData?.role === 'admin';
-        const isPremium = isAdmin || userData?.type === 'Premium';
+        const isPremium = typeof window.hasActivePremium === 'function'
+            ? window.hasActivePremium(userData)
+            : (isAdmin || userData?.type === 'Premium');
         const isUserVip = Boolean(
             userData?.vip === true || String(userData?.vip).toLowerCase() === 'true' ||
             userData?.isVip === true || String(userData?.isVip).toLowerCase() === 'true' ||
