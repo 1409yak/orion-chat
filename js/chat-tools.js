@@ -440,8 +440,15 @@ export function canCurrentUserPin(chatData = orionState.currentChatData) {
     if (!isGroup) return true;
     if (window.isGlobalModOrAdmin()) return true;
     if (myUid === (chatData?.creatorId || orionState.currentChatCreatorId)) return true;
-    const myRole = orionState.currentChatMemberData?.[myUid]?.role || chatData?.members?.[myUid]?.role || 'member';
-    return myRole === 'admin' || myRole === 'mod' || myRole === 'moderator';
+    const gid = chatData?.groupId || orionState.currentChatId;
+    if (gid && typeof window.Orion?.hasGroupPerm === 'function') {
+        if (window.Orion.hasGroupPerm(gid, 'pin_messages', myUid) ||
+            window.Orion.hasGroupPerm(gid, 'manage_group', myUid)) {
+            return true;
+        }
+    }
+    const myRole = String(orionState.currentChatMemberData?.[myUid]?.role || chatData?.members?.[myUid]?.role || 'member').toLowerCase();
+    return myRole === 'admin' || myRole === 'co_admin' || myRole === 'co-admin' || myRole === 'mod' || myRole === 'moderator';
 }
 
 if (orionState.activePinnedList === undefined) orionState.activePinnedList = [];
@@ -6336,14 +6343,14 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
 
     window.openMiniProfilePopover = async function({ targetUid, anchorEl = null, chatId = null, groupCreatorId = null, senderRole = null } = {}) {
         if (!targetUid || targetUid === 'system') return;
+        ensureDom();
         // Also ensure direct body mounting before displaying on mobile/desktop
-        if (backdropEl.parentElement !== document.body) document.body.appendChild(backdropEl);
-        if (popoverEl.parentElement !== document.body) document.body.appendChild(popoverEl);
+        if (backdropEl && backdropEl.parentElement !== document.body) document.body.appendChild(backdropEl);
+        if (popoverEl && popoverEl.parentElement !== document.body) document.body.appendChild(popoverEl);
         Orion.closeAllMobileOverlays?.('orion-profile-popover');
         if (window.innerWidth <= 768 && typeof Orion.fn?.dismissKeyboard === 'function') {
             Orion.fn.dismissKeyboard();
         }
-        ensureDom();
         if (popoverEl) popoverEl._lastAnchorEl = anchorEl;
         Orion.pushMobileNavState?.('orion-profile-popover');
         const token = ++activeToken;

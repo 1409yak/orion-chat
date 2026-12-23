@@ -2480,6 +2480,7 @@ body.theme-hacker .uv-banner { background: linear-gradient(135deg, #001a00, #003
     overflow-y: auto;
     overflow-x: hidden;
     padding-right: 4px;
+    contain: layout paint style;
 }
 
 #picker-tab-content-emojis {
@@ -22671,6 +22672,20 @@ body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
     opacity: 1;
 }
 
+/* Fast, high-opacity dark body-portaled Emoji/Sticker/GIF picker */
+#emoji-picker.emoji-picker-panel,
+body > #emoji-picker.emoji-picker-panel {
+    position: fixed !important;
+    z-index: 1350 !important;
+    background: rgba(15, 22, 20, 0.97) !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+
+.orion-profile-popover-backdrop {
+    z-index: 3390 !important;
+}
+
 .orion-profile-popover {
     position: fixed;
     z-index: 3400 !important;
@@ -25978,7 +25993,7 @@ body.theme-christmas #messages-container {
 
 body.orion-beta .glass-main #messages-container,
 #messages-container {
-    padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px)) !important;
+    padding-bottom: calc(var(--composer-clearance, 92px) + env(safe-area-inset-bottom, 0px)) !important;
 }
 
 body.orion-beta .glass-main.has-typing #messages-container,

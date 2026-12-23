@@ -79,6 +79,29 @@ window.isActiveMuteEntry = function(muteEntry, now = Date.now()) {
     return typeof muteEntry === 'object' && Number(muteEntry.mutedUntil) > now;
 };
 
+window.canPinMessages = function(groupId, uid = auth.currentUser?.uid) {
+    if (!uid) return false;
+    if (window.isGlobalModOrAdmin()) return true;
+    const gid = groupId || orionState.currentChatData?.groupId || orionState.currentChatId;
+    if (gid && typeof window.Orion?.hasGroupPerm === 'function') {
+        if (window.Orion.hasGroupPerm(gid, 'pin_messages', uid) ||
+            window.Orion.hasGroupPerm(gid, 'manage_group', uid)) {
+            return true;
+        }
+    }
+    const chat = gid ? allChatsStore.get(gid) : orionState.currentChatData;
+    const creator = chat?.creatorId || orionState.currentChatCreatorId;
+    if (creator && creator === uid) return true;
+    const myRole = String(
+        orionState.currentChatMemberData?.[uid]?.role ||
+        window.currentActiveGroupData?.roles?.[uid] ||
+        window.currentActiveGroupData?.members?.[uid]?.role ||
+        chat?.members?.[uid]?.role ||
+        'member'
+    ).toLowerCase();
+    return myRole === 'admin' || myRole === 'co_admin' || myRole === 'co-admin' || myRole === 'mod' || myRole === 'moderator';
+};
+
 window.canModerateChat = function(chatId = orionState.currentChatId, chatData = orionState.currentChatData) {
     const myUid = auth.currentUser?.uid;
     if (!myUid) return false;
@@ -88,6 +111,7 @@ window.canModerateChat = function(chatId = orionState.currentChatId, chatData = 
     const gid = data.groupId || chatId;
     if (gid && typeof window.Orion?.hasGroupPerm === 'function') {
         if (window.Orion.hasGroupPerm(gid, 'manage_messages', myUid) ||
+            window.Orion.hasGroupPerm(gid, 'manage_group', myUid) ||
             window.Orion.hasGroupPerm(gid, 'mute_members', myUid) ||
             window.Orion.hasGroupPerm(gid, 'warn_members', myUid) ||
             window.Orion.hasGroupPerm(gid, 'ban_members', myUid) ||
@@ -96,10 +120,16 @@ window.canModerateChat = function(chatId = orionState.currentChatId, chatData = 
         }
     }
     if (myUid === (data.creatorId || orionState.currentChatCreatorId)) return true;
-    const myRole = orionState.currentChatMemberData?.[myUid]?.role ||
+    const myRole = String(
+        orionState.currentChatMemberData?.[myUid]?.role ||
         window.currentActiveGroupData?.roles?.[myUid] ||
         window.currentActiveGroupData?.members?.[myUid]?.role ||
         data?.members?.[myUid]?.role ||
+        'member'
+    ).toLowerCase();
+    if (myRole === 'admin' || myRole === 'co_admin' || myRole === 'co-admin' || myRole === 'mod' || myRole === 'moderator') {
+        return true;
+    }
         'member';
     return myRole === 'admin' || myRole === 'mod' || myRole === 'moderator';
 };
@@ -3202,14 +3232,23 @@ export async function openChannelSettingsModal({ groupId, channelId, isVoice = f
             }
             const msgsVal = msgsSnapNow.val() || {};
             const updates = {};
+            let clearedCount = 0;
+            let keptPinnedCount = 0;
             Object.entries(msgsVal).forEach(([mid, m]) => {
-                if (pinnedSet.has(mid) || m?.isPinned === true || m?.pinned === true) return;
+                if (pinnedSet.has(mid) || m?.isPinned === true || m?.pinned === true) {
+                    keptPinnedCount++;
+                    return;
+                }
                 updates[mid] = null;
+                clearedCount++;
             });
-            if (Object.keys(updates).length > 0) {
+            if (clearedCount > 0) {
                 await update(ref(db, `messages/${channelId}`), updates);
             }
-            showNotification('Cleared channel messages (pinned messages preserved)', 'success');
+            const keptText = keptPinnedCount > 0
+                ? ` (${keptPinnedCount} pinned message${keptPinnedCount === 1 ? '' : 's'} kept)`
+                : '';
+            showNotification(`Cleared ${clearedCount} message${clearedCount === 1 ? '' : 's'}${keptText}`, 'success');
         });
         root.querySelector('#orion-cs-delete-ch-btn')?.addEventListener('click', async () => {
             if (isDefaultGeneral) return;

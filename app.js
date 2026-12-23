@@ -6688,6 +6688,9 @@ async function openChat(chatId, title) {
     });
     const bugHeaderBtn = document.getElementById('open-bug-suggestion-modal-btn');
     if (bugHeaderBtn) bugHeaderBtn.style.display = isBugReportChannel ? 'inline-flex' : 'none';
+    if (typeof window.measureComposerClearance === 'function') {
+        requestAnimationFrame(() => window.measureComposerClearance(true));
+    }
     if (typeof window.syncComposerChristmasTreeVisibility === 'function') {
         window.syncComposerChristmasTreeVisibility();
     }
@@ -9943,11 +9946,32 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
 
         const videoEl = document.createElement('video');
         videoEl.className = 'chat-video-player';
-        videoEl.src = directVideoUrl;
+        const cachedSyncUrl = window.Orion?.mediaCache?.getSync?.(directVideoUrl);
+        videoEl.src = cachedSyncUrl || directVideoUrl;
+        videoEl.dataset.rawVideoUrl = directVideoUrl;
         videoEl.controls = true;
         videoEl.playsInline = true;
         videoEl.setAttribute('playsinline', '');
         videoEl.preload = 'metadata';
+
+        const hydrateVideoFromCache = () => {
+            if (videoEl.dataset.cacheHydrated === '1' || !window.Orion?.mediaCache?.getOrFetch) return;
+            videoEl.dataset.cacheHydrated = '1';
+            if (window.Orion.mediaCache.getSync?.(directVideoUrl)) return;
+            window.Orion.mediaCache.getOrFetch(directVideoUrl).then((resolvedUrl) => {
+                if (!resolvedUrl || resolvedUrl === directVideoUrl || resolvedUrl === videoEl.src) return;
+                if (!videoEl.isConnected) return;
+                const wasPaused = videoEl.paused;
+                const savedTime = videoEl.currentTime || 0;
+                if (wasPaused && savedTime === 0) {
+                    videoEl.src = resolvedUrl;
+                }
+            }).catch(() => {});
+        };
+        videoEl.addEventListener('play', hydrateVideoFromCache, { once: true });
+        if (typeof window.observeOrionVideoForCache === 'function') {
+            window.observeOrionVideoForCache(videoEl, hydrateVideoFromCache);
+        }
 
         const handleVideoMediaInteract = (e) => {
             e.stopPropagation();
@@ -15363,8 +15387,11 @@ async function renderEmojiPicker() {
         stickersTabContent.style.display = nextTab === 'stickers' ? 'flex' : 'none';
         if (gifsTabContent) gifsTabContent.style.display = nextTab === 'gifs' ? 'grid' : 'none';
 
-        if (nextTab === 'stickers') renderPickerStickers();
-        else if (nextTab === 'gifs' && typeof window.renderPickerGifs === 'function') window.renderPickerGifs();
+        if (nextTab === 'stickers' && stickersTabContent.children.length === 0) {
+            renderPickerStickers();
+        } else if (nextTab === 'gifs' && gifsTabContent && gifsTabContent.children.length === 0 && typeof window.renderPickerGifs === 'function') {
+            window.renderPickerGifs();
+        }
     };
 
     emojisBtn.onclick = (e) => { e.stopPropagation(); switchTab('emojis'); };
@@ -15654,6 +15681,11 @@ function applySavedEmojiPickerPosition(pickerEl = document.getElementById('emoji
 
 window.closeEmojiPickerPanel = function(pickerEl = document.getElementById('emoji-picker')) {
     if (!pickerEl) return;
+    const activeTab = orionState.activePickerTab || 'emojis';
+    const activeContent = document.getElementById(`picker-tab-content-${activeTab}`);
+    if (activeContent && window._emojiPickerScrollByTab) {
+        window._emojiPickerScrollByTab[activeTab] = activeContent.scrollTop;
+    }
     pickerEl.classList.remove('is-open');
     pickerEl.style.display = 'none';
     orionState.activeReactionMessageId = null;
@@ -15661,9 +15693,49 @@ window.closeEmojiPickerPanel = function(pickerEl = document.getElementById('emoj
     window.Orion?.restoreFromBodyMobileSheet?.(pickerEl);
 };
 
+window._emojiPickerScrollByTab = window._emojiPickerScrollByTab || { emojis: 0, stickers: 0, gifs: 0 };
+window._emojiPickerStickersRendered = false;
+
+window.positionEmojiPickerAboveTrigger = function(pickerEl = document.getElementById('emoji-picker')) {
+    if (!pickerEl || window.innerWidth <= 768) return;
+    if (pickerEl.parentElement !== document.body) {
+        document.body.appendChild(pickerEl);
+    }
+    const trigger = document.getElementById('emoji-btn') || document.getElementById('o2-action-emoji');
+    const pad = 12;
+    const pRect = pickerEl.getBoundingClientRect();
+    const pW = pRect.width || 340;
+    const pH = pRect.height || 420;
+    if (trigger) {
+        const tRect = trigger.getBoundingClientRect();
+        let left = tRect.left;
+        let top = tRect.top - pH - 10;
+        if (left + pW > window.innerWidth - pad) left = window.innerWidth - pW - pad;
+        if (left < pad) left = pad;
+        if (top < pad) top = Math.min(window.innerHeight - pH - pad, tRect.bottom + 8);
+        if (top < pad) top = pad;
+        pickerEl.style.position = 'fixed';
+        pickerEl.style.left = `${Math.round(left)}px`;
+        pickerEl.style.top = `${Math.round(top)}px`;
+        pickerEl.style.right = 'auto';
+        pickerEl.style.bottom = 'auto';
+    }
+};
+
 window.openEmojiPickerPanel = async function(pickerEl = document.getElementById('emoji-picker')) {
     if (!pickerEl) return;
     window.Orion?.closeAllMobileOverlays?.('emoji-picker');
+
+    // Bind passive scroll memory once per tab content element
+    ['emojis', 'stickers', 'gifs'].forEach((tKey) => {
+        const el = document.getElementById(`picker-tab-content-${tKey}`);
+        if (el && el.dataset.scrollMemoBound !== '1') {
+            el.dataset.scrollMemoBound = '1';
+            el.addEventListener('scroll', () => {
+                window._emojiPickerScrollByTab[tKey] = el.scrollTop;
+            }, { passive: true });
+        }
+    });
 
     const isMobile = window.innerWidth <= 768;
     if (isMobile) {
@@ -15682,18 +15754,30 @@ window.openEmojiPickerPanel = async function(pickerEl = document.getElementById(
         window.Orion?.attachMobileSheetSwipeDismiss?.(pickerEl, () => window.closeEmojiPickerPanel(pickerEl), activeTabEl);
         window.Orion?.pushMobileNavState?.('emoji-picker');
     } else {
-        window.Orion?.restoreFromBodyMobileSheet?.(pickerEl);
+        // Portal directly to document.body on PC so picker floats cleanly OVER the right-hand Members panel
+        if (pickerEl.parentElement !== document.body) {
+            document.body.appendChild(pickerEl);
+        }
+        pickerEl.classList.remove('orion-mobile-sheet');
     }
 
     await renderEmojiPicker();
     pickerEl.style.display = 'flex';
-    applySavedEmojiPickerPosition(pickerEl);
-    pickerEl.scrollTop = 0;
-    if (isMobile) {
-        requestAnimationFrame(() => {
-            if (pickerEl.style.display !== 'none') pickerEl.classList.add('is-open');
-        });
+    if (!isMobile) {
+        const hasSavedPos = Boolean(localStorage.getItem('orion_emoji_picker_pos'));
+        if (hasSavedPos) {
+            applySavedEmojiPickerPosition(pickerEl);
+        } else {
+            window.positionEmojiPickerAboveTrigger(pickerEl);
+        }
     }
+    requestAnimationFrame(() => {
+        const curTab = orionState.activePickerTab || 'emojis';
+        const tabEl = document.getElementById(`picker-tab-content-${curTab}`);
+        const savedScroll = Number(window._emojiPickerScrollByTab?.[curTab] || 0);
+        if (tabEl && savedScroll > 0) tabEl.scrollTop = savedScroll;
+        if (isMobile && pickerEl.style.display !== 'none') pickerEl.classList.add('is-open');
+    });
 };
 
 if (emojiBtn && emojiPicker) {
@@ -17240,5 +17324,106 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         document.addEventListener('DOMContentLoaded', initComposerHeightObserver, { once: true });
     } else {
         initComposerHeightObserver();
+    }
+})();
+
+// ============================================================================
+// EXACT MEASURED --composer-clearance ON .chat-stage (NO HARDCODED GUESSES)
+// ============================================================================
+(function initComposerClearanceObserver() {
+    let lastClearancePx = 0;
+    let rafId = 0;
+
+    function measure(forceSnap = false) {
+        rafId = 0;
+        const stage = document.querySelector('.chat-stage');
+        const composer = document.querySelector('.glass-input-area');
+        const feed = document.getElementById('messages-container');
+        if (!stage || !composer) return;
+        const rect = composer.getBoundingClientRect();
+        const rawH = rect.height || 0;
+        const clearance = Math.max(82, Math.ceil(rawH) + 18);
+        if (clearance !== lastClearancePx || forceSnap) {
+            lastClearancePx = clearance;
+            stage.style.setProperty('--composer-clearance', `${clearance}px`);
+            if (feed && !orionState.userScrolledUp) {
+                feed.scrollTop = feed.scrollHeight;
+            }
+        }
+    }
+
+    function scheduleMeasure(forceSnap = false) {
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(() => measure(forceSnap));
+    }
+
+    window.measureComposerClearance = scheduleMeasure;
+
+    function setup() {
+        const composer = document.querySelector('.glass-input-area');
+        if (!composer || typeof ResizeObserver === 'undefined') return;
+        const ro = new ResizeObserver(() => scheduleMeasure(false));
+        ro.observe(composer);
+        const bugBar = document.getElementById('bugs-suggestions-composer-bar');
+        if (bugBar) ro.observe(bugBar);
+        scheduleMeasure(true);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', setup, { once: true });
+    } else {
+        setup();
+    }
+})();
+
+// ============================================================================
+// VIDEO CACHE INTERSECTION OBSERVER & SETTINGS "CLEAR MEDIA CACHE" BUTTON
+// ============================================================================
+(function initVideoCacheHelpers() {
+    const callbacks = new WeakMap();
+    let io = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+        io = new IntersectionObserver((entries) => {
+            entries.forEach((entry) => {
+                if (!entry.isIntersecting) return;
+                const fn = callbacks.get(entry.target);
+                if (typeof fn === 'function') {
+                    fn();
+                    io.unobserve(entry.target);
+                    callbacks.delete(entry.target);
+                }
+            });
+        }, { rootMargin: '120px 0px', threshold: 0.1 });
+    }
+
+    window.observeOrionVideoForCache = function(el, hydrateFn) {
+        if (!el || typeof hydrateFn !== 'function' || !io) return;
+        callbacks.set(el, hydrateFn);
+        io.observe(el);
+    };
+
+    function bindClearCacheBtn() {
+        const btn = document.getElementById('account-clear-media-cache-btn');
+        if (!btn || btn.dataset.cacheBtnBound === '1') return;
+        btn.dataset.cacheBtnBound = '1';
+        btn.addEventListener('click', async () => {
+            const mc = window.Orion?.mediaCache;
+            if (!mc) return;
+            const stats = mc.getStats?.() || { memoryCount: 0, diskCount: 0 };
+            const total = Math.max(stats.memoryCount || 0, stats.diskCount || 0);
+            await mc.clear();
+            showNotification(
+                total > 0
+                    ? `Cleared ${total} cached video${total === 1 ? '' : 's'}!`
+                    : 'Media cache cleared!',
+                'success'
+            );
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindClearCacheBtn, { once: true });
+    } else {
+        bindClearCacheBtn();
     }
 })();
