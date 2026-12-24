@@ -1274,7 +1274,7 @@ async function syncNativeNotifPermissionStatus() {
     if (!statusEl) return;
     const ln = window.Orion?.native?.localNotifications;
     if (!ln || !ln.isAvailable()) {
-        statusEl.textContent = 'Running on web — install the Android APK for native & Fit3 alerts.';
+        statusEl.textContent = 'Running on web — install the Android app for system notifications.';
         statusEl.style.color = '';
         return;
     }
@@ -1590,6 +1590,148 @@ if (typeof window.Orion?.native?.localNotifications?.addActionListener === 'func
                 n.statusBar.setStyle(isLight ? 'LIGHT' : 'DARK');
             } catch (_) {}
         }, 120);
+    }
+
+    // 8. Smart Hardware Auto-Tuning (@capacitor/device + navigator.deviceMemory)
+    (async () => {
+        try {
+            const devMem = Number(navigator.deviceMemory || 0);
+            const info = await (n.device?.getInfo?.().catch(() => null) || Promise.resolve(null));
+            const isLowRam = (devMem > 0 && devMem <= 4) || Boolean(info && Number(info.memUsed || 0) > 0 && devMem > 0 && devMem <= 4);
+            window.Orion._isLowRamDevice = isLowRam;
+            if (isLowRam) {
+                try {
+                    if (localStorage.getItem('orion_monopoly_perf') === null) {
+                        localStorage.setItem('orion_monopoly_perf', JSON.stringify({
+                            use2DTokens: true,
+                            fastAnimations: false,
+                            lowPower3D: true
+                        }));
+                    }
+                } catch (_) {}
+            }
+        } catch (_) {}
+    })();
+
+    // 9. Zero-flash SplashScreen hide after initial UI paint (5000ms safety timeout also lives in native-bridge.js)
+    const hideSplashNow = () => {
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                n.splashScreen?.hide?.({ fadeOutDuration: 200 }).catch?.(() => {});
+            });
+        });
+    };
+    if (document.readyState === 'complete') {
+        setTimeout(hideSplashNow, 150);
+    } else {
+        window.addEventListener('load', () => setTimeout(hideSplashNow, 150), { once: true });
+    }
+
+    // 10. Save to Gallery helper (@capacitor-community/media into 'Orion' album, Web download fallback)
+    window.saveOrionMediaToGallery = async function(mediaUrl, options = {}) {
+        if (!mediaUrl) return false;
+        const isVideo = Boolean(options.isVideo);
+        const rawUrl = String(mediaUrl).trim();
+        const displayUrl = (typeof window.toDisplayableDriveImageUrl === 'function' && !isVideo)
+            ? window.toDisplayableDriveImageUrl(rawUrl)
+            : rawUrl;
+        const driveId = typeof window.extractDriveFileId === 'function' ? window.extractDriveFileId(rawUrl) : null;
+        const directUrl = driveId
+            ? `${CLOUDFLARE_FCM_WORKER_URL}/download-file/${encodeURIComponent(driveId)}?name=${encodeURIComponent(`orion_${Date.now()}.${isVideo ? 'mp4' : 'jpg'}`)}`
+            : displayUrl;
+
+        const mediaPlugin = n.media;
+        if (mediaPlugin?.isAvailable?.()) {
+            try {
+                let savePath = directUrl;
+                // Prefer downloading to cache on Android when fetching through worker/remote URL
+                if (/^https?:/i.test(directUrl) && n.filesystem?.isAvailable?.()) {
+                    try {
+                        const resp = await fetch(directUrl);
+                        if (resp.ok) {
+                            const blob = await resp.blob();
+                            const b64 = await new Promise((resolve, reject) => {
+                                const fr = new FileReader();
+                                fr.onload = () => {
+                                    const s = String(fr.result || '');
+                                    const idx = s.indexOf(',');
+                                    resolve(idx >= 0 ? s.slice(idx + 1) : s);
+                                };
+                                fr.onerror = reject;
+                                fr.readAsDataURL(blob);
+                            });
+                            const ext = isVideo ? 'mp4' : (blob.type.includes('png') ? 'png' : (blob.type.includes('webp') ? 'webp' : (blob.type.includes('gif') ? 'gif' : 'jpg')));
+                            const cached = await n.filesystem.writeCacheFile(`orion_gallery/orion_${Date.now()}.${ext}`, b64);
+                            if (cached) savePath = cached;
+                        }
+                    } catch (_) {}
+                }
+                let albumIdentifier = undefined;
+                try {
+                    const albumsRes = await mediaPlugin.getAlbums();
+                    const list = Array.isArray(albumsRes?.albums) ? albumsRes.albums : [];
+                    const found = list.find((a) => String(a?.name || '').toLowerCase() === 'orion');
+                    if (found?.identifier) albumIdentifier = found.identifier;
+                } catch (_) {}
+                const payload = Object.assign({ path: savePath }, albumIdentifier ? { albumIdentifier } : { albumIdentifier: 'Orion' });
+                const res = isVideo ? await mediaPlugin.saveVideo(payload) : await mediaPlugin.savePhoto(payload);
+                if (res !== null) {
+                    n.haptics?.impact?.('LIGHT');
+                    showNotification?.('Saved to Gallery', 'success');
+                    return true;
+                }
+            } catch (err) {
+                console.warn('[MEDIA] saveToGallery failed, falling back to download:', err);
+            }
+        }
+        // Web fallback
+        if (typeof window.downloadOrionFile === 'function') {
+            return window.downloadOrionFile(driveId || rawUrl, `orion_${Date.now()}.${isVideo ? 'mp4' : 'jpg'}`);
+        }
+        return false;
+    };
+
+    // 11. Native Outbound Share helper (@capacitor/share with Web Share / clipboard fallback)
+    window.shareOrionContent = async function(options = {}) {
+        const title = String(options.title || 'Orion');
+        const text = String(options.text || '');
+        const url = String(options.url || '');
+        const files = Array.isArray(options.files) ? options.files : undefined;
+        if (!text && !url && (!files || !files.length)) return false;
+
+        if (n.share?.isAvailable?.()) {
+            const payload = { title };
+            if (text) payload.text = text;
+            if (url) payload.url = url;
+            if (files && files.length) payload.files = files;
+            const res = await n.share.share(payload);
+            if (res !== false) {
+                n.haptics?.impact?.('LIGHT');
+                return true;
+            }
+        }
+        if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+            try {
+                await navigator.share({ title, text, url: url || undefined });
+                return true;
+            } catch (_) {}
+        }
+        const fallbackStr = [text, url].filter(Boolean).join('\n');
+        if (fallbackStr && typeof copyTextToClipboard === 'function') {
+            const ok = await copyTextToClipboard(fallbackStr);
+            if (ok) showNotification?.('Copied to clipboard', 'success');
+            return ok;
+        }
+        return false;
+    };
+
+    // 12. Bind @capgo/capacitor-share-target plugin listener into existing "Send to Chat..." modal
+    if (n.shareTarget?.isAvailable?.()) {
+        n.shareTarget.addListener((payload) => {
+            if (payload && typeof window.handleIncomingSharePayload === 'function') {
+                window.handleIncomingSharePayload(payload);
+            }
+        });
     }
 })();
 
@@ -17052,7 +17194,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
     }
     window.syncDoubleTapReactionSettingsUI?.();
 
-    // Native Android & Watch (Galaxy Fit3) notification settings
+    // Notification Settings
     document.getElementById('toggle-native-msg-alerts')?.addEventListener('change', (e) => {
         saveNativeNotifPrefs({ messageAlerts: Boolean(e.target.checked) });
     });
@@ -17065,7 +17207,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
     document.getElementById('btn-send-test-notif')?.addEventListener('click', async () => {
         const ln = window.Orion?.native?.localNotifications;
         if (!ln || !ln.isAvailable()) {
-            showNotification?.('Install the Android APK to test native & Fit3 notifications.', 'info');
+            showNotification?.('Install the Android app to test system notifications.', 'info');
             syncNativeNotifPermissionStatus();
             return;
         }
@@ -17076,13 +17218,13 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         }
         await syncNativeNotifPermissionStatus();
         if (perm?.display !== 'granted') {
-            showNotification?.('Notification permission denied — enable in Android Settings.', 'error');
+            showNotification?.('Notification permission denied — enable in System Settings.', 'error');
             return;
         }
         const ok = await ln.schedule({
             id: ln.makeNotifId(`orion_test_${Date.now()}`),
-            title: 'Orion Test Alert',
-            body: 'If you feel this on your phone or band, notifications are working!',
+            title: 'Orion',
+            body: 'Notifications are working!',
             channelId: 'orion_messages',
             extra: { kind: 'test' }
         });

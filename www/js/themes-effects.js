@@ -2483,22 +2483,26 @@ export function applyTheme(themeId) {
         const particleThemes = ['winter', 'rainy-night', 'forest', 'autumn', 'spring', 'ocean', 'frutiger', 'desert', 'hacker'];
         const starThemes = ['default', 'space', 'aurora', 'sci-fi', 'synthwave', 'cyberpunk'];
 
+        const isLowRam = Boolean(window.Orion?._isLowRamDevice);
         if (themeId === 'christmas') {
             if (typeof window.triggerChristmasSnowCapEntrance === 'function') {
                 window.triggerChristmasSnowCapEntrance();
             }
         } else if (particleThemes.includes(themeId)) {
-            const count = (themeId === 'forest' || themeId === 'hacker') ? 15 : 30;
+            const baseCount = (themeId === 'forest' || themeId === 'hacker') ? 15 : 30;
+            const count = isLowRam ? Math.max(6, Math.round(baseCount * 0.45)) : baseCount;
             for (let i = 0; i < count; i++) {
                 createParticle(overlay, themeId);
             }
         } else if (starThemes.includes(themeId)) {
-            for (let i = 0; i < 50; i++) {
+            const count = isLowRam ? 22 : 50;
+            for (let i = 0; i < count; i++) {
                 createStar(overlay);
             }
         } else {
             // Baseline animation for others: subtle floating clouds/dust
-            for (let i = 0; i < 10; i++) {
+            const count = isLowRam ? 5 : 10;
+            for (let i = 0; i < count; i++) {
                 createParticle(overlay, 'default');
             }
         }

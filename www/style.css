@@ -32246,3 +32246,10 @@ body.orion-beta .reaction-sticker-img {
     0%, 100% { opacity: 1; transform: scale(1); }
     50% { opacity: 0.4; transform: scale(0.82); }
 }
+
+/* Fast, crisp tap handling for message double-tap reactions on touch devices */
+#messages-container,
+.msg-wrapper,
+.msg-bubble {
+    touch-action: manipulation;
+}

@@ -170,7 +170,7 @@
     }
 
     /* ========================================================================
-     * 1. Local Notifications (Galaxy Fit3–ready high-priority channels)
+     * 1. Local Notifications (Android notification channels)
      * ====================================================================== */
     let _channelsEnsured = false;
     let _actionListenerBound = false;
@@ -1126,6 +1126,65 @@
         }
     };
 
+    /* ========================================================================
+     * 26. Splash Screen (@capacitor/splash-screen)
+     * ====================================================================== */
+    let _splashHidden = false;
+    const splashScreen = {
+        isAvailable() { return isNative() && hasPlugin('SplashScreen'); },
+        async hide(options) {
+            if (_splashHidden) return true;
+            _splashHidden = true;
+            if (!this.isAvailable()) return false;
+            try {
+                await getPlugin('SplashScreen').hide(Object.assign({ fadeOutDuration: 200 }, options || {}));
+                return true;
+            } catch (_) {
+                return false;
+            }
+        },
+        async show(options) {
+            if (!this.isAvailable()) return false;
+            _splashHidden = false;
+            try {
+                await getPlugin('SplashScreen').show(options || {});
+                return true;
+            } catch (_) {
+                return false;
+            }
+        }
+    };
+
+    /* ========================================================================
+     * 27. Filesystem helper (@capacitor/filesystem)
+     * ====================================================================== */
+    const filesystem = {
+        isAvailable() { return isNative() && hasPlugin('Filesystem'); },
+        async writeCacheFile(path, base64Data) {
+            if (!this.isAvailable() || !path || !base64Data) return null;
+            try {
+                const res = await getPlugin('Filesystem').writeFile({
+                    path: String(path),
+                    data: String(base64Data),
+                    directory: 'CACHE',
+                    recursive: true
+                });
+                return res?.uri || null;
+            } catch (_) {
+                return null;
+            }
+        },
+        async getCacheUri(path) {
+            if (!this.isAvailable() || !path) return null;
+            try {
+                const res = await getPlugin('Filesystem').getUri({ path: String(path), directory: 'CACHE' });
+                return res?.uri || null;
+            } catch (_) {
+                return null;
+            }
+        }
+    };
+
     bindAppStateTracking();
 
     window.Orion.native = {
@@ -1158,8 +1217,15 @@
         badge,
         speechRecognition,
         cameraPreview,
-        appIcon
+        appIcon,
+        splashScreen,
+        filesystem
     };
+
+    // Strict 5000ms safety timeout so a JS error can never trap the splash screen
+    if (splashScreen.isAvailable()) {
+        setTimeout(() => { splashScreen.hide({ fadeOutDuration: 200 }).catch(() => {}); }, 5000);
+    }
 
     // Proactively ensure Android notification channels & restore PrivacyScreen preference on native boot
     if (localNotifications.isAvailable()) {

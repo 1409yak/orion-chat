@@ -23,6 +23,10 @@
     "Badge": {
       "persist": true,
       "autoClear": false
+    },
+    "SplashScreen": {
+      "launchAutoHide": false,
+      "backgroundColor": "#0b1412"
     }
   }
 }

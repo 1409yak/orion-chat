@@ -6389,7 +6389,13 @@ document.addEventListener('click', (e) => {
 
     if (e.target.closest('#camera-take-photo-btn')) {
         closeCameraModePopover();
-        document.getElementById('camera-photo-input')?.click();
+        if (typeof window.captureNativeOrionPhoto === 'function') {
+            window.captureNativeOrionPhoto().then((handled) => {
+                if (!handled) document.getElementById('camera-photo-input')?.click();
+            }).catch(() => document.getElementById('camera-photo-input')?.click());
+        } else {
+            document.getElementById('camera-photo-input')?.click();
+        }
         return;
     }
 

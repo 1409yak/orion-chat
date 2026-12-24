@@ -1,15 +1,15 @@
 {
-  "version": "2.0.114",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.114/bundle.zip",
-  "checksum": "82eb92ca2ad350240069ac72ce9578e8dcb17e3e8c74a2ccdde5e2d77781268d",
+  "version": "2.0.115",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.115/bundle.zip",
+  "checksum": "a34ee32f07afc9fb90d02b5b3af2be5b2e20192e91b847d83d0b6202a9905f80",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.114: Forever Base APK — all 30 Capacitor 8 plugins, future-proof AndroidManifest/FileProvider/orion:// deep links/alternate app icon aliases (Dark, Emerald, Crimson), expanded classic window.Orion.native bridge, and live Haptics, Keep Awake, Status Bar theme sync, Chrome Custom Tabs, Native Clipboard, Network auto-reconnect, Privacy Screen toggle, Launcher unread Badge, App Shortcuts, Android System Controls, and Bug Report device tags.",
-  "apkVersion": "2.0.114",
-  "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.114/Orion-v2.0.114.apk",
+  "notes": "Orion Chat v2.0.115: Mobile double-tap reactions fix (delegated touchend detector with 450ms dblclick suppression), clean device-agnostic Notification Settings copy, @capacitor/splash-screen zero-flash startup (31 Capacitor plugins), native FileCompressor WebP compression, low-RAM auto-tuning, Save to Gallery, native Share & Share Target, native Camera capture, and native File Opener.",
+  "apkVersion": "2.0.115",
+  "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.115/Orion-v2.0.115.apk",
   "androidApk": {
-    "version": "2.0.114",
-    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.114/Orion-v2.0.114.apk",
+    "version": "2.0.115",
+    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.115/Orion-v2.0.115.apk",
     "size": "20.7 MB",
-    "note": "Forever Base APK — All 30 Capacitor 8 plugins + deep links + FileProvider + ForegroundService + 3 alternate app icons (Dark, Emerald, Crimson)"
+    "note": "31 Capacitor 8 plugins including SplashScreen, hardware-accelerated rendering, FileCompressor, Camera, Media, Share, FileOpener, deep links, FileProvider & alternate app icons"
   }
 }

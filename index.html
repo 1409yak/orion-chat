@@ -1418,7 +1418,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.114</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.115</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
@@ -1481,12 +1481,12 @@
                             </div>
                         </div>
 
-                        <div class="settings-section-label">Native Android &amp; Watch Alerts</div>
+                        <div class="settings-section-label">Notifications</div>
                         <div class="settings-mobile-group">
                             <div class="setting-row">
                                 <div class="setting-text">
                                     <strong>Message Alerts</strong>
-                                    <p>Receive high-priority Android &amp; wearable (Galaxy Fit3) alerts for new DMs and group messages.</p>
+                                    <p>Get notified when you receive new messages.</p>
                                 </div>
                                 <label class="switch">
                                     <input type="checkbox" id="toggle-native-msg-alerts" aria-label="Message Alerts" checked>
@@ -1495,21 +1495,21 @@
                             </div>
                             <div class="setting-row">
                                 <div class="setting-text">
-                                    <strong>Game Invites &amp; Turn Alerts</strong>
-                                    <p>Notify when a game starts, a Monopoly trade offer arrives, or it is your turn.</p>
+                                    <strong>Game Alerts</strong>
+                                    <p>Get notified for game invites, turns, and trade offers.</p>
                                 </div>
                                 <label class="switch">
-                                    <input type="checkbox" id="toggle-native-game-alerts" aria-label="Game Invites and Turn Alerts" checked>
+                                    <input type="checkbox" id="toggle-native-game-alerts" aria-label="Game Alerts" checked>
                                     <span class="switch-slider"></span>
                                 </label>
                             </div>
                             <div class="setting-row">
                                 <div class="setting-text">
-                                    <strong>Notify While App Is Open (Other Chats)</strong>
-                                    <p>Show system alerts for messages arriving in other DMs or channels while Orion is open.</p>
+                                    <strong>Alerts From Other Chats</strong>
+                                    <p>Show notifications for other chats while using Orion.</p>
                                 </div>
                                 <label class="switch">
-                                    <input type="checkbox" id="toggle-native-other-chats" aria-label="Notify While App Is Open for Other Chats" checked>
+                                    <input type="checkbox" id="toggle-native-other-chats" aria-label="Alerts From Other Chats" checked>
                                     <span class="switch-slider"></span>
                                 </label>
                             </div>
@@ -1520,16 +1520,21 @@
                                     <h5 style="margin: 0 0 4px;">Test Notification</h5>
                                     <small id="native-notif-perm-status" style="opacity: 0.78;">Permission: Checking...</small>
                                 </div>
-                                <button type="button" id="btn-send-test-notif" class="glass-btn-secondary" style="font-size: 12.5px; padding: 8px 14px; flex-shrink: 0;">🔔 Send Test Notification</button>
+                                <button type="button" id="btn-send-test-notif" class="glass-btn-secondary" style="font-size: 12.5px; padding: 8px 14px; flex-shrink: 0;">Send Test Notification</button>
                             </div>
                         </div>
 
                         <div id="native-android-system-tools" class="setting-card" style="display: none; margin-top: 10px; margin-bottom: 14px;">
-                            <h5 style="margin: 0 0 6px;">Android System Controls</h5>
-                            <small style="opacity: 0.78; display: block; margin-bottom: 10px;">Fix delayed or blocked phone &amp; Galaxy Fit3 alerts in one tap.</small>
-                            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                                <button type="button" id="btn-open-android-notif-settings" class="glass-btn-secondary" style="font-size: 12.5px; padding: 8px 14px;">Android Notification Settings</button>
-                                <button type="button" id="btn-open-android-battery-settings" class="glass-btn-secondary" style="font-size: 12.5px; padding: 8px 14px;">Battery Optimization</button>
+                            <h5 style="margin: 0 0 8px;">System Settings</h5>
+                            <div style="display: flex; flex-direction: column; gap: 10px;">
+                                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                                    <small style="opacity: 0.78;">Manage system alert permissions</small>
+                                    <button type="button" id="btn-open-android-notif-settings" class="glass-btn-secondary" style="font-size: 12.5px; padding: 8px 14px; flex-shrink: 0;">System Notification Settings</button>
+                                </div>
+                                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                                    <small style="opacity: 0.78;">Keep notifications reliable in the background</small>
+                                    <button type="button" id="btn-open-android-battery-settings" class="glass-btn-secondary" style="font-size: 12.5px; padding: 8px 14px; flex-shrink: 0;">Battery Settings</button>
+                                </div>
                             </div>
                         </div>
 
@@ -1601,7 +1606,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                                 <h5 style="margin: 0; font-size: 16px;">Orion Chat</h5>
-                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">2.0.114</span>
+                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">2.0.115</span>
                             </div>
                             <small style="display: block; margin-bottom: 14px; opacity: 0.75; line-height: 1.45;">
                                 Keep Orion Chat updated with the latest performance enhancements, security fixes, and features over the air.

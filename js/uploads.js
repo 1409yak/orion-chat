@@ -38,10 +38,62 @@ export function downscaleImageDimensions(base64Str, maxWidth = 800, maxHeight = 
     });
 }
 
-async function compressImageAsync(file, maxWidth = 1280, quality = 0.8) {
+async function compressImageAsync(file, maxWidth = 1920, quality = 0.82) {
     let sourceFile = file;
+    const lowerName = String(file?.name || '').toLowerCase();
+    const lowerType = String(file?.type || '').toLowerCase();
+    const isAnimatedGif = lowerName.endsWith('.gif') || lowerType === 'image/gif';
 
-    // Intercept HEIC / HEIF files and convert to JPEG blob
+    // Never flatten animated GIFs
+    if (isAnimatedGif) return file;
+
+    // 1. Native on-device compression via @capgo/capacitor-file-compressor (WebP, 1920px, q=0.82, strips EXIF)
+    const fc = window.Orion?.native?.fileCompressor;
+    if (fc && typeof fc.isAvailable === 'function' && fc.isAvailable()) {
+        try {
+            let nativePath = file?.__orionNativePath || '';
+            if (!nativePath && window.Orion?.native?.filesystem?.writeCacheFile) {
+                const b64 = await new Promise((resolve, reject) => {
+                    const fr = new FileReader();
+                    fr.onload = () => {
+                        const res = String(fr.result || '');
+                        const idx = res.indexOf(',');
+                        resolve(idx >= 0 ? res.slice(idx + 1) : res);
+                    };
+                    fr.onerror = reject;
+                    fr.readAsDataURL(file);
+                });
+                const safeName = `comp_in_${Date.now()}_${String(file.name || 'photo.jpg').replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+                nativePath = await window.Orion.native.filesystem.writeCacheFile(`orion_compress/${safeName}`, b64);
+            }
+            if (nativePath) {
+                const res = await fc.compressImage({
+                    path: nativePath,
+                    width: maxWidth,
+                    quality,
+                    mimeType: 'image/webp'
+                });
+                if (res && res.path) {
+                    const fetchUrl = window.Capacitor?.convertFileSrc ? window.Capacitor.convertFileSrc(res.path) : res.path;
+                    const resp = await fetch(fetchUrl);
+                    const blob = await resp.blob();
+                    if (blob && blob.size > 0) {
+                        const outName = String(file.name || 'photo').replace(/\.[^.]+$/, '') + '.webp';
+                        const compressedFile = new File([blob], outName, {
+                            type: 'image/webp',
+                            lastModified: Date.now()
+                        });
+                        console.log(`[UPLOAD] Native FileCompressor WebP: ${(file.size / 1024).toFixed(1)} KB -> ${(compressedFile.size / 1024).toFixed(1)} KB`);
+                        return compressedFile;
+                    }
+                }
+            }
+        } catch (fcErr) {
+            console.warn('[UPLOAD] Native FileCompressor fallback to canvas:', fcErr?.message || fcErr);
+        }
+    }
+
+    // 2. Intercept HEIC / HEIF files and convert to JPEG blob (Web/fallback path)
     if (file && (file.name.toLowerCase().endsWith('.heic') || file.name.toLowerCase().endsWith('.heif') || file.type === 'image/heic' || file.type === 'image/heif')) {
         try {
             if (typeof heic2any === 'function') {
@@ -1652,6 +1704,45 @@ if (cameraBtn) {
         }
     };
 });
+
+window.captureNativeOrionPhoto = async function() {
+    const cam = window.Orion?.native?.camera;
+    if (!cam || typeof cam.isAvailable !== 'function' || !cam.isAvailable()) {
+        return false;
+    }
+    try {
+        const photo = await cam.getPhoto({
+            source: 'CAMERA',
+            resultType: 'uri',
+            quality: 85,
+            correctOrientation: true
+        });
+        if (!photo || (!photo.webPath && !photo.path)) return true; // cancelled cleanly
+        const fetchUrl = photo.webPath || (window.Capacitor?.convertFileSrc ? window.Capacitor.convertFileSrc(photo.path) : photo.path);
+        const resp = await fetch(fetchUrl);
+        const blob = await resp.blob();
+        if (!blob || blob.size === 0) return true;
+        const ext = (photo.format || 'jpeg').toLowerCase().replace('jpeg', 'jpg');
+        let file = new File([blob], `camera_${Date.now()}.${ext}`, {
+            type: blob.type || `image/${photo.format || 'jpeg'}`,
+            lastModified: Date.now()
+        });
+        if (photo.path) file.__orionNativePath = photo.path;
+        // Compress on-device via FileCompressor before staging
+        try {
+            const compressed = await compressImageAsync(file, 1920, 0.82);
+            if (compressed) file = compressed;
+        } catch (_) {}
+        stageAttachmentsForComposer([file], 'Camera');
+        window.Orion?.native?.haptics?.impact?.('LIGHT');
+        return true;
+    } catch (err) {
+        const msg = String(err?.message || err || '').toLowerCase();
+        if (msg.includes('cancel')) return true;
+        console.warn('[CAMERA] Native camera failed, falling back to input:', err);
+        return false;
+    }
+};
 
 let lbScale = 1;
 

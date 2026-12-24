@@ -1699,7 +1699,7 @@ export async function fetchWorkerWithAuth(url, options = {}) {
     return response;
 }
 
-export const CURRENT_APP_VERSION = '2.0.114';
+export const CURRENT_APP_VERSION = '2.0.115';
 
 export const CURRENT_VERSION = CURRENT_APP_VERSION;
 
@@ -1853,6 +1853,61 @@ window.downloadOrionFile = async function(fileUrlOrId, suggestedFilename = 'orio
         const isNative = Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
 
         if (isNative) {
+            // Prefer native FileOpener for document/media attachments so they open directly in Android viewers
+            const fo = window.Orion?.native?.fileOpener;
+            const fsHelper = window.Orion?.native?.filesystem;
+            const extMatch = cleanName.match(/\.([a-zA-Z0-9]{1,8})$/);
+            const ext = extMatch ? extMatch[1].toLowerCase() : '';
+            const mimeMap = {
+                pdf: 'application/pdf',
+                doc: 'application/msword',
+                docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                xls: 'application/vnd.ms-excel',
+                xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                ppt: 'application/vnd.ms-powerpoint',
+                pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+                zip: 'application/zip',
+                txt: 'text/plain',
+                csv: 'text/csv',
+                mp3: 'audio/mpeg',
+                m4a: 'audio/mp4',
+                wav: 'audio/wav',
+                mp4: 'video/mp4',
+                png: 'image/png',
+                jpg: 'image/jpeg',
+                jpeg: 'image/jpeg',
+                webp: 'image/webp',
+                gif: 'image/gif'
+            };
+            const contentType = mimeMap[ext];
+            if (contentType && ext !== 'apk' && fo?.isAvailable?.() && fsHelper?.isAvailable?.()) {
+                try {
+                    if (typeof showNotification === 'function') showNotification('Opening file...', 'info');
+                    const resp = await fetch(directUrl);
+                    if (resp.ok) {
+                        const blob = await resp.blob();
+                        const b64 = await new Promise((resolve, reject) => {
+                            const fr = new FileReader();
+                            fr.onload = () => {
+                                const s = String(fr.result || '');
+                                const idx = s.indexOf(',');
+                                resolve(idx >= 0 ? s.slice(idx + 1) : s);
+                            };
+                            fr.onerror = reject;
+                            fr.readAsDataURL(blob);
+                        });
+                        const cachedUri = await fsHelper.writeCacheFile(`orion_files/${Date.now()}_${cleanName}`, b64);
+                        if (cachedUri) {
+                            const opened = await fo.open({ filePath: cachedUri, contentType, openWithDefault: true });
+                            if (opened) {
+                                window.Orion?.native?.haptics?.impact?.('LIGHT');
+                                return true;
+                            }
+                        }
+                    }
+                } catch (_) {}
+            }
+
             let handedOff = false;
             try {
                 const BrowserPlugin = window.Capacitor?.Plugins?.Browser;

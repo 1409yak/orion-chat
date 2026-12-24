@@ -1164,6 +1164,14 @@ window.openMobileMessageContextSheet = function(wrap) {
                 ${svg('<polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>')}
                 <span>Reply</span>
             </button>
+            ${(msg.imageUrl || msg.videoUrl || canSaveGif) ? `<button type="button" class="orion-ctx-sheet-row" data-ctx-action="save-gallery">
+                ${svg('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>')}
+                <span>Save to Gallery</span>
+            </button>` : ''}
+            <button type="button" class="orion-ctx-sheet-row" data-ctx-action="share">
+                ${svg('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>')}
+                <span>Share</span>
+            </button>
             ${canSaveGif ? `<button type="button" class="orion-ctx-sheet-row" data-ctx-action="save-gif">
                 ${svg('<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>')}
                 <span>Save GIF</span>
@@ -1212,6 +1220,26 @@ window.openMobileMessageContextSheet = function(wrap) {
         window.closeMobileMessageContextSheet();
         if (msgGifUrl && typeof window.saveOrionGif === 'function') {
             window.saveOrionGif(msgGifUrl);
+        }
+    });
+
+    sheet.querySelector('[data-ctx-action="save-gallery"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.closeMobileMessageContextSheet();
+        const mediaUrl = msg.videoUrl || msg.imageUrl || msgGifUrl || '';
+        const isVideo = Boolean(msg.videoUrl);
+        if (mediaUrl && typeof window.saveOrionMediaToGallery === 'function') {
+            window.saveOrionMediaToGallery(mediaUrl, { isVideo });
+        }
+    });
+
+    sheet.querySelector('[data-ctx-action="share"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.closeMobileMessageContextSheet();
+        const shareText = String(msg.text || '').trim();
+        const shareUrl = msg.imageUrl || msg.videoUrl || msg.fileUrl || '';
+        if (typeof window.shareOrionContent === 'function') {
+            window.shareOrionContent({ title: 'Orion', text: shareText, url: shareUrl });
         }
     });
 
@@ -1466,6 +1494,7 @@ export function attachTouchQuickActionsToggle(bubble, wrap) {
         longPressTimer = setTimeout(() => {
             longPressTimer = null;
             longPressFired = true;
+            window._orionLongPressFiredAt = Date.now();
             window.Orion?.native?.haptics?.impact?.('MEDIUM');
             window.openMobileMessageContextSheet?.(wrap);
         }, 420);
@@ -5296,7 +5325,13 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
                     </div>
                 </div>
                 <div class="orion-lb-top-actions">
-                    <button type="button" id="orion-lb-download-btn" class="orion-lb-icon-btn" title="Download / Save" aria-label="Download image">
+                    <button type="button" id="orion-lb-share-btn" class="orion-lb-icon-btn" title="Share" aria-label="Share image">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+                    </button>
+                    <button type="button" id="orion-lb-gallery-btn" class="orion-lb-icon-btn" title="Save to Gallery" aria-label="Save to Gallery">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                    </button>
+                    <button type="button" id="orion-lb-download-btn" class="orion-lb-icon-btn" title="Download" aria-label="Download image">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                     </button>
                     <button type="button" id="orion-lb-close-btn" class="orion-lb-icon-btn" title="Close (Esc)" aria-label="Close image viewer">
@@ -5506,6 +5541,8 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         const img = document.getElementById('orion-lb-img');
         const closeBtn = document.getElementById('orion-lb-close-btn');
         const downloadBtn = document.getElementById('orion-lb-download-btn');
+        const galleryBtn = document.getElementById('orion-lb-gallery-btn');
+        const shareBtn = document.getElementById('orion-lb-share-btn');
         const prevBtn = document.getElementById('orion-lb-prev-btn');
         const nextBtn = document.getElementById('orion-lb-next-btn');
         const zoomPill = document.getElementById('orion-lb-zoom-pill');
@@ -5514,6 +5551,26 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         prevBtn?.addEventListener('click', (e) => { e.stopPropagation(); stepSlide(-1); });
         nextBtn?.addEventListener('click', (e) => { e.stopPropagation(); stepSlide(1); });
         zoomPill?.addEventListener('click', (e) => { e.stopPropagation(); resetZoom(true); });
+
+        galleryBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const item = lbItems[lbIndex];
+            if (!item) return;
+            const targetUrl = item.rawUrl || item.url;
+            if (typeof window.saveOrionMediaToGallery === 'function') {
+                window.saveOrionMediaToGallery(targetUrl, { isVideo: false });
+            }
+        });
+
+        shareBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const item = lbItems[lbIndex];
+            if (!item) return;
+            const targetUrl = item.rawUrl || item.url;
+            if (typeof window.shareOrionContent === 'function') {
+                window.shareOrionContent({ title: 'Shared from Orion', text: '', url: targetUrl });
+            }
+        });
 
         downloadBtn?.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -6957,11 +7014,11 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
     const INTERACTIVE_GUARD_SELECTOR = [
         'a', 'button', 'input', 'select', 'textarea', 'video', 'audio', 'iframe',
         '.chat-video-wrapper', '.chat-video-player', '.drive-video-wrapper',
-        '.msg-avatar-img', '.msg-avatar-fallback', '.msg-avatar-col',
-        '.game-invite-bubble', '.orion-embed-card',
+        '.msg-avatar', '.msg-avatar-img', '.msg-avatar-fallback', '.msg-avatar-col', '.msg-author',
+        '.game-card', '.game-invite-bubble', '.orion-embed-card',
         '.reaction-tag', '.reaction-pill', '.reaction-chip', '.msg-reactions-container',
-        '.msg-quick-actions', '.poll-option', '.orion-spoiler', '.save-gif-pill-btn',
-        '.image-embed-wrapper', '.chat-embedded-image'
+        '.msg-quick-actions', '.poll-option', '.orion-spoiler', '.save-gif-btn', '.save-gif-pill-btn',
+        '.file-download-btn', '.chat-file-download-btn'
     ].join(', ');
 
     function triggerDoubleTapOnWrap(wrap) {
@@ -6974,7 +7031,7 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         const toggleFn = window.Orion?.fn?.toggleReaction;
         if (typeof toggleFn !== 'function') return;
 
-        try { window.navigator?.vibrate?.(12); } catch (_) {}
+        window.Orion?.native?.haptics?.impact?.('LIGHT');
         showQuickReactPop(wrap, reaction);
 
         if (reaction.type === 'sticker') {
@@ -6994,74 +7051,88 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         }
     }
 
-    // Touch double-tap detection (<= 300ms, <= 24px) without blocking scroll
-    let lastTapTime = 0;
-    let lastTapX = 0;
-    let lastTapY = 0;
-    let lastTapMsgId = '';
-    let tapStartX = 0;
-    let tapStartY = 0;
-    let tapMoved = false;
+    // Delegated touchend-based double-tap detector on #messages-container (40–350ms, <= 42px)
+    // Moves > 24px cancel tap (scroll/swipe safe); suppresses synthetic dblclick for 450ms!
+    let lastTap = { time: 0, msgId: '', x: 0, y: 0 };
+    let tapStart = { x: 0, y: 0, moved: false };
+    let suppressDblClickUntil = 0;
+
+    function isInsideFeed(target) {
+        return Boolean(target && target.closest && target.closest('#messages-container'));
+    }
 
     document.addEventListener('touchstart', (e) => {
+        if (!isInsideFeed(e.target)) return;
         if (e.touches.length !== 1) {
-            tapMoved = true;
+            tapStart.moved = true;
             return;
         }
-        tapStartX = e.touches[0].clientX;
-        tapStartY = e.touches[0].clientY;
-        tapMoved = false;
+        tapStart.x = e.touches[0].clientX;
+        tapStart.y = e.touches[0].clientY;
+        tapStart.moved = false;
     }, { passive: true });
 
     document.addEventListener('touchmove', (e) => {
-        if (tapMoved || e.touches.length !== 1) return;
-        if (Math.hypot(e.touches[0].clientX - tapStartX, e.touches[0].clientY - tapStartY) > 12) {
-            tapMoved = true;
+        if (tapStart.moved || e.touches.length !== 1) return;
+        if (Math.hypot(e.touches[0].clientX - tapStart.x, e.touches[0].clientY - tapStart.y) > 24) {
+            tapStart.moved = true;
         }
     }, { passive: true });
 
     document.addEventListener('touchend', (e) => {
-        if (tapMoved || window._orionSuppressSwipeClick) {
-            lastTapTime = 0;
-            return;
-        }
         const target = e.target;
-        if (!target || !target.closest) return;
+        if (!isInsideFeed(target)) return;
+        if (e.changedTouches.length !== 1) return;
+        if (tapStart.moved || window._orionSuppressSwipeClick) {
+            lastTap.time = 0;
+            return;
+        }
+        if (window._orionLongPressFiredAt && (Date.now() - window._orionLongPressFiredAt) < 550) {
+            lastTap.time = 0;
+            return;
+        }
         if (target.closest(INTERACTIVE_GUARD_SELECTOR)) {
-            lastTapTime = 0;
+            lastTap.time = 0;
             return;
         }
-        const wrap = target.closest('.msg-wrapper[data-msg-id]:not(.system-msg):not(.system-event-divider)');
+        const wrap = target.closest('.msg-wrapper[data-msg-id]:not(.system-msg):not(.system-event-divider), .message-item[data-msg-id]:not(.system-msg):not(.system-event-divider)');
         if (!wrap) {
-            lastTapTime = 0;
+            lastTap.time = 0;
             return;
         }
-        const touch = e.changedTouches && e.changedTouches[0];
-        if (!touch) return;
+        const touch = e.changedTouches[0];
+        const moveDist = Math.hypot(touch.clientX - tapStart.x, touch.clientY - tapStart.y);
+        if (moveDist > 24) {
+            lastTap.time = 0;
+            return;
+        }
         const now = Date.now();
         const msgId = wrap.dataset.msgId;
-        const dist = Math.hypot(touch.clientX - lastTapX, touch.clientY - lastTapY);
+        const deltaMs = now - lastTap.time;
+        const dist = Math.hypot(touch.clientX - lastTap.x, touch.clientY - lastTap.y);
 
-        if (lastTapTime > 0 && msgId === lastTapMsgId && (now - lastTapTime) <= 300 && dist <= 24) {
-            lastTapTime = 0;
-            lastTapMsgId = '';
+        if (lastTap.time > 0 && msgId === lastTap.msgId && deltaMs >= 40 && deltaMs <= 350 && dist <= 42) {
+            lastTap.time = 0;
+            lastTap.msgId = '';
+            suppressDblClickUntil = now + 450;
             triggerDoubleTapOnWrap(wrap);
         } else {
-            lastTapTime = now;
-            lastTapX = touch.clientX;
-            lastTapY = touch.clientY;
-            lastTapMsgId = msgId;
+            lastTap.time = now;
+            lastTap.msgId = msgId;
+            lastTap.x = touch.clientX;
+            lastTap.y = touch.clientY;
         }
     }, { passive: true });
 
-    // Desktop double-click on empty bubble space (strictly guarded)
+    // Desktop double-click on message bubble (strictly suppressed after touch double-tap)
     document.addEventListener('dblclick', (e) => {
+        if (Date.now() < suppressDblClickUntil) return;
         const target = e.target;
-        if (!target || !target.closest) return;
+        if (!isInsideFeed(target)) return;
         if (target.closest(INTERACTIVE_GUARD_SELECTOR)) return;
         const sel = window.getSelection?.()?.toString()?.trim();
         if (sel && sel.length > 0) return;
-        const wrap = target.closest('.msg-wrapper[data-msg-id]:not(.system-msg):not(.system-event-divider)');
+        const wrap = target.closest('.msg-wrapper[data-msg-id]:not(.system-msg):not(.system-event-divider), .message-item[data-msg-id]:not(.system-msg):not(.system-event-divider)');
         if (!wrap) return;
         const bubble = wrap.querySelector('.msg-bubble');
         if (bubble && !bubble.contains(target) && target !== wrap) return;
