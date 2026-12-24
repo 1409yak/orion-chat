@@ -32253,3 +32253,58 @@ body.orion-beta .reaction-sticker-img {
 .msg-bubble {
     touch-action: manipulation;
 }
+
+/* Calls & Watch Together Native Controls + Mobile Landscape Fullscreen */
+.voice-bar-route-btn.is-earpiece {
+    color: #93c5fd;
+    background: rgba(59, 130, 246, 0.16);
+}
+#orion-watch-together-modal.wt-fs-mobile-landscape,
+#orion-watch-together-modal.is-video-fullscreen {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100dvw !important;
+    height: 100dvh !important;
+    max-width: none !important;
+    max-height: none !important;
+    border-radius: 0 !important;
+    z-index: 9999 !important;
+    background: #000 !important;
+}
+#orion-watch-together-modal.wt-fs-mobile-landscape .wt-topbar,
+#orion-watch-together-modal.wt-fs-mobile-landscape .wt-queue-col,
+#orion-watch-together-modal.wt-fs-mobile-landscape .wt-now-playing-bar {
+    display: none !important;
+}
+#orion-watch-together-modal.wt-fs-mobile-landscape .wt-body,
+#orion-watch-together-modal.wt-fs-mobile-landscape .wt-stage-col,
+#orion-watch-together-modal.wt-fs-mobile-landscape .wt-video-frame-wrap,
+#orion-watch-together-modal.wt-fs-mobile-landscape .wt-player-stage {
+    width: 100% !important;
+    height: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+}
+.wt-fs-exit-btn {
+    position: fixed;
+    top: max(12px, env(safe-area-inset-top));
+    right: max(14px, env(safe-area-inset-right));
+    z-index: 10010;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(10, 12, 18, 0.72);
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 600;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    cursor: pointer;
+}
+#orion-watch-together-modal.fs-controls-hidden .wt-fs-exit-btn {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+}

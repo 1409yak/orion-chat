@@ -605,44 +605,148 @@
     /* ========================================================================
      * 10. Screen Orientation (@capacitor/screen-orientation)
      * ====================================================================== */
+    let _orientationLockedLandscape = false;
     const screenOrientation = {
         isAvailable() { return isNative() && hasPlugin('ScreenOrientation'); },
         async lock(orientation = 'portrait') {
-            if (!this.isAvailable()) return false;
-            try { await getPlugin('ScreenOrientation').lock({ orientation }); return true; } catch (_) { return false; }
+            _orientationLockedLandscape = String(orientation).toLowerCase().includes('landscape');
+            if (this.isAvailable()) {
+                try {
+                    await getPlugin('ScreenOrientation').lock({ orientation: String(orientation) });
+                    return true;
+                } catch (_) {}
+            }
+            try {
+                if (typeof screen !== 'undefined' && screen.orientation && typeof screen.orientation.lock === 'function') {
+                    await screen.orientation.lock(String(orientation));
+                    return true;
+                }
+            } catch (_) {}
+            return false;
         },
         async unlock() {
-            if (!this.isAvailable()) return false;
-            try { await getPlugin('ScreenOrientation').unlock(); return true; } catch (_) { return false; }
-        },
-        async orientation() {
-            if (!this.isAvailable()) {
-                return { type: (typeof screen !== 'undefined' && screen.orientation?.type) || 'unknown' };
+            _orientationLockedLandscape = false;
+            if (this.isAvailable()) {
+                try { await getPlugin('ScreenOrientation').unlock(); return true; } catch (_) {}
             }
-            try { return await getPlugin('ScreenOrientation').orientation(); } catch (_) { return { type: 'unknown' }; }
+            try {
+                if (typeof screen !== 'undefined' && screen.orientation && typeof screen.orientation.unlock === 'function') {
+                    screen.orientation.unlock();
+                    return true;
+                }
+            } catch (_) {}
+            return false;
+        },
+        async restorePortrait() {
+            if (!_orientationLockedLandscape) return false;
+            _orientationLockedLandscape = false;
+            return this.lock('portrait');
+        },
+        isLockedLandscape() {
+            return _orientationLockedLandscape;
+        },
+        async getCurrent() {
+            if (this.isAvailable()) {
+                try { return await getPlugin('ScreenOrientation').orientation(); } catch (_) {}
+            }
+            return { type: (typeof screen !== 'undefined' && screen.orientation?.type) || 'unknown' };
+        },
+        orientation() {
+            return this.getCurrent();
+        },
+        async onChange(cb) {
+            if (typeof cb !== 'function') return null;
+            if (this.isAvailable()) {
+                try { return await getPlugin('ScreenOrientation').addListener('screenOrientationChange', cb); } catch (_) {}
+            }
+            const emit = () => cb({ type: (typeof screen !== 'undefined' && screen.orientation?.type) || 'unknown' });
+            if (typeof screen !== 'undefined' && screen.orientation && typeof screen.orientation.addEventListener === 'function') {
+                screen.orientation.addEventListener('change', emit);
+                return { remove: () => screen.orientation.removeEventListener('change', emit) };
+            }
+            return null;
         }
     };
 
     /* ========================================================================
      * 11. Foreground Service (@capawesome-team/capacitor-android-foreground-service)
      * ====================================================================== */
+    const FGS_BUTTON_HANDLERS = new Set();
+    let _fgsButtonListenerBound = false;
     const foregroundService = {
+        SERVICE_TYPE: Object.freeze({ MEDIA_PLAYBACK: 2, MICROPHONE: 128, CALL_AND_MEDIA: 130 }),
         isAvailable() { return isNative() && hasPlugin('ForegroundService'); },
+        async createChannel(options) {
+            if (!this.isAvailable() || !options?.id) return false;
+            try {
+                await getPlugin('ForegroundService').createNotificationChannel({
+                    id: String(options.id),
+                    name: String(options.name || 'Active Calls & Media'),
+                    description: String(options.description || 'Ongoing calls and media playback'),
+                    importance: Number.isInteger(options.importance) ? options.importance : 2
+                });
+                return true;
+            } catch (_) {
+                return false;
+            }
+        },
+        async createNotificationChannel(options) {
+            return this.createChannel(options);
+        },
         async start(options) {
             if (!this.isAvailable() || !options) return false;
-            try { await getPlugin('ForegroundService').startForegroundService(options); return true; } catch (_) { return false; }
+            try {
+                await getPlugin('ForegroundService').startForegroundService(options);
+                return true;
+            } catch (_) {
+                return false;
+            }
         },
         async update(options) {
             if (!this.isAvailable() || !options) return false;
-            try { await getPlugin('ForegroundService').updateForegroundService(options); return true; } catch (_) { return false; }
+            try {
+                await getPlugin('ForegroundService').updateForegroundService(options);
+                return true;
+            } catch (_) {
+                return false;
+            }
         },
         async stop() {
             if (!this.isAvailable()) return false;
-            try { await getPlugin('ForegroundService').stopForegroundService(); return true; } catch (_) { return false; }
+            try {
+                await getPlugin('ForegroundService').stopForegroundService();
+                return true;
+            } catch (_) {
+                return false;
+            }
         },
-        async createNotificationChannel(options) {
-            if (!this.isAvailable() || !options) return false;
-            try { await getPlugin('ForegroundService').createNotificationChannel(options); return true; } catch (_) { return false; }
+        async moveToForeground() {
+            if (!this.isAvailable()) return false;
+            try {
+                await getPlugin('ForegroundService').moveToForeground();
+                return true;
+            } catch (_) {
+                return false;
+            }
+        },
+        async onButtonClick(cb) {
+            if (typeof cb === 'function') FGS_BUTTON_HANDLERS.add(cb);
+            if (!this.isAvailable() || _fgsButtonListenerBound) return null;
+            _fgsButtonListenerBound = true;
+            try {
+                return await getPlugin('ForegroundService').addListener('buttonClicked', (ev) => {
+                    FGS_BUTTON_HANDLERS.forEach((fn) => {
+                        try { fn(ev); } catch (_) {}
+                    });
+                });
+            } catch (_) {
+                _fgsButtonListenerBound = false;
+                return null;
+            }
+        },
+        async onNotificationTap(cb) {
+            if (!this.isAvailable() || typeof cb !== 'function') return null;
+            try { return await getPlugin('ForegroundService').addListener('notificationTapped', cb); } catch (_) { return null; }
         },
         async checkPermissions() {
             if (!this.isAvailable()) return { display: 'denied' };
@@ -659,10 +763,196 @@
     };
 
     /* ========================================================================
+     * 11b. Reference-Counted Ongoing Session Manager (Voice Calls & Watch Together)
+     * ====================================================================== */
+    const ONGOING_CHANNEL_ID = 'orion_ongoing_session';
+    const ONGOING_NOTIF_ID = 42010;
+    let _ongoingChannelReady = false;
+    let _ongoingServiceRunning = false;
+    let _ongoingState = {
+        inCall: false,
+        callLabel: 'Voice Call',
+        participantCount: 0,
+        muted: false,
+        watching: false,
+        watchTitle: 'Watch Together',
+        watchPaused: false
+    };
+    const _ongoingActions = {
+        onToggleMute: null,
+        onLeaveCall: null,
+        onToggleWatchPlay: null,
+        onStopWatch: null
+    };
+
+    async function ensureOngoingChannel() {
+        if (_ongoingChannelReady || !foregroundService.isAvailable()) return false;
+        const ok = await foregroundService.createChannel({
+            id: ONGOING_CHANNEL_ID,
+            name: 'Active Calls & Media',
+            description: 'Ongoing voice calls and Watch Together playback',
+            importance: 2
+        });
+        if (ok) _ongoingChannelReady = true;
+        return ok;
+    }
+
+    async function syncOngoingNotification() {
+        if (!foregroundService.isAvailable()) return false;
+        const s = _ongoingState;
+        if (!s.inCall && !s.watching) {
+            if (_ongoingServiceRunning) {
+                _ongoingServiceRunning = false;
+                await foregroundService.stop();
+            }
+            return true;
+        }
+        await ensureOngoingChannel();
+        let payload = null;
+        if (s.inCall) {
+            const countPart = s.participantCount > 0 ? ` · ${s.participantCount} in call` : '';
+            payload = {
+                id: ONGOING_NOTIF_ID,
+                title: `Voice Call · ${s.callLabel || 'Active'}`,
+                body: `${s.muted ? 'Muted · Connected' : 'Connected'}${countPart}`,
+                smallIcon: 'ic_stat_orion',
+                silent: true,
+                notificationChannelId: ONGOING_CHANNEL_ID,
+                serviceType: foregroundService.SERVICE_TYPE.CALL_AND_MEDIA,
+                buttons: [
+                    { id: 1, title: s.muted ? 'Unmute' : 'Mute' },
+                    { id: 2, title: 'Leave' }
+                ]
+            };
+        } else if (s.watching) {
+            const cleanTitle = String(s.watchTitle || 'Watch Together').trim() || 'Watch Together';
+            payload = {
+                id: ONGOING_NOTIF_ID,
+                title: 'Watch Together',
+                body: `${s.watchPaused ? 'Paused' : 'Playing'} · ${cleanTitle}`,
+                smallIcon: 'ic_stat_orion',
+                silent: true,
+                notificationChannelId: ONGOING_CHANNEL_ID,
+                serviceType: foregroundService.SERVICE_TYPE.MEDIA_PLAYBACK,
+                buttons: [
+                    { id: 3, title: s.watchPaused ? 'Play' : 'Pause' },
+                    { id: 4, title: 'Stop' }
+                ]
+            };
+        }
+        if (!payload) return false;
+        if (_ongoingServiceRunning) {
+            const ok = await foregroundService.update(payload);
+            if (!ok) return foregroundService.start(payload);
+            return true;
+        }
+        const ok = await foregroundService.start(payload);
+        if (ok) _ongoingServiceRunning = true;
+        return ok;
+    }
+
+    const ongoingSession = {
+        CHANNEL_ID: ONGOING_CHANNEL_ID,
+        setActionHandlers(handlers) {
+            if (!handlers || typeof handlers !== 'object') return;
+            if (typeof handlers.onToggleMute === 'function') _ongoingActions.onToggleMute = handlers.onToggleMute;
+            if (typeof handlers.onLeaveCall === 'function') _ongoingActions.onLeaveCall = handlers.onLeaveCall;
+            if (typeof handlers.onToggleWatchPlay === 'function') _ongoingActions.onToggleWatchPlay = handlers.onToggleWatchPlay;
+            if (typeof handlers.onStopWatch === 'function') _ongoingActions.onStopWatch = handlers.onStopWatch;
+        },
+        update(partial) {
+            if (partial && typeof partial === 'object') {
+                _ongoingState = Object.assign({}, _ongoingState, partial);
+            }
+            return syncOngoingNotification();
+        },
+        getState() {
+            return Object.assign({}, _ongoingState);
+        },
+        async stopAll() {
+            _ongoingState = {
+                inCall: false,
+                callLabel: 'Voice Call',
+                participantCount: 0,
+                muted: false,
+                watching: false,
+                watchTitle: 'Watch Together',
+                watchPaused: false
+            };
+            _ongoingServiceRunning = false;
+            return foregroundService.stop();
+        }
+    };
+
+    if (foregroundService.isAvailable()) {
+        ensureOngoingChannel().catch(() => {});
+        foregroundService.onButtonClick((ev) => {
+            const btnId = Number(ev?.buttonId || 0);
+            if (btnId === 1) _ongoingActions.onToggleMute?.();
+            else if (btnId === 2) _ongoingActions.onLeaveCall?.();
+            else if (btnId === 3) _ongoingActions.onToggleWatchPlay?.();
+            else if (btnId === 4) _ongoingActions.onStopWatch?.();
+        }).catch(() => {});
+        window.addEventListener('beforeunload', () => {
+            if (_ongoingServiceRunning) {
+                foregroundService.stop().catch(() => {});
+            }
+        });
+    }
+
+    /* ========================================================================
      * 12. Native Audio (@capgo/capacitor-native-audio)
      * ====================================================================== */
     const nativeAudio = {
         isAvailable() { return isNative() && hasPlugin('NativeAudio'); },
+        async configure(options) {
+            if (!this.isAvailable()) return false;
+            try {
+                await getPlugin('NativeAudio').configure(options || { focus: false, background: false, showNotification: false });
+                return true;
+            } catch (_) {
+                return false;
+            }
+        },
+        async setFocusMode(mode = 'ambient') {
+            if (!this.isAvailable()) return false;
+            if (mode === 'call' || mode === 'media') {
+                return this.configure({ focus: true, background: true, backgroundPlayback: true, showNotification: false });
+            }
+            return this.configure({ focus: false, background: false, backgroundPlayback: false, showNotification: false });
+        },
+        async setAudioRoute(route = 'default') {
+            if (!this.isAvailable()) return false;
+            const plugin = getPlugin('NativeAudio');
+            try {
+                const r = String(route || 'default').toLowerCase();
+                if (r === 'speaker' && typeof plugin.setSpeaker === 'function') {
+                    await plugin.setSpeaker();
+                    return true;
+                }
+                if (r === 'earpiece' && typeof plugin.setEarpiece === 'function') {
+                    await plugin.setEarpiece();
+                    return true;
+                }
+                if (r === 'default') {
+                    await this.setFocusMode('ambient');
+                    return true;
+                }
+            } catch (_) {}
+            return false;
+        },
+        async getAudioRoute() {
+            if (!this.isAvailable()) return { route: 'speaker' };
+            try { return await getPlugin('NativeAudio').getAudioRoute(); } catch (_) { return { route: 'speaker' }; }
+        },
+        async onAudioRouteChange(cb) {
+            if (!this.isAvailable() || typeof cb !== 'function') return null;
+            try { return await getPlugin('NativeAudio').addListener('audioRouteChange', cb); } catch (_) { return null; }
+        },
+        async playOnce(options) {
+            if (!this.isAvailable() || !options?.assetPath) return null;
+            try { return await getPlugin('NativeAudio').playOnce(options); } catch (_) { return null; }
+        },
         async preload(options) {
             if (!this.isAvailable() || !options) return false;
             try { await getPlugin('NativeAudio').preload(options); return true; } catch (_) { return false; }
@@ -692,6 +982,11 @@
             try { await getPlugin('NativeAudio').unload(options); return true; } catch (_) { return false; }
         }
     };
+
+    // Default to non-intrusive ambient audio so chat/game pings never pause Spotify/YouTube
+    if (nativeAudio.isAvailable()) {
+        nativeAudio.setFocusMode('ambient').catch(() => {});
+    }
 
     /* ========================================================================
      * 13. Camera (@capacitor/camera)
@@ -1204,6 +1499,7 @@
         network,
         screenOrientation,
         foregroundService,
+        ongoingSession,
         nativeAudio,
         camera,
         fileOpener,

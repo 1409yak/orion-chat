@@ -1024,6 +1024,7 @@ export function minimizeWatchTogether() {
     document.body.classList.remove('wt-open');
     document.body.classList.add('wt-minimized');
     window.Orion?.native?.keepAwake?.allowSleep?.('watch-together');
+    window.Orion?.native?.screenOrientation?.restorePortrait?.();
     renderMiniPill();
 }
 
@@ -1042,8 +1043,10 @@ export function closeLocalOverlay(destroyPlayerInstance = false) {
 
     document.body.classList.remove('wt-open', 'wt-minimized');
     window.Orion?.native?.keepAwake?.allowSleep?.('watch-together');
-
+    window.Orion?.native?.screenOrientation?.restorePortrait?.();
     if (destroyPlayerInstance) {
+        window.Orion?.native?.ongoingSession?.update?.({ watching: false, watchPaused: false });
+    }
         stopWtWatchTracking();
         destroyPlayer();
     }
@@ -1388,7 +1391,31 @@ function setWatchTogetherFullscreenState(active) {
     const btn = document.getElementById('wt-fullscreen-btn');
     if (modal) {
         modal.classList.toggle('is-video-fullscreen', active);
+        modal.classList.toggle('wt-fs-mobile-landscape', active && (window.innerWidth <= 768 || Boolean(window.Orion?.native?.isNative?.())));
         modal.classList.remove('fs-controls-hidden');
+        let exitBtn = modal.querySelector('#wt-fs-exit-btn');
+        if (active && !exitBtn) {
+            exitBtn = document.createElement('button');
+            exitBtn.type = 'button';
+            exitBtn.id = 'wt-fs-exit-btn';
+            exitBtn.className = 'wt-fs-exit-btn';
+            exitBtn.setAttribute('aria-label', 'Exit fullscreen');
+            exitBtn.innerHTML = '⤢ Exit Fullscreen';
+            exitBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                toggleVideoFullscreen();
+            });
+            modal.appendChild(exitBtn);
+        }
+        if (exitBtn) exitBtn.style.display = active ? 'inline-flex' : 'none';
+    }
+    // Auto-lock landscape on mobile/native enter, always snap back to portrait on exit
+    if (active) {
+        if (window.innerWidth <= 768 || window.Orion?.native?.isNative?.()) {
+            window.Orion?.native?.screenOrientation?.lock?.('landscape');
+        }
+    } else {
+        window.Orion?.native?.screenOrientation?.restorePortrait?.();
     }
     if (btn) {
         btn.textContent = active ? '⤢' : '⛶';
@@ -1560,6 +1587,23 @@ function renderAllUi() {
     renderVolumeUi();
     renderTapToSyncOverlay();
     renderMiniPill();
+
+    // Sync ongoing Foreground Service notification for Watch Together
+    window.Orion?.native?.ongoingSession?.setActionHandlers?.({
+        onToggleWatchPlay: () => { togglePlayPause(); },
+        onStopWatch: () => {
+            if ((isLeadUser() || canToggleHostLock()) && wtState.data?.active) {
+                stopSessionForAll();
+            } else {
+                closeLocalOverlay(true);
+            }
+        }
+    });
+    window.Orion?.native?.ongoingSession?.update?.({
+        watching: Boolean(data.active),
+        watchTitle: curVideo?.title || 'Watch Together',
+        watchPaused: !Boolean(data.isPlaying)
+    });
 }
 
 // Escape key minimizes open Watch Together overlay

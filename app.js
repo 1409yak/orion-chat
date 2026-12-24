@@ -4069,6 +4069,8 @@ document.getElementById('logout-btn').onclick = async () => {
             }).catch(() => {});
         }
         document.body.classList.add('orion-logged-out');
+        window.Orion?.native?.ongoingSession?.stopAll?.()?.catch?.(() => {});
+        window.Orion?.native?.screenOrientation?.restorePortrait?.();
         await signOut(auth);
         window.location.reload();
     } catch (err) {
@@ -4494,6 +4496,17 @@ if (!isNativeAndroidWebView && window.innerWidth <= 768) {
     };
 
     Orion.handleBackNavigation = function() {
+        // 0. If Watch Together is in fullscreen/landscape, exit fullscreen & restore portrait first
+        const wtModalFs = document.getElementById('orion-watch-together-modal');
+        if (wtModalFs && wtModalFs.classList.contains('is-video-fullscreen')) {
+            const fsBtn = wtModalFs.querySelector('#wt-fullscreen-btn');
+            if (fsBtn) fsBtn.click();
+            else {
+                wtModalFs.classList.remove('is-video-fullscreen', 'wt-fs-mobile-landscape');
+                window.Orion?.native?.screenOrientation?.restorePortrait?.();
+            }
+            return true;
+        }
         // 1. Close topmost transient popup/menu
         const orionLb = document.getElementById('orion-image-lightbox');
         const isOrionLbOpen = Boolean(orionLb && orionLb.classList.contains('is-open'));
@@ -4510,6 +4523,7 @@ if (!isNativeAndroidWebView && window.innerWidth <= 768) {
             } else if (imageViewerModal) {
                 imageViewerModal.classList.add('hidden');
             }
+            window.Orion?.native?.screenOrientation?.restorePortrait?.();
             return true;
         }
 

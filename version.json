@@ -1,9 +1,9 @@
 {
-  "version": "2.0.115",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.115/bundle.zip",
-  "checksum": "a34ee32f07afc9fb90d02b5b3af2be5b2e20192e91b847d83d0b6202a9905f80",
+  "version": "2.0.116",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.116/bundle.zip",
+  "checksum": "70cb87487d503cc6c34cc51fdfc24bdecbd008586fca549851dbfc568f003740",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.115: Mobile double-tap reactions fix (delegated touchend detector with 450ms dblclick suppression), clean device-agnostic Notification Settings copy, @capacitor/splash-screen zero-flash startup (31 Capacitor plugins), native FileCompressor WebP compression, low-RAM auto-tuning, Save to Gallery, native Share & Share Target, native Camera capture, and native File Opener.",
+  "notes": "Orion Chat v2.0.116 (OTA): Calls & Watch Together native pack — Android Foreground Service with reference-counted active session notifications (Mute/Unmute/Leave & Play/Pause/Stop), Speakerphone/Earpiece toggle & non-intrusive audio focus via Native Audio, and auto-landscape fullscreen with Android Back integration for Watch Together and chat video lightbox.",
   "apkVersion": "2.0.115",
   "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.115/Orion-v2.0.115.apk",
   "androidApk": {

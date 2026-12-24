@@ -1299,6 +1299,39 @@ function renderVoiceConnectedBars() {
             }
         }
 
+        // Native Android Speakerphone / Earpiece Audio Output toggle (hidden on desktop web)
+        let routeBtn = bar.querySelector('.voice-bar-route-btn');
+        const na = window.Orion?.native?.nativeAudio;
+        if (na?.isAvailable?.() && controls) {
+            if (!routeBtn) {
+                routeBtn = document.createElement('button');
+                routeBtn.type = 'button';
+                routeBtn.className = 'voice-bar-icon-btn voice-bar-route-btn';
+                routeBtn.setAttribute('aria-label', 'Audio Output');
+                if (settingsBtn && settingsBtn.parentElement === controls) {
+                    controls.insertBefore(routeBtn, settingsBtn);
+                } else if (leaveBtn && leaveBtn.parentElement === controls) {
+                    controls.insertBefore(routeBtn, leaveBtn);
+                } else {
+                    controls.appendChild(routeBtn);
+                }
+            }
+            const curRoute = voiceState.audioRoute || 'speaker';
+            routeBtn.style.display = '';
+            routeBtn.classList.toggle('is-earpiece', curRoute === 'earpiece');
+            routeBtn.title = curRoute === 'earpiece' ? 'Earpiece' : 'Speaker';
+            routeBtn.setAttribute('aria-label', curRoute === 'earpiece' ? 'Earpiece' : 'Speaker');
+            routeBtn.innerHTML = curRoute === 'earpiece'
+                ? window.getOrionSvg('phoneCall', 15)
+                : window.getOrionSvg('volume2', 15);
+            routeBtn.onclick = (e) => {
+                e.stopPropagation();
+                toggleVoiceAudioRoute();
+            };
+        } else if (routeBtn) {
+            routeBtn.style.display = 'none';
+        }
+
         if (roomLabel) roomLabel.textContent = voiceState.activeRoomName || 'Voice Room';
         if (roomBtn) {
             roomBtn.onclick = () => {
@@ -2555,6 +2588,13 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
                 renderGroupVoiceChannels(parsedVc.groupId);
             }
             window.OrionWatchTogether?.onParticipantsChanged?.(roomId, val);
+            const pCount = val ? Object.keys(val).length : 0;
+            window.Orion?.native?.ongoingSession?.update?.({
+                inCall: true,
+                callLabel: voiceState.activeRoomName || 'Voice Call',
+                muted: Boolean(voiceState.muted || voiceState.deafened),
+                participantCount: pCount
+            });
         });
 
         voiceState.joining = false;
@@ -2576,6 +2616,29 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
             }
         }, 60000);
         playVoiceChime('join');
+        // Configure native call audio focus, default route (speaker for group/WT, earpiece for 1-on-1 DM), and ongoing notification
+        const naJoin = window.Orion?.native?.nativeAudio;
+        if (naJoin?.isAvailable?.()) {
+            let savedRoute = null;
+            try { savedRoute = localStorage.getItem('orion_call_audio_route'); } catch (_) {}
+            const defaultRoute = savedRoute === 'earpiece' || savedRoute === 'speaker'
+                ? savedRoute
+                : (voiceState.activeRoomIsDm ? 'earpiece' : 'speaker');
+            voiceState.audioRoute = defaultRoute;
+            naJoin.setFocusMode('call').then(() => naJoin.setAudioRoute(defaultRoute)).catch(() => {});
+        } else {
+            voiceState.audioRoute = 'speaker';
+        }
+        window.Orion?.native?.ongoingSession?.setActionHandlers?.({
+            onToggleMute: () => toggleVoiceMute(),
+            onLeaveCall: () => leaveVoiceRoom()
+        });
+        window.Orion?.native?.ongoingSession?.update?.({
+            inCall: true,
+            callLabel: voiceState.activeRoomName || 'Voice Call',
+            muted: Boolean(voiceState.muted || voiceState.deafened),
+            participantCount: Object.keys(voiceState.activeParticipants || {}).length
+        });
         renderChatVoiceButton();
         renderVoiceStage();
         renderVoiceConnectedBars();
@@ -2634,7 +2697,14 @@ export async function leaveVoiceRoom(options = {}) {
     voiceState.muted = false;
     voiceState.deafened = false;
     voiceState.wasMutedBeforeDeafen = false;
+    voiceState.audioRoute = 'speaker';
     window.Orion?.native?.keepAwake?.allowSleep?.('voice-call');
+    window.Orion?.native?.nativeAudio?.setAudioRoute?.('default')?.catch?.(() => {});
+    window.Orion?.native?.ongoingSession?.update?.({
+        inCall: false,
+        muted: false,
+        participantCount: 0
+    });
     voiceState.joining = false;
 
     clearOutgoingCallInvite();
@@ -2734,6 +2804,22 @@ export function toggleVoiceMute() {
     }
     playVoiceChime((voiceState.muted || voiceState.deafened) ? 'mute' : 'unmute');
     syncLocalMediaAndPresenceState();
+    window.Orion?.native?.ongoingSession?.update?.({
+        inCall: Boolean(voiceState.activeRoomId),
+        callLabel: voiceState.activeRoomName || 'Voice Call',
+        muted: Boolean(voiceState.muted || voiceState.deafened),
+        participantCount: Object.keys(voiceState.activeParticipants || {}).length
+    });
+}
+
+export function toggleVoiceAudioRoute() {
+    const next = voiceState.audioRoute === 'earpiece' ? 'speaker' : 'earpiece';
+    voiceState.audioRoute = next;
+    try { localStorage.setItem('orion_call_audio_route', next); } catch (_) {}
+    window.Orion?.native?.haptics?.impact?.('LIGHT');
+    window.Orion?.native?.nativeAudio?.setAudioRoute?.(next)?.catch?.(() => {});
+    renderVoiceConnectedBars();
+    return next;
 }
 
 export function toggleVoiceDeafen() {
@@ -2748,6 +2834,12 @@ export function toggleVoiceDeafen() {
     }
     playVoiceChime((voiceState.muted || voiceState.deafened) ? 'mute' : 'unmute');
     syncLocalMediaAndPresenceState();
+    window.Orion?.native?.ongoingSession?.update?.({
+        inCall: Boolean(voiceState.activeRoomId),
+        callLabel: voiceState.activeRoomName || 'Voice Call',
+        muted: Boolean(voiceState.muted || voiceState.deafened),
+        participantCount: Object.keys(voiceState.activeParticipants || {}).length
+    });
 }
 
 function stopRingtoneChime() {

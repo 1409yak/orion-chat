@@ -250,6 +250,22 @@ window.openVideoLightbox = function(videoUrl, senderName = 'Video') {
     if (zoomControls) zoomControls.style.display = 'none';
     if (senderNameEl) senderNameEl.textContent = senderName || 'Video';
     window.currentViewingImage = videoUrl;
+    const rotBtn = document.getElementById('rotate-viewer-btn');
+    if (rotBtn) {
+        const showRot = window.innerWidth <= 900 || Boolean(window.Orion?.native?.isNative?.());
+        rotBtn.style.display = showRot ? 'inline-flex' : 'none';
+        rotBtn.onclick = (e) => {
+            e.stopPropagation();
+            const so = window.Orion?.native?.screenOrientation;
+            if (!so) return;
+            window.Orion?.native?.haptics?.impact?.('LIGHT');
+            if (so.isLockedLandscape?.()) {
+                so.restorePortrait();
+            } else {
+                so.lock('landscape');
+            }
+        };
+    }
     modalVideo.style.display = 'block';
     modalVideo.src = directUrl;
     modal.classList.remove('hidden');
@@ -1891,6 +1907,7 @@ window.stepLightboxZoom = function(factor, smooth = true) {
 };
 
 window.closeActiveImageViewer = function() {
+    window.Orion?.native?.screenOrientation?.restorePortrait?.();
     if (typeof window.closeOrionImageLightbox === 'function') {
         window.closeOrionImageLightbox();
     }
