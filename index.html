@@ -255,6 +255,30 @@
         </div>
     </div>
 
+    <!-- Unified Discord-Style Channel Details Sheet -->
+    <div id="orion-channel-details-sheet" class="orion-cd-sheet" role="dialog" aria-modal="true" aria-label="Channel Details" style="display: none;">
+        <div class="orion-cd-header">
+            <button type="button" id="orion-cd-close-btn" class="mobile-panel-close-btn" aria-label="Close">‹</button>
+            <div class="orion-cd-title-wrap">
+                <strong id="orion-cd-title">Channel</strong>
+                <small id="orion-cd-sub"></small>
+            </div>
+        </div>
+        <div class="orion-cd-quick-actions">
+            <button type="button" class="orion-cd-action-pill" data-cd-action="search">Search</button>
+            <button type="button" class="orion-cd-action-pill" data-cd-action="mute">Mute</button>
+            <button type="button" class="orion-cd-action-pill" data-cd-action="share">QR / Share</button>
+            <button type="button" class="orion-cd-action-pill" id="orion-cd-settings-pill" data-cd-action="settings" style="display: none;">Settings</button>
+        </div>
+        <div class="orion-cd-tabs" role="tablist">
+            <button type="button" class="orion-cd-tab active" data-cd-tab="members">Members</button>
+            <button type="button" class="orion-cd-tab" data-cd-tab="pinned">Pinned</button>
+            <button type="button" class="orion-cd-tab" data-cd-tab="media">Media</button>
+            <button type="button" class="orion-cd-tab" data-cd-tab="files">Files &amp; Links</button>
+        </div>
+        <div id="orion-cd-body" class="orion-cd-body"></div>
+    </div>
+
     <div id="notification-container"></div>
     <div id="theme-overlay"></div>
     <div id="lg-orbs" aria-hidden="true"><i class="lg-orb o1"></i><i class="lg-orb o2"></i><i class="lg-orb o3"></i></div>
@@ -1499,7 +1523,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.119</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.120</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
@@ -1713,7 +1737,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                                 <h5 style="margin: 0; font-size: 16px;">Orion Chat</h5>
-                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">2.0.119</span>
+                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">2.0.120</span>
                             </div>
                             <small style="display: block; margin-bottom: 14px; opacity: 0.75; line-height: 1.45;">
                                 Keep Orion Chat updated with the latest performance enhancements, security fixes, and features over the air.
@@ -1781,6 +1805,13 @@
                                     <p id="offline-translation-packs-summary">No packs downloaded</p>
                                 </div>
                                 <button type="button" id="btn-clear-translation-packs" class="glass-btn-secondary" style="font-size: 12px; padding: 7px 12px; flex-shrink: 0;">Clear</button>
+                            </div>
+                            <div class="setting-row" id="local-cache-setting-row">
+                                <div class="setting-text">
+                                    <strong>Local Cache</strong>
+                                    <p id="local-cache-summary">Calculating...</p>
+                                </div>
+                                <button type="button" id="btn-clear-local-cache" class="glass-btn-secondary" style="font-size: 12px; padding: 7px 12px; flex-shrink: 0;">Clear Cache</button>
                             </div>
                         </div>
                     </div>
@@ -2501,6 +2532,7 @@
     </div>
 
     <script src="js/native-bridge.js"></script>
+    <script src="js/local-store.js"></script>
     <script type="module" src="js/config.js"></script>
     <script type="module" src="js/stats-tracker.js"></script>
     <script type="module" src="js/qr.js"></script>

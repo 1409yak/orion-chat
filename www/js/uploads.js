@@ -1385,6 +1385,32 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = ori
         const localTimestamp = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
         const { isImage, isVideo, isOtherFile } = finalKind;
         const cleanCaption = String(captionText || '').trim();
+        let mediaWidth = 0;
+        let mediaHeight = 0;
+        if ((isImage || isVideo) && stagedItem?.previewUrl) {
+            try {
+                if (isImage) {
+                    const dims = await new Promise((resolve) => {
+                        const tmp = new Image();
+                        tmp.onload = () => resolve({ w: tmp.naturalWidth || 0, h: tmp.naturalHeight || 0 });
+                        tmp.onerror = () => resolve({ w: 0, h: 0 });
+                        tmp.src = stagedItem.previewUrl;
+                    });
+                    mediaWidth = dims.w;
+                    mediaHeight = dims.h;
+                } else if (isVideo) {
+                    const dims = await new Promise((resolve) => {
+                        const v = document.createElement('video');
+                        v.preload = 'metadata';
+                        v.onloadedmetadata = () => resolve({ w: v.videoWidth || 0, h: v.videoHeight || 0 });
+                        v.onerror = () => resolve({ w: 0, h: 0 });
+                        v.src = stagedItem.previewUrl;
+                    });
+                    mediaWidth = dims.w;
+                    mediaHeight = dims.h;
+                }
+            } catch (_) {}
+        }
         const msgPayload = {
             sender: auth.currentUser.uid,
             sender_id: auth.currentUser.uid,
@@ -1395,6 +1421,10 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = ori
             timestamp: localTimestamp,
             createdAt: serverTimestamp()
         };
+        if (mediaWidth > 0 && mediaHeight > 0) {
+            msgPayload.mediaWidth = mediaWidth;
+            msgPayload.mediaHeight = mediaHeight;
+        }
 
         if (replyToPayload) {
             msgPayload.reply_to = replyToPayload;

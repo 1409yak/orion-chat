@@ -1,9 +1,9 @@
 {
-  "version": "2.0.119",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.119/bundle.zip",
-  "checksum": "3cb3f4114b16ed8854bf35209fc8019bf13acdac633743800fba285035dbdeaa",
+  "version": "2.0.120",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.120/bundle.zip",
+  "checksum": "e17b528333400332c6a46fad1599cd3abb7189d2a4b87b6a935fcb8f70f26cb1",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.119 (OTA): Final 5 native plugins activated — Native AAC Voice Notes (capacitor-voice-recorder), Offline ML Kit Message Translation (@capacitor-mlkit/translation), Image Text Extraction / OCR (@capacitor-mlkit/text-recognition), Text-to-Speech Read Aloud & /tts (@capacitor-community/text-to-speech), and Share Location (@capacitor/geolocation).",
+  "notes": "Orion Chat v2.0.120 (OTA): Discord-grade mobile engine & navigation overhaul — per-account IndexedDB local-first cache (local-store.js), background pre-warming, per-channel drafts, reserved media aspect-ratios & image CacheStorage, 5-row shimmer skeleton, DOM recycling, 120Hz thumb-tracking edge swipes, right-to-left Swipe-to-Reply with haptics, and unified Channel Details sheet (Members/Pinned/Media/Files & Links).",
   "apkVersion": "2.0.118",
   "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.118/Orion-v2.0.118.apk",
   "androidApk": {

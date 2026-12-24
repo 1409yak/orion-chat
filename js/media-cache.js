@@ -167,8 +167,97 @@
         memoryCache.clear();
         memoryBytes = 0;
         writeDiskIndex([]);
+        imgMemoryCache.forEach(function (bUrl) {
+            try { URL.revokeObjectURL(bUrl); } catch (_) {}
+        });
+        imgMemoryCache.clear();
+        writeImgIndex([]);
         if (!hasCacheApi) return Promise.resolve(true);
-        return window.caches.delete(CACHE_NAME).then(function () { return true; }).catch(function () { return false; });
+        return Promise.all([
+            window.caches.delete(CACHE_NAME).catch(function () {}),
+            window.caches.delete(IMG_CACHE_NAME).catch(function () {})
+        ]).then(function () { return true; });
+    }
+
+    // Persistent Image/Avatar/Sticker Thumbnail Cache (max 120 images, 'orion-image-cache-v1')
+    var IMG_CACHE_NAME = 'orion-image-cache-v1';
+    var IMG_INDEX_KEY = 'orion_image_cache_index_v1';
+    var MAX_IMG_DISK_ITEMS = 120;
+    var imgMemoryCache = new Map();
+    var imgInFlight = new Map();
+
+    function readImgIndex() {
+        try {
+            var raw = localStorage.getItem(IMG_INDEX_KEY);
+            var parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (_) { return []; }
+    }
+    function writeImgIndex(list) {
+        try { localStorage.setItem(IMG_INDEX_KEY, JSON.stringify(list)); } catch (_) {}
+    }
+    function touchImgIndex(url) {
+        var list = readImgIndex().filter(function (e) { return e && e.url && e.url !== url; });
+        list.push({ url: url, lastUsed: Date.now() });
+        var evicted = [];
+        while (list.length > MAX_IMG_DISK_ITEMS) {
+            list.sort(function (a, b) { return (a.lastUsed || 0) - (b.lastUsed || 0); });
+            evicted.push(list.shift());
+        }
+        writeImgIndex(list);
+        if (evicted.length && hasCacheApi) {
+            window.caches.open(IMG_CACHE_NAME).then(function (cache) {
+                evicted.forEach(function (item) {
+                    if (item && item.url) cache.delete(item.url).catch(function () {});
+                });
+            }).catch(function () {});
+        }
+    }
+    function getImgSync(url) {
+        if (!url || typeof url !== 'string') return null;
+        if (url.indexOf('blob:') === 0 || url.indexOf('data:') === 0) return url;
+        return imgMemoryCache.get(url) || null;
+    }
+    function getOrFetchImage(url) {
+        if (!url || typeof url !== 'string') return Promise.resolve(url);
+        if (url.indexOf('blob:') === 0 || url.indexOf('data:') === 0) return Promise.resolve(url);
+        var hit = getImgSync(url);
+        if (hit) return Promise.resolve(hit);
+        if (imgInFlight.has(url)) return imgInFlight.get(url);
+        var p = (hasCacheApi
+            ? window.caches.open(IMG_CACHE_NAME).then(function (cache) { return cache.match(url); }).catch(function () { return null; })
+            : Promise.resolve(null)
+        ).then(function (res) {
+            if (res) {
+                return res.blob().then(function (blob) {
+                    if (blob && blob.size > 0) {
+                        var bUrl = URL.createObjectURL(blob);
+                        imgMemoryCache.set(url, bUrl);
+                        touchImgIndex(url);
+                        return bUrl;
+                    }
+                    return url;
+                });
+            }
+            return fetch(url, { mode: 'cors' }).then(function (netRes) {
+                if (!netRes || !netRes.ok) return url;
+                var clone = null;
+                try { clone = netRes.clone(); } catch (_) {}
+                return netRes.blob().then(function (blob) {
+                    if (!blob || blob.size === 0) return url;
+                    var bUrl = URL.createObjectURL(blob);
+                    imgMemoryCache.set(url, bUrl);
+                    if (clone && hasCacheApi) {
+                        window.caches.open(IMG_CACHE_NAME).then(function (c) {
+                            return c.put(url, clone).then(function () { touchImgIndex(url); });
+                        }).catch(function () {});
+                    }
+                    return bUrl;
+                });
+            }).catch(function () { return url; });
+        }).finally(function () { imgInFlight.delete(url); });
+        imgInFlight.set(url, p);
+        return p;
     }
 
     function getStats() {
@@ -180,7 +269,8 @@
             memoryCount: memoryCache.size,
             memoryBytes: memoryBytes,
             diskCount: diskItems.length,
-            diskBytes: totalDiskBytes
+            diskBytes: totalDiskBytes,
+            imageDiskCount: readImgIndex().length
         };
     }
 
@@ -188,6 +278,7 @@
     window.Orion.mediaCache = {
         getSync: getSync,
         getOrFetch: getOrFetch,
+        image: { getSync: getImgSync, getOrFetch: getOrFetchImage },
         clear: clear,
         getStats: getStats
     };

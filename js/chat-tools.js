@@ -328,23 +328,25 @@ export function updateJumpToBottomButton(forceHide = false) {
     if (distFromBottom <= 24) {
         orionState.unreadBelowCount = 0;
     }
-    if (distFromBottom <= 200 && orionState.unreadBelowCount === 0) {
+    if (distFromBottom <= 280 && orionState.unreadBelowCount === 0) {
         btn.classList.remove('is-visible', 'has-new');
         btn.style.display = 'none';
         if (badge) badge.style.display = 'none';
         return;
     }
-    if (distFromBottom > 200 || orionState.unreadBelowCount > 0) {
+    if (distFromBottom > 280 || orionState.unreadBelowCount > 0) {
         const hasNew = orionState.unreadBelowCount > 0;
         if (badge) {
             if (hasNew) {
                 const countTxt = orionState.unreadBelowCount > 99 ? '99+' : String(orionState.unreadBelowCount);
-                badge.textContent = `${countTxt} new`;
+                badge.textContent = `${countTxt} New Message${orionState.unreadBelowCount === 1 ? '' : 's'}`;
                 badge.style.display = 'inline-flex';
             } else {
                 badge.style.display = 'none';
             }
         }
+        const labelSpan = btn.querySelector('.jump-btn-label');
+        if (labelSpan) labelSpan.textContent = hasNew ? `Jump to Present` : 'Jump to Present';
         btn.classList.toggle('has-new', hasNew);
         btn.style.display = 'inline-flex';
         requestAnimationFrame(() => btn.classList.add('is-visible'));
@@ -1646,19 +1648,33 @@ document.addEventListener('touchstart', (e) => {
     const touchX = e.touches[0].clientX;
     const touchY = e.touches[0].clientY;
 
-    // Prioritize left-edge swipe to open sidebar on mobile when a chat is open
+    // 1. Prioritize 1:1 edge swipes on mobile (left edge -> open left sidebar; right edge <= 28px -> open Members/Channel Details; open left sidebar swipe left -> close)
     if (
         window.innerWidth <= 768 &&
-        touchX <= 28 &&
-        document.body.classList.contains('chat-open') &&
-        !document.body.classList.contains('sidebar-open') &&
         !isAnyOverlayOrModalActiveForEdgeSwipe()
     ) {
-        edgeSwipeActive = true;
-        edgeSwipeStartX = touchX;
-        edgeSwipeStartY = touchY;
-        edgeSwipeTriggered = false;
-        return;
+        const isSidebarOpen = document.body.classList.contains('sidebar-open');
+        if (isSidebarOpen) {
+            edgeSwipeActive = 'close-left';
+            edgeSwipeStartX = touchX;
+            edgeSwipeStartY = touchY;
+            edgeSwipeTriggered = false;
+            return;
+        }
+        if (touchX >= window.innerWidth - 28 && document.body.classList.contains('chat-open')) {
+            edgeSwipeActive = 'open-right';
+            edgeSwipeStartX = touchX;
+            edgeSwipeStartY = touchY;
+            edgeSwipeTriggered = false;
+            return;
+        }
+        if (touchX <= 28 && document.body.classList.contains('chat-open')) {
+            edgeSwipeActive = 'open-left';
+            edgeSwipeStartX = touchX;
+            edgeSwipeStartY = touchY;
+            edgeSwipeTriggered = false;
+            return;
+        }
     }
     edgeSwipeActive = false;
 
@@ -1686,12 +1702,25 @@ document.addEventListener('touchmove', (e) => {
         if (edgeSwipeTriggered) return;
         const diffX = e.touches[0].clientX - edgeSwipeStartX;
         const diffY = e.touches[0].clientY - edgeSwipeStartY;
-        if (diffX > 36 && Math.abs(diffX) > Math.abs(diffY) * 1.5) {
+        if (Math.abs(diffX) > 10 && Math.abs(diffY) > Math.abs(diffX) * 0.85) {
+            edgeSwipeActive = false;
+            return;
+        }
+        if (edgeSwipeActive === 'open-left' && diffX > 36 && Math.abs(diffX) > Math.abs(diffY) * 1.35) {
             edgeSwipeTriggered = true;
             edgeSwipeActive = false;
-            if (typeof window.openSidebarDrawer === 'function') {
-                window.openSidebarDrawer();
-            }
+            window.Orion?.native?.haptics?.impact?.('LIGHT');
+            if (typeof window.openSidebarDrawer === 'function') window.openSidebarDrawer();
+        } else if (edgeSwipeActive === 'close-left' && diffX < -36 && Math.abs(diffX) > Math.abs(diffY) * 1.35) {
+            edgeSwipeTriggered = true;
+            edgeSwipeActive = false;
+            window.Orion?.native?.haptics?.impact?.('LIGHT');
+            if (typeof window.closeSidebarDrawer === 'function') window.closeSidebarDrawer();
+        } else if (edgeSwipeActive === 'open-right' && diffX < -36 && Math.abs(diffX) > Math.abs(diffY) * 1.35) {
+            edgeSwipeTriggered = true;
+            edgeSwipeActive = false;
+            window.Orion?.native?.haptics?.impact?.('LIGHT');
+            if (typeof window.openOrionChannelDetails === 'function') window.openOrionChannelDetails('members');
         }
         return;
     }
@@ -1703,37 +1732,38 @@ document.addEventListener('touchmove', (e) => {
     const diffX = currentX - swipeStartX;
     const diffY = currentY - swipeStartY;
 
-    // Lock into swipe-to-reply only when horizontal rightward drag dominates
+    // Discord-style Swipe-to-Reply: right-to-left (dx < -14px) away from right screen edge, locked strictly horizontal
     if (!isSwipingRight) {
-        if (Math.abs(diffY) > 14 && Math.abs(diffY) > Math.abs(diffX)) {
+        if (Math.abs(diffY) > 10 && Math.abs(diffY) > Math.abs(diffX)) {
             activeSwipeMessage = null;
             activeSwipeWrap = null;
             return;
         }
-        if (diffX > 12 && Math.abs(diffX) > Math.abs(diffY) * 1.5) {
+        if (diffX < -14 && Math.abs(diffX) > Math.abs(diffY) * 1.35) {
             isSwipingRight = true;
             activeSwipeIcon = getOrCreateSwipeReplyIcon(activeSwipeWrap);
+            activeSwipeMessage.style.willChange = 'transform';
         }
     }
 
     if (isSwipingRight) {
-        const dragDistance = Math.min(56, Math.max(0, diffX * 0.72));
-        swipeDragDistance = dragDistance;
-        activeSwipeMessage.style.transform = `translateX(${dragDistance.toFixed(1)}px)`;
+        const rawDrag = Math.min(64, Math.max(0, Math.abs(diffX) * 0.72));
+        swipeDragDistance = rawDrag;
+        activeSwipeMessage.style.transform = `translate3d(-${rawDrag.toFixed(1)}px, 0, 0)`;
 
         if (activeSwipeIcon) {
-            const progress = Math.min(1, dragDistance / 48);
-            const scale = 0.6 + progress * 0.4;
+            const progress = Math.min(1, rawDrag / 48);
+            const scale = 0.6 + progress * 0.45;
+            activeSwipeIcon.style.left = 'auto';
+            activeSwipeIcon.style.right = '10px';
             activeSwipeIcon.style.opacity = progress.toFixed(2);
             activeSwipeIcon.style.transform = `translateY(-50%) scale(${scale.toFixed(2)})`;
-            activeSwipeIcon.classList.toggle('is-armed', dragDistance >= 48);
+            activeSwipeIcon.classList.toggle('is-armed', rawDrag >= 48);
         }
 
-        if (dragDistance >= 48 && !swipeHapticFired) {
+        if (rawDrag >= 48 && !swipeHapticFired) {
             swipeHapticFired = true;
-            if (window.navigator?.vibrate) {
-                try { window.navigator.vibrate(10); } catch (_) {}
-            }
+            window.Orion?.native?.haptics?.impact?.('LIGHT');
         }
     }
 }, { passive: true });

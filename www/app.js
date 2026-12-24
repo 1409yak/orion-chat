@@ -3607,6 +3607,7 @@ onAuthStateChanged(auth, (user) => {
         document.body.classList.remove('orion-logged-out');
         document.getElementById('auth-container').style.display = 'none';
         document.getElementById('app-container').style.display = 'flex';
+        window.Orion?.store?.setActiveUser?.(user.uid);
 
         initApp(user.uid);
         fetchMyProfile(user.uid);
@@ -5266,6 +5267,12 @@ if (!isNativeAndroidWebView && window.innerWidth <= 768) {
         // -0.5. Stop active speech-to-text dictation on back press
         if (window._orionDictationActive && typeof window.stopOrionDictation === 'function') {
             window.stopOrionDictation();
+            return true;
+        }
+        // 0.75. Close unified Channel Details sheet on back press
+        const cdSheet = document.getElementById('orion-channel-details-sheet');
+        if (cdSheet && cdSheet.style.display !== 'none') {
+            window.closeOrionChannelDetails?.();
             return true;
         }
         // 0. If Watch Together is in fullscreen/landscape, exit fullscreen & restore portrait first
@@ -7895,6 +7902,42 @@ async function openChat(chatId, title) {
     }
     if (window._orionVoiceRecActive && typeof window.cancelOrionVoiceNote === 'function') {
         window.cancelOrionVoiceNote();
+    }
+    // Persist last opened route & restore per-channel draft immediately via local-store.js
+    const prevCid = orionState.currentChatId;
+    const composerInp = document.getElementById('message-input');
+    if (prevCid && composerInp && window.Orion?.store) {
+        window.Orion.store.updateChatState(prevCid, { draftText: composerInp.value || '' });
+    }
+    if (window.Orion?.store && chatId) {
+        const meta = allChatsStore.get(chatId) || {};
+        window.Orion.store.setLastRoute({
+            chatType: meta.groupId ? 'group' : (meta.isChannel ? 'channel' : 'dm'),
+            chatId,
+            groupId: meta.groupId || null,
+            channelId: meta.groupId ? chatId : null
+        });
+        const cachedSt = window.Orion.store.getChatState(chatId);
+        if (composerInp && typeof cachedSt.draftText === 'string' && cachedSt.draftText.length > 0 && !composerInp.value) {
+            composerInp.value = cachedSt.draftText;
+            composerInp.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+    }
+    // Show Discord-style 5-row shimmering skeleton on cache miss for instant perceived responsiveness
+    if (window.Orion?.store && chatId) {
+        const cachedMsgs = window.Orion.store.getMessages(chatId);
+        const feedEl = document.getElementById('messages-container');
+        if (feedEl && (!cachedMsgs || cachedMsgs.length === 0) && !window.chatMessageCache?.has?.(chatId)) {
+            feedEl.innerHTML = `<div class="orion-msg-skeleton" aria-hidden="true">${[72, 54, 86, 48, 68].map((w) => `
+                <div class="orion-msg-skeleton-row">
+                    <div class="orion-skel-avatar"></div>
+                    <div class="orion-skel-lines">
+                        <div class="orion-skel-bar" style="width: 32%; height: 10px;"></div>
+                        <div class="orion-skel-bar" style="width: ${w}%;"></div>
+                    </div>
+                </div>
+            `).join('')}</div>`;
+        }
     }
     if (isBetaChatOrGroup(chatId, allChatsStore.get(chatId)) && !Orion.isBetaUser?.()) {
         showNotification('Beta Tests is only accessible to Admin and invited Beta Testers.', 'error');
@@ -11270,8 +11313,26 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         imgWrap.style.alignItems = 'center';
         imgWrap.style.justifyContent = 'center';
         const displayUrl = window.toDisplayableDriveImageUrl(url);
+        if (Number(msg.mediaWidth) > 0 && Number(msg.mediaHeight) > 0) {
+            imgWrap.style.aspectRatio = `${Number(msg.mediaWidth)} / ${Number(msg.mediaHeight)}`;
+            imgWrap.style.width = '100%';
+            imgWrap.style.maxWidth = '340px';
+        } else {
+            imgWrap.classList.add('orion-media-placeholder');
+        }
         const img = document.createElement('img');
         img.src = displayUrl;
+        if (window.Orion?.mediaCache?.image?.getOrFetch && /^https?:/i.test(displayUrl)) {
+            const syncHit = window.Orion.mediaCache.image.getSync?.(displayUrl);
+            if (syncHit) {
+                img.src = syncHit;
+            } else {
+                window.Orion.mediaCache.image.getOrFetch(displayUrl).then((bUrl) => {
+                    if (bUrl && img.isConnected) img.src = bUrl;
+                }).catch(() => {});
+            }
+        }
+        img.onload = () => imgWrap.classList.remove('orion-media-placeholder');
         img.dataset.rawUrl = url;
         img.dataset.senderName = msg.sender_name || msg.senderName || (isMe ? 'You' : 'Photo');
         img.className = 'chat-embedded-image';
@@ -15721,7 +15782,13 @@ async function handleChatHeaderClick(openMenuSheet = false) {
 
 const headerInfoEl = document.getElementById('chat-header-info');
 
-if (headerInfoEl) headerInfoEl.onclick = () => handleChatHeaderClick(false);
+if (headerInfoEl) headerInfoEl.onclick = () => {
+    if (window.innerWidth <= 768 && orionState.currentChatId && typeof window.openOrionChannelDetails === 'function') {
+        window.openOrionChannelDetails('members');
+    } else {
+        handleChatHeaderClick(false);
+    }
+};
 
 const headerMenuBtnEl = document.getElementById('chat-header-menu-btn');
 
@@ -19203,4 +19270,236 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
     } else {
         bindClearCacheBtn();
     }
+})();
+
+
+// ============================================================================
+// DISCORD-GRADE LOCAL CACHE, PRE-WARMING, DRAFT SYNC & CHANNEL DETAILS SHEET
+// ============================================================================
+(function initDiscordGradeMobileEngine() {
+    // 1. Local Cache Settings Row & Clear Cache Button (Settings -> App & System)
+    function refreshLocalCacheSummary() {
+        const el = document.getElementById('local-cache-summary');
+        if (!el || !window.Orion?.store?.getStats) return;
+        const st = window.Orion.store.getStats();
+        el.textContent = `${st.chatsCached} chat${st.chatsCached === 1 ? '' : 's'} · ${st.usersCached} profile${st.usersCached === 1 ? '' : 's'} · ${st.mediaCached} media`;
+    }
+    setTimeout(refreshLocalCacheSummary, 1500);
+    document.getElementById('btn-clear-local-cache')?.addEventListener('click', async () => {
+        await window.Orion?.store?.clearAll?.();
+        if (window.chatMessageCache?.clear) window.chatMessageCache.clear();
+        refreshLocalCacheSummary();
+        showNotification?.('Local cache cleared!', 'success');
+    });
+
+    // 2. Per-channel draft auto-save on input (persists seamlessly across channel switches & restarts)
+    const msgInput = document.getElementById('message-input');
+    let _draftSaveTimer = null;
+    msgInput?.addEventListener('input', () => {
+        const cid = orionState.currentChatId;
+        if (!cid || !window.Orion?.store) return;
+        if (_draftSaveTimer) clearTimeout(_draftSaveTimer);
+        _draftSaveTimer = setTimeout(() => {
+            window.Orion.store.updateChatState(cid, { draftText: msgInput.value || '' });
+        }, 250);
+    });
+
+    // 3. DOM node recycling when pinned at bottom on mobile (> 150 loaded nodes)
+    const feedEl = document.getElementById('messages-container');
+    if (feedEl && typeof MutationObserver !== 'undefined') {
+        let _trimScheduled = false;
+        const mo = new MutationObserver(() => {
+            if (_trimScheduled || window.innerWidth > 768) return;
+            _trimScheduled = true;
+            requestAnimationFrame(() => {
+                _trimScheduled = false;
+                const distFromBottom = feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight;
+                if (distFromBottom > 120) return;
+                const wraps = feedEl.querySelectorAll(':scope > .msg-wrapper');
+                if (wraps.length > 150) {
+                    const excess = wraps.length - 120;
+                    for (let i = 0; i < excess; i++) {
+                        wraps[i].remove();
+                    }
+                }
+            });
+        });
+        mo.observe(feedEl, { childList: true });
+    }
+
+    // 4. Persist live chat messages & profiles to IndexedDB local-store + background pre-warming
+    setInterval(() => {
+        const cid = orionState.currentChatId;
+        if (cid && window.Orion?.store && window.chatMessageCache?.has?.(cid)) {
+            const entry = window.chatMessageCache.get(cid);
+            const list = Array.isArray(entry?.messages) ? entry.messages : (Array.isArray(entry) ? entry : []);
+            if (list.length > 0) {
+                window.Orion.store.setMessages(cid, list);
+            }
+        }
+        refreshLocalCacheSummary();
+    }, 8000);
+
+    setTimeout(() => {
+        const runPrewarm = async () => {
+            if (!auth?.currentUser || !window.Orion?.store || !allChatsStore) return;
+            const recentKeys = Array.from(allChatsStore.keys()).slice(0, 4);
+            for (const cid of recentKeys) {
+                try {
+                    const basePath = getChatMessagesBasePath(cid, auth.currentUser.uid);
+                    if (!basePath) continue;
+                    if (window.Orion.store.getMessages(cid).length > 0) continue;
+                    const snap = await get(query(ref(db, basePath), limitToLast(50)));
+                    if (snap.exists()) {
+                        const arr = [];
+                        snap.forEach((child) => { arr.push(Object.assign({ id: child.key }, child.val())); });
+                        window.Orion.store.setMessages(cid, arr);
+                    }
+                } catch (_) {}
+            }
+        };
+        if (typeof requestIdleCallback === 'function') {
+            requestIdleCallback(() => { runPrewarm().catch(() => {}); }, { timeout: 3000 });
+        } else {
+            runPrewarm().catch(() => {});
+        }
+    }, 2000);
+
+    // 5. Unified Discord-Style Channel Details Sheet (Members / Pinned / Media / Files & Links)
+    const sheet = document.getElementById('orion-channel-details-sheet');
+    const titleEl = document.getElementById('orion-cd-title');
+    const subEl = document.getElementById('orion-cd-sub');
+    const bodyEl = document.getElementById('orion-cd-body');
+    const settingsPill = document.getElementById('orion-cd-settings-pill');
+    let _activeTab = 'members';
+
+    function renderCdTab(tab) {
+        if (!bodyEl) return;
+        _activeTab = tab || 'members';
+        sheet?.querySelectorAll('.orion-cd-tab').forEach((b) => {
+            b.classList.toggle('active', b.dataset.cdTab === _activeTab);
+        });
+        const cid = orionState.currentChatId;
+        if (!cid) { bodyEl.innerHTML = ''; return; }
+
+        if (_activeTab === 'members') {
+            const members = Array.from(currentChatMemberNames.entries());
+            if (!members.length) {
+                bodyEl.innerHTML = `<p style="opacity:0.65;font-size:13px;text-align:center;margin-top:20px;">No members loaded yet.</p>`;
+                return;
+            }
+            bodyEl.innerHTML = members.map(([uid, name]) => {
+                const rawPic = currentChatMemberPics.get(uid) || '';
+                const pic = rawPic ? window.toDisplayableDriveImageUrl(rawPic) : '';
+                return `
+                    <div class="orion-cd-list-row" data-cd-uid="${escapeHTML(uid)}">
+                        ${pic ? `<img src="${escapeHTML(pic)}" referrerpolicy="no-referrer" alt="">` : `<div class="orion-skel-avatar" style="width:34px;height:34px;animation:none;background:rgba(124,58,237,0.35);"></div>`}
+                        <span style="font-weight:600;font-size:13.5px;">${escapeHTML(name)}</span>
+                    </div>
+                `;
+            }).join('');
+            bodyEl.querySelectorAll('[data-cd-uid]').forEach((row) => {
+                row.addEventListener('click', () => {
+                    const uid = row.dataset.cdUid;
+                    if (typeof window.showUserProfile === 'function') {
+                        window.closeOrionChannelDetails();
+                        window.showUserProfile(uid);
+                    }
+                });
+            });
+            return;
+        }
+
+        if (_activeTab === 'pinned') {
+            const pins = Array.isArray(orionState.activePinnedList) ? orionState.activePinnedList : [];
+            if (!pins.length) {
+                bodyEl.innerHTML = `<p style="opacity:0.65;font-size:13px;text-align:center;margin-top:20px;">No pinned messages in this chat.</p>`;
+                return;
+            }
+            bodyEl.innerHTML = pins.map((p) => `
+                <div class="orion-cd-list-row" data-cd-pin="${escapeHTML(p.msgId || '')}">
+                    <div style="min-width:0;">
+                        <strong style="display:block;font-size:12.5px;">${escapeHTML(p.senderName || 'Pinned')}</strong>
+                        <small style="opacity:0.78;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHTML(p.previewText || 'Message')}</small>
+                    </div>
+                </div>
+            `).join('');
+            bodyEl.querySelectorAll('[data-cd-pin]').forEach((row) => {
+                row.addEventListener('click', () => {
+                    const mid = row.dataset.cdPin;
+                    window.closeOrionChannelDetails();
+                    if (mid && typeof window.jumpToMessageById === 'function') window.jumpToMessageById(mid);
+                });
+            });
+            return;
+        }
+
+        if (_activeTab === 'media') {
+            const imgs = Array.from(document.querySelectorAll('#messages-container .chat-embedded-image'));
+            if (!imgs.length) {
+                bodyEl.innerHTML = `<p style="opacity:0.65;font-size:13px;text-align:center;margin-top:20px;">No shared media loaded yet.</p>`;
+                return;
+            }
+            bodyEl.innerHTML = `<div class="orion-cd-media-grid">${imgs.slice(-60).reverse().map((im, i) => `
+                <div class="orion-cd-media-tile" data-cd-img-idx="${i}">
+                    <img src="${escapeHTML(im.src)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="">
+                </div>
+            `).join('')}</div>`;
+            const rev = imgs.slice(-60).reverse();
+            bodyEl.querySelectorAll('[data-cd-img-idx]').forEach((tile) => {
+                tile.addEventListener('click', () => {
+                    const idx = Number(tile.dataset.cdImgIdx);
+                    const targetImg = rev[idx];
+                    if (targetImg && typeof window.openOrionImageLightbox === 'function') {
+                        window.openOrionImageLightbox({ el: targetImg, url: targetImg.dataset.rawUrl || targetImg.src, displayUrl: targetImg.src });
+                    }
+                });
+            });
+            return;
+        }
+
+        if (_activeTab === 'files') {
+            const fileEls = Array.from(document.querySelectorAll('#messages-container .chat-file-card'));
+            const links = Array.from(document.querySelectorAll('#messages-container .msg-text-body a[href^="http"]')).slice(-30).reverse();
+            if (!fileEls.length && !links.length) {
+                bodyEl.innerHTML = `<p style="opacity:0.65;font-size:13px;text-align:center;margin-top:20px;">No files or links loaded yet.</p>`;
+                return;
+            }
+            const filesHtml = fileEls.map((el) => {
+                const name = el.querySelector('.chat-file-name')?.textContent?.trim() || 'Attachment';
+                const href = el.querySelector('.chat-file-download-btn')?.getAttribute('href') || '#';
+                return `<a class="orion-cd-list-row" href="${escapeHTML(href)}" target="_blank" rel="noopener noreferrer" style="color:#fff;text-decoration:none;"><span>📄</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHTML(name)}</span></a>`;
+            }).join('');
+            const linksHtml = links.map((a) => `<a class="orion-cd-list-row" href="${escapeHTML(a.href)}" target="_blank" rel="noopener noreferrer" style="color:#93c5fd;text-decoration:none;"><span>🔗</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHTML(a.href)}</span></a>`).join('');
+            bodyEl.innerHTML = filesHtml + linksHtml;
+        }
+    }
+
+    window.openOrionChannelDetails = function(tab = 'members') {
+        if (!sheet || !orionState.currentChatId) return;
+        const cData = orionState.currentChatData || {};
+        if (titleEl) titleEl.textContent = document.getElementById('chat-title-text')?.textContent || cData.name || cData.title || 'Channel';
+        if (subEl) subEl.textContent = cData.groupId ? 'Group Channel' : (cData.isChannel ? 'Broadcast Channel' : 'Direct Message');
+        if (settingsPill) settingsPill.style.display = (cData.isGroup || cData.groupId || window.isGlobalAdmin?.()) ? '' : 'none';
+        sheet.style.display = 'flex';
+        renderCdTab(tab);
+    };
+    window.closeOrionChannelDetails = function() {
+        if (sheet) sheet.style.display = 'none';
+    };
+
+    document.getElementById('orion-cd-close-btn')?.addEventListener('click', () => window.closeOrionChannelDetails());
+    sheet?.querySelectorAll('.orion-cd-tab').forEach((btn) => {
+        btn.addEventListener('click', () => renderCdTab(btn.dataset.cdTab));
+    });
+    sheet?.querySelectorAll('[data-cd-action]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const act = btn.dataset.cdAction;
+            window.closeOrionChannelDetails();
+            if (act === 'search') document.getElementById('chat-search-btn')?.click();
+            else if (act === 'mute') document.getElementById('group-info-notif-btn')?.click();
+            else if (act === 'share') document.getElementById('group-info-qr-app-link-btn')?.click();
+            else if (act === 'settings') handleChatHeaderClick(true);
+        });
+    });
 })();
