@@ -309,7 +309,7 @@ export function clearChatEmptyState(container) {
 window.isUserNearBottom = () => {
     const feed = document.getElementById('messages-container');
     if (!feed) return true;
-    return (feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 120;
+    return (feed.scrollHeight - feed.scrollTop - feed.clientHeight) <= 30;
 };
 
 export function updateJumpToBottomButton(forceHide = false) {
@@ -317,29 +317,40 @@ export function updateJumpToBottomButton(forceHide = false) {
     const badge = document.getElementById('jump-to-bottom-badge');
     const feed = document.getElementById('messages-container');
     if (!btn || !feed || forceHide || !orionState.currentChatId) {
-        if (btn) btn.style.display = 'none';
+        if (btn) {
+            btn.classList.remove('is-visible', 'has-new');
+            btn.style.display = 'none';
+        }
         if (badge) badge.style.display = 'none';
         return;
     }
     const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
-    if (distFromBottom < 120) {
+    if (distFromBottom <= 24) {
         orionState.unreadBelowCount = 0;
+    }
+    if (distFromBottom <= 200 && orionState.unreadBelowCount === 0) {
+        btn.classList.remove('is-visible', 'has-new');
         btn.style.display = 'none';
         if (badge) badge.style.display = 'none';
         return;
     }
-    if (distFromBottom > 280 || orionState.unreadBelowCount > 0) {
+    if (distFromBottom > 200 || orionState.unreadBelowCount > 0) {
+        const hasNew = orionState.unreadBelowCount > 0;
         if (badge) {
-            if (orionState.unreadBelowCount > 0) {
-                badge.textContent = orionState.unreadBelowCount > 99 ? '99+' : String(orionState.unreadBelowCount);
-                badge.style.display = 'inline-block';
+            if (hasNew) {
+                const countTxt = orionState.unreadBelowCount > 99 ? '99+' : String(orionState.unreadBelowCount);
+                badge.textContent = `${countTxt} new`;
+                badge.style.display = 'inline-flex';
             } else {
                 badge.style.display = 'none';
             }
         }
+        btn.classList.toggle('has-new', hasNew);
         btn.style.display = 'inline-flex';
+        requestAnimationFrame(() => btn.classList.add('is-visible'));
         if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
     } else {
+        btn.classList.remove('is-visible', 'has-new');
         btn.style.display = 'none';
         if (badge) badge.style.display = 'none';
     }
@@ -354,7 +365,9 @@ if (jumpToBottomBtnEl) {
             feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
         }
         orionState.unreadBelowCount = 0;
-        orionState.userPinnedToBottom = true;
+        orionState.userScrolledUp = false;
+        if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
+        else orionState.userPinnedToBottom = true;
         const badge = document.getElementById('jump-to-bottom-badge');
         if (badge) badge.style.display = 'none';
         jumpToBottomBtnEl.style.display = 'none';
@@ -363,69 +376,58 @@ if (jumpToBottomBtnEl) {
 }
 
 window.positionReplyPreview = function() {
-    const membersPanel = document.getElementById('chat-members-sidebar') || document.querySelector('.glass-members-sidebar');
     const chatContainer = document.getElementById('chat-container');
+    const centerCol = document.querySelector('.chat-center-column');
     const inputArea = document.querySelector('.glass-input-area');
-    const isBetaMembersCollapsed = document.body.classList.contains('orion-beta-members-collapsed');
-    let rightOffset = 16;
-    let betaMembersWidth = 0;
+    const feed = document.getElementById('messages-container');
 
-    if (membersPanel && membersPanel.offsetParent !== null && !isBetaMembersCollapsed) {
-        const panelStyle = window.getComputedStyle(membersPanel);
-        const rect = membersPanel.getBoundingClientRect();
-        if (panelStyle.position !== 'fixed' && panelStyle.display !== 'none' && rect.width > 0) {
-            betaMembersWidth = Math.ceil(rect.width);
-            rightOffset = betaMembersWidth + 16;
-        }
-    }
-
-    if (chatContainer) {
-        chatContainer.style.setProperty('--o2-members-offset', `${betaMembersWidth}px`);
-    }
-
-    const bottomOffset = inputArea ? Math.ceil(inputArea.getBoundingClientRect().height) + 6 : 88;
     let activePreviewHeight = 0;
-
     ['reply-preview-bar', 'edit-preview-bar'].forEach(id => {
         const box = document.getElementById(id);
         if (!box) return;
         box.style.left = '';
         box.style.right = '';
         box.style.bottom = '';
+        box.style.top = '';
+        box.style.transform = '';
         if (window.getComputedStyle(box).display !== 'none') {
             activePreviewHeight = Math.max(activePreviewHeight, Math.ceil(box.getBoundingClientRect().height));
         }
     });
 
+    const hasPreview = activePreviewHeight > 0;
+    if (inputArea) {
+        inputArea.classList.toggle('has-reply', hasPreview);
+    }
+    if (centerCol) {
+        centerCol.classList.toggle('has-reply', hasPreview);
+    const feedEl = document.getElementById('messages-container');
+    if (feedEl) feedEl.classList.toggle('has-reply', hasPreview);
+    }
     if (chatContainer) {
-        chatContainer.classList.toggle('o2-has-docked-preview', activePreviewHeight > 0);
+        const hadPreview = chatContainer.classList.contains('o2-has-docked-preview');
+        chatContainer.classList.toggle('o2-has-docked-preview', hasPreview);
+        // Auto-anchor scroll to bottom when reply/edit bar hovers above composer
+        if (!hadPreview && hasPreview && feed) {
+            const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+            if (window.isOrionAtBottom?.() || distFromBottom <= 30) {
+                requestAnimationFrame(() => {
+                    if (window.isOrionAtBottom?.()) feed.scrollTop = feed.scrollHeight;
+                });
+            }
+        }
     }
     if (typeof window.syncComposerChristmasTreeVisibility === 'function') {
         window.syncComposerChristmasTreeVisibility();
     }
 
     const jumpBtn = document.getElementById('jump-to-bottom-btn');
-    const typingEl = document.getElementById('typing-indicator');
-    const isXmas = document.body.classList.contains('theme-christmas');
-    const xmasTreeEl = isXmas ? document.getElementById('orion-composer-christmas-tree') : null;
-    const xmasTreeClearance = isXmas
-        ? Math.max(46, xmasTreeEl ? Math.ceil(xmasTreeEl.getBoundingClientRect().height * 0.88) : 48)
-        : 0;
-    const snowCapOffset = isXmas ? 14 : 0;
-    const baseBottom = (bottomOffset > 50 ? bottomOffset : 78) + snowCapOffset;
-    const previewStackHeight = activePreviewHeight > 0 ? activePreviewHeight + 12 : 0;
-    const typingSlotHeight = (typingEl && window.getComputedStyle(typingEl).display !== 'none')
-        ? Math.ceil(typingEl.getBoundingClientRect().height) + 6
-        : 0;
-
     if (jumpBtn) {
+        const inputAreaHeight = inputArea ? Math.ceil(inputArea.getBoundingClientRect().height) : 68;
+        const replyOffset = hasPreview ? (activePreviewHeight + 10) : 0;
         jumpBtn.style.left = 'auto';
-        jumpBtn.style.right = `${rightOffset}px`;
-        const jumpBase = Math.max(92, baseBottom + typingSlotHeight + Math.max(0, xmasTreeClearance) + 8);
-        const jumpBottom = previewStackHeight
-            ? Math.max(jumpBase, baseBottom + typingSlotHeight + previewStackHeight + 8)
-            : jumpBase;
-        jumpBtn.style.bottom = `${jumpBottom}px`;
+        jumpBtn.style.right = '18px';
+        jumpBtn.style.bottom = `${Math.max(76, inputAreaHeight + replyOffset + 10)}px`;
     }
 };
 
@@ -438,8 +440,15 @@ export function canCurrentUserPin(chatData = orionState.currentChatData) {
     if (!isGroup) return true;
     if (window.isGlobalModOrAdmin()) return true;
     if (myUid === (chatData?.creatorId || orionState.currentChatCreatorId)) return true;
-    const myRole = orionState.currentChatMemberData?.[myUid]?.role || chatData?.members?.[myUid]?.role || 'member';
-    return myRole === 'admin' || myRole === 'mod' || myRole === 'moderator';
+    const gid = chatData?.groupId || orionState.currentChatId;
+    if (gid && typeof window.Orion?.hasGroupPerm === 'function') {
+        if (window.Orion.hasGroupPerm(gid, 'pin_messages', myUid) ||
+            window.Orion.hasGroupPerm(gid, 'manage_group', myUid)) {
+            return true;
+        }
+    }
+    const myRole = String(orionState.currentChatMemberData?.[myUid]?.role || chatData?.members?.[myUid]?.role || 'member').toLowerCase();
+    return myRole === 'admin' || myRole === 'co_admin' || myRole === 'co-admin' || myRole === 'mod' || myRole === 'moderator';
 }
 
 if (orionState.activePinnedList === undefined) orionState.activePinnedList = [];
@@ -1012,6 +1021,7 @@ export function updatePinnedMessageBanner(chatData, expectedChatId = orionState.
             const resolved = getDisplayName(uVal);
             if (resolved) {
                 currentChatMemberNames.set(senderUid, resolved);
+                if (typeof window.scheduleMentionRefresh === 'function') window.scheduleMentionRefresh();
                 pinItem.senderName = resolved;
                 renderActivePinnedBannerItem();
             }
@@ -1129,6 +1139,10 @@ window.openMobileMessageContextSheet = function(wrap) {
     const canPin = Boolean(canCurrentUserPinFn());
     const isPinned = canPin ? Boolean(isMessageCurrentlyPinnedFn(messageId)) : false;
     const canDelete = Boolean(window.canDeleteMessage?.(msg));
+    const msgGifUrl = (msg.type === 'gif' && msg.gifUrl)
+        ? msg.gifUrl
+        : (msg.gifUrl || ((typeof window.isGifUrl === 'function' && window.isGifUrl(msg.imageUrl)) ? msg.imageUrl : ((typeof window.isGifUrl === 'function' && window.isGifUrl(msg.text)) ? msg.text.trim() : '')));
+    const canSaveGif = Boolean(msgGifUrl && typeof window.isGifSaved === 'function' && !window.isGifSaved(msgGifUrl));
 
     const quickEmojis = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
     const svg = (inner) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
@@ -1141,7 +1155,7 @@ window.openMobileMessageContextSheet = function(wrap) {
         </div>
         <div class="orion-ctx-sheet-react-row">
             ${quickEmojis.map(em => `<button type="button" class="orion-ctx-react-chip" data-react-emoji="${escapeHTML(em)}" aria-label="React ${escapeHTML(em)}">${em}</button>`).join('')}
-            <button type="button" class="orion-ctx-react-chip is-more" data-ctx-action="react-more" aria-label="More reactions" title="More reactions">
+            <button type="button" class="orion-ctx-react-chip is-more reaction-picker-trigger" data-ctx-action="react-more" aria-label="More reactions" title="More reactions">
                 ${svg('<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>')}
             </button>
         </div>
@@ -1150,6 +1164,10 @@ window.openMobileMessageContextSheet = function(wrap) {
                 ${svg('<polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>')}
                 <span>Reply</span>
             </button>
+            ${canSaveGif ? `<button type="button" class="orion-ctx-sheet-row" data-ctx-action="save-gif">
+                ${svg('<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>')}
+                <span>Save GIF</span>
+            </button>` : ''}
             ${canForward ? `<button type="button" class="orion-ctx-sheet-row" data-ctx-action="forward">
                 ${svg('<polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/>')}
                 <span>Forward</span>
@@ -1182,18 +1200,33 @@ window.openMobileMessageContextSheet = function(wrap) {
             e.stopPropagation();
             const em = btn.dataset.reactEmoji;
             window.closeMobileMessageContextSheet();
-            if (em) toggleReactionFn(messageId, em);
+            if (em) {
+                window.Orion?.recents?.addEmoji?.(em);
+                toggleReactionFn(messageId, em);
+            }
         });
+    });
+
+    sheet.querySelector('[data-ctx-action="save-gif"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.closeMobileMessageContextSheet();
+        if (msgGifUrl && typeof window.saveOrionGif === 'function') {
+            window.saveOrionGif(msgGifUrl);
+        }
     });
 
     sheet.querySelector('[data-ctx-action="react-more"]')?.addEventListener('click', async (e) => {
         e.stopPropagation();
         window.closeMobileMessageContextSheet();
-        const picker = document.getElementById('emoji-picker');
-        if (!picker) return;
-        orionState.activeReactionMessageId = messageId;
-        if (typeof window.openEmojiPickerPanel === 'function') {
-            await window.openEmojiPickerPanel(picker);
+        if (typeof window.openMediaPicker === 'function') {
+            await window.openMediaPicker({ mode: 'reaction', messageId });
+        } else {
+            const picker = document.getElementById('emoji-picker');
+            if (!picker) return;
+            orionState.activeReactionMessageId = messageId;
+            if (typeof window.openEmojiPickerPanel === 'function') {
+                await window.openEmojiPickerPanel(picker);
+            }
         }
     });
 
@@ -1295,6 +1328,7 @@ window.openDesktopContextMenuForWrap = function(wrap, clientX, clientY) {
 
     pill.style.left = `${Math.round(clampedX)}px`;
     pill.style.top = `${Math.round(clampedY)}px`;
+    window.Orion?.native?.haptics?.impact?.('MEDIUM');
 
     requestAnimationFrame(() => {
         if (pill.parentNode) pill.classList.add('is-open');
@@ -1335,7 +1369,7 @@ window.openDesktopContextMenuForWrap = function(wrap, clientX, clientY) {
                 spoilerEl.setAttribute('aria-label', 'Hide spoiler');
                 return;
             }
-            if (!e.target.closest('a, .orion-mention')) {
+            if (!e.target.closest('a, .orion-mention, .mention-pill')) {
                 e.stopPropagation();
                 spoilerEl.classList.remove('is-revealed');
                 spoilerEl.setAttribute('aria-label', 'Reveal spoiler');
@@ -1343,7 +1377,7 @@ window.openDesktopContextMenuForWrap = function(wrap, clientX, clientY) {
             }
         }
 
-        const mentionEl = e.target.closest('.orion-mention');
+        const mentionEl = e.target.closest('.orion-mention, .mention-pill');
         if (!mentionEl) return;
         const mentionUid = mentionEl.dataset.uid || '';
         const mentionRaw = mentionEl.dataset.mention || '';
@@ -1432,7 +1466,7 @@ export function attachTouchQuickActionsToggle(bubble, wrap) {
         longPressTimer = setTimeout(() => {
             longPressTimer = null;
             longPressFired = true;
-            try { window.navigator?.vibrate?.(10); } catch (_) {}
+            window.Orion?.native?.haptics?.impact?.('MEDIUM');
             window.openMobileMessageContextSheet?.(wrap);
         }, 420);
     }, { passive: true });
@@ -1461,7 +1495,7 @@ export function attachTouchQuickActionsToggle(bubble, wrap) {
         e.preventDefault();
         e.stopPropagation();
         clearLp();
-        try { window.navigator?.vibrate?.(10); } catch (_) {}
+        window.Orion?.native?.haptics?.impact?.('MEDIUM');
         window.openMobileMessageContextSheet?.(wrap);
     });
 }
@@ -1885,10 +1919,14 @@ window.addEventListener('click', (e) => {
             window.applyPendingBubbleState(targetEl, { ...entry, status: 'sending' });
         }
 
-        const fbPayload = {
+        const rawFbPayload = {
             ...(entry.payload || {}),
             createdAt: serverTimestamp()
         };
+        const fbPayload = {};
+        Object.keys(rawFbPayload).forEach((k) => {
+            if (rawFbPayload[k] !== undefined) fbPayload[k] = rawFbPayload[k];
+        });
 
         try {
             let timeoutId = null;
@@ -1933,7 +1971,18 @@ window.addEventListener('click', (e) => {
             }
 
             if (stickerToSend) {
+                const isGifSticker = Boolean(entry.payload?.stickerIsGif);
+                window.Orion?.stats?.trackMedia?.({ kind: isGifSticker ? 'gif' : 'sticker', count: 1 });
                 const targetPackId = stickerPackIdToSend || findPackByStickerId(stickerToSend)?.id;
+                const sentStkUrl = entry.payload?.stickerUrl || entry.payload?.url || window.stickersCache?.get(stickerToSend)?.storagePath || '';
+                if (sentStkUrl && window.Orion?.recents?.addSticker) {
+                    window.Orion.recents.addSticker({
+                        id: stickerToSend,
+                        packId: targetPackId || '',
+                        url: sentStkUrl,
+                        thumbUrl: entry.payload?.stickerThumbUrl || ''
+                    });
+                }
                 if (targetPackId) {
                     runTransaction(ref(db, `sticker_packs/${targetPackId}/usageCount`), (curr) => (Number(curr || 0) + 1)).catch(() => {});
                     runTransaction(ref(db, `sticker_packs/${targetPackId}/stickers/${stickerToSend}/usageCount`), (curr) => (Number(curr || 0) + 1)).catch(() => {});
@@ -1941,6 +1990,17 @@ window.addEventListener('click', (e) => {
                     runTransaction(ref(db, `stickerStats/${stickerToSend}/usageCount`), (curr) => (Number(curr || 0) + 1)).catch(() => {});
                     set(ref(db, `stickerStats/${stickerToSend}/usedBy/${myUid}`), true).catch(() => {});
                 }
+            } else if (destChatId !== BUG_REPORTS_CHANNEL_ID) {
+                const chatMeta = (orionState.currentChatId === destChatId ? orionState.currentChatData : null) || allChatsStore.get(destChatId) || null;
+                const isGroupOrCh = Boolean(chatMeta?.isGroup || chatMeta?.isChannel || chatMeta?.groupId);
+                window.Orion?.stats?.trackMessage?.({
+                    chatId: destChatId,
+                    chatType: isGroupOrCh ? 'group' : 'dm',
+                    groupId: chatMeta?.groupId || null,
+                    text: entry.payload?.text || txt || '',
+                    isReply: Boolean(entry.payload?.reply_to || entry.payload?.replyTo),
+                    mentionCount: Array.isArray(entry.payload?.mentions) ? entry.payload.mentions.length : 0
+                });
             }
 
             if (antiSpamCurrentTime) {
@@ -1979,15 +2039,21 @@ window.addEventListener('click', (e) => {
 
                 const replyToSenderId = entry.payload?.reply_to?.senderId || entry.payload?.replyTo?.senderId || '';
                 if (members) {
-                    const isEveryoneOrHereMentioned = /(?:^|[\s(\[{"'\u2018\u201C])@(?:everyone|here)(?=$|[\s.,!?;:)\]}"'\u2019\u201D<])/i.test(txt);
+                    const msgForMention = { text: txt, mentions: entry.payload?.mentions || null };
                     Object.keys(members).forEach(uid => {
                         if (uid !== myUid) {
                             metaUpdates[`/unread/${uid}/${destChatId}`] = true;
                             const targetName = orionState.currentChatId === destChatId ? currentChatMemberNames.get(uid) : null;
-                            const escapedTarget = targetName ? String(targetName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
-                            const mentionRegex = escapedTarget ? new RegExp(`@${escapedTarget}\\b`, 'i') : null;
                             const isDirectReplyToUser = Boolean(replyToSenderId && replyToSenderId === uid);
-                            if (isEveryoneOrHereMentioned || isDirectReplyToUser || (mentionRegex && mentionRegex.test(txt))) {
+                            const isMentioned = Boolean(
+                                window.Orion?.isUserMentionedInMessage?.(
+                                    msgForMention,
+                                    uid,
+                                    currentChatMemberNames,
+                                    targetName ? [targetName] : null
+                                )
+                            );
+                            if (isDirectReplyToUser || isMentioned) {
                                 metaUpdates[`/mentions/${uid}/${destChatId}`] = increment(1);
                             }
                         }
@@ -3592,6 +3658,9 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
                 hideFormattingToolbar();
                 return;
             }
+            if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Shift', 'Control', 'Alt', 'Meta', 'Enter', 'Tab'].includes(e.key)) {
+                return;
+            }
             isContextAnchored = false;
             scheduleSelectionToolbarSync();
         });
@@ -3836,9 +3905,11 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
                 const card = buildLinkPreviewCardElement(meta, rawUrl);
                 const reactionsOrBefore = msgContent.querySelector('.yt-embed-wrapper, .tt-embed-wrapper, .ig-embed-wrapper, .join-card-embed');
                 msgContent.insertBefore(card, reactionsOrBefore || null);
+                const parentWrap = msgContent.closest('.msg-wrapper');
+                if (parentWrap) parentWrap.classList.add('has-media');
 
                 const feed = document.getElementById('messages-container');
-                if (feed && orionState.userPinnedToBottom) {
+                if (feed && window.isOrionInitialPinActive?.()) {
                     feed.scrollTop = feed.scrollHeight;
                 }
             }).catch(() => {});
@@ -3921,17 +3992,24 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
         const uid = auth?.currentUser?.uid;
         if (!uid || !chatId || !isChatNotifEligible(chatId)) return;
         const targetRef = ref(db, `userSettings/${uid}/chatNotifications/${chatId}`);
+        const globalMutedRef = ref(db, `users/${uid}/mutedChats/${chatId}`);
 
         try {
             if (mode === 'all') {
                 orionState.chatNotificationPrefs.delete(chatId);
                 await remove(targetRef);
+                remove(globalMutedRef).catch(() => {});
                 showNotification('Notifications: All Messages', 'info');
             } else {
                 const mutedUntil = (mode === 'muted' && durationMs > 0) ? (Date.now() + durationMs) : 0;
                 const payload = { mode, mutedUntil };
                 orionState.chatNotificationPrefs.set(chatId, payload);
                 await set(targetRef, payload);
+                if (mode === 'muted') {
+                    set(globalMutedRef, { muted: true, mutedUntil, updatedAt: Date.now() }).catch(() => {});
+                } else {
+                    remove(globalMutedRef).catch(() => {});
+                }
                 if (mode === 'mentions') {
                     showNotification('Notifications: Mentions Only (@)', 'info');
                 } else if (mutedUntil > 0) {
@@ -4053,27 +4131,8 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
         if (!myUid || !msgData) return false;
         const replySender = msgData.reply_to?.senderId || msgData.replyTo?.senderId || '';
         if (replySender && replySender === myUid) return true;
-        const text = String(msgData.text || '');
-        if (!text) return false;
-        if (/(?:^|[\s(\[{"'\u2018\u201C])@(?:everyone|here)(?=$|[\s.,!?;:)\]}"'\u2019\u201D<])/i.test(text)) {
-            return true;
-        }
-        const names = new Set();
-        const addName = (v) => {
-            const c = String(v || '').trim().replace(/^@+/, '');
-            if (c) names.add(c);
-        };
-        addName(document.getElementById('current-user-name')?.innerText);
-        addName(window.currentUsername);
-        addName(window.currentUserData?.displayName);
-        addName(window.currentUserData?.username);
-        addName(auth.currentUser?.displayName);
-        if (auth.currentUser?.email) addName(String(auth.currentUser.email).split('@')[0]);
-
-        for (const n of names) {
-            const escaped = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            const rx = new RegExp(`(?:^|[\\s(\\[{"'\\u2018\\u201C])@${escaped}(?=$|[\\s.,!?;:)\\]}"'\\u2019\\u201D<])`, 'i');
-            if (rx.test(text)) return true;
+        if (typeof window.Orion?.isUserMentionedInMessage === 'function') {
+            return Boolean(window.Orion.isUserMentionedInMessage(msgData, myUid, currentChatMemberNames));
         }
         return false;
     }
@@ -4145,6 +4204,275 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
     window.openChatNotifMenu = openChatNotifMenu;
     window.closeChatNotifMenu = closeChatNotifMenu;
 })();
+
+// =====================================================================
+// UNIFIED HELPERS: MEDIA BLUR, PROFILE POPOVER ALIAS & SAVED GIFS
+// =====================================================================
+window.blurActiveInputForMedia = function() {
+    const active = document.activeElement;
+    if (active && active.id === 'message-input' && typeof active.blur === 'function') {
+        try { active.blur(); } catch (_) {}
+    }
+};
+
+// Expose unified alias for profile popover opening
+if (typeof window.openMiniProfilePopover === 'function' && typeof window.openUserProfilePopover !== 'function') {
+    window.openUserProfilePopover = function(uid, anchorEl) {
+        if (uid && typeof uid === 'object') {
+            return window.openMiniProfilePopover(uid);
+        }
+        return window.openMiniProfilePopover({
+            targetUid: uid,
+            anchorEl: anchorEl || null,
+            chatId: orionState.currentChatId,
+            groupCreatorId: orionState.currentChatCreatorId || null
+        });
+    };
+}
+
+// Delegated fallback for clicking/tapping any row in the group MEMBERS panel (desktop + mobile)
+(function initMembersPanelDelegation() {
+    const attach = () => {
+        const list = document.getElementById('members-list-content');
+        if (!list || list.dataset.delegatedClickBound === '1') return;
+        list.dataset.delegatedClickBound = '1';
+        list.addEventListener('click', (e) => {
+            const row = e.target.closest?.('.member-item');
+            if (!row) return;
+            const uid = row.dataset?.uid;
+            if (!uid) return;
+            e.stopPropagation();
+            if (typeof window.openMiniProfilePopover === 'function') {
+                window.openMiniProfilePopover({
+                    targetUid: uid,
+                    anchorEl: row,
+                    chatId: orionState.currentChatId,
+                    groupCreatorId: orionState.currentChatCreatorId || null
+                });
+            } else if (typeof window.openUserProfilePopover === 'function') {
+                window.openUserProfilePopover(uid, row);
+            }
+        });
+    };
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', attach, { once: true });
+    } else {
+        attach();
+    }
+})();
+
+// Saved GIFs system synced via RTDB at users/${uid}/savedGifs/${gifId}
+(function initSavedGifsSystem() {
+    const savedGifsMap = new Map(); // gifId -> { id, url, normUrl, addedAt }
+    const savedGifNormSet = new Set();
+    let savedGifsUnsub = null;
+
+    function normalizeGifUrl(rawUrl) {
+        const str = String(rawUrl || '').trim();
+        if (!str) return '';
+        try {
+            const u = new URL(str);
+            const dropParams = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'cid', 'rid', 'ct', 't', '_'];
+            dropParams.forEach((p) => u.searchParams.delete(p));
+            const cleanPath = u.pathname.replace(/\/+$/, '');
+            const qs = u.searchParams.toString();
+            return `${u.protocol.toLowerCase()}//${u.host.toLowerCase()}${cleanPath}${qs ? '?' + qs : ''}`;
+        } catch (_) {
+            return str.split('#')[0].replace(/\/+$/, '').toLowerCase();
+        }
+    }
+
+    function isGifUrl(rawUrl) {
+        const s = String(rawUrl || '').trim().toLowerCase();
+        if (!s) return false;
+        if (/\.gif(\?|#|$)/i.test(s)) return true;
+        if (/^https?:\/\/(media\d*\.giphy\.com|i\.giphy\.com|giphy\.com\/media|media\.tenor\.com|c\.tenor\.com|tenor\.com\/view)/i.test(s)) return true;
+        return false;
+    }
+
+    function isGifSaved(rawUrl) {
+        const norm = normalizeGifUrl(rawUrl);
+        return Boolean(norm && savedGifNormSet.has(norm));
+    }
+
+    function hideSaveButtonsForUrl(rawUrl) {
+        const norm = normalizeGifUrl(rawUrl);
+        if (!norm) return;
+        document.querySelectorAll('.save-gif-pill-btn[data-gif-norm]').forEach((btn) => {
+            if (btn.dataset.gifNorm === norm) {
+                btn.remove();
+            }
+        });
+    }
+
+    async function sendSavedGif(url) {
+        const chatId = orionState.currentChatId;
+        const myUid = auth?.currentUser?.uid;
+        if (!chatId || !myUid || !url) return;
+        const identityName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User';
+        const localTs = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+        try {
+            const msgRef = push(ref(db, `messages/${chatId}`));
+            await set(msgRef, {
+                sender_id: myUid,
+                sender_name: identityName,
+                text: '',
+                type: 'gif',
+                gifUrl: url,
+                fromSavedGif: true,
+                createdAt: serverTimestamp(),
+                timestamp: localTs
+            });
+            window.Orion?.stats?.trackMedia?.({ kind: 'gif' });
+            if (typeof window.closeEmojiPickerPanel === 'function') {
+                window.closeEmojiPickerPanel();
+            } else {
+                const ep = document.getElementById('emoji-picker');
+                if (ep) ep.style.display = 'none';
+            }
+        } catch (err) {
+            console.error('[SavedGIFs] Send failed:', err);
+            showNotification('Failed to send GIF', 'error');
+        }
+    }
+
+    async function saveOrionGif(rawUrl) {
+        const uid = auth?.currentUser?.uid;
+        const url = String(rawUrl || '').trim();
+        if (!uid || !url) return false;
+        const norm = normalizeGifUrl(url);
+        if (!norm || savedGifNormSet.has(norm)) {
+            hideSaveButtonsForUrl(url);
+            return false;
+        }
+        try {
+            const newRef = push(ref(db, `users/${uid}/savedGifs`));
+            const entry = { url, addedAt: Date.now() };
+            await set(newRef, entry);
+            savedGifsMap.set(newRef.key, { id: newRef.key, url, normUrl: norm, addedAt: entry.addedAt });
+            savedGifNormSet.add(norm);
+            hideSaveButtonsForUrl(url);
+            if (orionState.activePickerTab === 'gifs') renderPickerGifs();
+            showNotification('GIF saved to your GIFs menu!', 'success');
+            return true;
+        } catch (err) {
+            console.error('[SavedGIFs] Save failed:', err);
+            showNotification('Could not save GIF', 'error');
+            return false;
+        }
+    }
+
+    async function removeSavedGif(gifId) {
+        const uid = auth?.currentUser?.uid;
+        if (!uid || !gifId) return;
+        const entry = savedGifsMap.get(gifId);
+        try {
+            await remove(ref(db, `users/${uid}/savedGifs/${gifId}`));
+            if (entry) {
+                savedGifsMap.delete(gifId);
+                savedGifNormSet.clear();
+                savedGifsMap.forEach((v) => { if (v.normUrl) savedGifNormSet.add(v.normUrl); });
+            }
+            if (orionState.activePickerTab === 'gifs') renderPickerGifs();
+            showNotification('GIF removed', 'info');
+        } catch (err) {
+            console.error('[SavedGIFs] Remove failed:', err);
+            showNotification('Failed to remove GIF', 'error');
+        }
+    }
+
+    function renderPickerGifs() {
+        const container = document.getElementById('picker-tab-content-gifs');
+        if (!container) return;
+        container.innerHTML = '';
+
+        const items = Array.from(savedGifsMap.values()).sort((a, b) => Number(b.addedAt || 0) - Number(a.addedAt || 0));
+        if (items.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'saved-gifs-empty';
+            empty.innerHTML = `<strong>No saved GIFs yet</strong><span>Hover or tap any GIF in chat and press <b>Save GIF</b> to keep it here across Web &amp; Android.</span>`;
+            container.appendChild(empty);
+            return;
+        }
+
+        items.forEach((item) => {
+            const tile = document.createElement('div');
+            tile.className = 'saved-gif-tile';
+            tile.title = 'Click to send GIF';
+            tile.innerHTML = `
+                <img src="${escapeHTML(item.url)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Saved GIF">
+                <button type="button" class="saved-gif-remove-btn" title="Remove GIF" aria-label="Remove saved GIF">&times;</button>
+            `;
+            tile.onclick = (e) => {
+                if (e.target.closest('.saved-gif-remove-btn')) return;
+                e.stopPropagation();
+                sendSavedGif(item.url);
+            };
+            const removeBtn = tile.querySelector('.saved-gif-remove-btn');
+            if (removeBtn) {
+                removeBtn.onclick = (e) => {
+                    e.stopPropagation();
+                    removeSavedGif(item.id);
+                };
+            }
+            container.appendChild(tile);
+        });
+    }
+
+    function startSavedGifsListener(uid) {
+        if (savedGifsUnsub) {
+            try { savedGifsUnsub(); } catch (_) {}
+            savedGifsUnsub = null;
+        }
+        savedGifsMap.clear();
+        savedGifNormSet.clear();
+        if (!uid) return;
+
+        savedGifsUnsub = onValue(ref(db, `users/${uid}/savedGifs`), (snap) => {
+            savedGifsMap.clear();
+            savedGifNormSet.clear();
+            const val = snap.val() || {};
+            Object.entries(val).forEach(([gifId, entry]) => {
+                const url = typeof entry === 'string' ? entry : entry?.url;
+                if (!url) return;
+                const normUrl = normalizeGifUrl(url);
+                savedGifsMap.set(gifId, {
+                    id: gifId,
+                    url,
+                    normUrl,
+                    addedAt: Number(entry?.addedAt || 0)
+                });
+                if (normUrl) savedGifNormSet.add(normUrl);
+            });
+            savedGifNormSet.forEach((norm) => {
+                document.querySelectorAll('.save-gif-pill-btn[data-gif-norm]').forEach((btn) => {
+                    if (btn.dataset.gifNorm === norm) btn.remove();
+                });
+            });
+            if (orionState.activePickerTab === 'gifs') renderPickerGifs();
+        });
+    }
+
+    window.normalizeGifUrl = normalizeGifUrl;
+    window.isGifUrl = isGifUrl;
+    window.isGifSaved = isGifSaved;
+    window.saveOrionGif = saveOrionGif;
+    window.removeSavedGif = removeSavedGif;
+    window.renderPickerGifs = renderPickerGifs;
+    window.startSavedGifsListener = startSavedGifsListener;
+    if (window.Orion) {
+        window.Orion.savedGifs = {
+            normalizeGifUrl,
+            isGifUrl,
+            isGifSaved,
+            saveGif: saveOrionGif,
+            removeGif: removeSavedGif,
+            renderPickerGifs,
+            startListener: startSavedGifsListener
+        };
+    }
+})();
+
 
 // Register callbacks for upstream modules
 Orion.fn.clearChatEmptyState = clearChatEmptyState;
@@ -4685,6 +5013,9 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
                 if (source.stickerIsGif) fwdPayload.stickerIsGif = true;
                 fwdPayload.text = '[Sticker]';
             }
+            if (Array.isArray(source.mentions) && source.mentions.length > 0) {
+                fwdPayload.mentions = source.mentions;
+            }
 
             await set(fwdRef, fwdPayload);
             finalLastMsg = computeForwardLastMsgSummary(fwdPayload);
@@ -4697,12 +5028,16 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
                 const membersSnap = await get(ref(db, `members/${target.chatId}`));
                 const members = membersSnap.val() || {};
                 const combinedText = [commentTxt, fwdPayload.text].filter(Boolean).join('\n');
-                const isEveryoneMentioned = /(?:^|[\s(\[{"'\u2018\u201C])@(?:everyone|here)(?=$|[\s.,!?;:)\]}"'\u2019\u201D<])/i.test(combinedText);
+                const fwdMentions = Array.isArray(source.mentions) ? source.mentions : [];
+                const combinedMsgObj = { text: combinedText, mentions: fwdMentions.length > 0 ? fwdMentions : null };
 
                 Object.keys(members).forEach((uid) => {
                     if (uid !== myUid) {
                         metaUpdates[`/unread/${uid}/${target.chatId}`] = true;
-                        if (isEveryoneMentioned) {
+                        const isMentioned = Boolean(
+                            window.Orion?.isUserMentionedInMessage?.(combinedMsgObj, uid, currentChatMemberNames)
+                        );
+                        if (isMentioned) {
                             metaUpdates[`/mentions/${uid}/${target.chatId}`] = increment(1);
                         }
                     }
@@ -5385,7 +5720,21 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
     }
 
     window.openOrionImageLightbox = function(options = {}) {
+        if (typeof window.blurActiveInputForMedia === 'function') {
+            window.blurActiveInputForMedia();
+        } else {
+            const msgInput = document.getElementById('message-input');
+            if (msgInput && typeof msgInput.blur === 'function') msgInput.blur();
+            if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === 'function') {
+                try { document.activeElement.blur(); } catch (_) {}
+            }
+        }
         ensureLightboxDom();
+        if (lbRoot && !lbRoot.dataset.focusGuardBound) {
+            lbRoot.dataset.focusGuardBound = '1';
+            lbRoot.setAttribute('tabindex', '-1');
+            lbRoot.addEventListener('focusin', (ev) => ev.stopPropagation(), true);
+        }
         if (Array.isArray(options.items) && options.items.length > 0) {
             lbItems = options.items;
             lbIndex = Number.isFinite(options.startIndex) ? options.startIndex : 0;
@@ -5421,7 +5770,12 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
     let activeToken = 0;
 
     function ensureDom() {
-        if (popoverEl && backdropEl) return;
+        if (popoverEl && backdropEl) {
+            // Always keep profile backdrop and card as direct siblings on document.body
+            if (backdropEl.parentElement !== document.body) document.body.appendChild(backdropEl);
+            if (popoverEl.parentElement !== document.body) document.body.appendChild(popoverEl);
+            return;
+        }
         backdropEl = document.createElement('div');
         backdropEl.id = 'orion-profile-popover-backdrop';
         backdropEl.className = 'orion-profile-backdrop';
@@ -5568,7 +5922,9 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         const presenceCls = isOnline ? 'online' : (isIdle ? 'idle' : 'offline');
 
         const isAdmin = userData?.isAdmin === true || String(userData?.isAdmin).toLowerCase() === 'true' || userData?.role === 'admin';
-        const isPremium = isAdmin || userData?.type === 'Premium';
+        const isPremium = typeof window.hasActivePremium === 'function'
+            ? window.hasActivePremium(userData)
+            : (isAdmin || userData?.type === 'Premium');
         const isUserVip = Boolean(
             userData?.vip === true || String(userData?.vip).toLowerCase() === 'true' ||
             userData?.isVip === true || String(userData?.isVip).toLowerCase() === 'true' ||
@@ -5606,7 +5962,20 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         else if (isGroupChat && groupRoleInfo && groupRoleInfo.badge) {
             badges.push({ label: groupRoleInfo.badge, cls: groupRoleInfo.id === 'vip' ? 'is-vip' : 'is-role', color: groupRoleInfo.color });
         }
-        if ((isUserVip || (isGroupChat && String(targetRole).toLowerCase() === 'vip')) && !badges.some((b) => b.cls === 'is-vip')) {
+        const hasVipGroupRole = Boolean(
+            isGroupChat && (
+                String(targetRole || '').toLowerCase() === 'vip' ||
+                String(groupData?.members?.[targetUid]?.role || '').toLowerCase() === 'vip' ||
+                String(targetMemberData?.badge || '').toLowerCase() === 'vip' ||
+                assignedGroupRoles.some((r) => {
+                    const rid = String(r?.id || '').toLowerCase();
+                    const rname = String(r?.name || '').toLowerCase();
+                    const rbadge = String(r?.badge || '').toLowerCase();
+                    return rid === 'vip' || rname === 'vip' || rname.startsWith('vip ') || rbadge === 'vip';
+                })
+            )
+        );
+        if ((isUserVip || hasVipGroupRole) && !badges.some((b) => b.cls === 'is-vip')) {
             badges.push({ label: 'VIP', cls: 'is-vip' });
         }
         if (isPremium && !isAdmin) badges.push({ label: 'Premium', cls: 'is-premium' });
@@ -6007,11 +6376,14 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
 
     window.openMiniProfilePopover = async function({ targetUid, anchorEl = null, chatId = null, groupCreatorId = null, senderRole = null } = {}) {
         if (!targetUid || targetUid === 'system') return;
+        ensureDom();
+        // Also ensure direct body mounting before displaying on mobile/desktop
+        if (backdropEl && backdropEl.parentElement !== document.body) document.body.appendChild(backdropEl);
+        if (popoverEl && popoverEl.parentElement !== document.body) document.body.appendChild(popoverEl);
         Orion.closeAllMobileOverlays?.('orion-profile-popover');
         if (window.innerWidth <= 768 && typeof Orion.fn?.dismissKeyboard === 'function') {
             Orion.fn.dismissKeyboard();
         }
-        ensureDom();
         if (popoverEl) popoverEl._lastAnchorEl = anchorEl;
         Orion.pushMobileNavState?.('orion-profile-popover');
         const token = ++activeToken;
@@ -6350,4 +6722,363 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
     window.openOrionQuickSwitcher = openSwitcher;
     window.closeOrionQuickSwitcher = closeSwitcher;
     window.isOrionQuickSwitcherOpen = () => Boolean(overlayEl && overlayEl.classList.contains('is-open'));
+})();
+
+/* ============================================================================
+ * RECENT EMOJIS & RECENT STICKERS (localStorage)
+ * ========================================================================== */
+(function initRecentEmojisAndStickers() {
+    const RECENT_EMOJIS_KEY = 'orion_recent_emojis';
+    const RECENT_STICKERS_KEY = 'orion_recent_stickers';
+    const MAX_RECENT_EMOJIS = 24;
+    const MAX_RECENT_STICKERS = 16;
+
+    function readJsonArray(key) {
+        try {
+            const raw = localStorage.getItem(key);
+            if (!raw) return [];
+            const parsed = JSON.parse(raw);
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (_) {
+            return [];
+        }
+    }
+
+    function writeJsonArray(key, arr) {
+        try {
+            localStorage.setItem(key, JSON.stringify(arr));
+        } catch (_) {}
+    }
+
+    function getRecentEmojis() {
+        return readJsonArray(RECENT_EMOJIS_KEY).filter((x) => typeof x === 'string' && x.trim().length > 0).slice(0, MAX_RECENT_EMOJIS);
+    }
+
+    function addRecentEmoji(emoji) {
+        const clean = String(emoji || '').trim();
+        if (!clean || clean.startsWith('stk_')) return;
+        const list = getRecentEmojis().filter((e) => e !== clean);
+        list.unshift(clean);
+        writeJsonArray(RECENT_EMOJIS_KEY, list.slice(0, MAX_RECENT_EMOJIS));
+    }
+
+    function getRecentStickers() {
+        return readJsonArray(RECENT_STICKERS_KEY)
+            .filter((s) => s && typeof s === 'object' && (s.id || s.url))
+            .slice(0, MAX_RECENT_STICKERS);
+    }
+
+    function addRecentSticker(sticker) {
+        if (!sticker || typeof sticker !== 'object') return;
+        const id = String(sticker.id || sticker.stickerId || '').trim();
+        const url = String(sticker.url || sticker.storagePath || sticker.thumbUrl || '').trim();
+        if (!id && !url) return;
+        const entry = {
+            id: id || '',
+            packId: String(sticker.packId || '').trim(),
+            url,
+            thumbUrl: String(sticker.thumbUrl || '').trim(),
+            label: String(sticker.label || sticker.name || 'Sticker').trim()
+        };
+        const list = getRecentStickers().filter((item) => {
+            if (entry.id && item.id) return item.id !== entry.id;
+            return item.url !== entry.url;
+        });
+        list.unshift(entry);
+        writeJsonArray(RECENT_STICKERS_KEY, list.slice(0, MAX_RECENT_STICKERS));
+    }
+
+    window.getRecentEmojis = getRecentEmojis;
+    window.addRecentEmoji = addRecentEmoji;
+    window.getRecentStickers = getRecentStickers;
+    window.addRecentSticker = addRecentSticker;
+    window.Orion = window.Orion || {};
+    window.Orion.recents = {
+        getEmojis: getRecentEmojis,
+        addEmoji: addRecentEmoji,
+        getStickers: getRecentStickers,
+        addSticker: addRecentSticker
+    };
+})();
+
+/* ============================================================================
+ * CUSTOMIZABLE DOUBLE-TAP MESSAGE REACTION (Emoji or Sticker, RTDB-synced)
+ * ========================================================================== */
+(function initDoubleTapReactionSystem() {
+    const STORAGE_KEY = 'orion_double_tap_reaction';
+    const DEFAULT_REACTION = Object.freeze({ type: 'emoji', value: '👍' });
+    let currentReaction = null;
+    let rtdbUnsub = null;
+
+    function normalizeReaction(raw) {
+        if (!raw) return { ...DEFAULT_REACTION };
+        if (typeof raw === 'string') {
+            const s = raw.trim();
+            if (!s) return { ...DEFAULT_REACTION };
+            return { type: 'emoji', value: s };
+        }
+        if (typeof raw === 'object') {
+            if (raw.type === 'sticker' && (raw.url || raw.id)) {
+                return {
+                    type: 'sticker',
+                    id: String(raw.id || '').trim(),
+                    url: String(raw.url || '').trim(),
+                    thumbUrl: String(raw.thumbUrl || '').trim(),
+                    label: String(raw.label || 'Sticker').trim()
+                };
+            }
+            if (raw.value && typeof raw.value === 'string') {
+                return { type: 'emoji', value: raw.value.trim() || '👍' };
+            }
+        }
+        return { ...DEFAULT_REACTION };
+    }
+
+    function loadLocal() {
+        try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) return { ...DEFAULT_REACTION };
+            return normalizeReaction(JSON.parse(raw));
+        } catch (_) {
+            return { ...DEFAULT_REACTION };
+        }
+    }
+
+    function saveLocal(val) {
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(val));
+        } catch (_) {}
+    }
+
+    function getDoubleTapReaction() {
+        if (!currentReaction) currentReaction = loadLocal();
+        return currentReaction;
+    }
+
+    function syncSettingsUI() {
+        const previewEl = document.getElementById('double-tap-reaction-preview');
+        const resetBtn = document.getElementById('double-tap-reaction-reset-btn');
+        const val = getDoubleTapReaction();
+        if (previewEl) {
+            if (val.type === 'sticker' && (val.thumbUrl || val.url)) {
+                const rawUrl = val.thumbUrl || val.url;
+                const displayUrl = typeof window.toDisplayableDriveImageUrl === 'function'
+                    ? window.toDisplayableDriveImageUrl(rawUrl, 80)
+                    : rawUrl;
+                previewEl.innerHTML = `<img src="${escapeHTML(displayUrl)}" alt="${escapeHTML(val.label || 'Sticker')}" class="dtr-preview-sticker" referrerpolicy="no-referrer">`;
+            } else {
+                previewEl.textContent = val.value || '👍';
+                if (window.twemoji) {
+                    try { window.twemoji.parse(previewEl); } catch (_) {}
+                }
+            }
+        }
+        if (resetBtn) {
+            const isDefault = val.type === 'emoji' && val.value === '👍';
+            resetBtn.style.display = isDefault ? 'none' : 'inline-flex';
+        }
+    }
+
+    async function setDoubleTapReaction(rawChoice, options = {}) {
+        const next = normalizeReaction(rawChoice);
+        currentReaction = next;
+        saveLocal(next);
+        syncSettingsUI();
+
+        if (!options.skipRecents) {
+            if (next.type === 'sticker') {
+                window.Orion?.recents?.addSticker?.(next);
+            } else if (next.value) {
+                window.Orion?.recents?.addEmoji?.(next.value);
+            }
+        }
+
+        const uid = auth?.currentUser?.uid;
+        if (uid && !options.skipRemote) {
+            try {
+                await set(ref(db, `users/${uid}/settings/doubleTapReaction`), next);
+            } catch (err) {
+                console.warn('[DoubleTapReaction] RTDB sync failed:', err?.message || err);
+            }
+        }
+        return next;
+    }
+
+    async function resetDoubleTapReaction() {
+        await setDoubleTapReaction({ ...DEFAULT_REACTION });
+        showNotification?.('Double-tap reaction reset to 👍', 'info');
+    }
+
+    function startDoubleTapReactionListener(uid) {
+        if (rtdbUnsub) {
+            try { rtdbUnsub(); } catch (_) {}
+            rtdbUnsub = null;
+        }
+        currentReaction = loadLocal();
+        syncSettingsUI();
+        if (!uid) return;
+
+        rtdbUnsub = onValue(ref(db, `users/${uid}/settings/doubleTapReaction`), (snap) => {
+            if (!snap.exists()) {
+                syncSettingsUI();
+                return;
+            }
+            const next = normalizeReaction(snap.val());
+            currentReaction = next;
+            saveLocal(next);
+            syncSettingsUI();
+        });
+    }
+
+    function showQuickReactPop(wrap, reaction) {
+        if (!wrap) return;
+        const anchor = wrap.querySelector('.msg-bubble') || wrap;
+        const pop = document.createElement('div');
+        pop.className = 'quick-react-pop-fx';
+        pop.setAttribute('aria-hidden', 'true');
+        if (reaction.type === 'sticker' && (reaction.thumbUrl || reaction.url)) {
+            const rawUrl = reaction.thumbUrl || reaction.url;
+            const displayUrl = typeof window.toDisplayableDriveImageUrl === 'function'
+                ? window.toDisplayableDriveImageUrl(rawUrl, 120)
+                : rawUrl;
+            pop.innerHTML = `<img src="${escapeHTML(displayUrl)}" alt="" referrerpolicy="no-referrer">`;
+        } else {
+            pop.textContent = reaction.value || '👍';
+            if (window.twemoji) {
+                try { window.twemoji.parse(pop); } catch (_) {}
+            }
+        }
+        const computedPos = getComputedStyle(anchor).position;
+        if (computedPos === 'static') anchor.style.position = 'relative';
+        anchor.appendChild(pop);
+        setTimeout(() => pop.remove(), 620);
+    }
+
+    const INTERACTIVE_GUARD_SELECTOR = [
+        'a', 'button', 'input', 'select', 'textarea', 'video', 'audio', 'iframe',
+        '.chat-video-wrapper', '.chat-video-player', '.drive-video-wrapper',
+        '.msg-avatar-img', '.msg-avatar-fallback', '.msg-avatar-col',
+        '.game-invite-bubble', '.orion-embed-card',
+        '.reaction-tag', '.reaction-pill', '.reaction-chip', '.msg-reactions-container',
+        '.msg-quick-actions', '.poll-option', '.orion-spoiler', '.save-gif-pill-btn',
+        '.image-embed-wrapper', '.chat-embedded-image'
+    ].join(', ');
+
+    function triggerDoubleTapOnWrap(wrap) {
+        if (!wrap) return;
+        const messageId = wrap.dataset.msgId || wrap.id?.replace(/^msg-/, '');
+        if (!messageId) return;
+        if (wrap.classList.contains('system-msg') || wrap.classList.contains('system-event-divider')) return;
+        if (wrap.classList.contains('msg-failed') || wrap.classList.contains('msg-pending')) return;
+        const reaction = getDoubleTapReaction();
+        const toggleFn = window.Orion?.fn?.toggleReaction;
+        if (typeof toggleFn !== 'function') return;
+
+        try { window.navigator?.vibrate?.(12); } catch (_) {}
+        showQuickReactPop(wrap, reaction);
+
+        if (reaction.type === 'sticker') {
+            const safeId = String(reaction.id || '').trim() || btoa(unescape(encodeURIComponent(reaction.url || 'stk'))).replace(/[^a-zA-Z0-9]/g, '').slice(0, 16);
+            const key = safeId.startsWith('stk_') ? safeId : `stk_${safeId}`;
+            toggleFn(messageId, key, {
+                type: 'sticker',
+                id: safeId.replace(/^stk_/, ''),
+                url: reaction.url || reaction.thumbUrl || '',
+                thumbUrl: reaction.thumbUrl || '',
+                label: reaction.label || 'Sticker'
+            });
+        } else {
+            const em = reaction.value || '👍';
+            window.Orion?.recents?.addEmoji?.(em);
+            toggleFn(messageId, em);
+        }
+    }
+
+    // Touch double-tap detection (<= 300ms, <= 24px) without blocking scroll
+    let lastTapTime = 0;
+    let lastTapX = 0;
+    let lastTapY = 0;
+    let lastTapMsgId = '';
+    let tapStartX = 0;
+    let tapStartY = 0;
+    let tapMoved = false;
+
+    document.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) {
+            tapMoved = true;
+            return;
+        }
+        tapStartX = e.touches[0].clientX;
+        tapStartY = e.touches[0].clientY;
+        tapMoved = false;
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+        if (tapMoved || e.touches.length !== 1) return;
+        if (Math.hypot(e.touches[0].clientX - tapStartX, e.touches[0].clientY - tapStartY) > 12) {
+            tapMoved = true;
+        }
+    }, { passive: true });
+
+    document.addEventListener('touchend', (e) => {
+        if (tapMoved || window._orionSuppressSwipeClick) {
+            lastTapTime = 0;
+            return;
+        }
+        const target = e.target;
+        if (!target || !target.closest) return;
+        if (target.closest(INTERACTIVE_GUARD_SELECTOR)) {
+            lastTapTime = 0;
+            return;
+        }
+        const wrap = target.closest('.msg-wrapper[data-msg-id]:not(.system-msg):not(.system-event-divider)');
+        if (!wrap) {
+            lastTapTime = 0;
+            return;
+        }
+        const touch = e.changedTouches && e.changedTouches[0];
+        if (!touch) return;
+        const now = Date.now();
+        const msgId = wrap.dataset.msgId;
+        const dist = Math.hypot(touch.clientX - lastTapX, touch.clientY - lastTapY);
+
+        if (lastTapTime > 0 && msgId === lastTapMsgId && (now - lastTapTime) <= 300 && dist <= 24) {
+            lastTapTime = 0;
+            lastTapMsgId = '';
+            triggerDoubleTapOnWrap(wrap);
+        } else {
+            lastTapTime = now;
+            lastTapX = touch.clientX;
+            lastTapY = touch.clientY;
+            lastTapMsgId = msgId;
+        }
+    }, { passive: true });
+
+    // Desktop double-click on empty bubble space (strictly guarded)
+    document.addEventListener('dblclick', (e) => {
+        const target = e.target;
+        if (!target || !target.closest) return;
+        if (target.closest(INTERACTIVE_GUARD_SELECTOR)) return;
+        const sel = window.getSelection?.()?.toString()?.trim();
+        if (sel && sel.length > 0) return;
+        const wrap = target.closest('.msg-wrapper[data-msg-id]:not(.system-msg):not(.system-event-divider)');
+        if (!wrap) return;
+        const bubble = wrap.querySelector('.msg-bubble');
+        if (bubble && !bubble.contains(target) && target !== wrap) return;
+        triggerDoubleTapOnWrap(wrap);
+    });
+
+    window.getDoubleTapReaction = getDoubleTapReaction;
+    window.setDoubleTapReaction = setDoubleTapReaction;
+    window.resetDoubleTapReaction = resetDoubleTapReaction;
+    window.startDoubleTapReactionListener = startDoubleTapReactionListener;
+    window.syncDoubleTapReactionSettingsUI = syncSettingsUI;
+    window.Orion = window.Orion || {};
+    window.Orion.doubleTapReaction = {
+        get: getDoubleTapReaction,
+        set: setDoubleTapReaction,
+        reset: resetDoubleTapReaction,
+        startListener: startDoubleTapReactionListener,
+        syncUI: syncSettingsUI
+    };
 })();

@@ -216,6 +216,8 @@ function drawCardsFromDeck(match, count) {
 }
 
 function getEffectiveRequiredStackValue(match) {
+    const lastDrawVal = Number(match?.lastDrawCardValue || 0);
+    if (lastDrawVal > 0) return lastDrawVal;
     const req = Number(match?.requiredStackValue || 0);
     if (req > 0) return req;
     const discard = Array.isArray(match?.discardPile) ? match.discardPile : [];
@@ -226,10 +228,7 @@ function getEffectiveRequiredStackValue(match) {
 function isSingleLeadCardLegal(card, match, hand = null) {
     if (!card || !match) return false;
     if (match.phase === 'color_roulette' && match.pendingChoiceUid) {
-        if (!selectedCards.every((c) => c.value === 'wild_roulette')) {
-            return { valid: false, reason: 'Only a Wild Color Roulette card can pass this Roulette' };
-        }
-        return { valid: true, isRoulettePass: true };
+        return card.value === 'wild_roulette';
     }
     if (match.pendingSkip && match.pendingSkip.targetUid) {
         return card.value === 'skip';
@@ -524,6 +523,7 @@ function checkAndFinalizeWinner(match) {
 
     const clearPendingState = () => {
         match.pendingDraw = 0;
+        match.lastDrawCardValue = 0;
         match.requiredStackValue = 0;
         match.pendingSkip = null;
         match.pendingChoiceUid = null;
@@ -700,8 +700,10 @@ function executeCardPlayOnMatch(match, actorUid, cardIds, chosenWildColor = null
     // Draw stacking (+2, +4, +6, +10, Wild Reverse +4)
     if (isStackingContext || comboDrawSum > 0) {
         const wildRev4Count = playedCards.filter((c) => c.value === 'wild_reverse_4').length;
+        const topDrawVal = getCardDrawAmount(lastPlayed);
         match.pendingDraw = Number(match.pendingDraw || 0) + comboDrawSum;
-        match.requiredStackValue = getCardDrawAmount(lastPlayed);
+        match.lastDrawCardValue = topDrawVal;
+        match.requiredStackValue = topDrawVal;
         match.lastAttackUid = actorUid;
         // Wild Reverse +4 flips direction cleanly in 2P AND still sends the stack to opponent!
         finalizeTurnAdvance(match, {
@@ -760,9 +762,7 @@ function executeCardPlayOnMatch(match, actorUid, cardIds, chosenWildColor = null
             };
             match.turnIndex = nextTargetIdx;
             match.phase = 'turn';
-            if (legality.isRoulettePass) {
-        pushMatchLog(match, `🔄 ${actorName} passed the Wild Color Roulette!`);
-    } else if (wasSkipBlock) {
+            if (wasSkipBlock) {
                 pushMatchLog(match, `🚫 Skip deflected (×${chainCount}) to ${nextTargetPlayer.name || 'Player'} — they can block it too!`);
             } else {
                 pushMatchLog(match, `🚫 Incoming Skip on ${nextTargetPlayer.name || 'Player'} — they can block with a Skip!`);
@@ -894,15 +894,38 @@ function syncModalVisibility() {
     const hasMatch = Boolean(unoUiState.chatId && unoUiState.gameId && unoUiState.matchData);
 
     if (modal) {
-        modal.style.display = (hasMatch && !unoUiState.minimized) ? 'flex' : 'none';
+        const wasVisible = modal.style.display === 'flex';
+        const shouldShow = Boolean(hasMatch && !unoUiState.minimized);
+        modal.style.display = shouldShow ? 'flex' : 'none';
+        if (shouldShow && !wasVisible) {
+            window.Orion?.pushMobileNavState?.('uno');
+        }
     }
     if (hasMatch) {
         const payload = getUnoSessionStatusPayload();
         if (payload && typeof window.Orion?.setActiveGameSession === 'function') {
             window.Orion.setActiveGameSession(payload);
         }
-    } else if (window.Orion?.activeGame?.type === 'uno') {
-        window.Orion?.clearActiveGameSession?.('uno');
+        if (unoUiState.minimized && payload) {
+            window.Orion?.minimizedGame?.show?.({
+                id: 'uno',
+                title: 'UNO No Mercy',
+                icon: payload.icon,
+                statusText: payload.statusText,
+                isYourTurn: payload.isYourTurn,
+                onRestore: payload.onRestore,
+                onLeave: payload.onLeave
+            });
+        } else {
+            window.Orion?.minimizedGame?.hide?.('uno');
+        }
+        window.Orion?.native?.keepAwake?.[unoUiState.minimized ? 'allowSleep' : 'keepAwake']?.('uno');
+    } else {
+        window.Orion?.minimizedGame?.hide?.('uno');
+        window.Orion?.native?.keepAwake?.allowSleep?.('uno');
+        if (window.Orion?.activeGame?.type === 'uno') {
+            window.Orion?.clearActiveGameSession?.('uno');
+        }
     }
 }
 
@@ -1012,24 +1035,46 @@ async function createLobbyInChat(chatId) {
 
     await set(gameRef, initialLobby);
 
-    const msgBase = getChatMessagesBasePath(chatId, myProfile.uid);
-    if (msgBase) {
-        const msgRef = push(ref(db, msgBase));
-        await set(msgRef, {
-            sender_id: myProfile.uid,
-            sender_name: myProfile.name,
-            text: `🃏 ${myProfile.name} started a **UNO: Show 'Em No Mercy** lobby!`,
-            gameInvite: true,
-            isGameInvite: true,
-            gameType: 'uno',
+    let inviteMsgId = null;
+    const inviteText = `🃏 ${myProfile.name} started a game of UNO: Show 'Em No Mercy! Tap Join to play.`;
+    const invitePreview = `🃏 Started UNO: Show 'Em No Mercy!`;
+    if (typeof window.Orion?.sendGameInviteMessage === 'function') {
+        inviteMsgId = await window.Orion.sendGameInviteMessage({
+            chatId,
             gameId,
-            createdAt: serverTimestamp(),
-            timestamp: Date.now()
+            gameType: 'uno',
+            type: 'uno',
+            text: inviteText,
+            previewText: invitePreview,
+            gameStatus: 'lobby'
         });
-        await update(ref(db, `unoGames/${chatId}/${gameId}`), { inviteMsgId: msgRef.key }).catch(() => {});
-        if (typeof window.scrollToBottom === 'function') {
-            window.scrollToBottom();
+    } else {
+        const msgBase = getChatMessagesBasePath(chatId, myProfile.uid);
+        if (msgBase) {
+            const msgRef = push(ref(db, msgBase));
+            inviteMsgId = msgRef.key;
+            await set(msgRef, {
+                sender: myProfile.uid,
+                sender_id: myProfile.uid,
+                senderId: myProfile.uid,
+                uid: myProfile.uid,
+                sender_name: myProfile.name,
+                senderName: myProfile.name,
+                text: inviteText,
+                gameInvite: true,
+                isGameInvite: true,
+                gameType: 'uno',
+                type: 'uno',
+                gameId,
+                gameStatus: 'lobby',
+                createdAt: serverTimestamp(),
+                timestamp: Date.now()
+            });
+            if (typeof window.scrollToBottom === 'function') window.scrollToBottom();
         }
+    }
+    if (inviteMsgId) {
+        await update(ref(db, `unoGames/${chatId}/${gameId}`), { inviteMsgId }).catch(() => {});
     }
 
     await openLobby(chatId, gameId);
@@ -1094,6 +1139,8 @@ async function openLobby(chatId, gameId) {
     unoUiState.minimized = false;
     if (initialVal?.lastDrawEvent?.id && (Date.now() - Number(initialVal.lastDrawEvent.timestamp || 0)) > 2500) {
         unoUiState.lastPlayedDrawEventId = initialVal.lastDrawEvent.id;
+        unoUiState.seenStatDrawEventIds = unoUiState.seenStatDrawEventIds || new Set();
+        unoUiState.seenStatDrawEventIds.add(initialVal.lastDrawEvent.id);
     }
 
     unoUiState.matchUnsub = onValue(gRef, (mSnap) => {
@@ -1103,7 +1150,64 @@ async function openLobby(chatId, gameId) {
             showNotification('UNO lobby was closed.', 'info');
             return;
         }
+        const wasInit = Boolean(unoUiState.matchData);
+        const prevOrdered = unoUiState.matchData ? getOrderedSeats(unoUiState.matchData) : [];
+        const prevTurnUid = unoUiState.matchData ? prevOrdered[unoUiState.matchData.turnIndex || 0] : null;
         unoUiState.matchData = val;
+
+        // Native Android UNO turn notification when minimized or backgrounded
+        if (wasInit && val.status === 'playing') {
+            const myUidNotif = getMyUid();
+            const newOrdered = getOrderedSeats(val);
+            const newTurnUid = newOrdered[val.turnIndex || 0] || null;
+            const ln = window.Orion?.native?.localNotifications;
+            const gamePrefs = ln?.getPrefs?.() || { gameAlerts: true };
+            const shouldAlert = Boolean(unoUiState.minimized || window.Orion?.native?.isAppInBackground?.() || document.hidden);
+            if (myUidNotif && shouldAlert && gamePrefs.gameAlerts !== false && ln?.isAvailable?.() && newTurnUid === myUidNotif && prevTurnUid !== myUidNotif && !val.players?.[myUidNotif]?.eliminated) {
+                const dk = `uno_turn_${gameId}_${val.turnSeq || val.updatedAt || Date.now()}_${myUidNotif}`;
+                if (!ln.markAndCheckDuplicate(dk)) {
+                    ln.schedule({
+                        id: ln.makeNotifId(dk),
+                        title: '🃏 UNO No Mercy — Your Turn!',
+                        body: 'Tap to play a card or draw',
+                        channelId: 'orion_games',
+                        extra: { kind: 'game', game: 'uno', gameId, chatId }
+                    }).catch(() => {});
+                }
+            }
+        }
+        // Track own drawn cards & Mercy Rule eliminations without double-counting
+        try {
+            const myUidStat = getMyUid();
+            if (myUidStat && val.players?.[myUidStat]) {
+                unoUiState.seenStatDrawEventIds = unoUiState.seenStatDrawEventIds || new Set();
+                unoUiState.seenStatKoKeys = unoUiState.seenStatKoKeys || new Set();
+                const drawEvt = val.lastDrawEvent;
+                if (drawEvt?.id && drawEvt.targetUid === myUidStat && !unoUiState.seenStatDrawEventIds.has(drawEvt.id)) {
+                    const evtAgeMs = Date.now() - Number(drawEvt.timestamp || 0);
+                    unoUiState.seenStatDrawEventIds.add(drawEvt.id);
+                    const drawCnt = Number(drawEvt.count || 0);
+                    if (drawCnt > 0 && evtAgeMs < 15000) {
+                        window.Orion?.stats?.trackGame?.({
+                            gameId: 'uno_no_mercy',
+                            extra: { unoCardsDrawn: drawCnt }
+                        });
+                    }
+                }
+                if (val.players[myUidStat].eliminated === true) {
+                    const elimAt = Number(val.players[myUidStat].eliminatedAt || 0);
+                    const isFreshElim = !elimAt || (Date.now() - elimAt < 30000);
+                    const koKey = `${gameId}:${val.startedAt || 0}:ko`;
+                    if (isFreshElim && !unoUiState.seenStatKoKeys.has(koKey)) {
+                        unoUiState.seenStatKoKeys.add(koKey);
+                        window.Orion?.stats?.trackGame?.({
+                            gameId: 'uno_no_mercy',
+                            extra: { unoMercyEliminations: 1 }
+                        });
+                    }
+                }
+            }
+        } catch (_) {}
         handlePostMatchEffects(val);
         syncModalVisibility();
         renderUnoOverlay();
@@ -1141,6 +1245,17 @@ async function handlePostMatchEffects(match) {
             }
             update(ref(db, `messages/${chatId}/${match.inviteMsgId}`), { expired: true }).catch(() => {});
         }
+    }
+
+    // Record Year-in-Review stats for every participating client (wins AND losses)
+    if (match.players?.[myUid]) {
+        const statRoundKey = `${gameId}:${match.startedAt || match.finishedAt || 0}`;
+        window.Orion?.stats?.trackGame?.({
+            gameId: 'uno_no_mercy',
+            played: 1,
+            won: match.winnerUid === myUid ? 1 : 0,
+            roundKey: statRoundKey
+        });
     }
 
     // Record Games Leaderboard points cleanly once per match per client
@@ -1235,6 +1350,7 @@ async function startMatchFromLobby() {
         next.discardPile = startCard ? [startCard] : [];
         next.activeColor = startCard?.color && COLOR_LIST.includes(startCard.color) ? startCard.color : 'red';
         next.pendingDraw = 0;
+        next.lastDrawCardValue = 0;
         next.requiredStackValue = 0;
         next.pendingSkip = null;
         next.pendingChoiceUid = null;
@@ -1288,6 +1404,7 @@ async function restartNewRoundInSameLobby() {
         next.discardPile = startCard ? [startCard] : [];
         next.activeColor = startCard?.color && COLOR_LIST.includes(startCard.color) ? startCard.color : 'red';
         next.pendingDraw = 0;
+        next.lastDrawCardValue = 0;
         next.requiredStackValue = 0;
         next.pendingSkip = null;
         next.pendingChoiceUid = null;
@@ -1357,6 +1474,21 @@ async function submitSelectedCardsPlay(chosenWildColor = null) {
 
     if (!res?.committed) {
         showNotification(txError || 'Move could not be completed (table state changed).', 'info');
+    } else {
+        const hasPlus10 = selectedCards.some((c) => c.value === 'wild_draw10');
+        if (hasPlus10) {
+            window.Orion?.native?.haptics?.notification?.('WARNING');
+            window.Orion?.native?.haptics?.impact?.('HEAVY');
+        } else {
+            window.Orion?.native?.haptics?.impact?.('MEDIUM');
+        }
+        const plusCardsCount = selectedCards.filter((c) => isDrawCard(c)).length;
+        if (plusCardsCount > 0) {
+            window.Orion?.stats?.trackGame?.({
+                gameId: 'uno_no_mercy',
+                extra: { unoPlusCardsPlayed: plusCardsCount }
+            });
+        }
     }
 }
 
@@ -2579,9 +2711,26 @@ function maybeTriggerDrawEventAnimation(match) {
     }, 1200);
 }
 
+function minimizeUnoOverlay() {
+    if (!unoUiState.chatId || !unoUiState.gameId) return false;
+    unoUiState.minimized = true;
+    syncModalVisibility();
+    return true;
+}
+
+function restoreUnoOverlay() {
+    if (!unoUiState.chatId || !unoUiState.gameId) return false;
+    unoUiState.minimized = false;
+    window.Orion?.native?.localNotifications?.cancelByExtra?.((extra) => extra?.kind === 'game' && extra?.game === 'uno').catch?.(() => {});
+    syncModalVisibility();
+    return true;
+}
+
 const OrionUno = {
     createOrOpenLobby: createLobbyInChat,
     openLobby,
+    minimize: minimizeUnoOverlay,
+    restore: restoreUnoOverlay,
     closeOverlay: detachUnoMatchListener,
     isOpen: () => Boolean(unoUiState.chatId && unoUiState.gameId && !unoUiState.minimized)
 };

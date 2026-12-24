@@ -192,7 +192,7 @@
     <div id="connection-status-banner" style="display:none;"></div>
     <div id="orion-mobile-sheet-backdrop" class="orion-mobile-sheet-backdrop" aria-hidden="true"></div>
     <!-- WhatsApp-Style Fullscreen Image Viewer Modal -->
-    <div id="image-viewer-modal" class="image-viewer-modal hidden">
+    <div id="image-viewer-modal" class="image-viewer-modal hidden" tabindex="-1">
         <div class="viewer-header">
             <div class="viewer-header-left">
                 <button id="close-viewer-btn" class="viewer-btn" title="Back" aria-label="Close"><span class="material-symbols-outlined">arrow_back</span></button>
@@ -364,7 +364,7 @@
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
                     <span id="o2-rail-friends-badge" class="o2-rail-badge" style="display: none;">0</span>
                 </button>
-                <button type="button" id="o2-rail-stickers-btn" class="o2-rail-btn" data-rail="stickers" title="Stickers" aria-label="Stickers">
+                <button type="button" id="o2-rail-stickers-btn" class="o2-rail-btn" data-rail="stickers" title="Stickers" aria-label="Open Stickers">
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"></path><path d="M14 3v4a2 2 0 0 0 2 2h4"></path><path d="M8 13h.01"></path><path d="M16 13h.01"></path><path d="M10 16s.8 1 2 1c1.3 0 2-1 2-1"></path></svg>
                 </button>
                 <button type="button" id="o2-rail-customization-btn" class="o2-rail-btn" data-rail="customization" title="Customization" aria-label="Customization">
@@ -578,6 +578,11 @@
                 </div>
             </div>
 
+            <div id="orion-offline-banner" class="orion-offline-banner" role="status" aria-live="polite" style="display: none;">
+                <span class="orion-offline-dot" aria-hidden="true"></span>
+                <span>Offline &mdash; reconnecting...</span>
+            </div>
+
             <div id="voice-stage-panel" class="voice-stage-panel" style="display: none;" aria-label="Voice Stage">
                 <div class="voice-stage-header">
                     <div class="voice-stage-header-left">
@@ -627,6 +632,8 @@
                 <button type="button" id="active-lobby-join-btn">Join</button>
             </div>
 
+            <div id="orion-minimized-game-bar" class="orion-minimized-game-bar" style="display: none;" role="button" tabindex="0" aria-label="Return to minimized game"></div>
+
             <div id="updates-apk-banner" class="updates-apk-banner" style="display: none;" role="region" aria-label="Orion for Android Download">
                 <div class="updates-apk-left">
                     <div class="updates-apk-icon" aria-hidden="true">
@@ -634,7 +641,7 @@
                     </div>
                     <div class="updates-apk-meta">
                         <div class="updates-apk-title-row">
-                            <span class="updates-apk-title">Orion for Android</span>
+                            <span class="updates-apk-title">Orion Android APK</span>
                             <span id="updates-apk-version-pill" class="updates-apk-version-pill" style="display: none;"></span>
                         </div>
                         <div id="updates-apk-subtitle" class="updates-apk-subtitle">Includes native microphone support for Mobile Voice Calls</div>
@@ -647,60 +654,40 @@
             </div>
 
             <div class="chat-body-wrapper">
-                <div id="messages-container" class="messages-container"></div>
-                <div id="chat-members-sidebar" class="glass-members-sidebar">
-                    <div class="mobile-members-header">
-                        <span class="mobile-members-title">MEMBERS</span>
-                        <button type="button" id="close-members-panel-btn" class="mobile-panel-close-btn" aria-label="Close members drawer">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                <div class="chat-center-column">
+                    <div class="chat-stage">
+                        <div id="messages-container" class="messages-container"></div>
+                        <div class="chat-bottom-fade" aria-hidden="true"></div>
+
+                        <button type="button" id="jump-to-bottom-btn" class="jump-to-bottom-btn" aria-label="Jump to latest messages" style="display: none;">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><polyline points="19 12 12 19 5 12"></polyline></svg>
+                            <span id="jump-to-bottom-badge" class="jump-to-bottom-badge" style="display: none;">0</span>
                         </button>
-                    </div>
-                    <div class="section-header desktop-members-section-header">MEMBERS</div>
-                    <div id="members-list-content" class="members-list"></div>
-                    <button id="open-subchannel-modal-btn" class="glass-btn-secondary" style="margin: 10px; display: none; font-size: 11px;">+ New Chat/Channel</button>
-                </div>
-            </div>
 
-            <div id="edit-preview-bar" class="edit-preview-bar" style="display: none;">
-                <div class="edit-info">
-                    <small>Editing message</small>
-                    <div id="edit-preview-text"></div>
-                </div>
-                <button id="cancel-edit-btn" class="cancel-edit-btn" aria-label="Cancel edit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
-            </div>
-            <div id="reply-preview-bar" class="edit-preview-bar" style="display: none;">
-                <div class="edit-info">
-                    <small id="reply-info-title" style="color: #00d4ff;">Replying to User</small>
-                    <div id="reply-preview-text"></div>
-                </div>
-                <button id="cancel-reply-btn" class="cancel-edit-btn" aria-label="Cancel reply"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
-            </div>
-            <button type="button" id="jump-to-bottom-btn" class="jump-to-bottom-btn" aria-label="Jump to latest messages" style="display: none;">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><polyline points="19 12 12 19 5 12"></polyline></svg>
-                <span id="jump-to-bottom-badge" class="jump-to-bottom-badge" style="display: none;">0</span>
-            </button>
-            <div id="typing-indicator" style="display:none;"></div>
-
-            <div class="glass-input-area chat-input-bar">
+                        <div class="glass-input-area chat-input-bar">
+                <div id="typing-indicator" style="display:none;"></div>
                 <div id="mention-dropdown" class="mention-dropdown" style="display: none;"></div>
-                <div id="emoji-picker" class="emoji-picker-panel" style="display: none;">
+                <div id="emoji-picker" class="emoji-picker-panel orion-media-picker" style="display: none;">
                     <div id="emoji-picker-drag-handle" class="emoji-picker-drag-handle" title="Drag to move · Double-click to reset" aria-label="Drag Emoji and Stickers picker">
                         <div class="emoji-picker-drag-pill" aria-hidden="true"></div>
                     </div>
                     <div class="picker-glider-container">
                         <div class="glider-track">
                             <button class="glider-tab active" id="picker-tab-emojis" data-tab="emojis">Emojis</button>
-                            <button class="glider-tab" id="picker-tab-stickers" data-tab="stickers">Stickers</button>
+                            <button class="glider-tab" id="picker-tab-stickers" data-tab="stickers" aria-label="Stickers tab">Stickers</button>
+                            <button class="glider-tab" id="picker-tab-gifs" data-tab="gifs">GIFs</button>
                             <div class="glider-thumb picker-glider-thumb"></div>
                         </div>
                     </div>
                     <div id="picker-tab-content-emojis" class="picker-tab-content active"></div>
                     <div id="picker-tab-content-stickers" class="picker-tab-content" style="display: none;"></div>
+                    <div id="picker-tab-content-gifs" class="picker-tab-content" style="display: none;"></div>
                 </div>
                 <!-- Plus Menu Popup -->
                 <div id="plus-menu" class="plus-popup hidden" style="display: none;">
                     <div class="plus-menu-section-label">Insert &amp; Media</div>
                     <button type="button" id="upload-image-option"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg></span><span>File / Media</span></button>
+                    <button type="button" id="upload-general-file-option"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg></span><span>Send File</span></button>
                     <button type="button" id="camera-option-btn"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg></span><span>Camera</span></button>
                     <button type="button" id="clipboard-paste-option" onclick="pasteLastCopiedItem()"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="4" rx="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path></svg></span><span>Clipboard paste</span></button>
                     <div class="plus-menu-section-label">Special Commands</div>
@@ -766,8 +753,24 @@
 
                 <div id="composer-attachment-tray" class="composer-attachment-tray" style="display: none;" aria-label="Staged attachments"></div>
 
-                <div id="group-muted-banner" class="group-muted-banner" style="display: none; width: 100%; text-align: center; padding: 10px 14px; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 12px; color: #f87171; font-weight: 600; font-size: 13px; margin-bottom: 6px;">
+                <div id="group-muted-banner" class="group-muted-banner" style="display: none; width: 100%; text-align: center; padding: 10px 14px; background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: 12px; color: #f87171; font-weight: 600; font-size: 13px; margin-bottom: 0;">
                     You have been muted by a moderator.
+                </div>
+
+                <div id="edit-preview-bar" class="edit-preview-bar" style="display: none;">
+                    <div class="edit-info">
+                        <small>Editing message</small>
+                        <div id="edit-preview-text"></div>
+                    </div>
+                    <button id="cancel-edit-btn" class="cancel-edit-btn" aria-label="Cancel edit"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
+                </div>
+
+                <div id="reply-preview-bar" class="edit-preview-bar" style="display: none;">
+                    <div class="edit-info">
+                        <small id="reply-info-title" style="color: #00d4ff;">Replying to User</small>
+                        <div id="reply-preview-text"></div>
+                    </div>
+                    <button id="cancel-reply-btn" class="cancel-edit-btn" aria-label="Cancel reply"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></button>
                 </div>
 
                 <div class="input-wrapper" id="message-input-wrapper">
@@ -791,11 +794,26 @@
                     </button>
                     
                     <input type="file" id="file-upload-input" accept="image/*,video/*" multiple style="display: none;">
+                    <input type="file" id="general-file-upload-input" accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z,.apk,.mp3,.wav,.ogg,.m4a,.json,.xml,.md,application/pdf,application/zip,audio/*" multiple style="display: none;">
                     <input type="file" id="camera-photo-input" accept="image/*" capture="environment" style="display: none;">
                     <input type="file" id="camera-video-input" accept="video/*" capture="environment" style="display: none;">
-                    <button id="send-btn" class="send-icon-btn" style="display: none;">
+                    <div id="send-btn" role="button" aria-label="Send message" class="send-icon-btn" style="display: none;">
                         <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
-                    </button>
+                    </div>
+                </div>
+            </div>
+                    </div>
+                </div>
+                <div id="chat-members-sidebar" class="glass-members-sidebar">
+                    <div class="mobile-members-header">
+                        <span class="mobile-members-title">MEMBERS</span>
+                        <button type="button" id="close-members-panel-btn" class="mobile-panel-close-btn" aria-label="Close members drawer">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                        </button>
+                    </div>
+                    <div class="section-header desktop-members-section-header">MEMBERS</div>
+                    <div id="members-list-content" class="members-list"></div>
+                    <button id="open-subchannel-modal-btn" class="glass-btn-secondary" style="margin: 10px; display: none; font-size: 11px;">+ New Chat/Channel</button>
                 </div>
             </div>
         </div>
@@ -994,6 +1012,7 @@
                         <div class="profile-identity-title-row">
                             <div class="uv-name" id="view-user-name">User Name</div>
                             <span id="uv-role-badge" class="profile-role-pill" style="display: none;"></span>
+                            <span id="uv-vip-badge" class="profile-role-pill orion-uv-vip-pill" style="display: none;">VIP</span>
                             <span class="uv-type-badge profile-tier-pill" id="view-user-type">Basic</span>
                         </div>
                         <div class="profile-id-row">
@@ -1361,6 +1380,20 @@
                                 <button type="button" id="settings-set-status-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 14px; flex-shrink: 0;">Set Status</button>
                             </div>
                         </div>
+                        <div class="settings-section-label">Chat</div>
+                        <div class="setting-card" style="margin-bottom: 14px;">
+                            <div class="dtr-settings-row">
+                                <div class="dtr-settings-meta">
+                                    <h5 style="margin: 0 0 4px;">Double-Tap Reaction</h5>
+                                    <small>Choose the emoji or sticker toggled when you double-tap a message.</small>
+                                </div>
+                                <div class="dtr-settings-controls">
+                                    <span id="double-tap-reaction-preview" class="dtr-preview-badge" aria-label="Current double-tap reaction">👍</span>
+                                    <button type="button" id="double-tap-reaction-change-btn" class="glass-btn-secondary reaction-picker-trigger" style="font-size: 12.5px; padding: 7px 12px;">Change</button>
+                                </div>
+                            </div>
+                            <button type="button" id="double-tap-reaction-reset-btn" class="dtr-reset-link" style="display: none;">Reset to 👍</button>
+                        </div>
                         <div class="settings-section-label">Security &amp; Email</div>
                         <div class="setting-card">
                             <h5>Email address</h5>
@@ -1385,12 +1418,13 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.87</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.114</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
                                 <button type="button" id="account-check-update-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 16px;">Check for Updates</button>
                                 <button type="button" id="account-bugs-suggestions-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 16px;">Bugs &amp; Suggestions</button>
+                                <button type="button" id="account-clear-media-cache-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 16px;">Clear Media Cache</button>
                             </div>
                         </div>
                         <div class="settings-logout-section">
@@ -1444,6 +1478,58 @@
                                 <button type="button" class="seg-btn active" data-val="all">All</button>
                                 <button type="button" class="seg-btn" data-val="mentions">Mentions Only</button>
                                 <button type="button" class="seg-btn" data-val="mute">Mute</button>
+                            </div>
+                        </div>
+
+                        <div class="settings-section-label">Native Android &amp; Watch Alerts</div>
+                        <div class="settings-mobile-group">
+                            <div class="setting-row">
+                                <div class="setting-text">
+                                    <strong>Message Alerts</strong>
+                                    <p>Receive high-priority Android &amp; wearable (Galaxy Fit3) alerts for new DMs and group messages.</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="toggle-native-msg-alerts" aria-label="Message Alerts" checked>
+                                    <span class="switch-slider"></span>
+                                </label>
+                            </div>
+                            <div class="setting-row">
+                                <div class="setting-text">
+                                    <strong>Game Invites &amp; Turn Alerts</strong>
+                                    <p>Notify when a game starts, a Monopoly trade offer arrives, or it is your turn.</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="toggle-native-game-alerts" aria-label="Game Invites and Turn Alerts" checked>
+                                    <span class="switch-slider"></span>
+                                </label>
+                            </div>
+                            <div class="setting-row">
+                                <div class="setting-text">
+                                    <strong>Notify While App Is Open (Other Chats)</strong>
+                                    <p>Show system alerts for messages arriving in other DMs or channels while Orion is open.</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="toggle-native-other-chats" aria-label="Notify While App Is Open for Other Chats" checked>
+                                    <span class="switch-slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="setting-card" style="margin-top: 10px; margin-bottom: 14px;">
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+                                <div>
+                                    <h5 style="margin: 0 0 4px;">Test Notification</h5>
+                                    <small id="native-notif-perm-status" style="opacity: 0.78;">Permission: Checking...</small>
+                                </div>
+                                <button type="button" id="btn-send-test-notif" class="glass-btn-secondary" style="font-size: 12.5px; padding: 8px 14px; flex-shrink: 0;">🔔 Send Test Notification</button>
+                            </div>
+                        </div>
+
+                        <div id="native-android-system-tools" class="setting-card" style="display: none; margin-top: 10px; margin-bottom: 14px;">
+                            <h5 style="margin: 0 0 6px;">Android System Controls</h5>
+                            <small style="opacity: 0.78; display: block; margin-bottom: 10px;">Fix delayed or blocked phone &amp; Galaxy Fit3 alerts in one tap.</small>
+                            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                <button type="button" id="btn-open-android-notif-settings" class="glass-btn-secondary" style="font-size: 12.5px; padding: 8px 14px;">Android Notification Settings</button>
+                                <button type="button" id="btn-open-android-battery-settings" class="glass-btn-secondary" style="font-size: 12.5px; padding: 8px 14px;">Battery Optimization</button>
                             </div>
                         </div>
 
@@ -1515,7 +1601,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                                 <h5 style="margin: 0; font-size: 16px;">Orion Chat</h5>
-                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">2.0.83</span>
+                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">2.0.114</span>
                             </div>
                             <small style="display: block; margin-bottom: 14px; opacity: 0.75; line-height: 1.45;">
                                 Keep Orion Chat updated with the latest performance enhancements, security fixes, and features over the air.
@@ -1533,6 +1619,29 @@
                                 </a>
                             </div>
                             <small id="settings-update-msg" class="settings-msg" style="display: block; margin-top: 10px;"></small>
+                        </div>
+                        <div class="settings-section-label" style="margin-top: 16px;">Device &amp; Privacy</div>
+                        <div class="settings-mobile-group">
+                            <div class="setting-row">
+                                <div class="setting-text">
+                                    <strong>Haptic Feedback</strong>
+                                    <p>Subtle vibration feedback when sending messages, reacting, opening menus, and playing games.</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="toggle-haptics" aria-label="Haptic Feedback" checked>
+                                    <span class="switch-slider"></span>
+                                </label>
+                            </div>
+                            <div class="setting-row">
+                                <div class="setting-text">
+                                    <strong>Privacy Screen (Hide in Recents &amp; Block Screenshots)</strong>
+                                    <p>Blanks Orion in the Android app switcher and blocks screenshots or screen recording while enabled.</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="toggle-privacy-screen" aria-label="Privacy Screen">
+                                    <span class="switch-slider"></span>
+                                </label>
+                            </div>
                         </div>
                     </div>
                     <button id="close-premium-panel" class="glass-btn-secondary" style="margin-top: 20px; width: 100%;">Close</button>
@@ -1597,7 +1706,7 @@
         </div>
     </div>
 
-    <div id="image-lightbox" class="modal">
+    <div id="image-lightbox" class="modal" tabindex="-1">
         <img id="lightbox-img" referrerpolicy="no-referrer" src="" alt="Zoomed View">
     </div>
 
@@ -1733,7 +1842,7 @@
                 <h3 style="margin: 0;">Games Library</h3>
                 <button type="button" id="open-games-leaderboard-btn" class="glass-btn-secondary orion-games-lb-trigger">
                     <span class="orion-ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg></span>
-                    <span>🏆 Leaderboard</span>
+                    <span>Leaderboard</span>
                 </button>
             </div>
             <div class="theme-grid" style="grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 15px; margin-top: 20px;">
@@ -1761,6 +1870,11 @@
                     <div class="orion-ui-icon" style="color: #e52521;"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="12" height="17" rx="2.5"></rect><rect x="8" y="5" width="12" height="17" rx="2.5" fill="rgba(229,37,33,0.18)"></rect></svg></div>
                     <strong>UNO No Mercy</strong>
                     <small style="opacity: 0.7;">Stack +10 &amp; 25-card KO!</small>
+                </div>
+                <div class="theme-card" id="select-monopoly-game" style="display: flex; aspect-ratio: auto; padding: 20px; flex-direction: column; gap: 10px;">
+                    <div class="orion-ui-icon" style="color: #e52521;"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17h16"></path><path d="M7 17V9a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v8"></path><path d="M7 13h10"></path><path d="M2.5 17a1.5 1.5 0 0 0 1.5 1.5h16a1.5 1.5 0 0 0 1.5-1.5"></path></svg></div>
+                    <strong>Monopoly</strong>
+                    <small style="opacity: 0.7;">Buy, build, trade &amp; win!</small>
                 </div>
             </div>
             <div class="modal-actions-vertical">
@@ -2166,13 +2280,18 @@
             </div>
 
             <div class="orion-lb-controls">
-                <div class="orion-lb-game-pills" id="orion-lb-game-pills" role="tablist" aria-label="Game selector">
-                    <button type="button" class="orion-lb-game-pill active" data-game="all">All Games</button>
-                    <button type="button" class="orion-lb-game-pill" data-game="wordle">Word Rush</button>
-                    <button type="button" class="orion-lb-game-pill" data-game="flags">World Flags</button>
-                    <button type="button" class="orion-lb-game-pill" data-game="doodle">Doodle Dash</button>
-                    <button type="button" class="orion-lb-game-pill" data-game="spy">Spy</button>
-                    <button type="button" class="orion-lb-game-pill" data-game="uno" id="orion-lb-uno-pill" style="display: none;">UNO No Mercy</button>
+                <div class="orion-lb-game-pills-wrap">
+                    <button type="button" id="orion-lb-scroll-left" class="orion-lb-scroll-btn is-left" aria-label="Scroll games left">‹</button>
+                    <div class="orion-lb-game-pills" id="orion-lb-game-pills" role="tablist" aria-label="Game selector">
+                        <button type="button" class="orion-lb-game-pill active" data-game="all">All Games</button>
+                        <button type="button" class="orion-lb-game-pill" data-game="wordle">Word Rush</button>
+                        <button type="button" class="orion-lb-game-pill" data-game="flags">World Flags</button>
+                        <button type="button" class="orion-lb-game-pill" data-game="doodle">Doodle Dash</button>
+                        <button type="button" class="orion-lb-game-pill" data-game="spy">Spy</button>
+                        <button type="button" class="orion-lb-game-pill" data-game="uno" id="orion-lb-uno-pill" style="display: none;">UNO No Mercy</button>
+                        <button type="button" class="orion-lb-game-pill" data-game="monopoly" id="orion-lb-monopoly-pill"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;margin-right:4px;"><path d="M4 17h16"></path><path d="M7 17V9a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v8"></path><path d="M7 13h10"></path><path d="M2.5 17a1.5 1.5 0 0 0 1.5 1.5h16a1.5 1.5 0 0 0 1.5-1.5"></path></svg><span>Monopoly</span></button>
+                    </div>
+                    <button type="button" id="orion-lb-scroll-right" class="orion-lb-scroll-btn is-right" aria-label="Scroll games right">›</button>
                 </div>
                 <div class="orion-lb-scope-toggle" id="orion-lb-scope-toggle" role="group" aria-label="Leaderboard scope">
                     <button type="button" class="orion-lb-scope-btn" data-scope="group">This Group</button>
@@ -2241,7 +2360,9 @@
         </div>
     </div>
 
+    <script src="js/native-bridge.js"></script>
     <script type="module" src="js/config.js"></script>
+    <script type="module" src="js/stats-tracker.js"></script>
     <script type="module" src="js/qr.js"></script>
     <script type="module" src="js/themes-effects.js"></script>
     <script type="module" src="js/moderation.js"></script>
@@ -2251,6 +2372,10 @@
     <script type="module" src="js/voice.js"></script>
     <script type="module" src="js/watch-together.js"></script>
     <script type="module" src="js/uno-no-mercy.js"></script>
+    <script src="js/vendor/three-monopoly.min.js"></script>
+    <script src="js/monopoly-3d-tokens.js"></script>
+    <script src="js/monopoly.js"></script>
+    <script src="js/media-cache.js"></script>
     <script type="module" src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,1171 @@
+/* OrionWeb/js/native-bridge.js — Unified Classic-Script Capacitor Native Bridge (ZERO import/export) */
+(function () {
+    'use strict';
+
+    window.Orion = window.Orion || {};
+
+    const PREFS_KEY = 'orion_native_notif_prefs';
+    const HAPTICS_PREF_KEY = 'orion_haptics_enabled';
+    const PRIVACY_SCREEN_PREF_KEY = 'orion_privacy_screen_enabled';
+    const DEFAULT_PREFS = Object.freeze({
+        messageAlerts: true,
+        gameAlerts: true,
+        notifyOtherChats: true
+    });
+    const DEDUPE_TTL_MS = 60000;
+    const recentNotifiedKeys = new Map(); // key -> timestamp
+
+    function getCap() {
+        return (typeof window !== 'undefined' && window.Capacitor) ? window.Capacitor : null;
+    }
+
+    function getPlatform() {
+        try {
+            const cap = getCap();
+            if (cap && typeof cap.getPlatform === 'function') return String(cap.getPlatform() || 'web');
+        } catch (_) {}
+        return 'web';
+    }
+
+    function isNative() {
+        try {
+            const cap = getCap();
+            if (!cap) return false;
+            if (typeof cap.isNativePlatform === 'function') return Boolean(cap.isNativePlatform());
+            return getPlatform() !== 'web';
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function getPlugin(name) {
+        try {
+            const cap = getCap();
+            if (!cap || !cap.Plugins) return null;
+            return cap.Plugins[name] || null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function hasPlugin(name) {
+        return Boolean(getPlugin(name));
+    }
+
+    // Track foreground/background state reliably across Android & Web
+    let _appIsActive = typeof document !== 'undefined' ? !document.hidden : true;
+    let _appStateListenerBound = false;
+
+    function bindAppStateTracking() {
+        if (_appStateListenerBound) return;
+        _appStateListenerBound = true;
+        if (typeof document !== 'undefined') {
+            document.addEventListener('visibilitychange', () => {
+                _appIsActive = !document.hidden;
+            });
+        }
+        const appPlugin = getPlugin('App');
+        if (appPlugin && typeof appPlugin.addListener === 'function') {
+            try {
+                appPlugin.addListener('appStateChange', (state) => {
+                    if (state && typeof state.isActive === 'boolean') {
+                        _appIsActive = state.isActive;
+                    }
+                });
+            } catch (_) {}
+        }
+    }
+
+    function isAppInBackground() {
+        return !_appIsActive || Boolean(typeof document !== 'undefined' && document.hidden);
+    }
+
+    // Deterministic positive 32-bit integer ID for Android notifications (1..2147483000)
+    function makeNotifId(keyStr) {
+        const str = String(keyStr || Date.now());
+        let hash = 2166136261;
+        for (let i = 0; i < str.length; i++) {
+            hash ^= str.charCodeAt(i);
+            hash = Math.imul(hash, 16777619);
+        }
+        return ((hash >>> 0) % 2147482000) + 1;
+    }
+
+    function cleanupDedupe() {
+        const now = Date.now();
+        for (const [k, ts] of recentNotifiedKeys.entries()) {
+            if ((now - ts) > DEDUPE_TTL_MS) {
+                recentNotifiedKeys.delete(k);
+            }
+        }
+    }
+
+    function markAndCheckDuplicate(keyStr) {
+        if (!keyStr) return false;
+        cleanupDedupe();
+        const k = String(keyStr);
+        if (recentNotifiedKeys.has(k)) return true;
+        recentNotifiedKeys.set(k, Date.now());
+        if (recentNotifiedKeys.size > 400) {
+            const firstKey = recentNotifiedKeys.keys().next().value;
+            if (firstKey) recentNotifiedKeys.delete(firstKey);
+        }
+        return false;
+    }
+
+    function readNotifPrefs() {
+        try {
+            const raw = localStorage.getItem(PREFS_KEY);
+            if (!raw) return Object.assign({}, DEFAULT_PREFS);
+            const parsed = JSON.parse(raw);
+            return {
+                messageAlerts: parsed.messageAlerts !== false,
+                gameAlerts: parsed.gameAlerts !== false,
+                notifyOtherChats: parsed.notifyOtherChats !== false
+            };
+        } catch (_) {
+            return Object.assign({}, DEFAULT_PREFS);
+        }
+    }
+
+    function saveNotifPrefs(partial) {
+        const next = Object.assign({}, readNotifPrefs(), partial || {});
+        try {
+            localStorage.setItem(PREFS_KEY, JSON.stringify(next));
+        } catch (_) {}
+        return next;
+    }
+
+    function isHapticsEnabled() {
+        try {
+            const raw = localStorage.getItem(HAPTICS_PREF_KEY);
+            if (raw === null) return true;
+            return raw !== 'false' && raw !== '0';
+        } catch (_) {
+            return true;
+        }
+    }
+
+    function setHapticsEnabled(enabled) {
+        try {
+            localStorage.setItem(HAPTICS_PREF_KEY, enabled ? 'true' : 'false');
+        } catch (_) {}
+        return Boolean(enabled);
+    }
+
+    function isPrivacyScreenPrefEnabled() {
+        try {
+            const raw = localStorage.getItem(PRIVACY_SCREEN_PREF_KEY);
+            return raw === 'true' || raw === '1';
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function setPrivacyScreenPrefEnabled(enabled) {
+        try {
+            localStorage.setItem(PRIVACY_SCREEN_PREF_KEY, enabled ? 'true' : 'false');
+        } catch (_) {}
+        return Boolean(enabled);
+    }
+
+    /* ========================================================================
+     * 1. Local Notifications (Galaxy Fit3–ready high-priority channels)
+     * ====================================================================== */
+    let _channelsEnsured = false;
+    let _actionListenerBound = false;
+    const _actionHandlers = new Set();
+
+    const ORION_CHANNELS = [
+        {
+            id: 'orion_messages',
+            name: 'Messages',
+            description: 'Incoming direct messages and group chat alerts',
+            importance: 4,
+            visibility: 1,
+            sound: 'default',
+            vibration: true,
+            lights: true,
+            lightColor: '#7C3AED'
+        },
+        {
+            id: 'orion_games',
+            name: 'Games & Turns',
+            description: 'Game invites, trade offers, and your-turn alerts',
+            importance: 4,
+            visibility: 1,
+            sound: 'default',
+            vibration: true,
+            lights: true,
+            lightColor: '#10B981'
+        },
+        {
+            id: 'orion_calls',
+            name: 'Voice & Watch Together',
+            description: 'Incoming voice calls and Watch Together activity',
+            importance: 4,
+            visibility: 1,
+            sound: 'default',
+            vibration: true,
+            lights: true,
+            lightColor: '#38BDF8'
+        }
+    ];
+
+    const localNotifications = {
+        isAvailable() {
+            return isNative() && hasPlugin('LocalNotifications');
+        },
+        async ensureChannels() {
+            if (!this.isAvailable() || _channelsEnsured) return false;
+            const plugin = getPlugin('LocalNotifications');
+            if (!plugin || typeof plugin.createChannel !== 'function') return false;
+            try {
+                for (const ch of ORION_CHANNELS) {
+                    try {
+                        await plugin.createChannel(ch);
+                    } catch (e) {
+                        console.warn('[Orion.native] createChannel failed for', ch.id, e);
+                    }
+                }
+                _channelsEnsured = true;
+                return true;
+            } catch (err) {
+                console.warn('[Orion.native] ensureChannels failed:', err);
+                return false;
+            }
+        },
+        async checkPermissions() {
+            if (!this.isAvailable()) {
+                const webPerm = (typeof Notification !== 'undefined') ? Notification.permission : 'default';
+                return { display: webPerm };
+            }
+            try {
+                return await getPlugin('LocalNotifications').checkPermissions();
+            } catch (err) {
+                return { display: 'denied', error: err?.message || String(err) };
+            }
+        },
+        async requestPermissions() {
+            if (!this.isAvailable()) {
+                if (typeof Notification !== 'undefined' && typeof Notification.requestPermission === 'function') {
+                    const p = await Notification.requestPermission();
+                    return { display: p };
+                }
+                return { display: 'denied' };
+            }
+            try {
+                return await getPlugin('LocalNotifications').requestPermissions();
+            } catch (err) {
+                return { display: 'denied', error: err?.message || String(err) };
+            }
+        },
+        async schedule(options) {
+            if (!options || !this.isAvailable()) return false;
+            const plugin = getPlugin('LocalNotifications');
+            if (!plugin || typeof plugin.schedule !== 'function') return false;
+            try {
+                await this.ensureChannels();
+                const items = Array.isArray(options.notifications) ? options.notifications : [options];
+                const normalized = items.map((n) => ({
+                    id: Number.isInteger(n.id) && n.id > 0 ? n.id : makeNotifId(n.dedupeKey || `${n.channelId || 'msg'}_${n.title || ''}_${n.body || ''}_${Date.now()}`),
+                    title: String(n.title || 'Orion'),
+                    body: String(n.body || ''),
+                    channelId: String(n.channelId || 'orion_messages'),
+                    smallIcon: n.smallIcon || 'ic_stat_orion',
+                    iconColor: n.iconColor || '#7C3AED',
+                    sound: n.sound || 'default',
+                    schedule: n.schedule || { at: new Date(Date.now() + 150), allowWhileIdle: true },
+                    extra: n.extra || {},
+                    autoCancel: n.autoCancel !== false
+                }));
+                await plugin.schedule({ notifications: normalized });
+                return true;
+            } catch (err) {
+                console.warn('[Orion.native] LocalNotifications.schedule failed:', err);
+                return false;
+            }
+        },
+        async getDelivered() {
+            if (!this.isAvailable()) return { notifications: [] };
+            const plugin = getPlugin('LocalNotifications');
+            if (!plugin || typeof plugin.getDeliveredNotifications !== 'function') return { notifications: [] };
+            try {
+                return await plugin.getDeliveredNotifications();
+            } catch (_) {
+                return { notifications: [] };
+            }
+        },
+        async cancelIds(ids) {
+            if (!this.isAvailable() || !Array.isArray(ids) || ids.length === 0) return false;
+            const plugin = getPlugin('LocalNotifications');
+            const clean = ids.filter((id) => Number.isInteger(id) && id > 0).map((id) => ({ id }));
+            if (clean.length === 0) return false;
+            try {
+                if (typeof plugin.removeDeliveredNotifications === 'function') {
+                    await plugin.removeDeliveredNotifications({ notifications: clean });
+                }
+                if (typeof plugin.cancel === 'function') {
+                    await plugin.cancel({ notifications: clean });
+                }
+                return true;
+            } catch (_) {
+                return false;
+            }
+        },
+        async cancelByExtra(matcherFn) {
+            if (!this.isAvailable() || typeof matcherFn !== 'function') return 0;
+            try {
+                const res = await this.getDelivered();
+                const list = Array.isArray(res?.notifications) ? res.notifications : [];
+                const matchedIds = list
+                    .filter((n) => {
+                        try { return Boolean(matcherFn(n?.extra || {}, n)); } catch (_) { return false; }
+                    })
+                    .map((n) => Number(n?.id))
+                    .filter((id) => Number.isInteger(id) && id > 0);
+                if (matchedIds.length > 0) {
+                    await this.cancelIds(matchedIds);
+                }
+                return matchedIds.length;
+            } catch (_) {
+                return 0;
+            }
+        },
+        async addActionListener(cb) {
+            if (typeof cb === 'function') _actionHandlers.add(cb);
+            if (!this.isAvailable() || _actionListenerBound) return;
+            const plugin = getPlugin('LocalNotifications');
+            if (!plugin || typeof plugin.addListener !== 'function') return;
+            _actionListenerBound = true;
+            try {
+                await plugin.addListener('localNotificationActionPerformed', (action) => {
+                    _actionHandlers.forEach((fn) => {
+                        try { fn(action); } catch (e) { console.warn('[Orion.native] action handler error:', e); }
+                    });
+                });
+            } catch (err) {
+                console.warn('[Orion.native] addActionListener failed:', err);
+                _actionListenerBound = false;
+            }
+        },
+        makeNotifId,
+        markAndCheckDuplicate,
+        getPrefs: readNotifPrefs,
+        savePrefs: saveNotifPrefs,
+        CHANNELS: ORION_CHANNELS
+    };
+
+    /* ========================================================================
+     * 2. Haptics (@capacitor/haptics) — respects user toggle
+     * ====================================================================== */
+    const haptics = {
+        isAvailable() { return isNative() && hasPlugin('Haptics'); },
+        isEnabled: isHapticsEnabled,
+        setEnabled: setHapticsEnabled,
+        async impact(style = 'LIGHT') {
+            if (!isHapticsEnabled()) return false;
+            if (this.isAvailable()) {
+                try { await getPlugin('Haptics').impact({ style }); return true; } catch (_) {}
+            }
+            try { window.navigator?.vibrate?.(style === 'HEAVY' ? 28 : style === 'MEDIUM' ? 16 : 8); return true; } catch (_) {}
+            return false;
+        },
+        async notification(type = 'SUCCESS') {
+            if (!isHapticsEnabled()) return false;
+            if (this.isAvailable()) {
+                try { await getPlugin('Haptics').notification({ type }); return true; } catch (_) {}
+            }
+            try { window.navigator?.vibrate?.(type === 'ERROR' ? [20, 30, 20] : type === 'WARNING' ? [18, 25, 18] : 14); return true; } catch (_) {}
+            return false;
+        },
+        async selectionChanged() {
+            if (!isHapticsEnabled()) return false;
+            if (this.isAvailable()) {
+                try { await getPlugin('Haptics').selectionChanged(); return true; } catch (_) {}
+            }
+            try { window.navigator?.vibrate?.(6); return true; } catch (_) {}
+            return false;
+        },
+        async vibrate(duration = 15) {
+            if (!isHapticsEnabled()) return false;
+            if (this.isAvailable()) {
+                try { await getPlugin('Haptics').vibrate({ duration }); return true; } catch (_) {}
+            }
+            try { window.navigator?.vibrate?.(duration); return true; } catch (_) {}
+            return false;
+        }
+    };
+
+    /* ========================================================================
+     * 3. Keep Awake (@capgo/capacitor-keep-awake) — fixed plugin name + refcount
+     * ====================================================================== */
+    const _wakeLocks = new Set();
+    let _wakeLockActive = false;
+
+    function getKeepAwakePlugin() {
+        return getPlugin('CapacitorKeepAwake') || getPlugin('KeepAwake');
+    }
+
+    const keepAwake = {
+        isAvailable() { return isNative() && Boolean(getKeepAwakePlugin()); },
+        async keepAwake(reason) {
+            if (reason) _wakeLocks.add(String(reason));
+            if (_wakeLockActive && !reason) return true;
+            if (!this.isAvailable()) return false;
+            try {
+                await getKeepAwakePlugin().keepAwake();
+                _wakeLockActive = true;
+                return true;
+            } catch (_) {
+                return false;
+            }
+        },
+        async allowSleep(reason) {
+            if (reason) {
+                _wakeLocks.delete(String(reason));
+                if (_wakeLocks.size > 0) return false;
+            } else {
+                _wakeLocks.clear();
+            }
+            if (!this.isAvailable()) {
+                _wakeLockActive = false;
+                return false;
+            }
+            try {
+                await getKeepAwakePlugin().allowSleep();
+                _wakeLockActive = false;
+                return true;
+            } catch (_) {
+                return false;
+            }
+        },
+        getActiveReasons() {
+            return Array.from(_wakeLocks);
+        },
+        async syncReasons(activeMap) {
+            if (!activeMap || typeof activeMap !== 'object') return false;
+            for (const [k, v] of Object.entries(activeMap)) {
+                if (v) _wakeLocks.add(k);
+                else _wakeLocks.delete(k);
+            }
+            if (_wakeLocks.size > 0) {
+                return this.keepAwake();
+            }
+            return this.allowSleep();
+        },
+        async isSupported() {
+            if (!this.isAvailable()) return { isSupported: false };
+            try { return await getKeepAwakePlugin().isSupported(); } catch (_) { return { isSupported: false }; }
+        },
+        async isKeptAwake() {
+            if (!this.isAvailable()) return { isKeptAwake: _wakeLocks.size > 0 };
+            try { return await getKeepAwakePlugin().isKeptAwake(); } catch (_) { return { isKeptAwake: _wakeLockActive }; }
+        }
+    };
+
+    /* ========================================================================
+     * 4. Share Target (@capgo/capacitor-share-target)
+     * ====================================================================== */
+    const shareTarget = {
+        isAvailable() { return isNative() && hasPlugin('CapacitorShareTarget'); },
+        async addListener(cb) {
+            if (typeof cb !== 'function') return null;
+            const plugin = getPlugin('CapacitorShareTarget');
+            if (plugin && typeof plugin.addListener === 'function') {
+                try {
+                    return await plugin.addListener('shareReceived', cb);
+                } catch (_) {}
+            }
+            window.addEventListener('orion:share-received', (ev) => {
+                if (ev && ev.detail) cb(ev.detail);
+            });
+            return null;
+        }
+    };
+
+    /* ========================================================================
+     * 5. Browser (@capacitor/browser)
+     * ====================================================================== */
+    const browser = {
+        isAvailable() { return isNative() && hasPlugin('Browser'); },
+        async open(url, options) {
+            if (!url) return false;
+            if (this.isAvailable()) {
+                try {
+                    await getPlugin('Browser').open(Object.assign({ url: String(url) }, options || {}));
+                    return true;
+                } catch (_) {}
+            }
+            try { window.open(String(url), '_blank', 'noopener,noreferrer'); return true; } catch (_) { return false; }
+        },
+        async close() {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('Browser').close(); return true; } catch (_) { return false; }
+        }
+    };
+
+    /* ========================================================================
+     * 6. Share (@capacitor/share)
+     * ====================================================================== */
+    const share = {
+        isAvailable() { return isNative() && hasPlugin('Share'); },
+        async canShare() {
+            if (this.isAvailable()) {
+                try { return await getPlugin('Share').canShare(); } catch (_) {}
+            }
+            return { value: Boolean(typeof navigator !== 'undefined' && navigator.share) };
+        },
+        async share(options) {
+            if (!options) return false;
+            if (this.isAvailable()) {
+                try { return await getPlugin('Share').share(options); } catch (_) { return false; }
+            }
+            if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+                try { await navigator.share(options); return true; } catch (_) { return false; }
+            }
+            return false;
+        }
+    };
+
+    /* ========================================================================
+     * 7. Media (@capacitor-community/media)
+     * ====================================================================== */
+    const media = {
+        isAvailable() { return isNative() && hasPlugin('Media'); },
+        async savePhoto(options) {
+            if (!this.isAvailable()) return null;
+            try { return await getPlugin('Media').savePhoto(options); } catch (_) { return null; }
+        },
+        async saveVideo(options) {
+            if (!this.isAvailable()) return null;
+            try { return await getPlugin('Media').saveVideo(options); } catch (_) { return null; }
+        },
+        async getAlbums() {
+            if (!this.isAvailable()) return { albums: [] };
+            try { return await getPlugin('Media').getAlbums(); } catch (_) { return { albums: [] }; }
+        },
+        async getMedias(options) {
+            if (!this.isAvailable()) return { medias: [] };
+            try { return await getPlugin('Media').getMedias(options || {}); } catch (_) { return { medias: [] }; }
+        }
+    };
+
+    /* ========================================================================
+     * 8. Status Bar (@capacitor/status-bar)
+     * ====================================================================== */
+    const statusBar = {
+        isAvailable() { return isNative() && hasPlugin('StatusBar'); },
+        async setStyle(style = 'DARK') {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('StatusBar').setStyle({ style }); return true; } catch (_) { return false; }
+        },
+        async setBackgroundColor(color) {
+            if (!this.isAvailable() || !color) return false;
+            try { await getPlugin('StatusBar').setBackgroundColor({ color }); return true; } catch (_) { return false; }
+        },
+        async setOverlaysWebView(overlay) {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('StatusBar').setOverlaysWebView({ overlay: Boolean(overlay) }); return true; } catch (_) { return false; }
+        },
+        async show() {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('StatusBar').show(); return true; } catch (_) { return false; }
+        },
+        async hide() {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('StatusBar').hide(); return true; } catch (_) { return false; }
+        }
+    };
+
+    /* ========================================================================
+     * 9. Network (@capacitor/network)
+     * ====================================================================== */
+    const network = {
+        isAvailable() { return isNative() && hasPlugin('Network'); },
+        async getStatus() {
+            if (this.isAvailable()) {
+                try { return await getPlugin('Network').getStatus(); } catch (_) {}
+            }
+            const online = typeof navigator !== 'undefined' ? Boolean(navigator.onLine) : true;
+            return { connected: online, connectionType: online ? 'unknown' : 'none' };
+        },
+        async addListener(cb) {
+            if (typeof cb !== 'function') return null;
+            if (this.isAvailable()) {
+                try { return await getPlugin('Network').addListener('networkStatusChange', cb); } catch (_) {}
+            }
+            const emit = () => cb({ connected: Boolean(navigator.onLine), connectionType: navigator.onLine ? 'unknown' : 'none' });
+            window.addEventListener('online', emit);
+            window.addEventListener('offline', emit);
+            return { remove: () => { window.removeEventListener('online', emit); window.removeEventListener('offline', emit); } };
+        }
+    };
+
+    /* ========================================================================
+     * 10. Screen Orientation (@capacitor/screen-orientation)
+     * ====================================================================== */
+    const screenOrientation = {
+        isAvailable() { return isNative() && hasPlugin('ScreenOrientation'); },
+        async lock(orientation = 'portrait') {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('ScreenOrientation').lock({ orientation }); return true; } catch (_) { return false; }
+        },
+        async unlock() {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('ScreenOrientation').unlock(); return true; } catch (_) { return false; }
+        },
+        async orientation() {
+            if (!this.isAvailable()) {
+                return { type: (typeof screen !== 'undefined' && screen.orientation?.type) || 'unknown' };
+            }
+            try { return await getPlugin('ScreenOrientation').orientation(); } catch (_) { return { type: 'unknown' }; }
+        }
+    };
+
+    /* ========================================================================
+     * 11. Foreground Service (@capawesome-team/capacitor-android-foreground-service)
+     * ====================================================================== */
+    const foregroundService = {
+        isAvailable() { return isNative() && hasPlugin('ForegroundService'); },
+        async start(options) {
+            if (!this.isAvailable() || !options) return false;
+            try { await getPlugin('ForegroundService').startForegroundService(options); return true; } catch (_) { return false; }
+        },
+        async update(options) {
+            if (!this.isAvailable() || !options) return false;
+            try { await getPlugin('ForegroundService').updateForegroundService(options); return true; } catch (_) { return false; }
+        },
+        async stop() {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('ForegroundService').stopForegroundService(); return true; } catch (_) { return false; }
+        },
+        async createNotificationChannel(options) {
+            if (!this.isAvailable() || !options) return false;
+            try { await getPlugin('ForegroundService').createNotificationChannel(options); return true; } catch (_) { return false; }
+        },
+        async checkPermissions() {
+            if (!this.isAvailable()) return { display: 'denied' };
+            try { return await getPlugin('ForegroundService').checkPermissions(); } catch (_) { return { display: 'denied' }; }
+        },
+        async requestPermissions() {
+            if (!this.isAvailable()) return { display: 'denied' };
+            try { return await getPlugin('ForegroundService').requestPermissions(); } catch (_) { return { display: 'denied' }; }
+        },
+        async addListener(eventName, cb) {
+            if (!this.isAvailable() || typeof cb !== 'function') return null;
+            try { return await getPlugin('ForegroundService').addListener(eventName, cb); } catch (_) { return null; }
+        }
+    };
+
+    /* ========================================================================
+     * 12. Native Audio (@capgo/capacitor-native-audio)
+     * ====================================================================== */
+    const nativeAudio = {
+        isAvailable() { return isNative() && hasPlugin('NativeAudio'); },
+        async preload(options) {
+            if (!this.isAvailable() || !options) return false;
+            try { await getPlugin('NativeAudio').preload(options); return true; } catch (_) { return false; }
+        },
+        async play(options) {
+            if (!this.isAvailable() || !options) return false;
+            try { await getPlugin('NativeAudio').play(options); return true; } catch (_) { return false; }
+        },
+        async pause(options) {
+            if (!this.isAvailable() || !options) return false;
+            try { await getPlugin('NativeAudio').pause(options); return true; } catch (_) { return false; }
+        },
+        async stop(options) {
+            if (!this.isAvailable() || !options) return false;
+            try { await getPlugin('NativeAudio').stop(options); return true; } catch (_) { return false; }
+        },
+        async loop(options) {
+            if (!this.isAvailable() || !options) return false;
+            try { await getPlugin('NativeAudio').loop(options); return true; } catch (_) { return false; }
+        },
+        async setVolume(options) {
+            if (!this.isAvailable() || !options) return false;
+            try { await getPlugin('NativeAudio').setVolume(options); return true; } catch (_) { return false; }
+        },
+        async unload(options) {
+            if (!this.isAvailable() || !options) return false;
+            try { await getPlugin('NativeAudio').unload(options); return true; } catch (_) { return false; }
+        }
+    };
+
+    /* ========================================================================
+     * 13. Camera (@capacitor/camera)
+     * ====================================================================== */
+    const camera = {
+        isAvailable() { return isNative() && hasPlugin('Camera'); },
+        async getPhoto(options) {
+            if (!this.isAvailable()) return null;
+            try { return await getPlugin('Camera').getPhoto(options || { resultType: 'uri', quality: 85 }); } catch (_) { return null; }
+        },
+        async pickImages(options) {
+            if (!this.isAvailable()) return { photos: [] };
+            try { return await getPlugin('Camera').pickImages(options || { quality: 85 }); } catch (_) { return { photos: [] }; }
+        },
+        async checkPermissions() {
+            if (!this.isAvailable()) return { camera: 'prompt', photos: 'prompt' };
+            try { return await getPlugin('Camera').checkPermissions(); } catch (_) { return { camera: 'denied', photos: 'denied' }; }
+        },
+        async requestPermissions(options) {
+            if (!this.isAvailable()) return { camera: 'denied', photos: 'denied' };
+            try { return await getPlugin('Camera').requestPermissions(options); } catch (_) { return { camera: 'denied', photos: 'denied' }; }
+        }
+    };
+
+    /* ========================================================================
+     * 14. File Opener (@capacitor-community/file-opener)
+     * ====================================================================== */
+    const fileOpener = {
+        isAvailable() { return isNative() && hasPlugin('FileOpener'); },
+        async open(options) {
+            if (!this.isAvailable() || !options?.filePath) return false;
+            try {
+                await getPlugin('FileOpener').open(options);
+                return true;
+            } catch (_) {
+                return false;
+            }
+        }
+    };
+
+    /* ========================================================================
+     * 15. File Compressor (@capgo/capacitor-file-compressor)
+     * ====================================================================== */
+    const fileCompressor = {
+        isAvailable() { return isNative() && hasPlugin('FileCompressor'); },
+        async compressImage(options) {
+            if (!this.isAvailable() || !options) return null;
+            try { return await getPlugin('FileCompressor').compressImage(options); } catch (_) { return null; }
+        },
+        async compressVideo(options) {
+            if (!this.isAvailable() || !options) return null;
+            try { return await getPlugin('FileCompressor').compressVideo(options); } catch (_) { return null; }
+        }
+    };
+
+    /* ========================================================================
+     * 16. Device (@capacitor/device)
+     * ====================================================================== */
+    let _cachedDeviceInfo = null;
+    const device = {
+        isAvailable() { return isNative() && hasPlugin('Device'); },
+        async getInfo() {
+            if (_cachedDeviceInfo) return _cachedDeviceInfo;
+            if (this.isAvailable()) {
+                try {
+                    _cachedDeviceInfo = await getPlugin('Device').getInfo();
+                    return _cachedDeviceInfo;
+                } catch (_) {}
+            }
+            return {
+                platform: getPlatform(),
+                operatingSystem: 'unknown',
+                osVersion: '',
+                manufacturer: '',
+                model: '',
+                isVirtual: false
+            };
+        },
+        async getId() {
+            if (!this.isAvailable()) return { identifier: '' };
+            try { return await getPlugin('Device').getId(); } catch (_) { return { identifier: '' }; }
+        },
+        async getBatteryInfo() {
+            if (!this.isAvailable()) return {};
+            try { return await getPlugin('Device').getBatteryInfo(); } catch (_) { return {}; }
+        },
+        async getLanguageCode() {
+            if (!this.isAvailable()) return { value: (typeof navigator !== 'undefined' && navigator.language) || 'en' };
+            try { return await getPlugin('Device').getLanguageCode(); } catch (_) { return { value: 'en' }; }
+        },
+        async formatTag(appVersion) {
+            if (!isNative()) return '';
+            try {
+                const info = await this.getInfo();
+                const mfg = String(info.manufacturer || '').trim();
+                const model = String(info.model || '').trim();
+                const label = [mfg, model].filter(Boolean).join(' ')
+                    .replace(/\b([a-z])/i, (c) => c.toUpperCase());
+                const os = info.operatingSystem === 'android'
+                    ? `Android ${info.osVersion || ''}`.trim()
+                    : (info.operatingSystem || info.platform || 'Native');
+                const ver = appVersion ? `v${String(appVersion).replace(/^v+/i, '')}` : '';
+                const parts = [label || info.platform || 'Android', os, ver].filter(Boolean);
+                return parts.length ? `[${parts.join(' · ')}]` : '';
+            } catch (_) {
+                return '';
+            }
+        }
+    };
+
+    /* ========================================================================
+     * 17. Clipboard (@capacitor/clipboard)
+     * ====================================================================== */
+    const clipboard = {
+        isAvailable() { return isNative() && hasPlugin('Clipboard'); },
+        async write(options) {
+            const text = typeof options === 'string' ? options : String(options?.string ?? options?.text ?? '');
+            if (this.isAvailable()) {
+                try {
+                    await getPlugin('Clipboard').write({ string: text });
+                    return true;
+                } catch (_) {}
+            }
+            if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                try { await navigator.clipboard.writeText(text); return true; } catch (_) {}
+            }
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.focus();
+                ta.select();
+                const ok = document.execCommand('copy');
+                document.body.removeChild(ta);
+                return Boolean(ok);
+            } catch (_) {
+                return false;
+            }
+        },
+        async read() {
+            if (this.isAvailable()) {
+                try { return await getPlugin('Clipboard').read(); } catch (_) {}
+            }
+            if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.readText === 'function') {
+                try { return { type: 'text/plain', value: await navigator.clipboard.readText() }; } catch (_) {}
+            }
+            return { type: 'text/plain', value: '' };
+        }
+    };
+
+    /* ========================================================================
+     * 18. Native Settings (capacitor-native-settings)
+     * ====================================================================== */
+    const nativeSettings = {
+        isAvailable() { return isNative() && hasPlugin('NativeSettings'); },
+        async openAndroid(option) {
+            if (!this.isAvailable()) return false;
+            try {
+                await getPlugin('NativeSettings').openAndroid({ option: String(option || 'application_details') });
+                return true;
+            } catch (_) {
+                return false;
+            }
+        },
+        async openIOS(option) {
+            if (!this.isAvailable()) return false;
+            try {
+                await getPlugin('NativeSettings').openIOS({ option: String(option || 'app') });
+                return true;
+            } catch (_) {
+                return false;
+            }
+        },
+        async openNotificationSettings() {
+            if (!this.isAvailable()) return false;
+            if (getPlatform() === 'ios') return this.openIOS('appNotification');
+            const ok = await this.openAndroid('app_notification');
+            return ok || this.openAndroid('application_details');
+        },
+        async openBatteryOptimization() {
+            if (!this.isAvailable()) return false;
+            if (getPlatform() === 'ios') return this.openIOS('app');
+            const ok = await this.openAndroid('battery_optimization');
+            return ok || this.openAndroid('application_details');
+        },
+        async openAppDetails() {
+            if (!this.isAvailable()) return false;
+            if (getPlatform() === 'ios') return this.openIOS('app');
+            return this.openAndroid('application_details');
+        }
+    };
+
+    /* ========================================================================
+     * 19. Biometric (@capgo/capacitor-native-biometric)
+     * ====================================================================== */
+    const biometric = {
+        isAvailable() { return isNative() && hasPlugin('NativeBiometric'); },
+        async checkAvailability(options) {
+            if (!this.isAvailable()) return { isAvailable: false };
+            try { return await getPlugin('NativeBiometric').isAvailable(options || {}); } catch (_) { return { isAvailable: false }; }
+        },
+        async verifyIdentity(options) {
+            if (!this.isAvailable()) return false;
+            try {
+                await getPlugin('NativeBiometric').verifyIdentity(options || { reason: 'Unlock Orion', title: 'Orion Security' });
+                return true;
+            } catch (_) {
+                return false;
+            }
+        },
+        async getCredentials(options) {
+            if (!this.isAvailable() || !options?.server) return null;
+            try { return await getPlugin('NativeBiometric').getCredentials(options); } catch (_) { return null; }
+        },
+        async setCredentials(options) {
+            if (!this.isAvailable() || !options?.server) return false;
+            try { await getPlugin('NativeBiometric').setCredentials(options); return true; } catch (_) { return false; }
+        },
+        async deleteCredentials(options) {
+            if (!this.isAvailable() || !options?.server) return false;
+            try { await getPlugin('NativeBiometric').deleteCredentials(options); return true; } catch (_) { return false; }
+        }
+    };
+
+    /* ========================================================================
+     * 20. Privacy Screen (@capacitor/privacy-screen)
+     * ====================================================================== */
+    const privacyScreen = {
+        isAvailable() { return isNative() && hasPlugin('PrivacyScreen'); },
+        isPrefEnabled: isPrivacyScreenPrefEnabled,
+        setPrefEnabled: setPrivacyScreenPrefEnabled,
+        async enable(config) {
+            setPrivacyScreenPrefEnabled(true);
+            if (!this.isAvailable()) return false;
+            try {
+                await getPlugin('PrivacyScreen').enable(config || {
+                    android: {
+                        dimBackground: true,
+                        preventScreenshots: true,
+                        privacyModeOnActivityHidden: 'dim'
+                    }
+                });
+                return true;
+            } catch (_) {
+                return false;
+            }
+        },
+        async disable() {
+            setPrivacyScreenPrefEnabled(false);
+            if (!this.isAvailable()) return false;
+            try {
+                await getPlugin('PrivacyScreen').disable();
+                return true;
+            } catch (_) {
+                return false;
+            }
+        },
+        async isEnabled() {
+            if (!this.isAvailable()) return { enabled: isPrivacyScreenPrefEnabled() };
+            try { return await getPlugin('PrivacyScreen').isEnabled(); } catch (_) { return { enabled: isPrivacyScreenPrefEnabled() }; }
+        }
+    };
+
+    /* ========================================================================
+     * 21. App Shortcuts (@capawesome/capacitor-app-shortcuts)
+     * ====================================================================== */
+    const appShortcuts = {
+        isAvailable() { return isNative() && hasPlugin('AppShortcuts'); },
+        async set(shortcuts) {
+            if (!this.isAvailable()) return false;
+            const list = Array.isArray(shortcuts) ? shortcuts : (shortcuts?.shortcuts || []);
+            try {
+                await getPlugin('AppShortcuts').set({ shortcuts: list });
+                return true;
+            } catch (_) {
+                return false;
+            }
+        },
+        async get() {
+            if (!this.isAvailable()) return { shortcuts: [] };
+            try { return await getPlugin('AppShortcuts').get(); } catch (_) { return { shortcuts: [] }; }
+        },
+        async clear() {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('AppShortcuts').clear(); return true; } catch (_) { return false; }
+        },
+        async addClickListener(cb) {
+            if (!this.isAvailable() || typeof cb !== 'function') return null;
+            try { return await getPlugin('AppShortcuts').addListener('click', cb); } catch (_) { return null; }
+        }
+    };
+
+    /* ========================================================================
+     * 22. Launcher Unread Badge (@capawesome/capacitor-badge)
+     * ====================================================================== */
+    let _lastBadgeCount = -1;
+    const badge = {
+        isAvailable() { return isNative() && hasPlugin('Badge'); },
+        async isSupported() {
+            if (!this.isAvailable()) return { isSupported: Boolean(typeof navigator !== 'undefined' && navigator.setAppBadge) };
+            try { return await getPlugin('Badge').isSupported(); } catch (_) { return { isSupported: false }; }
+        },
+        async get() {
+            if (!this.isAvailable()) return { count: 0 };
+            try { return await getPlugin('Badge').get(); } catch (_) { return { count: 0 }; }
+        },
+        async set(count) {
+            const num = Math.max(0, Math.floor(Number(count) || 0));
+            if (num === _lastBadgeCount) return true;
+            _lastBadgeCount = num;
+            if (this.isAvailable()) {
+                try {
+                    if (num === 0) {
+                        await getPlugin('Badge').clear();
+                    } else {
+                        await getPlugin('Badge').set({ count: num });
+                    }
+                    return true;
+                } catch (_) {
+                    return false;
+                }
+            }
+            if (typeof navigator !== 'undefined') {
+                try {
+                    if (num === 0 && typeof navigator.clearAppBadge === 'function') {
+                        await navigator.clearAppBadge();
+                        return true;
+                    }
+                    if (num > 0 && typeof navigator.setAppBadge === 'function') {
+                        await navigator.setAppBadge(num);
+                        return true;
+                    }
+                } catch (_) {}
+            }
+            return false;
+        },
+        async clear() {
+            return this.set(0);
+        }
+    };
+
+    /* ========================================================================
+     * 23. Speech Recognition (@capgo/capacitor-speech-recognition)
+     * ====================================================================== */
+    const speechRecognition = {
+        isAvailable() { return isNative() && hasPlugin('SpeechRecognition'); },
+        async available() {
+            if (!this.isAvailable()) return { available: false };
+            try { return await getPlugin('SpeechRecognition').available(); } catch (_) { return { available: false }; }
+        },
+        async start(options) {
+            if (!this.isAvailable()) return null;
+            try { return await getPlugin('SpeechRecognition').start(options || { language: 'en-US', partialResults: true, popup: false }); } catch (_) { return null; }
+        },
+        async stop() {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('SpeechRecognition').stop(); return true; } catch (_) { return false; }
+        },
+        async checkPermissions() {
+            if (!this.isAvailable()) return { speechRecognition: 'denied' };
+            try { return await getPlugin('SpeechRecognition').checkPermissions(); } catch (_) { return { speechRecognition: 'denied' }; }
+        },
+        async requestPermissions() {
+            if (!this.isAvailable()) return { speechRecognition: 'denied' };
+            try { return await getPlugin('SpeechRecognition').requestPermissions(); } catch (_) { return { speechRecognition: 'denied' }; }
+        },
+        async addListener(eventName, cb) {
+            if (!this.isAvailable() || typeof cb !== 'function') return null;
+            try { return await getPlugin('SpeechRecognition').addListener(eventName, cb); } catch (_) { return null; }
+        }
+    };
+
+    /* ========================================================================
+     * 24. Camera Preview (@capgo/camera-preview)
+     * ====================================================================== */
+    const cameraPreview = {
+        isAvailable() { return isNative() && hasPlugin('CameraPreview'); },
+        async start(options) {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('CameraPreview').start(options || { position: 'rear' }); return true; } catch (_) { return false; }
+        },
+        async stop() {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('CameraPreview').stop(); return true; } catch (_) { return false; }
+        },
+        async capture(options) {
+            if (!this.isAvailable()) return null;
+            try { return await getPlugin('CameraPreview').capture(options || { quality: 85 }); } catch (_) { return null; }
+        },
+        async flip() {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('CameraPreview').flip(); return true; } catch (_) { return false; }
+        },
+        async setFlashMode(options) {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('CameraPreview').setFlashMode(options); return true; } catch (_) { return false; }
+        }
+    };
+
+    /* ========================================================================
+     * 25. Alternate App Icon (@capawesome/capacitor-app-icon)
+     * ====================================================================== */
+    const appIcon = {
+        PRESETS: ['Default', 'Dark', 'Emerald', 'Crimson'],
+        isAvailable() { return isNative() && hasPlugin('AppIcon'); },
+        async isSupported() {
+            if (!this.isAvailable()) return { available: false };
+            try { return await getPlugin('AppIcon').isAvailable(); } catch (_) { return { available: false }; }
+        },
+        async getCurrentIcon() {
+            if (!this.isAvailable()) return { icon: null };
+            try { return await getPlugin('AppIcon').getCurrentIcon(); } catch (_) { return { icon: null }; }
+        },
+        async setIcon(icon, relaunch = false) {
+            if (!this.isAvailable() || !icon) return false;
+            try {
+                if (icon === 'Default' || icon === 'AppIconDefault') {
+                    await getPlugin('AppIcon').resetIcon({ relaunch: Boolean(relaunch) });
+                } else {
+                    await getPlugin('AppIcon').setIcon({ icon: String(icon), relaunch: Boolean(relaunch) });
+                }
+                return true;
+            } catch (_) {
+                return false;
+            }
+        },
+        async resetIcon(relaunch = false) {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('AppIcon').resetIcon({ relaunch: Boolean(relaunch) }); return true; } catch (_) { return false; }
+        }
+    };
+
+    bindAppStateTracking();
+
+    window.Orion.native = {
+        isNative,
+        getPlatform,
+        hasPlugin,
+        getPlugin,
+        isAppInBackground,
+        localNotifications,
+        haptics,
+        keepAwake,
+        shareTarget,
+        browser,
+        share,
+        media,
+        statusBar,
+        network,
+        screenOrientation,
+        foregroundService,
+        nativeAudio,
+        camera,
+        fileOpener,
+        fileCompressor,
+        device,
+        clipboard,
+        nativeSettings,
+        biometric,
+        privacyScreen,
+        appShortcuts,
+        badge,
+        speechRecognition,
+        cameraPreview,
+        appIcon
+    };
+
+    // Proactively ensure Android notification channels & restore PrivacyScreen preference on native boot
+    if (localNotifications.isAvailable()) {
+        localNotifications.ensureChannels().catch(() => {});
+    }
+    if (privacyScreen.isAvailable() && isPrivacyScreenPrefEnabled()) {
+        privacyScreen.enable().catch(() => {});
+    }
+})();

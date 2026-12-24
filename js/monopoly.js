@@ -1563,8 +1563,10 @@ function syncVisibilityAndSession() {
         } else {
             window.Orion?.minimizedGame?.hide?.('monopoly');
         }
+        window.Orion?.native?.keepAwake?.[ui.minimized ? 'allowSleep' : 'keepAwake']?.('monopoly');
     } else {
         window.Orion?.minimizedGame?.hide?.('monopoly');
+        window.Orion?.native?.keepAwake?.allowSleep?.('monopoly');
         if (window.Orion?.activeGame?.type === 'monopoly') {
             window.Orion?.clearActiveGameSession?.('monopoly');
         }
@@ -1867,11 +1869,14 @@ async function openLobby(chatId, gameId) {
         // Native Android turn & trade offer alerts when minimized or backgrounded
         if (wasInitialized && val.status === 'playing') {
             const myUidNotif = getMyUid();
+            const newTurnUid = getCurrentTurnUid(val);
+            if (myUidNotif && newTurnUid === myUidNotif && prevTurnUid !== myUidNotif) {
+                window.Orion?.native?.haptics?.notification?.('SUCCESS');
+            }
             const ln = window.Orion?.native?.localNotifications;
             const gamePrefs = ln?.getPrefs?.() || { gameAlerts: true };
             const shouldAlert = Boolean(ui.minimized || window.Orion?.native?.isAppInBackground?.() || document.hidden);
             if (myUidNotif && shouldAlert && gamePrefs.gameAlerts !== false && ln?.isAvailable?.()) {
-                const newTurnUid = getCurrentTurnUid(val);
                 if (newTurnUid === myUidNotif && prevTurnUid !== myUidNotif) {
                     const dk = `mono_turn_${gameId}_${Number(val.turnCount) || 0}_${myUidNotif}`;
                     if (!ln.markAndCheckDuplicate(dk)) {
@@ -2419,6 +2424,7 @@ async function handleLeaveOrClose() {
 
 async function rollDiceAction() {
     if (ui.isAnimatingMove) return;
+    window.Orion?.native?.haptics?.impact?.('MEDIUM');
     const myUid = getMyUid();
     await runAtomicUpdate((next, abort) => {
         if (next.status !== 'playing') return false;
@@ -2952,6 +2958,7 @@ async function respondToTrade(decision) {
 
             ensureStatsBucket(next, tr.fromUid).tradesDone += 1;
             ensureStatsBucket(next, tr.toUid).tradesDone += 1;
+            window.Orion?.native?.haptics?.notification?.('SUCCESS');
             next.lastTradeResult = {
                 id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
                 status: 'accepted',

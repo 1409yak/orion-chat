@@ -32216,3 +32216,33 @@ body.orion-beta .reaction-sticker-img {
         display: none !important;
     }
 }
+
+
+/* Network Auto-Reconnect Indicator Banner */
+.orion-offline-banner {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    color: #fde68a;
+    background: linear-gradient(90deg, rgba(120, 53, 15, 0.92), rgba(146, 64, 14, 0.92));
+    border-bottom: 1px solid rgba(251, 191, 36, 0.3);
+    z-index: 45;
+    flex-shrink: 0;
+}
+.orion-offline-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #fbbf24;
+    box-shadow: 0 0 8px rgba(251, 191, 36, 0.85);
+    animation: orionOfflinePulse 1.3s ease-in-out infinite;
+}
+@keyframes orionOfflinePulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(0.82); }
+}

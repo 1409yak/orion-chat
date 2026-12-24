@@ -6,15 +6,18 @@ import { getAuth, initializeAuth, browserLocalPersistence, indexedDBLocalPersist
 
 import { getMessaging, getToken, onMessage } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 
-import { getDatabase, ref, set, push, update, onValue, serverTimestamp, get, remove, off, onChildAdded, onChildChanged, onChildRemoved, query, orderByChild, equalTo, increment, onDisconnect, endAt, limitToLast, limitToFirst, endBefore, startAt, startAfter, orderByKey, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import { getDatabase, ref, set, push, update, onValue, serverTimestamp, get, remove, off, onChildAdded, onChildChanged, onChildRemoved, query, orderByChild, equalTo, increment, onDisconnect, endAt, limitToLast, limitToFirst, endBefore, startAt, startAfter, orderByKey, runTransaction, goOnline } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
-export { initializeApp, getApps, getApp, deleteApp, getAuth, initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, setPersistence, updateCurrentUser, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, reauthenticateWithCredential, EmailAuthProvider, updateEmail, verifyBeforeUpdateEmail, sendPasswordResetEmail, getMessaging, getToken, onMessage, getDatabase, ref, set, push, update, onValue, serverTimestamp, get, remove, off, onChildAdded, onChildChanged, onChildRemoved, query, orderByChild, equalTo, increment, onDisconnect, endAt, limitToLast, limitToFirst, endBefore, startAt, startAfter, orderByKey, runTransaction };
+export { initializeApp, getApps, getApp, deleteApp, getAuth, initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, setPersistence, updateCurrentUser, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, reauthenticateWithCredential, EmailAuthProvider, updateEmail, verifyBeforeUpdateEmail, sendPasswordResetEmail, getMessaging, getToken, onMessage, getDatabase, ref, set, push, update, onValue, serverTimestamp, get, remove, off, onChildAdded, onChildChanged, onChildRemoved, query, orderByChild, equalTo, increment, onDisconnect, endAt, limitToLast, limitToFirst, endBefore, startAt, startAfter, orderByKey, runTransaction, goOnline };
 
 
 export const orionState = {
   currentChatId: null,
   currentChatOpenToken: 0,
   unreadBelowCount: 0,
+  isAtBottom: true,
+  initialPinActive: false,
+  stickToBottom: true,
   userPinnedToBottom: true,
   currentChatData: null,
   currentChatCreatorId: null,
@@ -39,6 +42,8 @@ export const orionState = {
   currentStickerPickerUrl: null,
   currentStickerRequest: null,
   activePickerTab: 'emojis',
+  mediaPickerMode: 'composer',
+  mediaPickerOnSelect: null,
   currentPackPreviewId: null,
   currentMuteTarget: null,
   currentMuteTargetName: null,
@@ -54,6 +59,10 @@ export const orionState = {
   isMentionMode: false,
   mentionStartIndex: -1,
   mentionSelectedIndex: 0,
+  mentionActiveIndex: 0,
+  mentionQuery: '',
+  mentionMatches: [],
+  selectedMentions: [],
   isJumpingToPinned: false,
   pinnedJumpSettleTimer: null,
   activePinnedList: [],
@@ -173,11 +182,31 @@ window.addEventListener('hashchange', () => {
 
 try {
     window.Capacitor?.Plugins?.App?.addListener?.('appUrlOpen', (event) => {
-        const inviteCode = window.extractOrionInviteCode(event?.url);
+        const rawUrl = String(event?.url || '').trim();
+        if (!rawUrl) return;
+        const inviteCode = window.extractOrionInviteCode(rawUrl);
         if (inviteCode) {
             try { sessionStorage.setItem('orion_pending_invite', inviteCode); } catch (_) {}
             if (typeof window.joinGroupByInvite === 'function' && auth?.currentUser) {
                 window.joinGroupByInvite(inviteCode, false);
+            }
+            return;
+        }
+        // Support custom deep links: orion://chat/<id>, orion://invite/<code>, orion://game/<id>
+        const schemeMatch = rawUrl.match(/^orion:\/\/([a-z0-9_-]+)(?:\/([^?#]+))?/i);
+        if (schemeMatch) {
+            const host = schemeMatch[1].toLowerCase();
+            const target = schemeMatch[2] ? decodeURIComponent(schemeMatch[2].replace(/^\/+|\/+$/g, '')) : '';
+            if (host === 'invite' && target && /^[a-zA-Z0-9_-]+$/.test(target)) {
+                try { sessionStorage.setItem('orion_pending_invite', target); } catch (_) {}
+                if (typeof window.joinGroupByInvite === 'function' && auth?.currentUser) {
+                    window.joinGroupByInvite(target, false);
+                }
+            } else if (host === 'chat' && target && typeof window.openChat === 'function' && auth?.currentUser) {
+                window.openChat(target, 'Chat');
+            } else if (host === 'game' && auth?.currentUser) {
+                const gm = document.getElementById('games-library-modal');
+                if (gm && typeof window.openAnimatedModal === 'function') window.openAnimatedModal(gm);
             }
         }
     });
@@ -212,6 +241,14 @@ window.clearChatCleanups = function() {
         const fn = window.activeChatCleanups.pop();
         try { fn(); } catch (e) {}
     }
+    if (orionState.typingTimeout) {
+        clearTimeout(orionState.typingTimeout);
+        orionState.typingTimeout = null;
+    }
+    if (window._slowmodeTimer) {
+        clearInterval(window._slowmodeTimer);
+        window._slowmodeTimer = null;
+    }
     if (window._watchedPolls) window._watchedPolls.clear();
 };
 
@@ -223,7 +260,43 @@ window._chatSwitchToken = 0;
 
 if (orionState.unreadBelowCount === undefined) orionState.unreadBelowCount = 0;
 
+if (orionState.isAtBottom === undefined) orionState.isAtBottom = true;
+
+if (orionState.initialPinActive === undefined) orionState.initialPinActive = false;
+
+if (orionState.stickToBottom === undefined) orionState.stickToBottom = true;
+
 if (orionState.userPinnedToBottom === undefined) orionState.userPinnedToBottom = true;
+
+window.setOrionIsAtBottom = function(value) {
+    const atBottom = Boolean(value);
+    orionState.isAtBottom = atBottom;
+    orionState.stickToBottom = atBottom;
+    orionState.userPinnedToBottom = atBottom;
+    return atBottom;
+};
+
+window.isOrionAtBottom = function() {
+    if (typeof orionState.isAtBottom === 'boolean') return orionState.isAtBottom;
+    return Boolean(orionState.userPinnedToBottom);
+};
+
+window.isOrionInitialPinActive = function() {
+    return Boolean(orionState.initialPinActive);
+};
+
+window.disarmOrionInitialPin = function() {
+    orionState.initialPinActive = false;
+    if (typeof window._activeInitialPinDisarmFn === 'function') {
+        const fn = window._activeInitialPinDisarmFn;
+        window._activeInitialPinDisarmFn = null;
+        try { fn(); } catch (_) {}
+    }
+};
+
+window.setOrionStickToBottom = window.setOrionIsAtBottom;
+
+window.isOrionStickToBottom = window.isOrionAtBottom;
 
 export const stickerMetadataCache = new Map();
 
@@ -237,7 +310,7 @@ window._skeletonTimer = null;
 
 export const MAX_CACHED_CHATS = 20;
 
-export const CHAT_PAGE_SIZE = 50;
+export const CHAT_PAGE_SIZE = 60;
 
 window.chatMessageCache = new Map();
 
@@ -596,6 +669,10 @@ export function updateCategoryBadges(allChats) {
     updateBadge(document.querySelectorAll('#badge-dms, #badge-chats, #badge-direct'), unreadDMs);
     updateBadge(document.querySelectorAll('#badge-groups'), unreadGroups);
     updateBadge(document.querySelectorAll('#badge-channels'), unreadChannels);
+    const totalUnread = unreadDMs + unreadGroups + unreadChannels;
+    if (window.Orion?.native?.badge?.set) {
+        window.Orion.native.badge.set(totalUnread).catch?.(() => {});
+    }
     if (typeof window.updateBrowserTabTitle === 'function') {
         window.updateBrowserTabTitle();
     }
@@ -751,6 +828,403 @@ if (orionState.isMentionMode === undefined) orionState.isMentionMode = false;
 if (orionState.mentionStartIndex === undefined) orionState.mentionStartIndex = -1;
 
 if (orionState.mentionSelectedIndex === undefined) orionState.mentionSelectedIndex = 0;
+
+if (orionState.mentionActiveIndex === undefined) orionState.mentionActiveIndex = 0;
+
+if (orionState.mentionQuery === undefined) orionState.mentionQuery = '';
+
+if (!Array.isArray(orionState.mentionMatches)) orionState.mentionMatches = [];
+
+if (!Array.isArray(orionState.selectedMentions)) orionState.selectedMentions = [];
+
+// ============================================================================
+// Unified Multi-Word @Mention Engine (Longest-Match-First, Zero Single-Word Fallback)
+// ============================================================================
+export function escapeRegexChars(str) {
+    return String(str || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function getCurrentUserMentionIdentifiers() {
+    const ids = new Set();
+    const addId = (val) => {
+        const clean = String(val || '').trim().replace(/^@+/, '').toLowerCase();
+        if (clean) ids.add(clean);
+    };
+    if (typeof document !== 'undefined') {
+        addId(document.getElementById('current-user-name')?.innerText);
+    }
+    if (typeof window !== 'undefined') {
+        addId(window.currentUsername);
+        addId(window.currentUserData?.displayName);
+        addId(window.currentUserData?.username);
+        addId(window.currentUserData?.name);
+    }
+    if (typeof auth !== 'undefined' && auth?.currentUser) {
+        addId(auth.currentUser.displayName);
+        if (auth.currentUser.email) {
+            addId(String(auth.currentUser.email).split('@')[0]);
+        }
+    }
+    return ids;
+}
+
+export function getMentionCandidates(knownUsers = null, messageMentions = null) {
+    const byLower = new Map();
+    const addCandidate = (rawName, uid = '', isSpecial = false) => {
+        const cleanName = String(rawName || '').trim().replace(/^@+/, '');
+        if (!cleanName) return;
+        const lower = cleanName.toLowerCase();
+        const uidStr = uid ? String(uid) : '';
+        const existing = byLower.get(lower);
+        if (existing) {
+            if (!existing.uid && uidStr) existing.uid = uidStr;
+            if (isSpecial) existing.isSpecial = true;
+            return;
+        }
+        byLower.set(lower, {
+            name: cleanName,
+            lower,
+            uid: uidStr,
+            escapedHtml: escapeHTML(cleanName),
+            isSpecial: Boolean(isSpecial)
+        });
+    };
+
+    const ingestCollection = (col) => {
+        if (!col) return;
+        if (Array.isArray(col)) {
+            col.forEach((item) => {
+                if (!item) return;
+                if (typeof item === 'string') {
+                    addCandidate(item, '');
+                } else if (typeof item === 'object') {
+                    const u = item.uid || item.id || item.userId || '';
+                    if (item.name) addCandidate(item.name, u);
+                    if (item.displayName) addCandidate(item.displayName, u);
+                    if (item.username) addCandidate(item.username, u);
+                }
+            });
+        } else if (col instanceof Map) {
+            col.forEach((val, key) => {
+                if (typeof val === 'string') {
+                    addCandidate(val, key);
+                } else if (val && typeof val === 'object') {
+                    const u = val.uid || key || '';
+                    if (val.name) addCandidate(val.name, u);
+                    if (val.displayName) addCandidate(val.displayName, u);
+                    if (val.username) addCandidate(val.username, u);
+                }
+            });
+        } else if (typeof col === 'object') {
+            Object.entries(col).forEach(([key, val]) => {
+                if (typeof val === 'string') {
+                    addCandidate(val, key);
+                } else if (val && typeof val === 'object') {
+                    const u = val.uid || key || '';
+                    if (val.name) addCandidate(val.name, u);
+                    if (val.displayName) addCandidate(val.displayName, u);
+                    if (val.username) addCandidate(val.username, u);
+                }
+            });
+        }
+    };
+
+    // 1. Saved structured mentions from the message payload (highest priority)
+    ingestCollection(messageMentions);
+
+    // 2. Explicitly passed knownUsers
+    ingestCollection(knownUsers);
+
+    // 3. Active chat members (group or DM)
+    ingestCollection(currentChatMemberNames);
+
+    // 4. DM partner / currentChatData participant names
+    if (orionState.currentChatData && typeof orionState.currentChatData === 'object') {
+        const cd = orionState.currentChatData;
+        if (cd.participantNames) ingestCollection(cd.participantNames);
+        if (cd.memberNames) ingestCollection(cd.memberNames);
+        if (cd.partnerName && cd.partnerId) addCandidate(cd.partnerName, cd.partnerId);
+    }
+
+    // 5. Current user
+    const myUid = (typeof auth !== 'undefined' && auth?.currentUser?.uid) ? String(auth.currentUser.uid) : '';
+    if (myUid) {
+        if (typeof document !== 'undefined') {
+            const curElName = document.getElementById('current-user-name')?.innerText;
+            if (curElName) addCandidate(curElName, myUid);
+        }
+        if (typeof window !== 'undefined') {
+            if (window.currentUsername) addCandidate(window.currentUsername, myUid);
+            if (window.currentUserData?.displayName) addCandidate(window.currentUserData.displayName, myUid);
+            if (window.currentUserData?.username) addCandidate(window.currentUserData.username, myUid);
+            if (window.currentUserData?.name) addCandidate(window.currentUserData.name, myUid);
+        }
+        if (typeof auth !== 'undefined' && auth?.currentUser?.displayName) {
+            addCandidate(auth.currentUser.displayName, myUid);
+        }
+    }
+
+    // 6. Global user caches
+    if (typeof window !== 'undefined') {
+        if (window.usersCache) ingestCollection(window.usersCache);
+        if (window.orionUserProfileCache) ingestCollection(window.orionUserProfileCache);
+    }
+    if (Array.isArray(orionState.allAdminUsers)) {
+        ingestCollection(orionState.allAdminUsers);
+    }
+
+    // 7. Special broadcast mentions
+    addCandidate('everyone', '', true);
+    addCandidate('here', '', true);
+
+    return Array.from(byLower.values()).sort((a, b) => b.name.length - a.name.length);
+}
+
+function buildMentionRegex(candidates, useEscapedHtml = false) {
+    if (!Array.isArray(candidates) || candidates.length === 0) return null;
+    const ordered = candidates.slice().sort((a, b) => {
+        const lenA = useEscapedHtml ? (a.escapedHtml || escapeHTML(a.name)).length : a.name.length;
+        const lenB = useEscapedHtml ? (b.escapedHtml || escapeHTML(b.name)).length : b.name.length;
+        return lenB - lenA;
+    });
+    const escapedNames = [];
+    const seen = new Set();
+    for (const c of ordered) {
+        const token = useEscapedHtml ? (c.escapedHtml || escapeHTML(c.name)) : c.name;
+        if (!token) continue;
+        const key = token.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        escapedNames.push(escapeRegexChars(token));
+    }
+    if (escapedNames.length === 0) return null;
+    const prefix = useEscapedHtml
+        ? '(^|[\\s(\\[{"\'\\u2018\\u201C]|&quot;|&#39;|&gt;)'
+        : '(^|[\\s(\\[{"\'\\u2018\\u201C])';
+    const suffix = useEscapedHtml
+        ? '(?=$|[\\s.,!?;:)\\]}"\'\\u2019\\u201D<]|&quot;|&#39;|&lt;)'
+        : '(?=$|[\\s.,!?;:)\\]}"\'\\u2019\\u201D<])';
+    return new RegExp(`${prefix}@(${escapedNames.join('|')})${suffix}`, 'gi');
+}
+
+function createMentionPillSpan(displayHtml, rawKey, uid, isSelf) {
+    const cls = isSelf ? 'orion-mention mention-pill orion-mention--self' : 'orion-mention mention-pill';
+    const uidAttr = uid ? ` data-uid="${escapeHTML(uid)}"` : '';
+    return `<span class="${cls}" data-mention="${escapeHTML(rawKey)}"${uidAttr}>@${displayHtml}</span>`;
+}
+
+export function formatMentionsInHtml(htmlContent, knownUsers = null, messageMentions = null) {
+    if (!htmlContent || !String(htmlContent).includes('@')) return htmlContent;
+    const candidates = getMentionCandidates(knownUsers, messageMentions);
+    const rx = buildMentionRegex(candidates, true);
+    if (!rx) return htmlContent;
+
+    const candidateByEscLower = new Map();
+    candidates.forEach((c) => {
+        const k = (c.escapedHtml || escapeHTML(c.name)).toLowerCase();
+        if (!candidateByEscLower.has(k)) candidateByEscLower.set(k, c);
+    });
+    const selfIds = getCurrentUserMentionIdentifiers();
+    const myUid = (typeof auth !== 'undefined' && auth?.currentUser?.uid) ? String(auth.currentUser.uid) : '';
+
+    const segments = String(htmlContent).split(/(<[^>]+>)/g);
+    let insideSkipTag = 0;
+
+    for (let i = 0; i < segments.length; i++) {
+        const seg = segments[i];
+        if (!seg) continue;
+        if (seg.startsWith('<') && seg.endsWith('>')) {
+            if (/^<(a|code|pre)\b/i.test(seg)) insideSkipTag++;
+            else if (/^<\/(a|code|pre)>/i.test(seg) && insideSkipTag > 0) insideSkipTag--;
+            continue;
+        }
+        if (insideSkipTag > 0 || !seg.includes('@')) continue;
+
+        rx.lastIndex = 0;
+        segments[i] = seg.replace(rx, (full, prefix, matchedEsc) => {
+            const entry = candidateByEscLower.get(String(matchedEsc).toLowerCase());
+            const rawName = entry ? entry.name : matchedEsc;
+            const uid = entry ? (entry.uid || '') : '';
+            const lower = rawName.toLowerCase();
+            const isSelf = lower === 'everyone'
+                || selfIds.has(lower)
+                || Boolean(uid && myUid && uid === myUid);
+            return `${prefix}${createMentionPillSpan(matchedEsc, rawName, uid, isSelf)}`;
+        });
+    }
+
+    return segments.join('');
+}
+
+export function parseMentions(text, knownUsers = null, messageMentions = null) {
+    const raw = String(text || '');
+    if (!raw) return { html: '', mentions: [], hasEveryone: false, hasHere: false };
+    const candidates = getMentionCandidates(knownUsers, messageMentions);
+    const rx = buildMentionRegex(candidates, false);
+    if (!rx) return { html: escapeHTML(raw), mentions: [], hasEveryone: false, hasHere: false };
+
+    const candidateByLower = new Map();
+    candidates.forEach((c) => {
+        if (!candidateByLower.has(c.lower)) candidateByLower.set(c.lower, c);
+    });
+    const selfIds = getCurrentUserMentionIdentifiers();
+    const myUid = (typeof auth !== 'undefined' && auth?.currentUser?.uid) ? String(auth.currentUser.uid) : '';
+
+    const foundMentions = [];
+    const seenMentionKeys = new Set();
+    let hasEveryone = false;
+    let hasHere = false;
+
+    let out = '';
+    let lastIndex = 0;
+    rx.lastIndex = 0;
+    let match;
+    while ((match = rx.exec(raw)) !== null) {
+        const prefix = match[1] || '';
+        const matchedName = match[2] || '';
+        const matchStart = match.index + prefix.length;
+        if (matchStart > lastIndex) {
+            out += escapeHTML(raw.slice(lastIndex, matchStart));
+        }
+        const entry = candidateByLower.get(matchedName.toLowerCase());
+        const canonicalName = entry ? entry.name : matchedName;
+        const uid = entry ? (entry.uid || '') : '';
+        const lower = canonicalName.toLowerCase();
+        if (lower === 'everyone') hasEveryone = true;
+        else if (lower === 'here') hasHere = true;
+        else if (uid) {
+            const mKey = `${uid}`;
+            if (!seenMentionKeys.has(mKey)) {
+                seenMentionKeys.add(mKey);
+                foundMentions.push({ uid, name: canonicalName });
+            }
+        }
+        const isSelf = lower === 'everyone'
+            || selfIds.has(lower)
+            || Boolean(uid && myUid && uid === myUid);
+        out += createMentionPillSpan(escapeHTML(matchedName), canonicalName, uid, isSelf);
+        lastIndex = matchStart + 1 + matchedName.length;
+    }
+    if (lastIndex < raw.length) {
+        out += escapeHTML(raw.slice(lastIndex));
+    }
+
+    return { html: out, mentions: foundMentions, hasEveryone, hasHere };
+}
+
+export function resolveMessageMentions(text, knownUsers = null, selectedMentions = null) {
+    const raw = String(text || '');
+    if (!raw || !raw.includes('@')) return [];
+    const combinedUsers = [];
+    if (Array.isArray(selectedMentions)) {
+        selectedMentions.forEach((m) => {
+            if (m && m.uid && m.name) combinedUsers.push({ uid: String(m.uid), name: String(m.name) });
+        });
+    }
+    if (knownUsers) {
+        if (knownUsers instanceof Map) {
+            knownUsers.forEach((v, k) => {
+                if (typeof v === 'string') combinedUsers.push({ uid: String(k), name: v });
+                else if (v && typeof v === 'object') combinedUsers.push({ uid: String(v.uid || k), name: v.name || v.displayName || v.username || '' });
+            });
+        } else if (Array.isArray(knownUsers)) {
+            knownUsers.forEach((v) => {
+                if (v && typeof v === 'object' && v.uid && (v.name || v.displayName || v.username)) {
+                    combinedUsers.push({ uid: String(v.uid), name: String(v.name || v.displayName || v.username) });
+                }
+            });
+        } else if (typeof knownUsers === 'object') {
+            Object.entries(knownUsers).forEach(([k, v]) => {
+                if (typeof v === 'string') combinedUsers.push({ uid: String(k), name: v });
+                else if (v && typeof v === 'object') combinedUsers.push({ uid: String(v.uid || k), name: v.name || v.displayName || v.username || '' });
+            });
+        }
+    }
+    const parsed = parseMentions(raw, combinedUsers, selectedMentions);
+    return parsed.mentions.map((m) => ({ uid: String(m.uid), name: String(m.name) })).filter((m) => m.uid && m.name);
+}
+
+export function isUserMentionedInMessage(msgOrText, targetUid = '', knownUsers = null, targetNames = null) {
+    const isObj = msgOrText && typeof msgOrText === 'object';
+    const text = String(isObj ? (msgOrText.text || '') : (msgOrText || ''));
+    const msgMentions = isObj && Array.isArray(msgOrText.mentions) ? msgOrText.mentions : null;
+    const uidStr = targetUid ? String(targetUid) : '';
+    const myUid = (typeof auth !== 'undefined' && auth?.currentUser?.uid) ? String(auth.currentUser.uid) : '';
+    const isCheckingSelf = Boolean(uidStr && myUid && uidStr === myUid);
+
+    // 1. Check structured mentions UID array first (bulletproof across renames/spaces)
+    if (uidStr && msgMentions && msgMentions.some((m) => m && String(m.uid || '') === uidStr)) {
+        return true;
+    }
+    if (!text || !text.includes('@')) return false;
+
+    // 2. Check @everyone / @here with clean boundary
+    if (/(?:^|[\s(\[{"'\u2018\u201C])@(?:everyone|here)(?=$|[\s.,!?;:)\]}"'\u2019\u201D<])/i.test(text)) {
+        return true;
+    }
+
+    // 3. Unified longest-first matcher
+    const extraUsers = [];
+    const targetLowerNames = new Set();
+    if (Array.isArray(targetNames)) {
+        targetNames.forEach((n) => {
+            const c = String(n || '').trim().replace(/^@+/, '');
+            if (c) {
+                targetLowerNames.add(c.toLowerCase());
+                extraUsers.push({ uid: uidStr, name: c });
+            }
+        });
+    } else if (typeof targetNames === 'string' && targetNames.trim()) {
+        const c = targetNames.trim().replace(/^@+/, '');
+        targetLowerNames.add(c.toLowerCase());
+        extraUsers.push({ uid: uidStr, name: c });
+    } else if (isCheckingSelf) {
+        getCurrentUserMentionIdentifiers().forEach((n) => {
+            targetLowerNames.add(n);
+            extraUsers.push({ uid: uidStr, name: n });
+        });
+    }
+
+    if (knownUsers) {
+        if (knownUsers instanceof Map) {
+            knownUsers.forEach((v, k) => {
+                const nameStr = typeof v === 'string' ? v : (v?.name || v?.displayName || v?.username || '');
+                if (nameStr) extraUsers.push({ uid: String(k), name: nameStr });
+            });
+        } else if (Array.isArray(knownUsers)) {
+            knownUsers.forEach((v) => {
+                if (v && typeof v === 'object') {
+                    const nameStr = v.name || v.displayName || v.username || '';
+                    if (nameStr) extraUsers.push({ uid: String(v.uid || ''), name: nameStr });
+                }
+            });
+        }
+    }
+
+    const parsed = parseMentions(text, extraUsers, msgMentions);
+    if (parsed.hasEveryone || parsed.hasHere) return true;
+    if (uidStr && parsed.mentions.some((m) => String(m.uid) === uidStr)) return true;
+    if (targetLowerNames.size > 0) {
+        // Double-check against full longest-first match spans (in case targetUid wasn't mapped yet)
+        const candidates = getMentionCandidates(extraUsers, msgMentions);
+        const rx = buildMentionRegex(candidates, false);
+        if (rx) {
+            let match;
+            while ((match = rx.exec(text)) !== null) {
+                const matchedLower = String(match[2] || '').toLowerCase();
+                if (targetLowerNames.has(matchedLower)) return true;
+            }
+        }
+    }
+    return false;
+}
+
+Orion.escapeRegexChars = escapeRegexChars;
+Orion.getMentionCandidates = getMentionCandidates;
+Orion.parseMentions = parseMentions;
+Orion.formatMentionsInHtml = formatMentionsInHtml;
+Orion.resolveMessageMentions = resolveMessageMentions;
+Orion.isUserMentionedInMessage = isUserMentionedInMessage;
 
 export function generateFriendId() {
     return Math.random().toString(36).substring(2, 10).toUpperCase();
@@ -1225,7 +1699,7 @@ export async function fetchWorkerWithAuth(url, options = {}) {
     return response;
 }
 
-export const CURRENT_APP_VERSION = '2.0.87';
+export const CURRENT_APP_VERSION = '2.0.114';
 
 export const CURRENT_VERSION = CURRENT_APP_VERSION;
 
@@ -1567,8 +2041,18 @@ export function dataUrlToFile(dataUrl, filename = 'upload.jpg') {
 export async function copyTextToClipboard(text) {
     if (!text) return false;
     try {
+        if (window.Orion?.native?.clipboard?.write) {
+            const ok = await window.Orion.native.clipboard.write(String(text));
+            if (ok) {
+                window.Orion?.native?.haptics?.impact?.('LIGHT');
+                return true;
+            }
+        }
+    } catch (_) {}
+    try {
         if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
             await navigator.clipboard.writeText(text);
+            window.Orion?.native?.haptics?.impact?.('LIGHT');
             return true;
         }
     } catch (_) {}
@@ -1582,6 +2066,7 @@ export async function copyTextToClipboard(text) {
         ta.setSelectionRange(0, text.length);
         const ok = document.execCommand('copy');
         document.body.removeChild(ta);
+        if (ok) window.Orion?.native?.haptics?.impact?.('LIGHT');
         return Boolean(ok);
     } catch (_) {
         return false;
@@ -1600,47 +2085,195 @@ if (typeof window !== 'undefined') {
 if (typeof window !== 'undefined') {
   Orion.activeGame = Orion.activeGame || null;
 
-  function ensureActiveGamePillDom() {
-    let pill = document.getElementById('orion-active-game-pill');
-    if (pill) return pill;
-    if (!document.body) return null;
-    pill = document.createElement('button');
-    pill.type = 'button';
-    pill.id = 'orion-active-game-pill';
-    pill.className = 'orion-active-game-pill';
-    pill.style.display = 'none';
-    pill.setAttribute('aria-label', 'Return to active game');
-    pill.innerHTML = `
-      <span class="orion-active-game-pill-dot" aria-hidden="true"></span>
-      <span class="orion-active-game-pill-icon" aria-hidden="true">🎮</span>
-      <span class="orion-active-game-pill-label">Return to Game</span>
-    `;
-    pill.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      Orion.restoreActiveGame?.();
-    });
-    document.body.appendChild(pill);
-    return pill;
+  // Unified top-anchored minimized-game restore bar (window.Orion.minimizedGame)
+  const minimizedGameState = {
+    id: null,
+    title: 'Game',
+    icon: '🎮',
+    statusText: 'Live',
+    isYourTurn: false,
+    onRestore: null,
+    onLeave: null
+  };
+
+  function ensureMinimizedGameBarDom() {
+    let bar = document.getElementById('orion-minimized-game-bar');
+    if (!bar) {
+      if (!document.body) return null;
+      bar = document.createElement('div');
+      bar.id = 'orion-minimized-game-bar';
+      bar.className = 'orion-minimized-game-bar';
+      bar.style.display = 'none';
+      bar.setAttribute('role', 'button');
+      bar.setAttribute('tabindex', '0');
+      bar.setAttribute('aria-label', 'Return to minimized game');
+    }
+    if (!bar._orionMinBound) {
+      bar._orionMinBound = true;
+      bar.innerHTML = `
+        <div class="orion-mgb-left">
+          <span class="orion-mgb-icon" aria-hidden="true">🎮</span>
+          <div class="orion-mgb-meta">
+            <span class="orion-mgb-title">Game</span>
+            <span class="orion-mgb-status">Live</span>
+          </div>
+        </div>
+        <div class="orion-mgb-right">
+          <span class="orion-mgb-turn-badge" style="display:none;">Your Turn!</span>
+          <button type="button" class="orion-mgb-open-btn" data-mgb-act="open">↗ Open</button>
+        </div>
+      `;
+      const triggerRestore = (e) => {
+        if (e) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+        if (typeof minimizedGameState.onRestore === 'function') {
+          try { minimizedGameState.onRestore(); } catch (_) {}
+        } else if (typeof Orion.restoreActiveGame === 'function') {
+          Orion.restoreActiveGame();
+        }
+      };
+      bar.addEventListener('click', triggerRestore);
+      bar.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') triggerRestore(e);
+      });
+    }
+    return bar;
   }
 
-  Orion.syncActiveGamePill = function syncActiveGamePill() {
-    const pill = ensureActiveGamePillDom();
-    if (!pill) return;
-    const g = Orion.activeGame;
-    if (!g || !g.gameId || !g.minimized) {
-      pill.style.display = 'none';
-      pill.classList.remove('is-your-turn');
+  function syncMinimizedGameBarHost(bar) {
+    if (!bar || !document.body) return;
+    const isMobile = window.innerWidth <= 768;
+    const bodyCls = document.body.classList;
+    const inNonChatView = bodyCls.contains('o2-view-friends') ||
+      bodyCls.contains('o2-view-customization') ||
+      bodyCls.contains('o2-view-stickers') ||
+      bodyCls.contains('no-active-chat');
+    const chatOpen = isMobile ? bodyCls.contains('chat-open') : !inNonChatView;
+    const chatMain = document.querySelector('.chat-main');
+    const lobbyBanner = document.getElementById('active-lobby-banner');
+
+    if (chatOpen && chatMain) {
+      bar.classList.remove('is-viewport-fixed');
+      if (bar.parentElement !== chatMain) {
+        if (lobbyBanner && lobbyBanner.parentElement === chatMain && lobbyBanner.nextSibling) {
+          chatMain.insertBefore(bar, lobbyBanner.nextSibling);
+        } else {
+          const bodyWrap = chatMain.querySelector('.chat-body-wrapper');
+          chatMain.insertBefore(bar, bodyWrap || null);
+        }
+      }
+    } else {
+      bar.classList.add('is-viewport-fixed');
+      if (bar.parentElement !== document.body) {
+        document.body.appendChild(bar);
+      }
+    }
+  }
+
+  function renderMinimizedGameBar() {
+    const bar = ensureMinimizedGameBarDom();
+    if (!bar) return;
+    if (!minimizedGameState.id) {
+      bar.classList.remove('is-visible', 'is-your-turn');
+      bar.style.display = 'none';
+      document.body?.classList.remove('has-minimized-game-bar');
       return;
     }
-    const iconEl = pill.querySelector('.orion-active-game-pill-icon');
-    const labelEl = pill.querySelector('.orion-active-game-pill-label');
-    if (iconEl) iconEl.textContent = g.icon || '🎮';
-    const title = g.title || 'Game';
-    const status = g.statusText || 'Tap to Return';
-    if (labelEl) labelEl.textContent = `${title} · ${status}`;
-    pill.classList.toggle('is-your-turn', Boolean(g.isYourTurn));
-    pill.style.display = 'inline-flex';
+    syncMinimizedGameBarHost(bar);
+    const iconEl = bar.querySelector('.orion-mgb-icon');
+    const titleEl = bar.querySelector('.orion-mgb-title');
+    const statusEl = bar.querySelector('.orion-mgb-status');
+    const badgeEl = bar.querySelector('.orion-mgb-turn-badge');
+    if (iconEl) iconEl.textContent = minimizedGameState.icon || '🎮';
+    if (titleEl) titleEl.textContent = minimizedGameState.title || 'Game';
+    if (statusEl) statusEl.textContent = minimizedGameState.statusText || 'Live';
+    const isTurn = Boolean(minimizedGameState.isYourTurn);
+    bar.classList.toggle('is-your-turn', isTurn);
+    if (badgeEl) {
+      badgeEl.style.display = isTurn ? 'inline-flex' : 'none';
+      if (isTurn) {
+        const txt = String(minimizedGameState.statusText || '');
+        badgeEl.textContent = /trade/i.test(txt) ? 'Trade!' : (/stack/i.test(txt) ? txt.replace(/^Your Turn!\s*/i, '') : 'Your Turn!');
+      }
+    }
+    if (bar.style.display === 'none') {
+      bar.style.display = 'flex';
+      bar.classList.remove('is-visible');
+      void bar.offsetWidth;
+      bar.classList.add('is-visible');
+    } else {
+      bar.style.display = 'flex';
+      bar.classList.add('is-visible');
+    }
+    document.body?.classList.add('has-minimized-game-bar');
+  }
+
+  Orion.minimizedGame = {
+    show({ id, title, icon, statusText, isYourTurn, onRestore, onLeave } = {}) {
+      if (!id) return;
+      minimizedGameState.id = String(id);
+      if (title !== undefined) minimizedGameState.title = title;
+      if (icon !== undefined) minimizedGameState.icon = icon;
+      if (statusText !== undefined) minimizedGameState.statusText = statusText;
+      minimizedGameState.isYourTurn = Boolean(isYourTurn);
+      if (typeof onRestore === 'function') minimizedGameState.onRestore = onRestore;
+      if (typeof onLeave === 'function') minimizedGameState.onLeave = onLeave;
+      renderMinimizedGameBar();
+    },
+    update({ id, title, icon, statusText, isYourTurn } = {}) {
+      if (!minimizedGameState.id) return;
+      if (id && String(id) !== minimizedGameState.id) return;
+      if (title !== undefined) minimizedGameState.title = title;
+      if (icon !== undefined) minimizedGameState.icon = icon;
+      if (statusText !== undefined) minimizedGameState.statusText = statusText;
+      if (isYourTurn !== undefined) minimizedGameState.isYourTurn = Boolean(isYourTurn);
+      renderMinimizedGameBar();
+    },
+    hide(id = null) {
+      if (id && minimizedGameState.id && String(id) !== minimizedGameState.id) return;
+      minimizedGameState.id = null;
+      minimizedGameState.onRestore = null;
+      minimizedGameState.onLeave = null;
+      renderMinimizedGameBar();
+    },
+    syncHost() {
+      if (minimizedGameState.id) {
+        const bar = document.getElementById('orion-minimized-game-bar');
+        if (bar) syncMinimizedGameBarHost(bar);
+      }
+    },
+    restore() {
+      if (typeof minimizedGameState.onRestore === 'function') {
+        minimizedGameState.onRestore();
+      } else {
+        Orion.restoreActiveGame?.();
+      }
+    },
+    getState: () => ({ ...minimizedGameState })
+  };
+
+  window.addEventListener('resize', () => Orion.minimizedGame?.syncHost?.());
+
+  // Keep legacy active-game pill hidden; all minimized games now share Orion.minimizedGame top bar
+  Orion.syncActiveGamePill = function syncActiveGamePill() {
+    const oldPill = document.getElementById('orion-active-game-pill');
+    if (oldPill) oldPill.style.display = 'none';
+    const g = Orion.activeGame;
+    if (!g || !g.gameId || !g.minimized) {
+      Orion.minimizedGame.hide(g?.type || null);
+      return;
+    }
+    Orion.minimizedGame.show({
+      id: g.type || g.gameId,
+      title: g.title || 'Game',
+      icon: g.icon || '🎮',
+      statusText: g.statusText || 'Live',
+      isYourTurn: Boolean(g.isYourTurn),
+      onRestore: () => Orion.restoreActiveGame?.(),
+      onLeave: typeof g.onLeave === 'function' ? g.onLeave : null
+    });
   };
 
   Orion.setActiveGameSession = function setActiveGameSession(session) {
@@ -1711,5 +2344,18 @@ if (typeof window !== 'undefined') {
     }
     Orion.activeGame = null;
     Orion.syncActiveGamePill();
+  };
+
+  // Shared Firebase & utility bridge for classic (non-module) scripts such as js/monopoly.js
+  Orion.db = db;
+  Orion.auth = auth;
+  Orion.rtdb = { ref, get, set, update, push, onValue, onDisconnect, runTransaction, serverTimestamp };
+  Orion.helpers = {
+    showNotification,
+    escapeHTML,
+    getDisplayName,
+    getChatMessagesBasePath,
+    isSystemChannelId,
+    isSavedMessagesChatId
   };
 }

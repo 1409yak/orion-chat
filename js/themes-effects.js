@@ -2401,9 +2401,76 @@ document.querySelectorAll('#group-notification-options .seg-btn').forEach(btn =>
         };
     });
 
+function rgbStringToHexAndLum(colorStr) {
+        if (!colorStr) return null;
+        const hexMatch = String(colorStr).trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+        let r = 0, g = 0, b = 0;
+        if (hexMatch) {
+            let h = hexMatch[1];
+            if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+            r = parseInt(h.slice(0, 2), 16);
+            g = parseInt(h.slice(2, 4), 16);
+            b = parseInt(h.slice(4, 6), 16);
+        } else {
+            const rgbMatch = String(colorStr).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([0-9.]+))?\)/i);
+            if (!rgbMatch) return null;
+            const a = rgbMatch[4] !== undefined ? parseFloat(rgbMatch[4]) : 1;
+            if (a < 0.15) return null;
+            r = parseInt(rgbMatch[1], 10);
+            g = parseInt(rgbMatch[2], 10);
+            b = parseInt(rgbMatch[3], 10);
+        }
+        const toHex = (n) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0');
+        const hex = `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+        const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+        return { hex, isLight: lum > 0.58 };
+    }
+
+function syncNativeStatusBarToTheme(themeId) {
+        const sb = window.Orion?.native?.statusBar;
+        if (!sb || typeof sb.isAvailable !== 'function' || !sb.isAvailable()) return;
+        const THEME_STATUS_COLORS = {
+            default: '#0a0a12',
+            light: '#f5f6fa',
+            oled: '#000000',
+            dark: '#0c0d12',
+            space: '#060714',
+            aurora: '#07141f',
+            christmas: '#0d1a14',
+            winter: '#0c1824',
+            forest: '#081710',
+            ocean: '#061524',
+            'rainy-night': '#09111c',
+            autumn: '#1a0f0a',
+            spring: '#101c16',
+            desert: '#1f150c',
+            cyberpunk: '#0f081e',
+            synthwave: '#140826',
+            'sci-fi': '#071220',
+            hacker: '#050f08',
+            frutiger: '#0b2235'
+        };
+        requestAnimationFrame(() => {
+            let parsed = null;
+            try {
+                const cs = getComputedStyle(document.body);
+                parsed = rgbStringToHexAndLum(cs.getPropertyValue('--bg-primary'))
+                    || rgbStringToHexAndLum(cs.backgroundColor);
+            } catch (_) {}
+            if (!parsed && THEME_STATUS_COLORS[themeId]) {
+                parsed = rgbStringToHexAndLum(THEME_STATUS_COLORS[themeId]);
+            }
+            if (!parsed) parsed = { hex: '#0a0a12', isLight: false };
+            window.Orion._activeThemeHex = parsed.hex;
+            try { sb.setBackgroundColor(parsed.hex); } catch (_) {}
+            try { sb.setStyle(parsed.isLight ? 'LIGHT' : 'DARK'); } catch (_) {}
+        });
+    }
+
 export function applyTheme(themeId) {
         document.body.className = document.body.className.replace(/\btheme-\S+/g, '');
         if (themeId !== 'default') document.body.classList.add(`theme-${themeId}`);
+        syncNativeStatusBarToTheme(themeId);
         
         const overlay = document.getElementById('theme-overlay');
         if (overlay) overlay.innerHTML = '';

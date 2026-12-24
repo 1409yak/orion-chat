@@ -1,6 +1,6 @@
 /* OrionWeb/app.js — Orion Chat Main Bootstrapper & Coordinator */
 
-import { orionState, Orion, currentChatMemberBadges, showConfirm, getChatMessagesBasePath, db, showNotification, auth, getDisplayName, MAX_STICKERS_PER_PACK, stickerMetadataCache, formatMoney, escapeHTML, isSystemChannelId, isSavedMessagesChatId, SAVED_MESSAGES_CHAT_ID, BETA_TESTS_GROUP_ID, isBetaChatOrGroup, startBetaProgramSync, stopBetaProgramSync, closeAnimatedModal, openAnimatedModal, getStickerDisplayName, VERSION_JSON_BASE_URL, CURRENT_APP_VERSION, formatStorageBytes, CLOUDFLARE_FCM_WORKER_URL, messaging, generateFriendId, userNameplateCache, allChatsStore, dataUrlToFile, activeChatDataListeners, activeUnreadListeners, activeMentionListeners, activeBugReportPreviewListeners, activeSavedMessagesPreviewListeners, activeFriendsListListeners, activeGroupChannelWatchers, localPendingUnreadChatIds, pendingViewedMessagesByChat, chatLinkUiUpdaters, updateCategoryBadges, BUG_REPORTS_CHANNEL_ID, formatSmartTimestamp, groupProfilePics, currentChatMemberNames, currentChatMemberPics, CHAT_PAGE_SIZE, viewedMessagesInSession, activeLobbyCardUnsubs, sanitizeMojibakeEmoji, pendingNameplateFetches, activeMemberStatusOffs, recentUserMessages, SPAM_IDENTICAL_MESSAGE_TIME_WINDOW_MS, SPAM_THRESHOLD, SPAM_MUTE_DURATION_MINUTES, SPAM_MESSAGE_HISTORY_LENGTH, CURRENT_VERSION, copyTextToClipboard, stripUndefinedProps, MAX_CACHED_CHATS, firebaseConfig, initializeApp, getApps, deleteApp, getAuth, initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, setPersistence, updateCurrentUser, remove, ref, get, set, serverTimestamp, query, limitToLast, push, update, runTransaction, onValue, onDisconnect, getToken, onMessage, onAuthStateChanged, sendPasswordResetEmail, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, orderByChild, equalTo, orderByKey, endBefore, startAt, onChildAdded, onChildChanged, onChildRemoved, reauthenticateWithCredential, EmailAuthProvider, updateEmail, verifyBeforeUpdateEmail } from './js/config.js';
+import { orionState, Orion, currentChatMemberBadges, showConfirm, getChatMessagesBasePath, db, showNotification, auth, getDisplayName, MAX_STICKERS_PER_PACK, stickerMetadataCache, formatMoney, escapeHTML, isSystemChannelId, isSavedMessagesChatId, SAVED_MESSAGES_CHAT_ID, BETA_TESTS_GROUP_ID, isBetaChatOrGroup, startBetaProgramSync, stopBetaProgramSync, closeAnimatedModal, openAnimatedModal, getStickerDisplayName, VERSION_JSON_BASE_URL, CURRENT_APP_VERSION, formatStorageBytes, CLOUDFLARE_FCM_WORKER_URL, messaging, generateFriendId, userNameplateCache, allChatsStore, dataUrlToFile, activeChatDataListeners, activeUnreadListeners, activeMentionListeners, activeBugReportPreviewListeners, activeSavedMessagesPreviewListeners, activeFriendsListListeners, activeGroupChannelWatchers, localPendingUnreadChatIds, pendingViewedMessagesByChat, chatLinkUiUpdaters, updateCategoryBadges, BUG_REPORTS_CHANNEL_ID, formatSmartTimestamp, groupProfilePics, currentChatMemberNames, currentChatMemberPics, CHAT_PAGE_SIZE, viewedMessagesInSession, activeLobbyCardUnsubs, sanitizeMojibakeEmoji, pendingNameplateFetches, activeMemberStatusOffs, recentUserMessages, SPAM_IDENTICAL_MESSAGE_TIME_WINDOW_MS, SPAM_THRESHOLD, SPAM_MUTE_DURATION_MINUTES, SPAM_MESSAGE_HISTORY_LENGTH, CURRENT_VERSION, copyTextToClipboard, stripUndefinedProps, MAX_CACHED_CHATS, firebaseConfig, initializeApp, getApps, deleteApp, getAuth, initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, setPersistence, updateCurrentUser, remove, ref, get, set, serverTimestamp, query, limitToLast, push, update, runTransaction, onValue, onDisconnect, getToken, onMessage, onAuthStateChanged, sendPasswordResetEmail, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, orderByChild, equalTo, orderByKey, endBefore, startAt, onChildAdded, onChildChanged, onChildRemoved, reauthenticateWithCredential, EmailAuthProvider, updateEmail, verifyBeforeUpdateEmail, goOnline } from './js/config.js';
 
 import { notifyIncomingMessage, applyUiPrefs, applyTheme, resolveNameplateId, applyNameplateToElement, loadNotificationSettings, notificationPrefs, renderNotificationSettingsTab, syncUiPrefToggles } from './js/themes-effects.js';
 
@@ -1007,6 +1007,7 @@ async function deleteSticker(stickerId) {
 
 async function toggleReaction(messageId, emoji, stickerMeta = null) {
     if (!orionState.currentChatId || !auth.currentUser || !emoji) return;
+    window.Orion?.native?.haptics?.impact?.('LIGHT');
     const myUid = auth.currentUser.uid;
     const rawStr = String(emoji);
     const safeKey = rawStr.replace(/[.#$\[\]/]/g, '_');
@@ -1434,6 +1435,163 @@ if (typeof window.Orion?.native?.localNotifications?.addActionListener === 'func
         }
     });
 }
+
+(function initOrionForeverNativeFeatures() {
+    const n = window.Orion?.native;
+    if (!n) return;
+
+    // 1. Subtle light haptic on any Settings/UI toggle switch flip
+    document.addEventListener('change', (e) => {
+        const t = e.target;
+        if (t && t.matches && t.matches('.switch input[type="checkbox"]') && t.id !== 'toggle-haptics') {
+            n.haptics?.impact?.('LIGHT');
+        }
+    }, true);
+
+    // 2. Haptic Feedback & Privacy Screen toggles (Settings -> App & System)
+    const hapticsToggle = document.getElementById('toggle-haptics');
+    if (hapticsToggle) {
+        hapticsToggle.checked = n.haptics?.isEnabled ? n.haptics.isEnabled() : true;
+        hapticsToggle.addEventListener('change', () => {
+            n.haptics?.setEnabled?.(hapticsToggle.checked);
+            if (hapticsToggle.checked) n.haptics?.impact?.('LIGHT');
+        });
+    }
+
+    const privacyToggle = document.getElementById('toggle-privacy-screen');
+    if (privacyToggle) {
+        privacyToggle.checked = n.privacyScreen?.isPrefEnabled ? n.privacyScreen.isPrefEnabled() : false;
+        privacyToggle.addEventListener('change', () => {
+            if (privacyToggle.checked) {
+                n.privacyScreen?.enable?.().catch?.(() => {});
+            } else {
+                n.privacyScreen?.disable?.().catch?.(() => {});
+            }
+        });
+    }
+
+    // 3. One-tap Android Notification & Battery Optimization buttons (Settings -> Notifications)
+    const sysToolsCard = document.getElementById('native-android-system-tools');
+    if (sysToolsCard && n.nativeSettings?.isAvailable?.()) {
+        sysToolsCard.style.display = '';
+        document.getElementById('btn-open-android-notif-settings')?.addEventListener('click', () => {
+            n.haptics?.impact?.('LIGHT');
+            n.nativeSettings.openNotificationSettings?.();
+        });
+        document.getElementById('btn-open-android-battery-settings')?.addEventListener('click', () => {
+            n.haptics?.impact?.('LIGHT');
+            n.nativeSettings.openBatteryOptimization?.();
+        });
+    }
+
+    // 4. Network Auto-Reconnect Indicator (@capacitor/network)
+    const offlineBanner = document.getElementById('orion-offline-banner');
+    let wasOffline = false;
+    const handleNetStatus = (status) => {
+        const connected = status ? Boolean(status.connected) : true;
+        if (offlineBanner) {
+            offlineBanner.style.display = connected ? 'none' : 'flex';
+        }
+        if (connected && wasOffline) {
+            try { goOnline(db); } catch (_) {}
+            try { window.firebase?.database?.().goOnline?.(); } catch (_) {}
+        }
+        wasOffline = !connected;
+    };
+    n.network?.getStatus?.().then(handleNetStatus).catch?.(() => {});
+    n.network?.addListener?.(handleNetStatus);
+
+    // 5. Native In-App Browser (Chrome Custom Tabs) for external http(s) links in chat messages
+    //    Allows direct .apk links to fall through to system browser/downloader so installs work!
+    if (n.browser?.isAvailable?.()) {
+        document.addEventListener('click', (e) => {
+            const link = e.target?.closest?.('#chat-messages a[href], .message a[href], .message-text a[href]');
+            if (!link) return;
+            const rawHref = (link.getAttribute('href') || link.href || '').trim();
+            if (!/^https?:\/\//i.test(rawHref)) return;
+            // Skip Orion invite links (handled by config.js)
+            if (typeof window.extractOrionInviteCode === 'function' && window.extractOrionInviteCode(rawHref)) return;
+            // Allow .apk downloads to open in system browser / downloader
+            if (/\.apk(\?|#|$)/i.test(rawHref) || link.hasAttribute('download')) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const toolbarColor = window.Orion?._activeThemeHex || '#0a0a12';
+            n.browser.open(rawHref, { toolbarColor }).catch?.(() => {});
+        }, true);
+    }
+
+    // 6. Dynamic Home-Screen App Shortcuts (@capawesome/capacitor-app-shortcuts)
+    const executeShortcutTarget = (shortcutId) => {
+        if (!shortcutId) return;
+        const id = String(shortcutId).toLowerCase();
+        if (id === 'games') {
+            const gamesModal = document.getElementById('games-library-modal');
+            const gamesBtn = document.getElementById('open-games-option');
+            if (gamesModal && typeof openAnimatedModal === 'function') {
+                openAnimatedModal(gamesModal);
+            } else if (gamesBtn) {
+                gamesBtn.click();
+            }
+        } else if (id === 'updates') {
+            if (typeof openChat === 'function') {
+                openChat('channel_orion_updates', 'Orion Updates');
+            }
+        } else if (id === 'bugs') {
+            if (typeof window.openBugSuggestionModal === 'function') {
+                window.openBugSuggestionModal('bug');
+            }
+        }
+    };
+
+    if (n.appShortcuts?.isAvailable?.()) {
+        n.appShortcuts.set([
+            { id: 'games', title: 'Games', description: 'Open Orion Games Hub' },
+            { id: 'updates', title: 'Updates', description: 'View Orion Updates channel' },
+            { id: 'bugs', title: 'Bugs & Suggestions', description: 'Report a bug or idea' }
+        ]).catch?.(() => {});
+        n.appShortcuts.addClickListener?.((event) => {
+            const sid = event?.shortcutId;
+            if (!sid) return;
+            if (auth?.currentUser) {
+                setTimeout(() => executeShortcutTarget(sid), 120);
+            } else {
+                window.__orionPendingShortcutId = sid;
+            }
+        });
+        // Flush any shortcut queued before auth finished
+        const flushTimer = setInterval(() => {
+            if (window.__orionPendingShortcutId && auth?.currentUser) {
+                const pending = window.__orionPendingShortcutId;
+                window.__orionPendingShortcutId = null;
+                clearInterval(flushTimer);
+                setTimeout(() => executeShortcutTarget(pending), 350);
+            }
+        }, 500);
+        setTimeout(() => clearInterval(flushTimer), 15000);
+    }
+
+    // 7. Initial Status Bar sync to current theme
+    if (n.statusBar?.isAvailable?.()) {
+        const activeThemeClass = (document.body.className.match(/\btheme-([^\s]+)/) || [])[1] || 'default';
+        setTimeout(() => {
+            try {
+                const cs = getComputedStyle(document.body);
+                const bg = (cs.getPropertyValue('--bg-primary') || cs.backgroundColor || '').trim();
+                const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+                let hex = '#0a0a12';
+                let isLight = activeThemeClass === 'light';
+                if (m) {
+                    const r = parseInt(m[1], 10), g = parseInt(m[2], 10), b = parseInt(m[3], 10);
+                    hex = `#${[r, g, b].map((x) => Math.max(0, Math.min(255, x)).toString(16).padStart(2, '0')).join('')}`;
+                    isLight = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.58;
+                }
+                window.Orion._activeThemeHex = hex;
+                n.statusBar.setBackgroundColor(hex);
+                n.statusBar.setStyle(isLight ? 'LIGHT' : 'DARK');
+            } catch (_) {}
+        }, 120);
+    }
+})();
 
 function buildUncachedManifestUrl() {
     const base = (typeof window.ORION_UPDATE_URL === 'string' && window.ORION_UPDATE_URL.trim())
@@ -4833,8 +4991,8 @@ if (myProfileCopyIdBtn) {
     myProfileCopyIdBtn.onclick = () => {
         const fid = window.currentUserData?.friendId || document.getElementById('my-profile-id-label')?.innerText;
         if (fid && fid !== '—') {
-            navigator.clipboard?.writeText(fid).then(() => {
-                showNotification("User ID copied!", "success");
+            copyTextToClipboard(fid).then((ok) => {
+                if (ok) showNotification("User ID copied!", "success");
             }).catch(() => {});
         }
     };
@@ -4983,8 +5141,8 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
             uvCopyIdBtn.style.display = 'inline-flex';
             uvIdLabel.innerText = userData.friendId;
             uvCopyIdBtn.onclick = () => {
-                navigator.clipboard?.writeText(userData.friendId).then(() => {
-                    showNotification("User ID copied!", "success");
+                copyTextToClipboard(userData.friendId).then((ok) => {
+                    if (ok) showNotification("User ID copied!", "success");
                 }).catch(() => {});
             };
             if (uvQrBtn) {
@@ -11071,6 +11229,9 @@ function armSendingKeepFocusWindow() {
 }
 
 async function sendMessage(eventOrUnused = null, options = null) {
+    if (!options || !options.overrideText) {
+        window.Orion?.native?.haptics?.impact?.('LIGHT');
+    }
     armSendingKeepFocusWindow();
     // Clear typing status immediately on send
     updateTypingStatus(false);
@@ -12899,7 +13060,14 @@ window.openBugSuggestionModal = function(defaultCategory = orionState.bugSuggest
                 }
 
                 const category = orionState.bugSuggestionCategory === 'suggestion' ? 'suggestion' : 'bug';
-                const taggedText = formatTaggedBugSuggestionMessage(rawText, category);
+                let enrichedText = rawText;
+                if (window.Orion?.native?.device?.formatTag && window.Orion?.native?.isNative?.()) {
+                    try {
+                        const tag = await window.Orion.native.device.formatTag(CURRENT_APP_VERSION);
+                        if (tag) enrichedText = `${rawText}\n\n${tag}`;
+                    } catch (_) {}
+                }
+                const taggedText = formatTaggedBugSuggestionMessage(enrichedText, category);
                 const senderName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User';
                 const basePath = getChatMessagesBasePath(BUG_REPORTS_CHANNEL_ID, myUid);
                 if (!basePath) return;

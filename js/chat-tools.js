@@ -1328,6 +1328,7 @@ window.openDesktopContextMenuForWrap = function(wrap, clientX, clientY) {
 
     pill.style.left = `${Math.round(clampedX)}px`;
     pill.style.top = `${Math.round(clampedY)}px`;
+    window.Orion?.native?.haptics?.impact?.('MEDIUM');
 
     requestAnimationFrame(() => {
         if (pill.parentNode) pill.classList.add('is-open');
@@ -1465,7 +1466,7 @@ export function attachTouchQuickActionsToggle(bubble, wrap) {
         longPressTimer = setTimeout(() => {
             longPressTimer = null;
             longPressFired = true;
-            try { window.navigator?.vibrate?.(10); } catch (_) {}
+            window.Orion?.native?.haptics?.impact?.('MEDIUM');
             window.openMobileMessageContextSheet?.(wrap);
         }, 420);
     }, { passive: true });
@@ -1494,7 +1495,7 @@ export function attachTouchQuickActionsToggle(bubble, wrap) {
         e.preventDefault();
         e.stopPropagation();
         clearLp();
-        try { window.navigator?.vibrate?.(10); } catch (_) {}
+        window.Orion?.native?.haptics?.impact?.('MEDIUM');
         window.openMobileMessageContextSheet?.(wrap);
     });
 }

@@ -160,6 +160,7 @@ export function cleanupLobbyCardListeners() {
 export function normalizeGameTypeKey(rawType) {
     const t = String(rawType || '').toLowerCase().trim();
     if (t === 'uno' || t.includes('uno')) return 'uno';
+    if (t === 'monopoly' || t.includes('monopoly')) return 'monopoly';
     if (t === 'wordle' || t === 'word rush') return 'wordle';
     if (t === 'doodle' || t === 'doodle dash') return 'doodle';
     if (t === 'spy' || t.includes('spy')) return 'spy';
@@ -169,6 +170,7 @@ export function normalizeGameTypeKey(rawType) {
 export function getGameDisplayTitle(rawType) {
     const key = normalizeGameTypeKey(rawType);
     if (key === 'uno') return 'UNO No Mercy';
+    if (key === 'monopoly') return 'Monopoly';
     if (key === 'wordle') return 'Word Rush';
     if (key === 'doodle') return 'Doodle Dash';
     if (key === 'spy') return 'Spy';
@@ -178,6 +180,7 @@ export function getGameDisplayTitle(rawType) {
 function getGameEmojiIcon(rawType) {
     const key = normalizeGameTypeKey(rawType);
     if (key === 'uno') return '🃏';
+    if (key === 'monopoly') return '🎩';
     if (key === 'wordle') return '📝';
     if (key === 'doodle') return '🎨';
     if (key === 'spy') return '🕵️';
@@ -187,6 +190,7 @@ function getGameEmojiIcon(rawType) {
 function getGameBadgeLabel(rawType) {
     const key = normalizeGameTypeKey(rawType);
     if (key === 'uno') return 'NO MERCY';
+    if (key === 'monopoly') return 'MONOPOLY';
     if (key === 'wordle') return 'WORD RUSH';
     if (key === 'doodle') return 'DOODLE';
     if (key === 'spy') return 'SPY';
@@ -505,6 +509,14 @@ export async function setupGameLobby(gameType = 'flags', existingGameId = null) 
         }
         return;
     }
+    if (normalizeGameTypeKey(gameType) === 'monopoly') {
+        if (existingGameId) {
+            await window.OrionMonopoly?.openLobby?.(orionState.currentChatId, existingGameId);
+        } else {
+            await window.OrionMonopoly?.createOrOpenLobby?.(orionState.currentChatId);
+        }
+        return;
+    }
 
     if (existingGameId && window.Orion?.activeGame?.gameId === existingGameId) {
         window.Orion.restoreActiveGame?.();
@@ -716,29 +728,48 @@ export async function setupGameLobby(gameType = 'flags', existingGameId = null) 
             }
             await set(gameRef, initialGamePayload);
 
-            // Send invite message containing gameId and gameType
-            const msgRef = push(ref(db, `messages/${chatId}`));
-            await update(msgRef, {
-                sender: myUid,
-                sender_id: myUid,
-                sender_name: myName,
-                text: `\u{1F3AE} Created a ${displayGameType} lobby!`,
-                isGameInvite: true,
-                gameInvite: true,
-                gameId: gameId,
-                gameType: displayGameType,
-                type: effectiveType,
-                timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now(),
-                createdAt: serverTimestamp(),
-                sender_badge: (orionState.isCurrentUserPremium && orionState.currentMyBadge) ? orionState.currentMyBadge : null
-            });
+            // Send invite through Orion's standard message, unread, sidebar & push pipeline
+            let inviteMsgId = null;
+            const inviteText = `🎮 ${myName} started a game of ${displayGameType}! Tap Join to play.`;
+            const invitePreview = `🎮 Started a game of ${displayGameType}!`;
+            const senderBadge = (orionState.isCurrentUserPremium && orionState.currentMyBadge) ? orionState.currentMyBadge : null;
+            if (typeof window.Orion?.sendGameInviteMessage === 'function') {
+                inviteMsgId = await window.Orion.sendGameInviteMessage({
+                    chatId,
+                    gameId,
+                    gameType: displayGameType,
+                    type: effectiveType,
+                    text: inviteText,
+                    previewText: invitePreview,
+                    senderBadge,
+                    gameStatus: 'lobby'
+                });
+            } else {
+                const msgRef = push(ref(db, getChatMessagesBasePath(chatId, myUid) || `messages/${chatId}`));
+                inviteMsgId = msgRef.key;
+                await set(msgRef, {
+                    sender: myUid,
+                    sender_id: myUid,
+                    senderId: myUid,
+                    uid: myUid,
+                    sender_name: myName,
+                    senderName: myName,
+                    text: inviteText,
+                    isGameInvite: true,
+                    gameInvite: true,
+                    gameId,
+                    gameType: displayGameType,
+                    type: effectiveType,
+                    gameStatus: 'lobby',
+                    timestamp: typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now(),
+                    createdAt: serverTimestamp(),
+                    sender_badge: senderBadge
+                });
+            }
 
-            await update(gameRef, { inviteMsgId: msgRef.key });
-
-            await update(ref(db, `chats/${chatId}`), {
-                last_message: `\u{1F3AE} ${myName} started a game!`,
-                timestamp: serverTimestamp()
-            });
+            if (inviteMsgId) {
+                await update(gameRef, { inviteMsgId });
+            }
         }
 
         // Join the lobby
@@ -1111,6 +1142,7 @@ function startLocalGameUI(gameData, gameId = orionState.activeGameId, chatId = o
         } else {
             flagScreen.style.display = 'flex';
         }
+        window.Orion?.pushMobileNavState?.('flags-game');
     } else if (flagScreen && startMinimized) {
         flagScreen.style.display = 'none';
     }
@@ -1859,6 +1891,7 @@ function startWordleGame(gameData, gameId = orionState.activeGameId, chatId = or
 
     if (screen && !startMinimized) {
         openAnimatedModal(screen);
+        window.Orion?.pushMobileNavState?.('wordle-game');
     } else if (screen) {
         screen.style.display = 'none';
     }
@@ -2285,6 +2318,7 @@ function startDoodleGame(gameData, gameId = orionState.activeGameId, chatId = or
     // Open modal before reading canvas clientWidth/clientHeight so layout size is non-zero
     if (!keepMinimized) {
         openAnimatedModal(screen);
+        window.Orion?.pushMobileNavState?.('doodle-game');
         if (window.twemoji) twemoji.parse(screen);
     } else {
         screen.style.display = 'none';
@@ -4169,7 +4203,10 @@ window.openSpyGame = function(gameId = orionState.activeGameId, chatId = orionSt
     }
 
     const ui = document.getElementById('spy-game-ui');
-    if (ui) ui.style.display = spyUiMinimized ? 'none' : 'flex';
+    if (ui) {
+        ui.style.display = spyUiMinimized ? 'none' : 'flex';
+        if (!spyUiMinimized) window.Orion?.pushMobileNavState?.('spy-game');
+    }
 
     window.Orion?.setActiveGameSession?.({
         type: 'spy',
@@ -4323,6 +4360,10 @@ window.openActiveOrionGameFromEmbed = async function(inviteType, gameId, chatId,
     const gType = normalizeGameTypeKey(inviteType || gameData?.type || gameData?.gameType);
     if (gType === 'uno') {
         await window.OrionUno?.openLobby?.(chatId, gameId);
+        return;
+    }
+    if (gType === 'monopoly') {
+        await window.OrionMonopoly?.openLobby?.(chatId, gameId);
         return;
     }
     let resolvedData = gameData;
@@ -5819,6 +5860,7 @@ async function openPollResultsModal(messageId, pollData) {
             const name = cachedName || getDisplayName(uData) || 'Unknown User';
             const pic = cachedPic || uData.profilePic || '';
             currentChatMemberNames.set(uid, name);
+            if (typeof window.scheduleMentionRefresh === 'function') window.scheduleMentionRefresh();
             if (pic) currentChatMemberPics.set(uid, pic);
             voterProfilesMap.set(uid, { name, pic });
         } catch (_) {
@@ -5970,12 +6012,13 @@ async function togglePollVote(messageId, optionIndex) {
     } catch (_) {}
 }
 
-export function populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe, isUserMentioned) {
+export function populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe, isUserMentioned, options = {}) {
     const cont = document.getElementById('messages-container');
 
-    wrap.className = (isMe ? 'msg-wrapper sent' : 'msg-wrapper rcv') + ' sticker-msg';
+    wrap.className = (isMe ? 'msg-wrapper sent' : 'msg-wrapper rcv') + ' sticker-msg has-media';
     if (isConsecutive) wrap.classList.add('consecutive');
     if (isUserMentioned) wrap.classList.add('user-mentioned');
+    if (options?.eagerMedia) wrap.classList.add('is-recent-msg');
 
     const bubble = document.createElement('div');
     bubble.className = 'msg-bubble sticker-bubble';
@@ -6009,16 +6052,27 @@ export function populateStickerMessageElement(wrap, msg, isConsecutive, messageI
             stickerImg.src = stickerUrl;
             stickerImg.alt = getStickerDisplayName(stickerMeta);
             stickerImg.className = 'chat-sticker sticker-img';
-            stickerImg.loading = 'lazy';
+            stickerImg.loading = options?.eagerMedia ? 'eager' : 'lazy';
             stickerImg.decoding = 'async';
             stickerImg.referrerPolicy = 'no-referrer';
             stickerImg.setAttribute('referrerpolicy', 'no-referrer');
-            stickerImg.onerror = () => window.handleDriveImgError(stickerImg, resolvedRaw, isAnimatedGif ? null : 420);
-            stickerImg.onload = () => {
-                if (cont && (orionState.userPinnedToBottom || window.isUserNearBottom())) {
-                    cont.scrollTop = cont.scrollHeight;
+            const snapOnStickerLoad = () => {
+                stickerImg.classList.add('sticker-loaded');
+                const liveCont = document.getElementById('messages-container') || cont;
+                if (liveCont && window.isOrionInitialPinActive?.()) {
+                    liveCont.scrollTop = liveCont.scrollHeight;
                 }
             };
+            stickerImg.addEventListener('load', snapOnStickerLoad, { once: true });
+            stickerImg.onerror = () => {
+                if (!stickerImg.dataset.driveFallbackTried) {
+                    window.handleDriveImgError(stickerImg, resolvedRaw, isAnimatedGif ? null : 420);
+                }
+                stickerImg.classList.add('sticker-loaded');
+            };
+            if (stickerImg.complete && stickerImg.naturalWidth > 0) {
+                snapOnStickerLoad();
+            }
             stickerImg.onclick = (e) => {
                 e.stopPropagation();
                 openStickerPackPreview(msg.stickerId, msg.packId || stickerMeta?.packId || null, resolvedRaw);
@@ -6137,6 +6191,14 @@ function setupInputAreaListeners() {
         selectUnoGame.onclick = () => {
             closeAnimatedModal(document.getElementById('games-library-modal'));
             setupGameLobby('uno');
+        };
+    }
+
+    const selectMonopolyGame = document.getElementById('select-monopoly-game');
+    if (selectMonopolyGame) {
+        selectMonopolyGame.onclick = () => {
+            closeAnimatedModal(document.getElementById('games-library-modal'));
+            setupGameLobby('monopoly');
         };
     }
 
@@ -6609,7 +6671,8 @@ setupComposerCountdownPicker();
         flags: { label: 'World Flags', subKey: 'flags', formatScore: (s) => `${Number(s || 0)} pts` },
         doodle: { label: 'Doodle Dash', subKey: 'doodle', formatScore: (s) => `${Number(s || 0)} pts` },
         spy: { label: 'Spy', subKey: 'spy', formatScore: (s) => `${Number(s || 0)} pts` },
-        uno: { label: 'UNO No Mercy', subKey: 'uno', formatScore: (s) => `${Number(s || 0)} pts` }
+        uno: { label: 'UNO No Mercy', subKey: 'uno', formatScore: (s) => `${Number(s || 0)} pts` },
+        monopoly: { label: 'Monopoly', subKey: 'monopoly', formatScore: (s) => `${Number(s || 0)} pts` }
     };
 
     const SUBKEY_LABELS = {
@@ -6617,7 +6680,8 @@ setupComposerCountdownPicker();
         flags: 'Flags',
         doodle: 'Doodle',
         spy: 'Spy',
-        uno: 'UNO'
+        uno: 'UNO',
+        monopoly: 'Monopoly'
     };
 
     const recordedMatchKeys = new Set();
@@ -6760,6 +6824,19 @@ setupComposerCountdownPicker();
                     : (points > 0 ? `🃏 **UNO No Mercy:** ${kos} KO${kos === 1 ? '' : 's'} (+${points} pts)` : null)
             };
         }
+        if (gType === 'monopoly') {
+            const won = Boolean(gameData?.winnerUid && gameData.winnerUid === myUid);
+            const propsBought = Math.max(0, Math.round(Number(gameData?.stats?.[myUid]?.propertiesBought || 0)));
+            const points = (won ? 30 : 0) + Math.min(15, propsBought * 2);
+            return {
+                points,
+                rawScore: points,
+                won,
+                shareText: won
+                    ? `🎩 **Monopoly Win:** +${points} pts!`
+                    : (points > 0 ? `🎩 **Monopoly Result:** +${points} pts` : null)
+            };
+        }
         return null;
     }
 
@@ -6820,9 +6897,35 @@ setupComposerCountdownPicker();
         const normalizedType = normalizeGameTypeKey(gType);
         const dedupeKey = `${normalizedType}:${matchGameId}`;
         if (recordedMatchKeys.has(dedupeKey)) return null;
+        const lsLbKey = `orion_lb_recorded_${myUid}`;
+        let storedLbKeys = [];
+        try {
+            const rawLs = localStorage.getItem(lsLbKey);
+            if (rawLs) storedLbKeys = JSON.parse(rawLs);
+            if (!Array.isArray(storedLbKeys)) storedLbKeys = [];
+        } catch (_) {
+            storedLbKeys = [];
+        }
+        if (storedLbKeys.includes(dedupeKey)) {
+            recordedMatchKeys.add(dedupeKey);
+            return null;
+        }
 
         const outcome = computeMyMatchOutcome(normalizedType, gameData, sortedRoster, myUid);
         if (!outcome) return null;
+
+        // Year-in-Review game stats (UNO & Monopoly track stats in their own modules so losses & extras are captured accurately)
+        if (normalizedType !== 'uno' && normalizedType !== 'monopoly') {
+            const statGameIdMap = { wordle: 'word_rush', spy: 'spy', flags: 'flags', doodle: 'doodle' };
+            const statGameId = statGameIdMap[normalizedType] || normalizedType;
+            const roundKey = `${matchGameId}:${gameData?.startedAt || gameData?.finishedAt || 0}`;
+            window.Orion?.stats?.trackGame?.({
+                gameId: statGameId,
+                played: 1,
+                won: outcome.won ? 1 : 0,
+                roundKey
+            });
+        }
 
         const username = getDisplayName(window.currentUserData || {}) || document.getElementById('current-user-name')?.innerText?.trim() || 'Player';
         const avatar = String(window.currentUserData?.profilePic || '');
@@ -6856,6 +6959,11 @@ setupComposerCountdownPicker();
 
             const results = await Promise.all(writes);
             recordedMatchKeys.add(dedupeKey);
+            try {
+                storedLbKeys.push(dedupeKey);
+                if (storedLbKeys.length > 100) storedLbKeys = storedLbKeys.slice(-100);
+                localStorage.setItem(lsLbKey, JSON.stringify(storedLbKeys));
+            } catch (_) {}
             isNewPersonalBest = Boolean(results[0]?.isNewBest);
         } catch (err) {
             console.warn('[Leaderboard] Failed saving score:', err);
@@ -6949,12 +7057,16 @@ setupComposerCountdownPicker();
         }
         if (row.gamesPlayed > 0) {
             parts.push(`${row.gamesPlayed} played`);
+            if (gameId === 'monopoly') {
+                const winPct = Math.round((row.wins / row.gamesPlayed) * 100);
+                parts.push(`${winPct}% win`);
+            }
         }
         return parts.join(' · ');
     }
 
     async function fetchAggregatedAllGamesRows(scope, groupId) {
-        const keys = ['wordle', 'flags', 'doodle', 'spy'];
+        const keys = ['wordle', 'flags', 'doodle', 'spy', 'uno', 'monopoly'];
         const snaps = await Promise.all(keys.map((k) => {
             const p = (scope === 'group' && groupId)
                 ? `gameLeaderboards/${k}/groups/${groupId}`
@@ -7052,7 +7164,9 @@ setupComposerCountdownPicker();
             });
 
             if (allRows.length === 0) {
-                listEl.innerHTML = `<div class="orion-lb-empty">No ${escapeHTML(meta.label)} matches recorded here yet. Play a game to claim #1!</div>`;
+                listEl.innerHTML = lbState.gameId === 'monopoly'
+                    ? `<div class="orion-lb-empty">No Monopoly matches finished yet — start one with /monopoly!</div>`
+                    : `<div class="orion-lb-empty">No ${escapeHTML(meta.label)} matches recorded here yet. Play a game to claim #1!</div>`;
                 return;
             }
 
@@ -7097,6 +7211,72 @@ setupComposerCountdownPicker();
         }
     }
 
+    async function backfillMyMonopolyLeaderboard() {
+        const myUid = auth?.currentUser?.uid;
+        if (!myUid) return false;
+        const flagKey = `orion_lb_monopoly_backfilled_${myUid}`;
+        try {
+            if (localStorage.getItem(flagKey) === '1') return false;
+        } catch (_) {}
+        try {
+            const year = new Date().getFullYear();
+            const [lbSnap, statsSnap] = await Promise.all([
+                get(ref(db, `gameLeaderboards/monopoly/global/${myUid}`)).catch(() => null),
+                get(ref(db, `userStats/${year}/${myUid}/games/byGame/monopoly`)).catch(() => null)
+            ]);
+            const existingLb = lbSnap?.val?.();
+            const stats = statsSnap?.val?.();
+            const played = Math.max(0, Math.round(Number(stats?.played || 0)));
+            const wins = Math.max(0, Math.round(Number(stats?.won || 0)));
+
+            if (existingLb && Number(existingLb.gamesPlayed || 0) > 0) {
+                try { localStorage.setItem(flagKey, '1'); } catch (_) {}
+                return false;
+            }
+            if (played <= 0) {
+                return false;
+            }
+
+            const username = getDisplayName(window.currentUserData || {}) || document.getElementById('current-user-name')?.innerText?.trim() || 'Player';
+            const avatar = String(window.currentUserData?.profilePic || '');
+            const points = wins * 30;
+            await set(ref(db, `gameLeaderboards/monopoly/global/${myUid}`), {
+                uid: myUid,
+                username: String(username || 'Player').slice(0, 32),
+                avatar: String(avatar || ''),
+                points,
+                bestScore: points,
+                wins,
+                gamesPlayed: played,
+                games: { monopoly: { wins, points } },
+                updatedAt: Date.now()
+            });
+            await runTransaction(ref(db, `gameLeaderboards/all/global/${myUid}`), (curr) => {
+                const base = (curr && typeof curr === 'object') ? curr : {};
+                const prevGames = (base.games && typeof base.games === 'object') ? { ...base.games } : {};
+                const prevMono = (prevGames.monopoly && typeof prevGames.monopoly === 'object') ? prevGames.monopoly : {};
+                if (Number(prevMono.wins || 0) > 0 || Number(prevMono.points || 0) > 0) return curr;
+                prevGames.monopoly = { wins, points };
+                const nextPoints = Math.max(0, Math.round(Number(base.points || 0))) + points;
+                return {
+                    uid: myUid,
+                    username: String(base.username || username || 'Player').slice(0, 32),
+                    avatar: String(base.avatar || avatar || ''),
+                    points: nextPoints,
+                    bestScore: Math.max(Number(base.bestScore || 0), points, nextPoints),
+                    wins: Math.max(0, Math.round(Number(base.wins || 0))) + wins,
+                    gamesPlayed: Math.max(0, Math.round(Number(base.gamesPlayed || 0))) + played,
+                    games: prevGames,
+                    updatedAt: Date.now()
+                };
+            }).catch(() => {});
+            try { localStorage.setItem(flagKey, '1'); } catch (_) {}
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+
     function openOrionLeaderboardModal(defaultGame = 'all', opts = {}) {
         const modal = document.getElementById('orion-leaderboard-modal');
         if (!modal) return;
@@ -7113,7 +7293,38 @@ setupComposerCountdownPicker();
         window.syncUnoBetaCardVisibility?.();
         openAnimatedModal(modal);
         loadAndRenderLeaderboard();
+        requestAnimationFrame(() => updateLbPillsOverflow());
+        backfillMyMonopolyLeaderboard().then((didWrite) => {
+            if (didWrite && modal.style.display !== 'none') loadAndRenderLeaderboard();
+        });
     }
+
+    function updateLbPillsOverflow() {
+        const pillsEl = document.getElementById('orion-lb-game-pills');
+        const wrapEl = pillsEl?.closest('.orion-lb-game-pills-wrap');
+        if (!pillsEl || !wrapEl) return;
+        const maxScroll = pillsEl.scrollWidth - pillsEl.clientWidth;
+        const hasLeft = pillsEl.scrollLeft > 4;
+        const hasRight = maxScroll - pillsEl.scrollLeft > 4;
+        wrapEl.classList.toggle('has-overflow-left', hasLeft);
+        wrapEl.classList.toggle('has-overflow-right', hasRight);
+    }
+
+    const lbPillsEl = document.getElementById('orion-lb-game-pills');
+    if (lbPillsEl) {
+        lbPillsEl.addEventListener('scroll', updateLbPillsOverflow, { passive: true });
+    }
+    document.getElementById('orion-lb-scroll-left')?.addEventListener('click', () => {
+        document.getElementById('orion-lb-game-pills')?.scrollBy({ left: -160, behavior: 'smooth' });
+    });
+    document.getElementById('orion-lb-scroll-right')?.addEventListener('click', () => {
+        document.getElementById('orion-lb-game-pills')?.scrollBy({ left: 160, behavior: 'smooth' });
+    });
+    window.addEventListener('resize', () => {
+        if (document.getElementById('orion-leaderboard-modal')?.classList.contains('modal-visible')) {
+            updateLbPillsOverflow();
+        }
+    });
 
     document.querySelectorAll('#orion-lb-game-pills .orion-lb-game-pill').forEach((pill) => {
         pill.addEventListener('click', () => {
@@ -7121,6 +7332,7 @@ setupComposerCountdownPicker();
             if (g && GAME_META[g] && lbState.gameId !== g) {
                 lbState.gameId = g;
                 loadAndRenderLeaderboard();
+                requestAnimationFrame(() => updateLbPillsOverflow());
             }
         });
     });
@@ -7144,6 +7356,7 @@ setupComposerCountdownPicker();
     });
 
     window.recordOrionGameLeaderboardResult = recordOrionGameLeaderboardResult;
+    window.backfillMyMonopolyLeaderboard = backfillMyMonopolyLeaderboard;
     window.syncGamePodiumActionButtons = syncGamePodiumActionButtons;
     window.openOrionLeaderboardModal = openOrionLeaderboardModal;
 })();

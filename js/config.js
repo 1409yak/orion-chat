@@ -6,9 +6,9 @@ import { getAuth, initializeAuth, browserLocalPersistence, indexedDBLocalPersist
 
 import { getMessaging, getToken, onMessage } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 
-import { getDatabase, ref, set, push, update, onValue, serverTimestamp, get, remove, off, onChildAdded, onChildChanged, onChildRemoved, query, orderByChild, equalTo, increment, onDisconnect, endAt, limitToLast, limitToFirst, endBefore, startAt, startAfter, orderByKey, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import { getDatabase, ref, set, push, update, onValue, serverTimestamp, get, remove, off, onChildAdded, onChildChanged, onChildRemoved, query, orderByChild, equalTo, increment, onDisconnect, endAt, limitToLast, limitToFirst, endBefore, startAt, startAfter, orderByKey, runTransaction, goOnline } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
-export { initializeApp, getApps, getApp, deleteApp, getAuth, initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, setPersistence, updateCurrentUser, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, reauthenticateWithCredential, EmailAuthProvider, updateEmail, verifyBeforeUpdateEmail, sendPasswordResetEmail, getMessaging, getToken, onMessage, getDatabase, ref, set, push, update, onValue, serverTimestamp, get, remove, off, onChildAdded, onChildChanged, onChildRemoved, query, orderByChild, equalTo, increment, onDisconnect, endAt, limitToLast, limitToFirst, endBefore, startAt, startAfter, orderByKey, runTransaction };
+export { initializeApp, getApps, getApp, deleteApp, getAuth, initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, setPersistence, updateCurrentUser, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, reauthenticateWithCredential, EmailAuthProvider, updateEmail, verifyBeforeUpdateEmail, sendPasswordResetEmail, getMessaging, getToken, onMessage, getDatabase, ref, set, push, update, onValue, serverTimestamp, get, remove, off, onChildAdded, onChildChanged, onChildRemoved, query, orderByChild, equalTo, increment, onDisconnect, endAt, limitToLast, limitToFirst, endBefore, startAt, startAfter, orderByKey, runTransaction, goOnline };
 
 
 export const orionState = {
@@ -182,11 +182,31 @@ window.addEventListener('hashchange', () => {
 
 try {
     window.Capacitor?.Plugins?.App?.addListener?.('appUrlOpen', (event) => {
-        const inviteCode = window.extractOrionInviteCode(event?.url);
+        const rawUrl = String(event?.url || '').trim();
+        if (!rawUrl) return;
+        const inviteCode = window.extractOrionInviteCode(rawUrl);
         if (inviteCode) {
             try { sessionStorage.setItem('orion_pending_invite', inviteCode); } catch (_) {}
             if (typeof window.joinGroupByInvite === 'function' && auth?.currentUser) {
                 window.joinGroupByInvite(inviteCode, false);
+            }
+            return;
+        }
+        // Support custom deep links: orion://chat/<id>, orion://invite/<code>, orion://game/<id>
+        const schemeMatch = rawUrl.match(/^orion:\/\/([a-z0-9_-]+)(?:\/([^?#]+))?/i);
+        if (schemeMatch) {
+            const host = schemeMatch[1].toLowerCase();
+            const target = schemeMatch[2] ? decodeURIComponent(schemeMatch[2].replace(/^\/+|\/+$/g, '')) : '';
+            if (host === 'invite' && target && /^[a-zA-Z0-9_-]+$/.test(target)) {
+                try { sessionStorage.setItem('orion_pending_invite', target); } catch (_) {}
+                if (typeof window.joinGroupByInvite === 'function' && auth?.currentUser) {
+                    window.joinGroupByInvite(target, false);
+                }
+            } else if (host === 'chat' && target && typeof window.openChat === 'function' && auth?.currentUser) {
+                window.openChat(target, 'Chat');
+            } else if (host === 'game' && auth?.currentUser) {
+                const gm = document.getElementById('games-library-modal');
+                if (gm && typeof window.openAnimatedModal === 'function') window.openAnimatedModal(gm);
             }
         }
     });
@@ -649,6 +669,10 @@ export function updateCategoryBadges(allChats) {
     updateBadge(document.querySelectorAll('#badge-dms, #badge-chats, #badge-direct'), unreadDMs);
     updateBadge(document.querySelectorAll('#badge-groups'), unreadGroups);
     updateBadge(document.querySelectorAll('#badge-channels'), unreadChannels);
+    const totalUnread = unreadDMs + unreadGroups + unreadChannels;
+    if (window.Orion?.native?.badge?.set) {
+        window.Orion.native.badge.set(totalUnread).catch?.(() => {});
+    }
     if (typeof window.updateBrowserTabTitle === 'function') {
         window.updateBrowserTabTitle();
     }
@@ -1675,7 +1699,7 @@ export async function fetchWorkerWithAuth(url, options = {}) {
     return response;
 }
 
-export const CURRENT_APP_VERSION = '2.0.113';
+export const CURRENT_APP_VERSION = '2.0.114';
 
 export const CURRENT_VERSION = CURRENT_APP_VERSION;
 
@@ -2017,8 +2041,18 @@ export function dataUrlToFile(dataUrl, filename = 'upload.jpg') {
 export async function copyTextToClipboard(text) {
     if (!text) return false;
     try {
+        if (window.Orion?.native?.clipboard?.write) {
+            const ok = await window.Orion.native.clipboard.write(String(text));
+            if (ok) {
+                window.Orion?.native?.haptics?.impact?.('LIGHT');
+                return true;
+            }
+        }
+    } catch (_) {}
+    try {
         if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
             await navigator.clipboard.writeText(text);
+            window.Orion?.native?.haptics?.impact?.('LIGHT');
             return true;
         }
     } catch (_) {}
@@ -2032,6 +2066,7 @@ export async function copyTextToClipboard(text) {
         ta.setSelectionRange(0, text.length);
         const ok = document.execCommand('copy');
         document.body.removeChild(ta);
+        if (ok) window.Orion?.native?.haptics?.impact?.('LIGHT');
         return Boolean(ok);
     } catch (_) {
         return false;

@@ -1,6 +1,6 @@
 /* OrionWeb/app.js — Orion Chat Main Bootstrapper & Coordinator */
 
-import { orionState, Orion, currentChatMemberBadges, showConfirm, getChatMessagesBasePath, db, showNotification, auth, getDisplayName, MAX_STICKERS_PER_PACK, stickerMetadataCache, formatMoney, escapeHTML, isSystemChannelId, isSavedMessagesChatId, SAVED_MESSAGES_CHAT_ID, BETA_TESTS_GROUP_ID, isBetaChatOrGroup, startBetaProgramSync, stopBetaProgramSync, closeAnimatedModal, openAnimatedModal, getStickerDisplayName, VERSION_JSON_BASE_URL, CURRENT_APP_VERSION, formatStorageBytes, CLOUDFLARE_FCM_WORKER_URL, messaging, generateFriendId, userNameplateCache, allChatsStore, dataUrlToFile, activeChatDataListeners, activeUnreadListeners, activeMentionListeners, activeBugReportPreviewListeners, activeSavedMessagesPreviewListeners, activeFriendsListListeners, activeGroupChannelWatchers, localPendingUnreadChatIds, pendingViewedMessagesByChat, chatLinkUiUpdaters, updateCategoryBadges, BUG_REPORTS_CHANNEL_ID, formatSmartTimestamp, groupProfilePics, currentChatMemberNames, currentChatMemberPics, CHAT_PAGE_SIZE, viewedMessagesInSession, activeLobbyCardUnsubs, sanitizeMojibakeEmoji, pendingNameplateFetches, activeMemberStatusOffs, recentUserMessages, SPAM_IDENTICAL_MESSAGE_TIME_WINDOW_MS, SPAM_THRESHOLD, SPAM_MUTE_DURATION_MINUTES, SPAM_MESSAGE_HISTORY_LENGTH, CURRENT_VERSION, copyTextToClipboard, stripUndefinedProps, MAX_CACHED_CHATS, firebaseConfig, initializeApp, getApps, deleteApp, getAuth, initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, setPersistence, updateCurrentUser, remove, ref, get, set, serverTimestamp, query, limitToLast, push, update, runTransaction, onValue, onDisconnect, getToken, onMessage, onAuthStateChanged, sendPasswordResetEmail, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, orderByChild, equalTo, orderByKey, endBefore, startAt, onChildAdded, onChildChanged, onChildRemoved, reauthenticateWithCredential, EmailAuthProvider, updateEmail, verifyBeforeUpdateEmail } from './js/config.js';
+import { orionState, Orion, currentChatMemberBadges, showConfirm, getChatMessagesBasePath, db, showNotification, auth, getDisplayName, MAX_STICKERS_PER_PACK, stickerMetadataCache, formatMoney, escapeHTML, isSystemChannelId, isSavedMessagesChatId, SAVED_MESSAGES_CHAT_ID, BETA_TESTS_GROUP_ID, isBetaChatOrGroup, startBetaProgramSync, stopBetaProgramSync, closeAnimatedModal, openAnimatedModal, getStickerDisplayName, VERSION_JSON_BASE_URL, CURRENT_APP_VERSION, formatStorageBytes, CLOUDFLARE_FCM_WORKER_URL, messaging, generateFriendId, userNameplateCache, allChatsStore, dataUrlToFile, activeChatDataListeners, activeUnreadListeners, activeMentionListeners, activeBugReportPreviewListeners, activeSavedMessagesPreviewListeners, activeFriendsListListeners, activeGroupChannelWatchers, localPendingUnreadChatIds, pendingViewedMessagesByChat, chatLinkUiUpdaters, updateCategoryBadges, BUG_REPORTS_CHANNEL_ID, formatSmartTimestamp, groupProfilePics, currentChatMemberNames, currentChatMemberPics, CHAT_PAGE_SIZE, viewedMessagesInSession, activeLobbyCardUnsubs, sanitizeMojibakeEmoji, pendingNameplateFetches, activeMemberStatusOffs, recentUserMessages, SPAM_IDENTICAL_MESSAGE_TIME_WINDOW_MS, SPAM_THRESHOLD, SPAM_MUTE_DURATION_MINUTES, SPAM_MESSAGE_HISTORY_LENGTH, CURRENT_VERSION, copyTextToClipboard, stripUndefinedProps, MAX_CACHED_CHATS, firebaseConfig, initializeApp, getApps, deleteApp, getAuth, initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, setPersistence, updateCurrentUser, remove, ref, get, set, serverTimestamp, query, limitToLast, push, update, runTransaction, onValue, onDisconnect, getToken, onMessage, onAuthStateChanged, sendPasswordResetEmail, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, orderByChild, equalTo, orderByKey, endBefore, startAt, onChildAdded, onChildChanged, onChildRemoved, reauthenticateWithCredential, EmailAuthProvider, updateEmail, verifyBeforeUpdateEmail, goOnline } from './js/config.js';
 
 import { notifyIncomingMessage, applyUiPrefs, applyTheme, resolveNameplateId, applyNameplateToElement, loadNotificationSettings, notificationPrefs, renderNotificationSettingsTab, syncUiPrefToggles } from './js/themes-effects.js';
 
@@ -108,9 +108,9 @@ async function replyToMessage(messageId, text, senderName, senderId = null) {
     }
     if (window.innerWidth <= 768) {
         const feed = document.getElementById('messages-container') || document.getElementById('chat-messages');
-        if (feed && (feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 140 || orionState.userPinnedToBottom)) {
+        if (feed && (window.isOrionAtBottom?.() || (feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 30))) {
             requestAnimationFrame(() => {
-                feed.scrollTop = feed.scrollHeight;
+                if (window.isOrionAtBottom?.()) feed.scrollTop = feed.scrollHeight;
                 if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
             });
         }
@@ -1005,20 +1005,71 @@ async function deleteSticker(stickerId) {
 
 // (Touch long-press & desktop context menu are handled in js/chat-tools.js)
 
-async function toggleReaction(messageId, emoji) {
+async function toggleReaction(messageId, emoji, stickerMeta = null) {
     if (!orionState.currentChatId || !auth.currentUser || !emoji) return;
+    window.Orion?.native?.haptics?.impact?.('LIGHT');
     const myUid = auth.currentUser.uid;
-    const safeKey = String(emoji).replace(/[.#$\[\]/]/g, '_');
+    const rawStr = String(emoji);
+    const safeKey = rawStr.replace(/[.#$\[\]/]/g, '_');
     const msgBasePath = getChatMessagesBasePath(orionState.currentChatId, myUid);
     if (!msgBasePath) return;
     const reactionRef = ref(db, `${msgBasePath}/${messageId}/reactions/${safeKey}/${myUid}`);
-    
+
     try {
         const snap = await get(reactionRef);
         if (snap.exists()) {
             await remove(reactionRef);
         } else {
-            await set(reactionRef, true);
+            const updates = {
+                [`${msgBasePath}/${messageId}/reactions/${safeKey}/${myUid}`]: true
+            };
+            if (safeKey.startsWith('stk_')) {
+                const stkId = safeKey.slice(4);
+                const resolvedMeta = stickerMeta || (() => {
+                    const cached = window.stickersCache?.get(stkId) || stickerMetadataCache?.get(stkId);
+                    if (cached) {
+                        return {
+                            type: 'sticker',
+                            id: stkId,
+                            url: cached.thumbnailStoragePath || cached.storagePath || cached.url || '',
+                            label: getStickerDisplayName(cached)
+                        };
+                    }
+                    const pack = findPackByStickerId(stkId);
+                    if (pack) {
+                        const found = getPackStickersList(pack).find(s => s.id === stkId);
+                        if (found) {
+                            return {
+                                type: 'sticker',
+                                id: stkId,
+                                url: found.url || found.thumbUrl || '',
+                                thumbUrl: found.thumbUrl || '',
+                                label: pack.name || 'Sticker'
+                            };
+                        }
+                    }
+                    return null;
+                })();
+                if (resolvedMeta && (resolvedMeta.url || resolvedMeta.thumbUrl)) {
+                    updates[`${msgBasePath}/${messageId}/reactionMeta/${safeKey}`] = {
+                        type: 'sticker',
+                        id: stkId,
+                        url: resolvedMeta.url || resolvedMeta.thumbUrl,
+                        thumbUrl: resolvedMeta.thumbUrl || '',
+                        label: resolvedMeta.label || 'Sticker'
+                    };
+                    window.Orion?.recents?.addSticker?.({
+                        id: stkId,
+                        url: resolvedMeta.url || resolvedMeta.thumbUrl,
+                        thumbUrl: resolvedMeta.thumbUrl || '',
+                        label: resolvedMeta.label || 'Sticker'
+                    });
+                }
+            } else {
+                window.Orion?.recents?.addEmoji?.(rawStr);
+            }
+            await update(ref(db), updates);
+            window.Orion?.stats?.trackReaction?.();
             if (safeKey.startsWith('stk_')) {
                 const stkId = safeKey.slice(4);
                 if (stkId) {
@@ -1141,8 +1192,17 @@ async function setupCapacitorPushNotifications(uid) {
             console.log('Capacitor push notification received in foreground:', notification);
             const notifData = notification?.data || {};
             const myUid = auth.currentUser?.uid;
+            const pushDedupeKey = notifData.messageId || (notifData.chatId ? `chat_${notifData.chatId}_${String(notification?.body || '').slice(0, 32)}` : '');
+            if (pushDedupeKey && window.Orion?.native?.localNotifications?.markAndCheckDuplicate?.(pushDedupeKey)) {
+                return;
+            }
             const isReplyToMe = Boolean(myUid && notifData.replyToSenderId && notifData.replyToSenderId === myUid);
-            const isMention = Boolean(isReplyToMe || /@(?:everyone|here)\b/i.test(notification?.body || ''));
+            const isMention = Boolean(
+                isReplyToMe ||
+                (typeof window.Orion?.isUserMentionedInMessage === 'function'
+                    ? window.Orion.isUserMentionedInMessage(notification?.body || '', myUid, currentChatMemberNames)
+                    : /@(?:everyone|here)\b/i.test(notification?.body || ''))
+            );
             notifyIncomingMessage({
                 chatId: notifData.chatId,
                 title: notification.title || 'New Message',
@@ -1167,6 +1227,371 @@ async function setupCapacitorPushNotifications(uid) {
         return false;
     }
 }
+
+function formatOrionNotifPreview(msgData) {
+    if (!msgData || typeof msgData !== 'object') return 'New message';
+    if (msgData.gameInvite || msgData.isGameInvite || msgData.type === 'game_invite') {
+        const gRaw = String(msgData.gameType || msgData.gameInvite?.gameType || msgData.text || '').toLowerCase();
+        if (gRaw.includes('monopoly')) return '🎩 Started Monopoly!';
+        if (gRaw.includes('uno')) return '🃏 Started UNO No Mercy!';
+        if (gRaw.includes('doodle')) return '🎨 Started Doodle Dash!';
+        if (gRaw.includes('word')) return '📝 Started Word Rush!';
+        if (gRaw.includes('spy')) return '🕵️ Started Spy!';
+        return '🚩 Started a game!';
+    }
+    if (msgData.type === 'gif' || msgData.gifUrl || (typeof window.isGifUrl === 'function' && window.isGifUrl(msgData.imageUrl))) {
+        return '🎞️ Sent a GIF';
+    }
+    if (msgData.stickerId || msgData.type === 'sticker') return '🎭 Sent a sticker';
+    if (msgData.videoUrl || msgData.type === 'video') return '🎬 Sent a video';
+    if (msgData.audioUrl || msgData.voiceUrl || msgData.type === 'audio' || msgData.type === 'voice') return '🎤 Voice message';
+    if (msgData.imageUrl || msgData.type === 'image') return '📷 Sent a photo';
+    if (msgData.fileUrl || msgData.type === 'file') return msgData.fileName ? `📄 ${msgData.fileName}` : '📄 Sent a file';
+    if (msgData.poll) return `📊 Poll: ${msgData.poll.question || 'New poll'}`;
+    const txt = String(msgData.text || '').trim();
+    if (!txt) return 'New message';
+    return txt.length > 140 ? `${txt.slice(0, 137)}...` : txt;
+}
+
+function getNativeNotifPrefs() {
+    return window.Orion?.native?.localNotifications?.getPrefs?.() || {
+        messageAlerts: true,
+        gameAlerts: true,
+        notifyOtherChats: true
+    };
+}
+
+async function syncNativeNotifPermissionStatus() {
+    const statusEl = document.getElementById('native-notif-perm-status');
+    const toggleMsg = document.getElementById('toggle-native-msg-alerts');
+    const toggleGame = document.getElementById('toggle-native-game-alerts');
+    const toggleOther = document.getElementById('toggle-native-other-chats');
+    const prefs = getNativeNotifPrefs();
+    if (toggleMsg) toggleMsg.checked = prefs.messageAlerts !== false;
+    if (toggleGame) toggleGame.checked = prefs.gameAlerts !== false;
+    if (toggleOther) toggleOther.checked = prefs.notifyOtherChats !== false;
+
+    if (!statusEl) return;
+    const ln = window.Orion?.native?.localNotifications;
+    if (!ln || !ln.isAvailable()) {
+        statusEl.textContent = 'Running on web — install the Android APK for native & Fit3 alerts.';
+        statusEl.style.color = '';
+        return;
+    }
+    const perm = await ln.checkPermissions();
+    const disp = String(perm?.display || 'default').toLowerCase();
+    if (disp === 'granted') {
+        statusEl.textContent = 'Permission: Granted';
+        statusEl.style.color = '#6ee7b7';
+    } else if (disp === 'denied') {
+        statusEl.textContent = 'Permission: Denied — enable in Android Settings';
+        statusEl.style.color = '#fca5a5';
+    } else {
+        statusEl.textContent = 'Permission: Not requested yet';
+        statusEl.style.color = '#fde047';
+    }
+}
+
+async function saveNativeNotifPrefs(partial) {
+    const ln = window.Orion?.native?.localNotifications;
+    const next = ln?.savePrefs ? ln.savePrefs(partial) : { ...getNativeNotifPrefs(), ...partial };
+    const uid = auth?.currentUser?.uid;
+    if (uid) {
+        try {
+            await set(ref(db, `users/${uid}/settings/notifications`), next);
+        } catch (_) {}
+    }
+    return next;
+}
+
+async function maybeDispatchNativeChatNotification({ chatId, msgId = null, msgData = null, senderName = '', titleOverride = '', bodyOverride = '', isGameStart = false }) {
+    const ln = window.Orion?.native?.localNotifications;
+    if (!ln || !ln.isAvailable() || !chatId) return false;
+    if (isSavedMessagesChatId(chatId)) return false;
+
+    const myUid = auth?.currentUser?.uid;
+    if (msgData && myUid && (msgData.sender_id || msgData.sender || msgData.senderId) === myUid) return false;
+
+    const prefs = getNativeNotifPrefs();
+    const isGame = Boolean(isGameStart || msgData?.gameInvite || msgData?.isGameInvite || msgData?.type === 'game_invite');
+    if (isGame && prefs.gameAlerts === false) return false;
+    if (!isGame && prefs.messageAlerts === false) return false;
+
+    const inBg = Boolean(window.Orion?.native?.isAppInBackground?.() || document.hidden);
+    const isOtherChat = chatId !== orionState.currentChatId;
+    if (!inBg && (!isOtherChat || prefs.notifyOtherChats === false)) return false;
+
+    if (typeof window.getEffectiveChatNotificationPref === 'function') {
+        const chatPref = window.getEffectiveChatNotificationPref(chatId);
+        if (chatPref?.mode === 'muted') return false;
+        if (chatPref?.mode === 'mentions') {
+            const mentioned = Boolean(window.Orion?.isUserMentionedInMessage?.(msgData || bodyOverride || '', myUid, currentChatMemberNames));
+            if (!mentioned) return false;
+        }
+    }
+
+    const dedupeKey = msgId ? `msg_${msgId}` : `chat_${chatId}_${String(bodyOverride || msgData?.text || '').slice(0, 32)}`;
+    if (ln.markAndCheckDuplicate(dedupeKey)) return false;
+
+    const chatMeta = allChatsStore.get(chatId) || (chatId === orionState.currentChatId ? orionState.currentChatData : null) || {};
+    const isGroup = Boolean(chatMeta.isGroup || chatMeta.isChannel || chatMeta.groupId || chatMeta.type === 'channel');
+    const preview = bodyOverride || formatOrionNotifPreview(msgData);
+    const sName = senderName || msgData?.sender_name || msgData?.senderName || 'Someone';
+
+    let title = titleOverride;
+    let body = preview;
+    if (!title) {
+        if (isGroup) {
+            const grpName = chatMeta.groupName || chatMeta.parentGroupName || chatMeta.title || chatMeta.name || 'Group';
+            const chName = chatMeta.channelName || chatMeta.name || chatMeta.title || 'general';
+            title = grpName !== chName ? `${grpName} · #${chName.replace(/^#/, '')}` : grpName;
+            body = `${sName}: ${preview}`;
+        } else {
+            title = sName;
+            body = preview;
+        }
+    }
+
+    return await ln.schedule({
+        id: ln.makeNotifId(dedupeKey),
+        title,
+        body,
+        channelId: isGame ? 'orion_games' : 'orion_messages',
+        extra: {
+            kind: 'chat',
+            chatType: isGroup ? 'group' : 'dm',
+            chatId,
+            groupId: chatMeta.groupId || null,
+            channelId: isGroup ? chatId : null,
+            chatTitle: title,
+            messageId: msgId || null
+        }
+    });
+}
+
+let _nativeLocalNotifUnsub = null;
+async function setupNativeLocalNotifications(uid) {
+    const ln = window.Orion?.native?.localNotifications;
+    if (!ln || !ln.isAvailable()) {
+        syncNativeNotifPermissionStatus();
+        return;
+    }
+
+    await ln.ensureChannels();
+
+    // Sync user notification settings from RTDB
+    if (_nativeLocalNotifUnsub) {
+        try { _nativeLocalNotifUnsub(); } catch (_) {}
+        _nativeLocalNotifUnsub = null;
+    }
+    if (uid) {
+        _nativeLocalNotifUnsub = onValue(ref(db, `users/${uid}/settings/notifications`), (snap) => {
+            if (snap.exists() && snap.val()) {
+                ln.savePrefs(snap.val());
+                syncNativeNotifPermissionStatus();
+            }
+        });
+    }
+
+    // Request permission cleanly once per install on Android 13–16
+    try {
+        const perm = await ln.checkPermissions();
+        const prompted = localStorage.getItem('orion_local_notif_prompted') === '1';
+        if ((perm?.display === 'prompt' || perm?.display === 'prompt-with-rationale') && !prompted) {
+            localStorage.setItem('orion_local_notif_prompted', '1');
+            await ln.requestPermissions();
+        }
+    } catch (_) {}
+
+    await ln.addActionListener((action) => {
+        const extra = action?.notification?.extra || {};
+        if (extra.kind === 'game') {
+            if (extra.game === 'monopoly' && typeof window.OrionMonopoly?.restore === 'function') {
+                const restored = window.OrionMonopoly.restore();
+                if (!restored && extra.chatId) openChat(extra.chatId, 'Monopoly');
+            } else if (extra.game === 'uno' && typeof window.OrionUno?.restore === 'function') {
+                const restored = window.OrionUno.restore();
+                if (!restored && extra.chatId) openChat(extra.chatId, 'UNO No Mercy');
+            } else if (extra.chatId) {
+                openChat(extra.chatId, 'Chat');
+            }
+        } else if (extra.kind === 'chat' && extra.chatId) {
+            openChat(extra.chatId, extra.chatTitle || 'Chat');
+        }
+    });
+
+    syncNativeNotifPermissionStatus();
+}
+
+window.maybeDispatchNativeChatNotification = maybeDispatchNativeChatNotification;
+window.syncNativeNotifPermissionStatus = syncNativeNotifPermissionStatus;
+window.formatOrionNotifPreview = formatOrionNotifPreview;
+
+if (typeof window.Orion?.native?.localNotifications?.addActionListener === 'function') {
+    window.Orion.native.localNotifications.addActionListener((action) => {
+        const extra = action?.notification?.extra || {};
+        if (extra.kind === 'chat' && extra.chatId && typeof openChat === 'function') {
+            openChat(extra.chatId, extra.chatTitle || 'Chat');
+        }
+    });
+}
+
+(function initOrionForeverNativeFeatures() {
+    const n = window.Orion?.native;
+    if (!n) return;
+
+    // 1. Subtle light haptic on any Settings/UI toggle switch flip
+    document.addEventListener('change', (e) => {
+        const t = e.target;
+        if (t && t.matches && t.matches('.switch input[type="checkbox"]') && t.id !== 'toggle-haptics') {
+            n.haptics?.impact?.('LIGHT');
+        }
+    }, true);
+
+    // 2. Haptic Feedback & Privacy Screen toggles (Settings -> App & System)
+    const hapticsToggle = document.getElementById('toggle-haptics');
+    if (hapticsToggle) {
+        hapticsToggle.checked = n.haptics?.isEnabled ? n.haptics.isEnabled() : true;
+        hapticsToggle.addEventListener('change', () => {
+            n.haptics?.setEnabled?.(hapticsToggle.checked);
+            if (hapticsToggle.checked) n.haptics?.impact?.('LIGHT');
+        });
+    }
+
+    const privacyToggle = document.getElementById('toggle-privacy-screen');
+    if (privacyToggle) {
+        privacyToggle.checked = n.privacyScreen?.isPrefEnabled ? n.privacyScreen.isPrefEnabled() : false;
+        privacyToggle.addEventListener('change', () => {
+            if (privacyToggle.checked) {
+                n.privacyScreen?.enable?.().catch?.(() => {});
+            } else {
+                n.privacyScreen?.disable?.().catch?.(() => {});
+            }
+        });
+    }
+
+    // 3. One-tap Android Notification & Battery Optimization buttons (Settings -> Notifications)
+    const sysToolsCard = document.getElementById('native-android-system-tools');
+    if (sysToolsCard && n.nativeSettings?.isAvailable?.()) {
+        sysToolsCard.style.display = '';
+        document.getElementById('btn-open-android-notif-settings')?.addEventListener('click', () => {
+            n.haptics?.impact?.('LIGHT');
+            n.nativeSettings.openNotificationSettings?.();
+        });
+        document.getElementById('btn-open-android-battery-settings')?.addEventListener('click', () => {
+            n.haptics?.impact?.('LIGHT');
+            n.nativeSettings.openBatteryOptimization?.();
+        });
+    }
+
+    // 4. Network Auto-Reconnect Indicator (@capacitor/network)
+    const offlineBanner = document.getElementById('orion-offline-banner');
+    let wasOffline = false;
+    const handleNetStatus = (status) => {
+        const connected = status ? Boolean(status.connected) : true;
+        if (offlineBanner) {
+            offlineBanner.style.display = connected ? 'none' : 'flex';
+        }
+        if (connected && wasOffline) {
+            try { goOnline(db); } catch (_) {}
+            try { window.firebase?.database?.().goOnline?.(); } catch (_) {}
+        }
+        wasOffline = !connected;
+    };
+    n.network?.getStatus?.().then(handleNetStatus).catch?.(() => {});
+    n.network?.addListener?.(handleNetStatus);
+
+    // 5. Native In-App Browser (Chrome Custom Tabs) for external http(s) links in chat messages
+    //    Allows direct .apk links to fall through to system browser/downloader so installs work!
+    if (n.browser?.isAvailable?.()) {
+        document.addEventListener('click', (e) => {
+            const link = e.target?.closest?.('#chat-messages a[href], .message a[href], .message-text a[href]');
+            if (!link) return;
+            const rawHref = (link.getAttribute('href') || link.href || '').trim();
+            if (!/^https?:\/\//i.test(rawHref)) return;
+            // Skip Orion invite links (handled by config.js)
+            if (typeof window.extractOrionInviteCode === 'function' && window.extractOrionInviteCode(rawHref)) return;
+            // Allow .apk downloads to open in system browser / downloader
+            if (/\.apk(\?|#|$)/i.test(rawHref) || link.hasAttribute('download')) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const toolbarColor = window.Orion?._activeThemeHex || '#0a0a12';
+            n.browser.open(rawHref, { toolbarColor }).catch?.(() => {});
+        }, true);
+    }
+
+    // 6. Dynamic Home-Screen App Shortcuts (@capawesome/capacitor-app-shortcuts)
+    const executeShortcutTarget = (shortcutId) => {
+        if (!shortcutId) return;
+        const id = String(shortcutId).toLowerCase();
+        if (id === 'games') {
+            const gamesModal = document.getElementById('games-library-modal');
+            const gamesBtn = document.getElementById('open-games-option');
+            if (gamesModal && typeof openAnimatedModal === 'function') {
+                openAnimatedModal(gamesModal);
+            } else if (gamesBtn) {
+                gamesBtn.click();
+            }
+        } else if (id === 'updates') {
+            if (typeof openChat === 'function') {
+                openChat('channel_orion_updates', 'Orion Updates');
+            }
+        } else if (id === 'bugs') {
+            if (typeof window.openBugSuggestionModal === 'function') {
+                window.openBugSuggestionModal('bug');
+            }
+        }
+    };
+
+    if (n.appShortcuts?.isAvailable?.()) {
+        n.appShortcuts.set([
+            { id: 'games', title: 'Games', description: 'Open Orion Games Hub' },
+            { id: 'updates', title: 'Updates', description: 'View Orion Updates channel' },
+            { id: 'bugs', title: 'Bugs & Suggestions', description: 'Report a bug or idea' }
+        ]).catch?.(() => {});
+        n.appShortcuts.addClickListener?.((event) => {
+            const sid = event?.shortcutId;
+            if (!sid) return;
+            if (auth?.currentUser) {
+                setTimeout(() => executeShortcutTarget(sid), 120);
+            } else {
+                window.__orionPendingShortcutId = sid;
+            }
+        });
+        // Flush any shortcut queued before auth finished
+        const flushTimer = setInterval(() => {
+            if (window.__orionPendingShortcutId && auth?.currentUser) {
+                const pending = window.__orionPendingShortcutId;
+                window.__orionPendingShortcutId = null;
+                clearInterval(flushTimer);
+                setTimeout(() => executeShortcutTarget(pending), 350);
+            }
+        }, 500);
+        setTimeout(() => clearInterval(flushTimer), 15000);
+    }
+
+    // 7. Initial Status Bar sync to current theme
+    if (n.statusBar?.isAvailable?.()) {
+        const activeThemeClass = (document.body.className.match(/\btheme-([^\s]+)/) || [])[1] || 'default';
+        setTimeout(() => {
+            try {
+                const cs = getComputedStyle(document.body);
+                const bg = (cs.getPropertyValue('--bg-primary') || cs.backgroundColor || '').trim();
+                const m = bg.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/i);
+                let hex = '#0a0a12';
+                let isLight = activeThemeClass === 'light';
+                if (m) {
+                    const r = parseInt(m[1], 10), g = parseInt(m[2], 10), b = parseInt(m[3], 10);
+                    hex = `#${[r, g, b].map((x) => Math.max(0, Math.min(255, x)).toString(16).padStart(2, '0')).join('')}`;
+                    isLight = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.58;
+                }
+                window.Orion._activeThemeHex = hex;
+                n.statusBar.setBackgroundColor(hex);
+                n.statusBar.setStyle(isLight ? 'LIGHT' : 'DARK');
+            } catch (_) {}
+        }, 120);
+    }
+})();
 
 function buildUncachedManifestUrl() {
     const base = (typeof window.ORION_UPDATE_URL === 'string' && window.ORION_UPDATE_URL.trim())
@@ -1210,7 +1635,7 @@ function compareSemver(a, b) {
 window.compareSemver = compareSemver;
 
 async function getActiveRunningVersion() {
-    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.87';
+    let activeVer = typeof CURRENT_APP_VERSION !== 'undefined' ? CURRENT_APP_VERSION : '2.0.108';
     try {
         const trackedOta = localStorage.getItem('orion_active_ota_version');
         if (trackedOta && /^\d+\.\d+/.test(trackedOta.replace(/^v+/i, '').trim()) && compareSemver(trackedOta, activeVer) > 0) {
@@ -1479,15 +1904,20 @@ function getSafeApkDownloadUrl(rawUrl) {
 function syncAndroidApkDownloadUi(manifestArg = null) {
     const manifest = manifestArg || orionState.activeOtaManifest || window.latestVersionData || null;
     const apk = manifest?.androidApk && typeof manifest.androidApk === 'object' ? manifest.androidApk : null;
-    const apkUrl = getSafeApkDownloadUrl(apk?.url);
-    const cleanVer = apk?.version ? String(apk.version).replace(/^v+/i, '').trim() : '';
+    const apkUrl = getSafeApkDownloadUrl(manifest?.apkUrl || apk?.url);
+    const rawVer = manifest?.apkVersion || apk?.version || '';
+    const cleanVer = rawVer ? String(rawVer).replace(/^v+/i, '').trim() : '';
     const noteText = apk?.note ? String(apk.note).trim() : '';
     const sizeText = apk?.size ? String(apk.size).trim() : '';
-    const subtitleParts = [noteText || 'Includes Android Share menu support & Mobile Voice Calls', sizeText].filter(Boolean);
+    const subtitleParts = [noteText || 'Native Android Back button, Share menu & Mobile Voice Calls', sizeText].filter(Boolean);
+
+    const isUpdatesChannel = orionState.currentChatId === 'channel_orion_updates';
+    if (document.body) {
+        document.body.classList.toggle('orion-updates-channel-active', isUpdatesChannel);
+    }
 
     const bannerEl = document.getElementById('updates-apk-banner');
     if (bannerEl) {
-        const isUpdatesChannel = orionState.currentChatId === 'channel_orion_updates';
         if (isUpdatesChannel && apkUrl) {
             const pillEl = document.getElementById('updates-apk-version-pill');
             const subEl = document.getElementById('updates-apk-subtitle');
@@ -1501,7 +1931,15 @@ function syncAndroidApkDownloadUi(manifestArg = null) {
                 }
             }
             if (subEl) subEl.textContent = subtitleParts.join(' \u00b7 ');
-            if (dlBtn) dlBtn.href = apkUrl;
+            if (dlBtn) {
+                dlBtn.href = apkUrl;
+                dlBtn.onclick = (e) => {
+                    if (window.Capacitor?.isNativePlatform?.()) {
+                        e.preventDefault();
+                        try { window.open(apkUrl, '_system'); } catch (_) { window.location.href = apkUrl; }
+                    }
+                };
+            }
             bannerEl.style.display = 'flex';
         } else {
             bannerEl.style.display = 'none';
@@ -1526,7 +1964,7 @@ function syncAndroidApkDownloadUi(manifestArg = null) {
 
 async function ensureOtaManifestForApk() {
     const existing = orionState.activeOtaManifest || window.latestVersionData;
-    if (existing?.androidApk?.url) {
+    if (existing?.apkUrl || existing?.androidApk?.url) {
         syncAndroidApkDownloadUi(existing);
         return existing;
     }
@@ -2008,6 +2446,7 @@ function toggleSidebarDrawer() {
 }
 
 async function dismissKeyboard() {
+    if (window._orionSendingKeepFocus) return;
     try {
         const input = document.getElementById('message-input');
         if (input && document.activeElement === input) {
@@ -2075,7 +2514,7 @@ if (globalMsgInput) {
         closeComposerPickersForInput();
         setTimeout(() => {
             const cont = document.getElementById('messages-container');
-            if (cont && (orionState.userPinnedToBottom || window.isUserNearBottom?.())) {
+            if (cont && window.isOrionAtBottom?.()) {
                 cont.scrollTo({ top: cont.scrollHeight, behavior: 'smooth' });
             }
         }, 240);
@@ -2095,13 +2534,13 @@ async function setupCapacitorKeyboardListeners() {
             await Keyboard.addListener('keyboardWillShow', (info) => {
                 console.log('[Keyboard] Will show, height:', info?.keyboardHeight);
                 const cont = document.getElementById('messages-container');
-                if (cont) {
+                if (cont && window.isOrionAtBottom?.()) {
                     cont.scrollTo({ top: cont.scrollHeight, behavior: 'smooth' });
                 }
             });
             await Keyboard.addListener('keyboardDidShow', () => {
                 const cont = document.getElementById('messages-container');
-                if (cont) {
+                if (cont && window.isOrionAtBottom?.()) {
                     cont.scrollTo({ top: cont.scrollHeight, behavior: 'smooth' });
                 }
             });
@@ -2162,7 +2601,12 @@ onMessage(messaging, (payload) => {
     const incomingChatId = payload.data?.chatId;
     const myUid = auth.currentUser?.uid;
     const isReplyToMe = Boolean(myUid && payload.data?.replyToSenderId && payload.data.replyToSenderId === myUid);
-    const isMention = Boolean(isReplyToMe || /@(?:everyone|here)\b/i.test(body));
+    const isMention = Boolean(
+        isReplyToMe ||
+        (typeof window.Orion?.isUserMentionedInMessage === 'function'
+            ? window.Orion.isUserMentionedInMessage(body, myUid, currentChatMemberNames)
+            : /@(?:everyone|here)\b/i.test(body))
+    );
 
     notifyIncomingMessage({
         chatId: incomingChatId,
@@ -3184,6 +3628,18 @@ window.addEventListener('keydown', (e) => {
             return;
         }
 
+        // 2.5. Body-portaled Media / Emoji / Reaction Picker (always above Settings & modals!)
+        const emojiPickerEsc = document.getElementById('emoji-picker');
+        if (emojiPickerEsc && emojiPickerEsc.style.display !== 'none' && isElementVisible(emojiPickerEsc)) {
+            if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel(emojiPickerEsc);
+            else {
+                emojiPickerEsc.style.display = 'none';
+                orionState.activeReactionMessageId = null;
+            }
+            stopEsc();
+            return;
+        }
+
         // 3. Active Modals (never close active in-progress game overlays)
         const pcCameraModal = document.getElementById('pc-camera-modal');
         if (pcCameraModal) {
@@ -3297,7 +3753,17 @@ window.addEventListener('keydown', (e) => {
 
         const mentionDropdown = document.getElementById('mention-dropdown');
         if (mentionDropdown && mentionDropdown.style.display !== 'none' && isElementVisible(mentionDropdown)) {
-            mentionDropdown.style.display = 'none';
+            if (typeof window.closeMentionDropdown === 'function') {
+                window.closeMentionDropdown();
+            } else {
+                mentionDropdown.style.display = 'none';
+                orionState.isMentionMode = false;
+                orionState.mentionStartIndex = -1;
+                orionState.mentionQuery = '';
+                orionState.mentionMatches = [];
+                orionState.mentionActiveIndex = 0;
+                orionState.mentionSelectedIndex = 0;
+            }
             stopEsc();
             return;
         }
@@ -3468,33 +3934,89 @@ document.getElementById('logout-btn').onclick = async () => {
     }
 };
 
-function syncVisualViewport() {
-    const vv = window.visualViewport;
-    const h = vv ? vv.height : window.innerHeight;
-    if (vv) {
-        document.documentElement.style.setProperty('--vvh', `${Math.round(h)}px`);
-    }
-    if (window.innerWidth <= 768) {
-        document.documentElement.style.setProperty('--app-height', `${Math.round(h)}px`);
-        if (vv && vv.offsetTop > 0) {
-            try { window.scrollTo(0, 0); } catch (_) {}
-        }
-    } else {
-        document.documentElement.style.setProperty('--app-height', '100dvh');
+const isNativeAndroidWebView = Boolean(
+    window.Capacitor?.isNativePlatform?.() &&
+    /Android/i.test(navigator.userAgent || '')
+);
+let lastVisualViewportHeight = (window.visualViewport ? window.visualViewport.height : window.innerHeight);
+let lastAppliedViewportWidth = window.innerWidth;
+let keyboardResizeSettleTimer = null;
+
+function cancelKeyboardAutoScrollTimers() {
+    if (keyboardResizeSettleTimer) {
+        clearTimeout(keyboardResizeSettleTimer);
+        keyboardResizeSettleTimer = null;
     }
 }
 
-window.addEventListener('resize', syncVisualViewport);
-window.visualViewport?.addEventListener?.('resize', syncVisualViewport);
-window.visualViewport?.addEventListener?.('scroll', syncVisualViewport);
+function pinMessagesToBottomSingleFrame() {
+    if (!orionState.currentChatId || orionState.userScrolledUp) return;
+    const feed = document.getElementById('messages-container');
+    if (!feed || !feed.isConnected) return;
+    const targetScrollTop = feed.scrollHeight;
+    orionState.isProgrammaticScroll = true;
+    feed.scrollTop = targetScrollTop;
+    requestAnimationFrame(() => {
+        orionState.isProgrammaticScroll = false;
+    });
+}
 
-syncVisualViewport();
+function scheduleKeyboardBottomPin() {
+    if (!orionState.currentChatId || orionState.userScrolledUp) return;
+    if (keyboardResizeSettleTimer) clearTimeout(keyboardResizeSettleTimer);
+    keyboardResizeSettleTimer = setTimeout(() => {
+        keyboardResizeSettleTimer = null;
+        if (!orionState.userScrolledUp) {
+            pinMessagesToBottomSingleFrame();
+        }
+    }, 250);
+}
+
+// On Android Capacitor with adjustResize, native WebView handles height natively with zero :root CSS var thrashing!
+function syncVisualViewport() {
+    const vv = window.visualViewport;
+    const h = vv ? vv.height : window.innerHeight;
+    const w = window.innerWidth;
+    const prevH = lastVisualViewportHeight;
+    const widthChanged = w !== lastAppliedViewportWidth;
+    lastVisualViewportHeight = h;
+    lastAppliedViewportWidth = w;
+
+    // Only write --app-height on non-Android mobile (iOS Safari fallback where adjustResize does not exist)
+    if (!isNativeAndroidWebView) {
+        const isMobile = w <= 768;
+        if (isMobile) {
+            if (widthChanged || Math.abs(h - prevH) >= 80) {
+                document.documentElement.style.setProperty('--app-height', `${Math.round(h)}px`);
+            }
+        } else if (widthChanged) {
+            document.documentElement.style.setProperty('--app-height', '100dvh');
+        }
+    }
+
+    // Single settle-based bottom pin after keyboard finishes opening
+    if (w <= 768 && h < prevH - 60 && !orionState.userScrolledUp) {
+        scheduleKeyboardBottomPin();
+    }
+}
+
+window.addEventListener('resize', syncVisualViewport, { passive: true });
+window.visualViewport?.addEventListener?.('resize', syncVisualViewport, { passive: true });
+try {
+    window.Capacitor?.Plugins?.Keyboard?.addListener?.('keyboardDidShow', () => {
+        if (!orionState.userScrolledUp) pinMessagesToBottomSingleFrame();
+    });
+} catch (_) {}
+
+if (!isNativeAndroidWebView && window.innerWidth <= 768) {
+    document.documentElement.style.setProperty('--app-height', `${Math.round(lastVisualViewportHeight)}px`);
+}
 
 // =========================================================================
 // COORDINATED MOBILE OVERLAY MANAGER, BOTTOM SHEETS & BACK NAVIGATION STACK
 // =========================================================================
 (function initMobileOverlayCoordinatorAndBackStack() {
-    const PROTECTED_GAME_IDS = ['flag-game-lobby-modal', 'flag-game-screen', 'wordle-game-screen', 'doodle-game-screen', 'spy-game-ui', 'orion-uno-modal'];
+    const PROTECTED_GAME_IDS = ['flag-game-lobby-modal', 'flag-game-screen', 'wordle-game-screen', 'doodle-game-screen', 'spy-game-ui', 'orion-uno-modal', 'orion-monopoly-modal'];
     const isElVisible = (el) => {
         if (!el || !el.isConnected) return false;
         const cs = window.getComputedStyle(el);
@@ -3829,8 +4351,8 @@ syncVisualViewport();
         } catch (_) {}
     };
 
-    Orion.handleMobileBackNavigation = function() {
-        // 1. Image Lightbox / UNO No Mercy / Game Overlays
+    Orion.handleBackNavigation = function() {
+        // 1. Close topmost transient popup/menu
         const orionLb = document.getElementById('orion-image-lightbox');
         const isOrionLbOpen = Boolean(orionLb && orionLb.classList.contains('is-open'));
         const imageViewerModal = document.getElementById('image-viewer-modal');
@@ -3849,31 +4371,108 @@ syncVisualViewport();
             return true;
         }
 
-        // Minimize any open full-screen mini-game on Android Back instead of kicking player out
-        const anyGameVisible = PROTECTED_GAME_IDS.some(id => isElVisible(document.getElementById(id)));
-        if (anyGameVisible || window.OrionUno?.isOpen?.()) {
-            if (window.Orion?.activeGame && !window.Orion.activeGame.minimized && typeof window.Orion.minimizeActiveGame === 'function') {
-                window.Orion.minimizeActiveGame();
-                return true;
+        const mobileCtxSheet = document.getElementById('orion-mobile-context-sheet');
+        if (mobileCtxSheet && isElVisible(mobileCtxSheet)) {
+            window.closeMobileMessageContextSheet?.();
+            return true;
+        }
+        const desktopCtxMenu = document.getElementById('context-menu');
+        if (desktopCtxMenu && desktopCtxMenu.style.display !== 'none' && isElVisible(desktopCtxMenu)) {
+            if (typeof window.closeMessageContextMenu === 'function') window.closeMessageContextMenu();
+            else {
+                desktopCtxMenu.style.display = 'none';
+                document.body.classList.remove('orion-context-menu-open');
             }
-            const unoModal = document.getElementById('orion-uno-modal');
-            if ((unoModal && isElVisible(unoModal)) || window.OrionUno?.isOpen?.()) {
-                const minBtn = document.getElementById('uno-minimize-btn');
-                if (minBtn) {
-                    minBtn.click();
-                } else {
-                    window.OrionUno?.closeOverlay?.();
-                }
-                return true;
+            return true;
+        }
+        const mentionDropdown = document.getElementById('mention-dropdown');
+        if ((mentionDropdown && mentionDropdown.style.display !== 'none' && isElVisible(mentionDropdown)) || orionState.isMentionMode) {
+            if (typeof hideMentionDropdown === 'function') hideMentionDropdown();
+            else if (mentionDropdown) mentionDropdown.style.display = 'none';
+            orionState.isMentionMode = false;
+            return true;
+        }
+        const emojiPickerEl = document.getElementById('emoji-picker');
+        if (emojiPickerEl && emojiPickerEl.style.display !== 'none' && isElVisible(emojiPickerEl)) {
+            if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
+            else emojiPickerEl.style.display = 'none';
+            return true;
+        }
+        const stickerPickerModal = document.getElementById('sticker-picker-modal');
+        if (stickerPickerModal && (stickerPickerModal.classList.contains('modal-visible') || isElVisible(stickerPickerModal))) {
+            closeAnimatedModal(stickerPickerModal);
+            return true;
+        }
+        const camPopover = document.getElementById('camera-mode-popover');
+        if (camPopover && camPopover.style.display !== 'none' && isElVisible(camPopover)) {
+            window.closeCameraModePopover?.();
+            return true;
+        }
+        const cdPopover = document.getElementById('countdown-picker-popover');
+        if (cdPopover && cdPopover.style.display !== 'none' && isElVisible(cdPopover)) {
+            window.closeCountdownPickerPopover?.();
+            return true;
+        }
+        const plusMenuEl = document.getElementById('plus-menu');
+        if (plusMenuEl && plusMenuEl.style.display !== 'none' && !plusMenuEl.classList.contains('hidden')) {
+            if (typeof window.closePlusMenu === 'function') window.closePlusMenu();
+            else {
+                plusMenuEl.style.display = 'none';
+                plusMenuEl.classList.add('hidden');
             }
-            const wtModal = document.getElementById('orion-watch-together-modal');
-            if ((wtModal && wtModal.classList.contains('is-open')) || window.OrionWatchTogether?.isOpen?.()) {
-                window.OrionWatchTogether?.minimize?.();
-                return true;
-            }
+            return true;
+        }
+        const chatNotifMenu = document.getElementById('chat-notif-menu');
+        if (chatNotifMenu && chatNotifMenu.style.display !== 'none' && isElVisible(chatNotifMenu)) {
+            window.closeChatNotifMenu?.();
+            return true;
+        }
+        const voiceSettingsPop = document.getElementById('voice-settings-popover');
+        if (voiceSettingsPop && voiceSettingsPop.style.display !== 'none' && isElVisible(voiceSettingsPop)) {
+            window.closeVoiceSettingsPopover?.();
+            return true;
+        }
+        const voiceUserPop = document.getElementById('voice-user-popover');
+        if (voiceUserPop && voiceUserPop.style.display !== 'none' && isElVisible(voiceUserPop)) {
+            window.closeVoiceUserPopover?.();
+            return true;
+        }
+        if (typeof window.isMiniProfilePopoverOpen === 'function' && window.isMiniProfilePopoverOpen()) {
+            window.closeMiniProfilePopover?.();
+            return true;
+        }
+        const profilePop = document.getElementById('orion-profile-popover');
+        if (profilePop && isElVisible(profilePop)) {
+            profilePop.remove();
+            return true;
+        }
+        const pinsPop = document.getElementById('orion-pins-popover');
+        if (pinsPop && pinsPop.style.display !== 'none' && isElVisible(pinsPop)) {
+            pinsPop.style.display = 'none';
+            return true;
+        }
+        const acctPop = document.getElementById('orion-account-switcher-popover');
+        if (acctPop && acctPop.style.display !== 'none' && isElVisible(acctPop)) {
+            window.OrionSavedAccounts?.closeSwitcherPopover?.();
+            return true;
+        }
+        const createPop = document.getElementById('o2-sidebar-create-popover');
+        if (createPop && createPop.style.display !== 'none' && isElVisible(createPop)) {
+            createPop.style.display = 'none';
+            return true;
         }
 
-        // 2. Open Modal or Bottom Sheet
+        // 2. Close topmost modal / side drawer (including Monopoly trade modal, Search, Watch Together, Role Editor, Settings, Leaderboards, Members drawer)
+        if (window.OrionMonopoly?.isTradeOpen?.() && window.OrionMonopoly.closeTradeModal()) {
+            return true;
+        }
+        const mpTradeModal = document.querySelector('.mp-trade-modal');
+        if (mpTradeModal && isElVisible(mpTradeModal)) {
+            const closeBtn = mpTradeModal.querySelector('[data-mp-act="close-trade"], [data-mp-act="decline-trade"], .mp-modal-close');
+            if (closeBtn) closeBtn.click();
+            else mpTradeModal.remove();
+            return true;
+        }
         if (typeof window.isOrionQuickSwitcherOpen === 'function' && window.isOrionQuickSwitcherOpen()) {
             window.closeOrionQuickSwitcher?.();
             return true;
@@ -3900,44 +4499,14 @@ syncVisualViewport();
             else muteModal.remove();
             return true;
         }
-
-        const mobileCtxSheet = document.getElementById('orion-mobile-context-sheet');
-        if (mobileCtxSheet && isElVisible(mobileCtxSheet)) {
-            window.closeMobileMessageContextSheet?.();
+        const wtModal = document.getElementById('orion-watch-together-modal');
+        if ((wtModal && wtModal.classList.contains('is-open')) || window.OrionWatchTogether?.isOpen?.()) {
+            window.OrionWatchTogether?.minimize?.();
             return true;
         }
-        const chatNotifMenu = document.getElementById('chat-notif-menu');
-        if (chatNotifMenu && chatNotifMenu.style.display !== 'none' && isElVisible(chatNotifMenu)) {
-            window.closeChatNotifMenu?.();
-            return true;
-        }
-        const voiceSettingsPop = document.getElementById('voice-settings-popover');
-        if (voiceSettingsPop && voiceSettingsPop.style.display !== 'none' && isElVisible(voiceSettingsPop)) {
-            window.closeVoiceSettingsPopover?.();
-            return true;
-        }
-        const voiceUserPop = document.getElementById('voice-user-popover');
-        if (voiceUserPop && voiceUserPop.style.display !== 'none' && isElVisible(voiceUserPop)) {
-            window.closeVoiceUserPopover?.();
-            return true;
-        }
-        if (typeof window.isMiniProfilePopoverOpen === 'function' && window.isMiniProfilePopoverOpen()) {
-            window.closeMiniProfilePopover?.();
-            return true;
-        }
-        const pinsPop = document.getElementById('orion-pins-popover');
-        if (pinsPop && pinsPop.style.display !== 'none' && isElVisible(pinsPop)) {
-            pinsPop.style.display = 'none';
-            return true;
-        }
-        const acctPop = document.getElementById('orion-account-switcher-popover');
-        if (acctPop && acctPop.style.display !== 'none' && isElVisible(acctPop)) {
-            window.OrionSavedAccounts?.closeSwitcherPopover?.();
-            return true;
-        }
-        const createPop = document.getElementById('o2-sidebar-create-popover');
-        if (createPop && createPop.style.display !== 'none' && isElVisible(createPop)) {
-            createPop.style.display = 'none';
+        const chatSearchBar = document.getElementById('chat-search-bar');
+        if (chatSearchBar && chatSearchBar.style.display !== 'none' && isElVisible(chatSearchBar)) {
+            window.closeInChatSearch?.();
             return true;
         }
 
@@ -3954,66 +4523,62 @@ syncVisualViewport();
             return true;
         }
 
-        // 3. Emoji/Stickers Picker, + Menu, Camera/Countdown Popover, or In-Chat Search
-        const emojiPickerEl = document.getElementById('emoji-picker');
-        if (emojiPickerEl && emojiPickerEl.style.display !== 'none' && isElVisible(emojiPickerEl)) {
-            if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
-            else emojiPickerEl.style.display = 'none';
-            return true;
-        }
-        const camPopover = document.getElementById('camera-mode-popover');
-        if (camPopover && camPopover.style.display !== 'none' && isElVisible(camPopover)) {
-            window.closeCameraModePopover?.();
-            return true;
-        }
-        const cdPopover = document.getElementById('countdown-picker-popover');
-        if (cdPopover && cdPopover.style.display !== 'none' && isElVisible(cdPopover)) {
-            window.closeCountdownPickerPopover?.();
-            return true;
-        }
-        const plusMenuEl = document.getElementById('plus-menu');
-        if (plusMenuEl && plusMenuEl.style.display !== 'none' && !plusMenuEl.classList.contains('hidden')) {
-            if (typeof window.closePlusMenu === 'function') window.closePlusMenu();
-            else {
-                plusMenuEl.style.display = 'none';
-                plusMenuEl.classList.add('hidden');
-            }
-            return true;
-        }
-        const chatSearchBar = document.getElementById('chat-search-bar');
-        if (chatSearchBar && chatSearchBar.style.display !== 'none' && isElVisible(chatSearchBar)) {
-            window.closeInChatSearch?.();
-            return true;
-        }
-
-        // 4. Members Drawer
         if (document.body.classList.contains('members-open')) {
             document.body.classList.remove('members-open');
             if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
             return true;
         }
 
-        // 5. Active Chat -> smoothly return to the Sidebar chat list
+        // 3. Minimize active full-screen game (never nuking the match)
+        const anyGameVisible = PROTECTED_GAME_IDS.some(id => isElVisible(document.getElementById(id)));
+        if (anyGameVisible || window.OrionUno?.isOpen?.() || window.OrionMonopoly?.isOpen?.()) {
+            const monopolyModal = document.getElementById('orion-monopoly-modal');
+            if ((monopolyModal && isElVisible(monopolyModal)) || window.OrionMonopoly?.isOpen?.()) {
+                window.OrionMonopoly?.minimize?.();
+                return true;
+            }
+            const unoModal = document.getElementById('orion-uno-modal');
+            if ((unoModal && isElVisible(unoModal)) || window.OrionUno?.isOpen?.()) {
+                if (typeof window.OrionUno?.minimize === 'function') {
+                    window.OrionUno.minimize();
+                } else {
+                    const minBtn = document.getElementById('uno-minimize-btn');
+                    if (minBtn) minBtn.click();
+                    else window.OrionUno?.closeOverlay?.();
+                }
+                return true;
+            }
+            if (window.Orion?.activeGame && !window.Orion.activeGame.minimized && typeof window.Orion.minimizeActiveGame === 'function') {
+                window.Orion.minimizeActiveGame();
+                return true;
+            }
+        }
+
+        // 4. Discord-exact mobile navigation:
+        //    - Inside a group/DM with left side panel closed -> open side panel WITHOUT leaving chat!
+        //    - Left side panel ALREADY open -> return false so backButton immediately quits the app.
         if (window.innerWidth <= 768) {
+            const isSidebarOpen = document.body.classList.contains('sidebar-open') || document.getElementById('glass-sidebar')?.classList.contains('sidebar-open');
+            if (isSidebarOpen) {
+                return false;
+            }
             const isSubView = document.body.classList.contains('o2-view-friends') ||
                 document.body.classList.contains('o2-view-customization') ||
                 document.body.classList.contains('o2-view-stickers');
             if (isSubView) {
                 document.getElementById('o2-rail-chats')?.click();
-                if (!document.body.classList.contains('chat-open') && !document.body.classList.contains('sidebar-open')) {
-                    openSidebarDrawer();
-                }
+                openSidebarDrawer();
                 return true;
             }
-            const isSidebarOpen = document.body.classList.contains('sidebar-open') || document.getElementById('glass-sidebar')?.classList.contains('sidebar-open');
-            if (!isSidebarOpen && (orionState.currentChatId || document.body.classList.contains('chat-open'))) {
-                exitChat();
+            if (orionState.currentChatId || document.body.classList.contains('chat-open')) {
+                openSidebarDrawer();
                 return true;
             }
         }
 
         return false;
     };
+    Orion.handleMobileBackNavigation = Orion.handleBackNavigation;
 
     try {
         if (window.innerWidth <= 768 && !window.history?.state?.orionNav) {
@@ -4021,26 +4586,31 @@ syncVisualViewport();
         }
     } catch (_) {}
 
-    window.addEventListener('popstate', () => {
-        if (window.innerWidth > 768) return;
-        _handlingPopstate = true;
-        try {
-            const handled = Orion.handleMobileBackNavigation();
-            if (handled) {
-                const stillInChatOrLayer = Boolean(
-                    orionState.currentChatId ||
-                    document.body.classList.contains('chat-open') ||
-                    document.body.classList.contains('members-open') ||
-                    document.querySelector('.modal.modal-visible')
-                );
-                if (stillInChatOrLayer) {
-                    try { window.history.pushState({ orionNav: 'guard', ts: Date.now() }, ''); } catch (_) {}
+    if (!window._orionPopstateBackWired) {
+        window._orionPopstateBackWired = true;
+        window.addEventListener('popstate', () => {
+            if (window.innerWidth > 768) return;
+            _handlingPopstate = true;
+            try {
+                const handled = Orion.handleBackNavigation();
+                if (handled) {
+                    const stillHasLayer = Boolean(
+                        orionState.currentChatId ||
+                        document.body.classList.contains('chat-open') ||
+                        document.body.classList.contains('members-open') ||
+                        document.querySelector('.modal.modal-visible') ||
+                        window.OrionUno?.isOpen?.() ||
+                        window.OrionMonopoly?.isOpen?.()
+                    );
+                    if (stillHasLayer) {
+                        try { window.history.pushState({ orionNav: 'guard', ts: Date.now() }, ''); } catch (_) {}
+                    }
                 }
+            } finally {
+                _handlingPopstate = false;
             }
-        } finally {
-            _handlingPopstate = false;
-        }
-    });
+        });
+    }
 
     const wireCapacitorBackButton = () => {
         const capApp = window.Capacitor?.Plugins?.App;
@@ -4048,21 +4618,14 @@ syncVisualViewport();
         window._orionCapBackWired = true;
         try {
             capApp.addListener('backButton', () => {
-                if (Orion.handleMobileBackNavigation()) {
+                if (Orion.handleBackNavigation()) {
                     return;
                 }
-                const now = Date.now();
-                if (now - _lastBackExitAttemptAt < 2000) {
-                    if (typeof capApp.minimizeApp === 'function') {
-                        capApp.minimizeApp();
-                    } else if (typeof capApp.exitApp === 'function') {
-                        capApp.exitApp();
-                    }
-                    return;
-                }
-                _lastBackExitAttemptAt = now;
-                if (typeof showNotification === 'function') {
-                    showNotification('Press back again to exit Orion', 'info');
+                // 5. Left side panel is already open (or root screen) -> immediately quit app (Discord-exact)
+                if (typeof capApp.exitApp === 'function') {
+                    capApp.exitApp();
+                } else if (typeof capApp.minimizeApp === 'function') {
+                    capApp.minimizeApp();
                 }
             });
         } catch (err) {
@@ -4177,8 +4740,18 @@ function fetchMyProfile(uid) {
             } catch (_) {}
         }
         
+        window.hasActivePremium = function(uData) {
+            if (!uData || typeof uData !== 'object') return false;
+            const uIsAdmin = uData.role === 'admin' || uData.isAdmin === true || String(uData.isAdmin).toLowerCase() === 'true';
+            if (uIsAdmin) return true;
+            const hasFlag = uData.type === 'Premium' || uData.isPremium === true || String(uData.isPremium).toLowerCase() === 'true';
+            if (!hasFlag) return false;
+            const exp = Number(uData.premiumUntil || 0);
+            if (Number.isFinite(exp) && exp > 0 && exp <= Date.now()) return false;
+            return true;
+        };
         const isAdmin = data.role === 'admin' || data.isAdmin === true || String(data.isAdmin).toLowerCase() === "true";
-        const isPremium = isAdmin || data.type === "Premium";
+        const isPremium = window.hasActivePremium(data);
         const displayType = isAdmin ? "Admin" : (data.type || "Basic");
         
         // Update global premium status for the emoji picker and upload permissions
@@ -4418,8 +4991,8 @@ if (myProfileCopyIdBtn) {
     myProfileCopyIdBtn.onclick = () => {
         const fid = window.currentUserData?.friendId || document.getElementById('my-profile-id-label')?.innerText;
         if (fid && fid !== '—') {
-            navigator.clipboard?.writeText(fid).then(() => {
-                showNotification("User ID copied!", "success");
+            copyTextToClipboard(fid).then((ok) => {
+                if (ok) showNotification("User ID copied!", "success");
             }).catch(() => {});
         }
     };
@@ -4485,7 +5058,9 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
     const viewedIsAdmin = userData.isAdmin === true || String(userData.isAdmin).toLowerCase() === "true";
     const viewedRawType = userData.type || "Basic";
     const viewedDisplayType = viewedIsAdmin ? "Admin" : viewedRawType;
-    const isTargetPremium = viewedIsAdmin || viewedRawType === "Premium";
+    const isTargetPremium = typeof window.hasActivePremium === 'function'
+        ? window.hasActivePremium(userData)
+        : (viewedIsAdmin || viewedRawType === "Premium");
     const viewTypeElem = document.getElementById('view-user-type');
     if (viewTypeElem) {
         viewTypeElem.innerText = viewedDisplayType;
@@ -4537,6 +5112,27 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
         }
     }
 
+    const vipBadgeEl = document.getElementById('uv-vip-badge');
+    if (vipBadgeEl) {
+        const isUserVipModal = Boolean(
+            userData?.vip === true || String(userData?.vip).toLowerCase() === 'true' ||
+            userData?.isVip === true || String(userData?.isVip).toLowerCase() === 'true' ||
+            String(userData?.role || '').toLowerCase() === 'vip' ||
+            String(userData?.type || '').toLowerCase() === 'vip' ||
+            (Array.isArray(userData?.badges) && userData.badges.some((b) => String(b).toLowerCase() === 'vip')) ||
+            (userData?.badges && typeof userData.badges === 'object' && Boolean(userData.badges.vip)) ||
+            (isGroupChat && String(orionState.currentChatMemberData?.[targetUid]?.role || '').toLowerCase() === 'vip') ||
+            (isGroupChat && typeof window.Orion?.getMemberRoleObjects === 'function' &&
+                window.Orion.getMemberRoleObjects(chatInfo?.groupId || chatId, targetUid).some((r) => {
+                    const rid = String(r?.id || '').toLowerCase();
+                    const rname = String(r?.name || '').toLowerCase();
+                    const rbadge = String(r?.badge || '').toLowerCase();
+                    return rid === 'vip' || rname === 'vip' || rname.startsWith('vip ') || rbadge === 'vip';
+                }))
+        );
+        vipBadgeEl.style.display = isUserVipModal ? 'inline-flex' : 'none';
+    }
+
     const uvCopyIdBtn = document.getElementById('uv-copy-id-btn');
     const uvIdLabel = document.getElementById('uv-user-id-label');
     const uvQrBtn = document.getElementById('uv-profile-qr-btn');
@@ -4545,8 +5141,8 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
             uvCopyIdBtn.style.display = 'inline-flex';
             uvIdLabel.innerText = userData.friendId;
             uvCopyIdBtn.onclick = () => {
-                navigator.clipboard?.writeText(userData.friendId).then(() => {
-                    showNotification("User ID copied!", "success");
+                copyTextToClipboard(userData.friendId).then((ok) => {
+                    if (ok) showNotification("User ID copied!", "success");
                 }).catch(() => {});
             };
             if (uvQrBtn) {
@@ -4755,17 +5351,22 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
         if (chatId && isGroupChat && (amICreator || amIAdmin || amIMod) && !targetIsCreator) {
             const modSection = makeSection('Group Roles & Moderation');
             
-            // Discord-Style Role Assignment (Creator or Admin)
+            // Discord-Style Role Assignment (Creator or Admin) — unified modern roles modal
             if (amICreator || amIAdmin) {
                 const targetRole = targetMemberRole || 'member';
                 const targetRoleInfo = getGroupRoleInfo(targetRole);
+                const roleGroupId = chatInfo?.groupId || chatId;
                 modSection.appendChild(makeActionRow(
-                    `Role: ${targetRoleInfo.label}`,
+                    `Manage Roles (${targetRoleInfo.label})`,
                     window.getOrionSvg('tag', 16),
                     false,
                     () => {
                         closeAnimatedModal(document.getElementById('user-view-modal'));
-                        openGroupRoleModal(targetUid, chatId, targetRole, getDisplayName(userData));
+                        if (typeof window.Orion?.openGroupRolesModal === 'function') {
+                            window.Orion.openGroupRolesModal(roleGroupId, 'roles');
+                        } else {
+                            openGroupRoleModal(targetUid, chatId, targetRole, getDisplayName(userData));
+                        }
                     }
                 ));
             }
@@ -4984,7 +5585,7 @@ function initApp(myUid) {
     ensureBugReportsChannel(myUid);
 
     // Ensure mobile view starts on conversations/sidebar list
-    document.body.classList.remove('chat-open');
+    document.body.classList.remove('chat-open'); window.Orion?.minimizedGame?.syncHost?.();
     document.body.classList.remove('members-open');
     if (window.innerWidth <= 768 && !orionState.currentChatId) {
         openSidebarDrawer();
@@ -5023,6 +5624,13 @@ function initApp(myUid) {
     if (typeof window.startChatNotificationsListener === 'function') {
         window.startChatNotificationsListener(myUid);
     }
+    if (typeof window.startSavedGifsListener === 'function') {
+        window.startSavedGifsListener(myUid);
+    }
+    if (typeof window.startDoubleTapReactionListener === 'function') {
+        window.startDoubleTapReactionListener(myUid);
+    }
+    setupNativeLocalNotifications(myUid).catch(() => {});
 
     onValue(ref(db, `friend_requests/${myUid}`), (snapshot) => {
         const list = document.getElementById('modal-requests-list');
@@ -5382,7 +5990,7 @@ function initApp(myUid) {
                 const status = user.status || 'offline';
                 const safeFriendPic = user.profilePic ? window.toDisplayableDriveImageUrl(user.profilePic) : '';
                 const avatarHtml = safeFriendPic 
-                    ? `<img src="${escapeHTML(safeFriendPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="avatar-sm-img">` 
+                    ? `<img src="${escapeHTML(safeFriendPic)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="avatar-sm-img">` 
                     : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`;
 
                 friendItemDiv.innerHTML = `
@@ -5703,7 +6311,7 @@ function renderGroupHeaderAvatar(groupContainer, groupId, groupTitle, profilePic
         gAvatar.style.background = '';
         gAvatar.style.color = '';
         gAvatar.style.borderColor = '';
-        gAvatar.innerHTML = `<img src="${escapeHTML(safeGroupPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`;
+        gAvatar.innerHTML = `<img src="${escapeHTML(safeGroupPic)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:100%; height:100%; object-fit:cover;">`;
         gAvatar.style.display = 'flex';
         if (window.twemoji) twemoji.parse(gAvatar);
         groupProfilePics.set(groupId, safeGroupPic);
@@ -5810,7 +6418,7 @@ async function renderChatLink(chatId, data, myUid) {
 
         // Only show chatPic on the link if it's a DM or a standalone group/channel
         if (chatPic && !isSubChannel && !isSavedMessages) {
-            iconHtml = `<div class="avatar-sm chat-type-icon" style="opacity: 1; width: 32px; height: 32px; margin-right: 12px;"><img src="${escapeHTML(chatPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; object-fit: cover;"></div>`;
+            iconHtml = `<div class="avatar-sm chat-type-icon" style="opacity: 1; width: 32px; height: 32px; margin-right: 12px;"><img src="${escapeHTML(chatPic)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width: 100%; height: 100%; object-fit: cover;"></div>`;
         }
 
         const savedDraftText = chatId !== orionState.currentChatId ? getChatDraft(chatId) : '';
@@ -5864,9 +6472,7 @@ async function renderChatLink(chatId, data, myUid) {
              canManageTextChannel(chatId, data))
         );
         const settingsGearSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"></path></svg>`;
-        const settingsBtnHtml = (isSubChannel && canOpenChSettings)
-            ? `<button type="button" class="sidebar-channel-settings-btn" title="Channel Settings" aria-label="Channel Settings">${settingsGearSvg}</button>`
-            : '';
+        const settingsBtnHtml = '';
 
         div.innerHTML = isSubChannel ? `
             ${iconHtml}
@@ -6074,6 +6680,13 @@ async function renderChatLink(chatId, data, myUid) {
                 const effectiveUnread = Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId));
                 updateChatLinkUI(effectiveUnread, localMentionCount);
                 if (!isInitial && !prevIsUnread && localIsUnread) {
+                    const storedChat = allChatsStore.get(chatId) || data || {};
+                    const previewTxt = storedChat.lastMessage || storedChat.last_message || `New message in ${displayTitle}`;
+                    maybeDispatchNativeChatNotification({
+                        chatId,
+                        titleOverride: (data?.isGroup || data?.isChannel || data?.groupId) ? undefined : displayTitle,
+                        bodyOverride: previewTxt
+                    }).catch(() => {});
                     notifyIncomingMessage({
                         chatId,
                         title: displayTitle,
@@ -6367,7 +6980,7 @@ async function openChat(chatId, title) {
     }
     const existingFeedEl = document.getElementById('messages-container');
     if (chatId && chatId === orionState.currentChatId && existingFeedEl && existingFeedEl.children.length > 0) {
-        document.body.classList.add('chat-open');
+        document.body.classList.add('chat-open'); window.Orion?.minimizedGame?.syncHost?.();
     if (typeof window.triggerChristmasSnowCapEntrance === 'function') {
         window.triggerChristmasSnowCapEntrance();
     }
@@ -6378,6 +6991,7 @@ async function openChat(chatId, title) {
         closeSidebarDrawer();
         window.markChatAsRead(chatId);
         clearMyUnreadNotificationBuffer(true);
+        window.Orion?.native?.localNotifications?.cancelByExtra?.((extra) => extra?.kind === 'chat' && extra?.chatId === chatId).catch?.(() => {});
         return;
     }
 
@@ -6474,7 +7088,7 @@ async function openChat(chatId, title) {
     const initialLobbyJoinBtn = document.getElementById('active-lobby-join-btn');
     if (initialLobbyJoinBtn) initialLobbyJoinBtn.onclick = null;
 
-    document.body.classList.add('chat-open');
+    document.body.classList.add('chat-open'); window.Orion?.minimizedGame?.syncHost?.();
     if (typeof window.triggerChristmasSnowCapEntrance === 'function') {
         window.triggerChristmasSnowCapEntrance();
     }
@@ -6509,10 +7123,17 @@ async function openChat(chatId, title) {
         retentionBadgeEl.style.display = isSavedMessages ? 'none' : '';
     }
 
+    const isBugReportChannel = chatId === 'channel_bug_reports';
     const bugComposerBar = document.getElementById('bugs-suggestions-composer-bar');
-    if (bugComposerBar) bugComposerBar.style.display = chatId === 'channel_bug_reports' ? 'flex' : 'none';
+    if (bugComposerBar) bugComposerBar.style.display = isBugReportChannel ? 'flex' : 'none';
+    [document.querySelector('.glass-main'), document.querySelector('.chat-center-column'), document.getElementById('messages-container')].forEach((el) => {
+        if (el) el.classList.toggle('has-bugs-bar', isBugReportChannel);
+    });
     const bugHeaderBtn = document.getElementById('open-bug-suggestion-modal-btn');
-    if (bugHeaderBtn) bugHeaderBtn.style.display = chatId === 'channel_bug_reports' ? 'inline-flex' : 'none';
+    if (bugHeaderBtn) bugHeaderBtn.style.display = isBugReportChannel ? 'inline-flex' : 'none';
+    if (typeof window.measureComposerClearance === 'function') {
+        requestAnimationFrame(() => window.measureComposerClearance(true));
+    }
     if (typeof window.syncComposerChristmasTreeVisibility === 'function') {
         window.syncComposerChristmasTreeVisibility();
     }
@@ -6608,7 +7229,8 @@ async function openChat(chatId, title) {
 
     const cont = document.getElementById('messages-container');
     orionState.unreadBelowCount = 0;
-    orionState.userPinnedToBottom = true;
+    if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
+    else orionState.userPinnedToBottom = true;
     updateJumpToBottomButton(true);
 
     // Subtle "Load older messages" pill at the top of the feed (shown when batch has >= 50 messages)
@@ -6649,7 +7271,8 @@ async function openChat(chatId, title) {
                     const { id: mId, data: mData } = cachedList[i];
                     if (!mData) continue;
                     const sUid = mData.sender_id || mData.sender;
-                    const el = buildMessageElement(mId, mData, Boolean(prevSender && prevSender === sUid));
+                    const isRecentEager = i >= cachedList.length - 8;
+                    const el = buildMessageElement(mId, mData, Boolean(prevSender && prevSender === sUid), { eagerMedia: isRecentEager });
                     prevSender = sUid;
                     lastSenderId = sUid;
                     frag.appendChild(el);
@@ -6659,6 +7282,7 @@ async function openChat(chatId, title) {
                 }
                 cont.replaceChildren(frag);
                 cont.querySelectorAll('.msg-wrapper[data-msg-id]').forEach(el => window.updateMessageGrouping(el));
+                if (typeof window.syncRecentMessageFlags === 'function') window.syncRecentMessageFlags(cont);
                 const firstUnreadId = findFirstUnreadMessageId(cachedList, auth.currentUser?.uid, prevLastReadTs, wasUnreadOnOpen);
                 if (firstUnreadId) {
                     const targetEl = cont.querySelector(`[data-msg-id="${firstUnreadId}"]`);
@@ -6666,29 +7290,26 @@ async function openChat(chatId, title) {
                     window.syncDateDividers(cont);
                     if (dividerEl) {
                         cont.scrollTop = Math.max(0, dividerEl.offsetTop - 52);
-                        orionState.userPinnedToBottom = window.isUserNearBottom();
+                        if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(window.isUserNearBottom());
+                        else orionState.userPinnedToBottom = window.isUserNearBottom();
                     }
                 } else {
                     clearUnreadMessagesDivider(false);
                     window.syncDateDividers(cont);
-                    if (cacheEntry.scrollTop === null || cacheEntry.scrollTop === undefined) {
-                        orionState.userPinnedToBottom = true;
-                        cont.scrollTop = cont.scrollHeight;
-                    } else {
-                        cont.scrollTop = cacheEntry.scrollTop;
-                        orionState.userPinnedToBottom = window.isUserNearBottom();
-                    }
+                    if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
+                    else orionState.userPinnedToBottom = true;
+                    cacheEntry.scrollTop = null;
+                    cont.scrollTop = cont.scrollHeight;
                     const latestTs = getLatestLoadedMessageTimestamp(cacheEntry, cont);
                     if (latestTs > 0) saveChatLastReadTimestamp(chatId, latestTs);
                 }
             }
             if (!cont.querySelector('.chat-unread-divider')) {
-                if (cacheEntry.scrollTop === null || cacheEntry.scrollTop === undefined) {
-                    orionState.userPinnedToBottom = true;
-                    cont.scrollTop = cont.scrollHeight;
-                }
+                if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
+                else orionState.userPinnedToBottom = true;
+                cont.scrollTop = cont.scrollHeight;
             }
-            updateJumpToBottomButton(orionState.userPinnedToBottom);
+            updateJumpToBottomButton(window.isOrionStickToBottom ? window.isOrionStickToBottom() : orionState.userPinnedToBottom);
         } else {
             cont.replaceChildren(loadOlderBtn);
             if (window._skeletonTimer) {
@@ -6699,8 +7320,29 @@ async function openChat(chatId, title) {
         }
     }
 
+    const syncTypingReserveClass = (isActive) => {
+        const active = Boolean(isActive);
+        const centerCol = document.querySelector('.chat-center-column');
+        const glassMain = document.querySelector('.glass-main');
+        const feedEl = document.getElementById('messages-container');
+        if (centerCol) centerCol.classList.toggle('has-typing', active);
+        if (glassMain) glassMain.classList.toggle('has-typing', active);
+        if (feedEl) feedEl.classList.toggle('has-typing', active);
+        if (active && feedEl && !orionState.userScrolledUp) {
+            orionState.isProgrammaticScroll = true;
+            requestAnimationFrame(() => {
+                if (!orionState.userScrolledUp && feedEl.isConnected) {
+                    orionState.isProgrammaticScroll = true;
+                    feedEl.scrollTop = feedEl.scrollHeight;
+                }
+                setTimeout(() => { orionState.isProgrammaticScroll = false; }, 60);
+            });
+        }
+    };
+
     const typingIndicator = document.getElementById('typing-indicator') || createTypingIndicator();
     typingIndicator.classList.remove('is-active');
+    syncTypingReserveClass(false);
     typingIndicator.style.display = (isSystemChannelId(chatId) || isSavedMessages) ? 'none' : '';
     typingIndicator.style.visibility = 'hidden';
     typingIndicator.innerHTML = '';
@@ -6782,7 +7424,7 @@ async function openChat(chatId, title) {
     syncActiveSidebarGroupHighlight(null);
     syncAndroidApkDownloadUi();
             orionState.currentChatData = null;
-            document.body.classList.remove('chat-open');
+            document.body.classList.remove('chat-open'); window.Orion?.minimizedGame?.syncHost?.();
             window.OrionVoice?.onActiveChatChanged?.(null, null);
             showNotification('Beta Tests access was removed.', 'info');
             return;
@@ -7085,6 +7727,7 @@ async function openChat(chatId, title) {
             typingIndicator.classList.add('is-active');
             typingIndicator.style.display = '';
             typingIndicator.style.visibility = 'visible';
+            syncTypingReserveClass(true);
             if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
 
             if (soonestExpiryMs !== null) {
@@ -7097,6 +7740,7 @@ async function openChat(chatId, title) {
             typingIndicator.style.display = (isSystemChannelId(chatId) || isSavedMessages) ? 'none' : '';
             typingIndicator.style.visibility = 'hidden';
             typingIndicator.innerHTML = '';
+            syncTypingReserveClass(false);
             if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
         }
     };
@@ -7116,6 +7760,7 @@ async function openChat(chatId, title) {
                 typingIndicator.classList.remove('is-active');
                 typingIndicator.style.visibility = 'hidden';
                 typingIndicator.innerHTML = '';
+                syncTypingReserveClass(false);
             }
             const myUid = auth.currentUser?.uid;
             if (myUid) {
@@ -7143,6 +7788,7 @@ async function openChat(chatId, title) {
             const myName = getDisplayName(window.currentUserData || { displayName: auth.currentUser.displayName, email: auth.currentUser.email });
             const myPic = window.currentUserData?.profilePic || '';
             currentChatMemberNames.set(myUid, myName);
+            if (typeof window.scheduleMentionRefresh === 'function') window.scheduleMentionRefresh();
             if (myPic) currentChatMemberPics.set(myUid, myPic);
         }
     } else {
@@ -7182,13 +7828,14 @@ async function openChat(chatId, title) {
 
             Object.entries(allGames).forEach(([gId, gData]) => {
                 if (!gData || typeof gData !== 'object') return;
-                if (gData.status === 'lobby') {
-                    const pCount = Object.keys(gData.players || {}).length;
+                if (gData.status === 'lobby' || gData.status === 'waiting') {
+                    const playersObj = gData.players || {};
+                    const humanCount = Object.values(playersObj).filter((p) => p && !p.isBot && !p.bot).length;
                     const createdAt = Number(gData.createdAt || gData.updatedAt || 0);
-                    const isStale = createdAt > 0 && (now - createdAt > 2 * 60 * 60 * 1000);
+                    const isStale = createdAt > 0 && (now - createdAt > 20 * 60 * 1000);
                     const emptyExpired = Boolean(gData.emptySince && (now - gData.emptySince > 5 * 60 * 1000));
-                    if (pCount === 0 || isStale || emptyExpired) {
-                        if (pCount === 0 || isStale) {
+                    if (humanCount === 0 || isStale || emptyExpired) {
+                        if (humanCount === 0 || isStale) {
                             update(ref(db, `games/${chatId}/${gId}`), {
                                 status: 'closed',
                                 closedAt: serverTimestamp()
@@ -7463,26 +8110,264 @@ async function openChat(chatId, title) {
         }
     };
 
+    // Two separate scroll flags:
+    //   - isAtBottom: true when within <= 30px (re-armed at <= 24px, jump button, open, or send)
+    //   - initialPinActive: true ONLY during the first 2500ms after opening a chat until
+    //     timer expires OR the very first user scroll-up / pointer interaction disarms it.
+    let lastObservedScrollTop = cont.scrollTop;
+    let lastObservedScrollHeight = cont.scrollHeight;
+    let lastContainerHeight = cont.clientHeight;
+    let touchStartY = null;
+    let initialPinTimer = null;
+    let userCanceledInitialPin = false;
+    orionState.userScrolledUp = false;
+    orionState.isProgrammaticScroll = false;
+    let mediaResizeObserver = null;
+    let observedChildrenSet = null;
+    let feedMutationObserver = null;
+
+    const isNearBottom = (el, threshold = 110) => {
+        if (!el) return true;
+        return (el.scrollHeight - el.scrollTop - el.clientHeight) <= threshold;
+    };
+
+    const disconnectInitialPinObservers = () => {
+        if (initialPinTimer) {
+            clearTimeout(initialPinTimer);
+            initialPinTimer = null;
+        }
+        if (feedMutationObserver) {
+            try { feedMutationObserver.disconnect(); } catch (_) {}
+            feedMutationObserver = null;
+        }
+        if (mediaResizeObserver) {
+            try { mediaResizeObserver.disconnect(); } catch (_) {}
+            mediaResizeObserver = null;
+        }
+        if (observedChildrenSet) {
+            observedChildrenSet.clear();
+            observedChildrenSet = null;
+        }
+    };
+
+    const disarmInitialPin = (fromUser = false) => {
+        if (fromUser) userCanceledInitialPin = true;
+        orionState.initialPinActive = false;
+        if (window._activeInitialPinDisarmFn === disarmInitialPin) {
+            window._activeInitialPinDisarmFn = null;
+        }
+        disconnectInitialPinObservers();
+    };
+
+    const snapFeedIfInitialPin = () => {
+        if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
+        if (!orionState.initialPinActive || userCanceledInitialPin) return;
+        if (orionState.isJumpingToPinned || isLoadingOlderMessages) return;
+        cont.scrollTop = cont.scrollHeight;
+        lastObservedScrollTop = cont.scrollTop;
+        lastObservedScrollHeight = cont.scrollHeight;
+        cacheEntry.scrollTop = null;
+        orionState.unreadBelowCount = 0;
+        if (typeof window.setOrionIsAtBottom === 'function') window.setOrionIsAtBottom(true);
+        else orionState.isAtBottom = true;
+        updateJumpToBottomButton(true);
+    };
+
+    const armInitialPinWindow = () => {
+        if (userCanceledInitialPin) return;
+        disconnectInitialPinObservers();
+        orionState.initialPinActive = true;
+        window._activeInitialPinDisarmFn = disarmInitialPin;
+
+        if (typeof ResizeObserver !== 'undefined') {
+            observedChildrenSet = new Set();
+            mediaResizeObserver = new ResizeObserver(() => {
+                if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
+                if (!orionState.initialPinActive || userCanceledInitialPin) {
+                    disconnectInitialPinObservers();
+                    return;
+                }
+                const nextHeight = cont.scrollHeight;
+                if (nextHeight !== lastObservedScrollHeight) {
+                    lastObservedScrollHeight = nextHeight;
+                    snapFeedIfInitialPin();
+                } else {
+                    const dist = cont.scrollHeight - cont.scrollTop - cont.clientHeight;
+                    if (dist > 2) {
+                        snapFeedIfInitialPin();
+                    }
+                }
+            });
+            mediaResizeObserver.observe(cont);
+            const observeChildEl = (node) => {
+                if (mediaResizeObserver && observedChildrenSet && node && node.nodeType === 1 && !observedChildrenSet.has(node)) {
+                    observedChildrenSet.add(node);
+                    mediaResizeObserver.observe(node);
+                }
+            };
+            Array.from(cont.children).forEach(observeChildEl);
+            if (typeof MutationObserver !== 'undefined') {
+                feedMutationObserver = new MutationObserver((mutations) => {
+                    if (!orionState.initialPinActive || userCanceledInitialPin) {
+                        disconnectInitialPinObservers();
+                        return;
+                    }
+                    for (const m of mutations) {
+                        m.addedNodes.forEach(observeChildEl);
+                        m.removedNodes.forEach((node) => {
+                            if (mediaResizeObserver && observedChildrenSet && node && node.nodeType === 1 && observedChildrenSet.has(node)) {
+                                observedChildrenSet.delete(node);
+                                try { mediaResizeObserver.unobserve(node); } catch (_) {}
+                            }
+                        });
+                    }
+                    if (cont.scrollHeight > lastObservedScrollHeight) {
+                        lastObservedScrollHeight = cont.scrollHeight;
+                        snapFeedIfInitialPin();
+                    }
+                });
+                feedMutationObserver.observe(cont, { childList: true });
+            }
+        }
+
+        initialPinTimer = setTimeout(() => {
+            if (orionState.currentChatId === chatId && openToken === window._chatSwitchToken) {
+                disarmInitialPin(false);
+            }
+        }, 2500);
+    };
+
+    // Instant cancel on genuine upward user scroll intent (capture phase so swipes over videos also register)
+    const onFeedWheel = (e) => {
+        if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
+        if (e && e.deltaY < 0) {
+            cancelKeyboardAutoScrollTimers();
+            const dist = cont.scrollHeight - cont.scrollTop - cont.clientHeight;
+            if (dist > 60 || cont.scrollHeight > cont.clientHeight + 20) {
+                orionState.userScrolledUp = true;
+            }
+            disarmInitialPin(true);
+            if (typeof window.setOrionIsAtBottom === 'function') window.setOrionIsAtBottom(false);
+            else orionState.isAtBottom = false;
+        }
+    };
+    const onFeedTouchStart = (e) => {
+        if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
+        const t = e?.touches?.[0];
+        touchStartY = t ? t.clientY : null;
+    };
+    const onFeedTouchMove = (e) => {
+        if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
+        const t = e?.touches?.[0];
+        if (!t) return;
+        if (touchStartY !== null && t.clientY > touchStartY + 8) {
+            // Finger moving DOWN = scrolling UP toward older messages
+            cancelKeyboardAutoScrollTimers();
+            orionState.userScrolledUp = true;
+            disarmInitialPin(true);
+            if (typeof window.setOrionIsAtBottom === 'function') window.setOrionIsAtBottom(false);
+            else orionState.isAtBottom = false;
+        }
+    };
+    const onFeedTouchEnd = () => {
+        touchStartY = null;
+    };
+    const onFeedPointerDown = (e) => {
+        if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
+        if (e && e.pointerType === 'mouse') {
+            const rect = cont.getBoundingClientRect();
+            if (e.clientX >= rect.right - 18) {
+                cancelKeyboardAutoScrollTimers();
+                orionState.userScrolledUp = true;
+                disarmInitialPin(true);
+            }
+        }
+    };
+    const onFeedKeyScroll = (e) => {
+        if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
+        if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'Home') {
+            cancelKeyboardAutoScrollTimers();
+            orionState.userScrolledUp = true;
+            disarmInitialPin(true);
+            if (typeof window.setOrionIsAtBottom === 'function') window.setOrionIsAtBottom(false);
+            else orionState.isAtBottom = false;
+        }
+    };
+
+    cont.addEventListener('wheel', onFeedWheel, { passive: true, capture: true });
+    cont.addEventListener('touchstart', onFeedTouchStart, { passive: true, capture: true });
+    cont.addEventListener('touchmove', onFeedTouchMove, { passive: true, capture: true });
+    cont.addEventListener('touchend', onFeedTouchEnd, { passive: true, capture: true });
+    cont.addEventListener('pointerdown', onFeedPointerDown, { passive: true, capture: true });
+    cont.addEventListener('keydown', onFeedKeyScroll, { passive: true });
+
+    // Arm initial pin immediately unless jumping to an unread divider
+    if (!cont.querySelector('.chat-unread-divider')) {
+        armInitialPinWindow();
+    } else {
+        disarmInitialPin(false);
+    }
+
     // Smart auto-scroll, top pagination auto-load & Jump-to-bottom listener
     const onChatScroll = () => {
         if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
-        orionState.userPinnedToBottom = window.isUserNearBottom();
-        cacheEntry.scrollTop = orionState.userPinnedToBottom ? null : cont.scrollTop;
-        updateJumpToBottomButton();
+        const currentScrollTop = cont.scrollTop;
+        const curClientHeight = cont.clientHeight;
+        const containerShrank = curClientHeight < lastContainerHeight - 4;
+        lastContainerHeight = curClientHeight;
+        const distFromBottom = cont.scrollHeight - currentScrollTop - curClientHeight;
 
-        if (initialLoadDone && hasMoreMessages && !isLoadingOlderMessages && cont.scrollTop <= 80 && cont.scrollHeight > cont.clientHeight + 40) {
+        if (distFromBottom <= 60) {
+            orionState.userScrolledUp = false;
+            if (typeof window.setOrionIsAtBottom === 'function') window.setOrionIsAtBottom(true);
+            else orionState.isAtBottom = true;
+            orionState.unreadBelowCount = 0;
+        } else if (orionState.isProgrammaticScroll || containerShrank) {
+            // Never let keyboard resize, typing/reply padding change, or programmatic snap flag userScrolledUp!
+            if (containerShrank && !orionState.userScrolledUp) {
+                scheduleKeyboardBottomPin();
+            }
+        } else if (currentScrollTop < lastObservedScrollTop - 4 && distFromBottom > 60) {
+            // Genuine scroll event moving upward away from bottom
+            disarmInitialPin(true);
+            orionState.userScrolledUp = true;
+            if (typeof window.setOrionIsAtBottom === 'function') window.setOrionIsAtBottom(false);
+            else orionState.isAtBottom = false;
+        }
+
+        lastObservedScrollTop = currentScrollTop;
+        lastObservedScrollHeight = cont.scrollHeight;
+        cacheEntry.scrollTop = window.isOrionAtBottom?.() ? null : currentScrollTop;
+
+        // Update floating ↓ button visibility directly inside scroll (distanceFromBottom > 200)
+        const jumpBtn = document.getElementById('jump-to-bottom-btn');
+        if (jumpBtn) {
+            updateJumpToBottomButton(distFromBottom <= 200 && orionState.unreadBelowCount === 0);
+        } else {
+            updateJumpToBottomButton();
+        }
+
+        if (initialLoadDone && hasMoreMessages && !isLoadingOlderMessages && currentScrollTop <= 80 && cont.scrollHeight > cont.clientHeight + 40) {
             loadOlderMessages();
         }
 
         if (!orionState.isJumpingToPinned && cont.scrollHeight > cont.clientHeight + 20) {
-            const distFromBottom = cont.scrollHeight - cont.scrollTop - cont.clientHeight;
             if (distFromBottom <= 60) {
                 resetPinnedCycleToLatest();
             }
         }
     };
     cont.addEventListener('scroll', onChatScroll, { passive: true });
-    window.registerChatCleanup(() => cont.removeEventListener('scroll', onChatScroll));
+    window.registerChatCleanup(() => {
+        cont.removeEventListener('scroll', onChatScroll);
+        cont.removeEventListener('wheel', onFeedWheel, { capture: true });
+        cont.removeEventListener('touchstart', onFeedTouchStart, { capture: true });
+        cont.removeEventListener('touchmove', onFeedTouchMove, { capture: true });
+        cont.removeEventListener('touchend', onFeedTouchEnd, { capture: true });
+        cont.removeEventListener('pointerdown', onFeedPointerDown, { capture: true });
+        cont.removeEventListener('keydown', onFeedKeyScroll);
+        disarmInitialPin(false);
+    });
 
     const msgQuery = query(ref(db, msgBasePath), orderByKey(), limitToLast(CHAT_PAGE_SIZE));
 
@@ -7554,8 +8439,13 @@ async function openChat(chatId, title) {
                 return;
             }
 
-            const shouldAutoScroll = !initialLoadDone || window.isUserNearBottom() || senderUid === auth.currentUser?.uid;
+            // Sample scroll intent BEFORE inserting any new message DOM!
             const myUid = auth.currentUser?.uid;
+            const isOwnMessage = Boolean(senderUid && senderUid === myUid);
+            const wasNearBottom = isNearBottom(cont, 110);
+            const shouldAutoScroll = (!initialLoadDone && orionState.initialPinActive && !orionState.userScrolledUp) ||
+                isOwnMessage ||
+                (!orionState.userScrolledUp && (wasNearBottom || initialLoadDone));
             const isIncomingFromOther = Boolean(senderUid && senderUid !== myUid);
 
             if (!initialLoadDone || !isIncomingFromOther || window.isActivelyReadingChat(chatId)) {
@@ -7577,7 +8467,7 @@ async function openChat(chatId, title) {
             }
 
             const isConsecutive = Boolean(lastSenderId && senderUid === lastSenderId);
-            const msgEl = buildMessageElement(msgId, msgData, isConsecutive, { isLive: Boolean(initialLoadDone) });
+            const msgEl = buildMessageElement(msgId, msgData, isConsecutive, { isLive: Boolean(initialLoadDone), eagerMedia: true });
             window.insertMessageInOrder(cont, msgEl);
             window.updateMessageGrouping(msgEl);
             let nextMsgEl = msgEl.nextElementSibling;
@@ -7588,6 +8478,7 @@ async function openChat(chatId, title) {
                 window.updateMessageGrouping(nextMsgEl);
             }
             window.syncDateDividers(cont);
+            if (typeof window.syncRecentMessageFlags === 'function') window.syncRecentMessageFlags(cont);
 
             lastSenderId = senderUid;
 
@@ -7595,13 +8486,48 @@ async function openChat(chatId, title) {
                 if (typeof window.shouldPlaySoundForIncomingMessage !== 'function' || window.shouldPlaySoundForIncomingMessage(chatId, msgData)) {
                     window.playOrionSound('incoming');
                 }
+                maybeDispatchNativeChatNotification({
+                    chatId,
+                    msgId,
+                    msgData,
+                    senderName: msgData?.sender_name || msgData?.senderName || currentChatMemberNames.get(senderUid) || 'Someone'
+                }).catch(() => {});
             }
 
             if (shouldAutoScroll) {
-                orionState.userPinnedToBottom = true;
+                if (isOwnMessage) orionState.userScrolledUp = false;
+                if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
+                else orionState.userPinnedToBottom = true;
                 cacheEntry.scrollTop = null;
                 orionState.unreadBelowCount = 0;
-                cont.scrollTop = cont.scrollHeight;
+                const snapToBottomIfAllowed = () => {
+                    if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
+                    if (orionState.userScrolledUp && !isOwnMessage) return;
+                    orionState.isProgrammaticScroll = true;
+                    cont.scrollTop = cont.scrollHeight;
+                    lastObservedScrollTop = cont.scrollTop;
+                    lastObservedScrollHeight = cont.scrollHeight;
+                    setTimeout(() => { orionState.isProgrammaticScroll = false; }, 60);
+                };
+                snapToBottomIfAllowed();
+                requestAnimationFrame(() => {
+                    snapToBottomIfAllowed();
+                });
+                // Second pass only for media inside THIS newly appended message (cancelled if user scrolls up)
+                msgEl.querySelectorAll('img, video').forEach((mediaEl) => {
+                    if (mediaEl.tagName === 'IMG' && mediaEl.complete) return;
+                    const onMediaReady = () => {
+                        if (!orionState.userScrolledUp && orionState.currentChatId === chatId && openToken === window._chatSwitchToken) {
+                            requestAnimationFrame(snapToBottomIfAllowed);
+                        }
+                    };
+                    if (mediaEl.tagName === 'IMG') {
+                        mediaEl.addEventListener('load', onMediaReady, { once: true });
+                    } else {
+                        mediaEl.addEventListener('loadedmetadata', onMediaReady, { once: true });
+                        mediaEl.addEventListener('loadeddata', onMediaReady, { once: true });
+                    }
+                });
                 updateJumpToBottomButton(true);
             } else {
                 orionState.unreadBelowCount++;
@@ -7778,13 +8704,15 @@ async function openChat(chatId, title) {
             frag.appendChild(loadOlderBtn);
             let prevSender = null;
 
-            for (const item of batch) {
+            for (let i = 0; i < batch.length; i++) {
+                const item = batch[i];
                 const msgData = item.data;
                 if (!item.id || !msgData) continue;
                 cacheEntry.messages.set(item.id, msgData);
                 const senderUid = msgData.sender_id || msgData.sender;
                 markMessageViewedIfNeeded(item.id, senderUid);
-                const el = buildMessageElement(item.id, msgData, Boolean(prevSender && prevSender === senderUid));
+                const isRecentEager = i >= batch.length - 8;
+                const el = buildMessageElement(item.id, msgData, Boolean(prevSender && prevSender === senderUid), { eagerMedia: isRecentEager });
                 prevSender = senderUid;
                 lastSenderId = senderUid;
                 frag.appendChild(el);
@@ -7792,6 +8720,7 @@ async function openChat(chatId, title) {
 
             cont.replaceChildren(frag);
             cont.querySelectorAll('.msg-wrapper[data-msg-id]').forEach(el => window.updateMessageGrouping(el));
+            if (typeof window.syncRecentMessageFlags === 'function') window.syncRecentMessageFlags(cont);
 
             if (firstUnreadId) {
                 const targetUnreadEl = cont.querySelector(`[data-msg-id="${firstUnreadId}"]`);
@@ -7813,16 +8742,23 @@ async function openChat(chatId, title) {
     if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
     initialLoadDone = true;
     if (didRenderUnreadDivider) {
-        orionState.userPinnedToBottom = window.isUserNearBottom();
-        cacheEntry.scrollTop = orionState.userPinnedToBottom ? null : cont.scrollTop;
+        disarmInitialPin(false);
+        const pinnedAfterUnread = window.isUserNearBottom();
+        if (typeof window.setOrionIsAtBottom === 'function') window.setOrionIsAtBottom(pinnedAfterUnread);
+        else orionState.userPinnedToBottom = pinnedAfterUnread;
+        cacheEntry.scrollTop = pinnedAfterUnread ? null : cont.scrollTop;
         orionState.unreadBelowCount = 0;
         updateJumpToBottomButton();
-    } else {
-        orionState.userPinnedToBottom = true;
+    } else if (!userCanceledInitialPin) {
+        if (typeof window.setOrionIsAtBottom === 'function') window.setOrionIsAtBottom(true);
+        else orionState.userPinnedToBottom = true;
         cacheEntry.scrollTop = null;
         orionState.unreadBelowCount = 0;
         cont.scrollTop = cont.scrollHeight;
+        lastObservedScrollTop = cont.scrollTop;
+        lastObservedScrollHeight = cont.scrollHeight;
         updateJumpToBottomButton(true);
+        armInitialPinWindow();
         const latestTs = getLatestLoadedMessageTimestamp(cacheEntry, cont);
         if (latestTs > 0) saveChatLastReadTimestamp(chatId, latestTs);
     }
@@ -8038,7 +8974,7 @@ async function renderJoinCard(inviteCode, container) {
         const iconSvg = target.isChannel ? window.getOrionSvg('megaphone', 18) : window.getOrionSvg('users', 18);
         const safeJoinPic = target.avatarPic ? window.toDisplayableDriveImageUrl(target.avatarPic) : '';
         const avatarHtml = safeJoinPic
-            ? `<img src="${escapeHTML(safeJoinPic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:40px; height:40px; border-radius:12px; object-fit:cover; flex-shrink:0;">`
+            ? `<img src="${escapeHTML(safeJoinPic)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" style="width:40px; height:40px; border-radius:12px; object-fit:cover; flex-shrink:0;">`
             : `<div class="avatar-sm" style="width:40px; height:40px; background:var(--glass-bright); border-radius:12px; border: 1px solid var(--glass-border); display:flex; align-items:center; justify-content:center; flex-shrink:0;">${iconSvg}</div>`;
 
         const statsText = formatInviteCardStats(target.memberCount, target.channels.length);
@@ -8293,6 +9229,9 @@ function getGameEmbedVisualMeta(inviteType) {
     if (inviteType === 'uno') {
         return { accentClass: 'is-uno', title: "UNO: Show 'Em No Mercy", iconName: 'gamepad', isBeta: false };
     }
+    if (inviteType === 'monopoly') {
+        return { accentClass: 'is-monopoly', title: 'Monopoly', iconName: 'crown', isBeta: false };
+    }
     if (inviteType === 'spy') {
         return { accentClass: 'is-spy', title: 'Spy', iconName: 'search', isBeta: false };
     }
@@ -8319,14 +9258,22 @@ function buildMiniPlayerChipHtml(playerObj) {
 
 async function closeLobbyFromEmbedCard(chatId, messageId, gameId, inviteType) {
     if (!chatId || !gameId) return;
-    const root = inviteType === 'uno' ? 'unoGames' : 'games';
+    const root = inviteType === 'uno' ? 'unoGames' : (inviteType === 'monopoly' ? 'monopolyGames' : 'games');
     try {
-        await remove(ref(db, `${root}/${chatId}/${gameId}`));
+        if (inviteType === 'monopoly') {
+            await update(ref(db, `${root}/${chatId}/${gameId}`), {
+                status: 'closed',
+                phase: 'closed',
+                closedAt: Date.now()
+            });
+        } else {
+            await remove(ref(db, `${root}/${chatId}/${gameId}`));
+        }
     } catch (err) {
         console.warn('[Game] Close lobby error:', err);
     }
     if (messageId) {
-        update(ref(db, `messages/${chatId}/${messageId}`), { expired: true }).catch(() => {});
+        update(ref(db, `messages/${chatId}/${messageId}`), { expired: true, gameStatus: 'closed' }).catch(() => {});
     }
 }
 
@@ -8342,7 +9289,7 @@ function renderGameEmbedCardState(cardEl, { chatId, messageId, gameId, inviteTyp
             .map(([uid, p]) => ({ uid, ...(p || {}) }))
             .filter((p) => !p.leftLobby)
         : [];
-    const status = !gameData || msgData?.expired
+    const status = !gameData || msgData?.expired || gameData?.status === 'closed'
         ? 'closed'
         : (gameData.status === 'finished'
             ? 'finished'
@@ -8390,8 +9337,8 @@ function renderGameEmbedCardState(cardEl, { chatId, messageId, gameId, inviteTyp
 
     if (status === 'finished') {
         let winnerName = '';
-        if (inviteType === 'uno' && gameData?.winnerUid) {
-            winnerName = gameData.players?.[gameData.winnerUid]?.name || 'Winner';
+        if ((inviteType === 'uno' || inviteType === 'monopoly') && gameData?.winnerUid) {
+            winnerName = gameData.winnerName || gameData.players?.[gameData.winnerUid]?.name || 'Winner';
         } else if (Array.isArray(gameData?.matchWinnerUids) && gameData.matchWinnerUids.length > 0) {
             winnerName = gameData.matchWinnerUids.map((u) => gameData.players?.[u]?.name || 'Player').join(' & ');
         } else if (gameData?.results) {
@@ -8407,7 +9354,7 @@ function renderGameEmbedCardState(cardEl, { chatId, messageId, gameId, inviteTyp
             <div class="orion-embed-ended-row">
                 <div class="orion-embed-outcome ${winnerName ? 'is-winner' : 'is-muted'}">${outcomeLabel}</div>
                 <div class="orion-embed-ended-actions">
-                    ${inviteType !== 'uno' ? '<button type="button" class="orion-embed-mini-btn" data-embed-action="podium">Podium</button>' : ''}
+                    ${(inviteType !== 'uno' && inviteType !== 'monopoly') ? '<button type="button" class="orion-embed-mini-btn" data-embed-action="podium">Podium</button>' : ''}
                     <button type="button" class="orion-embed-mini-btn is-primary" data-embed-action="play-again">Play Again</button>
                 </div>
             </div>
@@ -8434,7 +9381,7 @@ function renderGameEmbedCardState(cardEl, { chatId, messageId, gameId, inviteTyp
         let actionHtml = '';
         if (isInLocked && !myFinished) {
             actionHtml = '<button type="button" class="glass-btn-primary orion-embed-action-btn" data-embed-action="rejoin">Open Game</button>';
-        } else if (isInLocked && myFinished && inviteType !== 'uno') {
+        } else if (isInLocked && myFinished && inviteType !== 'uno' && inviteType !== 'monopoly') {
             actionHtml = '<button type="button" class="glass-btn-primary orion-embed-action-btn" data-embed-action="live-podium">View Live Podium</button>';
         }
 
@@ -8452,6 +9399,8 @@ function renderGameEmbedCardState(cardEl, { chatId, messageId, gameId, inviteTyp
             }
             if (inviteType === 'uno') {
                 setupGameLobby('uno', gameId);
+            } else if (inviteType === 'monopoly') {
+                setupGameLobby('monopoly', gameId);
             } else if (typeof window.openActiveOrionGameFromEmbed === 'function') {
                 window.openActiveOrionGameFromEmbed(inviteType, gameId, chatId, gameData);
             } else {
@@ -8528,7 +9477,7 @@ function attachLobbyCardListener(chatId, messageId, gameId, cardEl, msgData = nu
     const prevUnsub = activeLobbyCardUnsubs.get(messageId);
     if (typeof prevUnsub === 'function') prevUnsub();
 
-    const targetRoot = initialInviteType === 'uno' ? 'unoGames' : 'games';
+    const targetRoot = initialInviteType === 'uno' ? 'unoGames' : (initialInviteType === 'monopoly' ? 'monopolyGames' : 'games');
     const unsub = onValue(ref(db, `${targetRoot}/${chatId}/${gameId}`), (snap) => {
         if (!cardEl.isConnected || orionState.currentChatId !== chatId) return;
         const gameData = snap.val();
@@ -8565,7 +9514,7 @@ function buildMessageTimestampHtml(msg) {
     return `<span class="msg-time-text">${msg.edited_at ? "Edited \u{2022} " : ""}${timeStr}</span>${viewCounterHtml}`;
 }
 
-function buildReactionsContainer(messageId, reactionsMap) {
+function buildReactionsContainer(messageId, reactionsMap, reactionMetaMap = null) {
     if (!reactionsMap || typeof reactionsMap !== 'object') return null;
     const entries = Object.entries(reactionsMap).filter(([, users]) => users && Object.keys(users).length > 0);
     if (entries.length === 0) return null;
@@ -8590,6 +9539,7 @@ function buildReactionsContainer(messageId, reactionsMap) {
                 const uData = uSnap.val();
                 const name = uData?.displayName || (uData?.email ? uData.email.split('@')[0] : "User");
                 currentChatMemberNames.set(uid, name);
+                if (typeof window.scheduleMentionRefresh === 'function') window.scheduleMentionRefresh();
                 return name;
             } catch (_) {
                 return "User";
@@ -8598,20 +9548,27 @@ function buildReactionsContainer(messageId, reactionsMap) {
             tag.title = resolvedNames.join(", ");
         });
 
-        if (String(rawEmoji).startsWith('stk_')) {
-            const stickerId = String(rawEmoji).slice(4);
+        const rMeta = reactionMetaMap?.[rawEmoji] || null;
+        if (String(rawEmoji).startsWith('stk_') || rMeta?.type === 'sticker') {
+            const stickerId = String(rawEmoji).replace(/^stk_/, '');
             const meta = window.stickersCache.get(stickerId) || stickerMetadataCache.get(stickerId);
-            const rawStickerUrl = meta?.thumbnailStoragePath || meta?.storagePath;
-            const url = window.toDisplayableDriveImageUrl(rawStickerUrl);
+            const packFound = (!rMeta && !meta && typeof findPackByStickerId === 'function')
+                ? (() => {
+                    const p = findPackByStickerId(stickerId);
+                    return p ? getPackStickersList(p).find(s => s.id === stickerId) : null;
+                })()
+                : null;
+            const rawStickerUrl = rMeta?.thumbUrl || rMeta?.url || meta?.thumbnailStoragePath || meta?.storagePath || packFound?.thumbUrl || packFound?.url;
+            const url = window.toDisplayableDriveImageUrl(rawStickerUrl, 80);
             if (url) {
                 const img = document.createElement('img');
                 img.className = 'reaction-sticker-img';
                 img.src = url;
-                img.alt = 'sticker';
+                img.alt = rMeta?.label || 'sticker';
                 img.loading = 'lazy';
                 img.referrerPolicy = 'no-referrer';
                 img.setAttribute('referrerpolicy', 'no-referrer');
-                img.onerror = () => window.handleDriveImgError(img, rawStickerUrl);
+                img.onerror = () => window.handleDriveImgError(img, rawStickerUrl, 80);
                 tag.appendChild(img);
             } else {
                 const placeholder = document.createElement('span');
@@ -8625,7 +9582,7 @@ function buildReactionsContainer(messageId, reactionsMap) {
                         m.stickerId = m.stickerId || stickerId;
                         window.stickersCache.set(stickerId, m);
                         const rawResolved = m.thumbnailStoragePath || m.storagePath;
-                        const resolvedUrl = window.toDisplayableDriveImageUrl(rawResolved);
+                        const resolvedUrl = window.toDisplayableDriveImageUrl(rawResolved, 80);
                         if (resolvedUrl && placeholder.isConnected) {
                             const img = document.createElement('img');
                             img.className = 'reaction-sticker-img';
@@ -8634,7 +9591,7 @@ function buildReactionsContainer(messageId, reactionsMap) {
                             img.loading = 'lazy';
                             img.referrerPolicy = 'no-referrer';
                             img.setAttribute('referrerpolicy', 'no-referrer');
-                            img.onerror = () => window.handleDriveImgError(img, rawResolved);
+                            img.onerror = () => window.handleDriveImgError(img, rawResolved, 80);
                             placeholder.replaceWith(img);
                         }
                     }
@@ -8650,7 +9607,7 @@ function buildReactionsContainer(messageId, reactionsMap) {
 
         tag.onclick = (e) => {
             e.stopPropagation();
-            toggleReaction(messageId, rawEmoji);
+            toggleReaction(messageId, rawEmoji, rMeta);
         };
         reactionsCont.appendChild(tag);
     }
@@ -8658,10 +9615,10 @@ function buildReactionsContainer(messageId, reactionsMap) {
     return reactionsCont;
 }
 
-function syncReactionsContainerInPlace(container, messageId, reactionsMap) {
+function syncReactionsContainerInPlace(container, messageId, reactionsMap, reactionMetaMap = null) {
     if (!container) return;
     const existing = container.querySelector('.msg-reactions-container');
-    const nextCont = buildReactionsContainer(messageId, reactionsMap);
+    const nextCont = buildReactionsContainer(messageId, reactionsMap, reactionMetaMap);
     if (existing && nextCont) {
         existing.replaceWith(nextCont);
         if (window.twemoji) twemoji.parse(nextCont);
@@ -8718,80 +9675,61 @@ function resolveMentionTarget(rawName) {
     return { uid, isSelf };
 }
 
-function formatOrionMentionsInHtml(htmlContent) {
-    if (!htmlContent || !htmlContent.includes('@')) return htmlContent;
-
-    const memberEntries = [];
-    const seenLower = new Set();
-    if (currentChatMemberNames && currentChatMemberNames.size > 0) {
-        currentChatMemberNames.forEach((name, uid) => {
-            const cleanName = String(name || '').trim();
-            if (!cleanName) return;
-            const lower = cleanName.toLowerCase();
-            if (seenLower.has(lower)) return;
-            seenLower.add(lower);
-            memberEntries.push({ name: cleanName, escapedHtml: escapeHTML(cleanName), uid: String(uid) });
-        });
+function formatOrionMentionsInHtml(htmlContent, messageMentions = null) {
+    if (!htmlContent || !String(htmlContent).includes('@')) return htmlContent;
+    if (typeof window.Orion?.formatMentionsInHtml === 'function') {
+        return window.Orion.formatMentionsInHtml(htmlContent, currentChatMemberNames, messageMentions);
     }
-    if (window.orionUserProfileCache && typeof window.orionUserProfileCache.forEach === 'function') {
-        window.orionUserProfileCache.forEach((prof, uid) => {
-            const cleanName = String(prof?.username || prof?.displayName || prof?.name || '').trim();
-            if (!cleanName) return;
-            const lower = cleanName.toLowerCase();
-            if (seenLower.has(lower)) return;
-            seenLower.add(lower);
-            memberEntries.push({ name: cleanName, escapedHtml: escapeHTML(cleanName), uid: String(uid) });
-        });
-    }
-    memberEntries.sort((a, b) => b.escapedHtml.length - a.escapedHtml.length);
-
-    const placeholders = [];
-    const createMentionSpan = (displayHtml, rawKey, uid, isSelf) => {
-        const cls = isSelf ? 'orion-mention orion-mention--self' : 'orion-mention';
-        const uidAttr = uid ? ` data-uid="${escapeHTML(uid)}"` : '';
-        return `<span class="${cls}" data-mention="${escapeHTML(rawKey)}"${uidAttr}>@${displayHtml}</span>`;
-    };
-
-    const segments = String(htmlContent).split(/(<[^>]+>)/g);
-    let insideAnchorOrCode = 0;
-
-    for (let i = 0; i < segments.length; i++) {
-        const seg = segments[i];
-        if (!seg) continue;
-        if (seg.startsWith('<') && seg.endsWith('>')) {
-            if (/^<(a|code|pre)\b/i.test(seg)) insideAnchorOrCode++;
-            else if (/^<\/(a|code|pre)>/i.test(seg) && insideAnchorOrCode > 0) insideAnchorOrCode--;
-            continue;
-        }
-        if (insideAnchorOrCode > 0 || !seg.includes('@')) continue;
-
-        let textSeg = seg;
-        // 1. Match known chat member names (including multi-word display names)
-        for (const member of memberEntries) {
-            const rxStr = member.escapedHtml.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            const memberRx = new RegExp(`(^|[\\s(\\[{"'\\u2018\\u201C]|&quot;|&#039;|&gt;)@${rxStr}(?=$|[\\s.,!?;:)\\]}"'\\u2019\\u201D<]|&quot;|&#039;|&lt;)`, 'gi');
-            textSeg = textSeg.replace(memberRx, (full, prefix) => {
-                const { uid, isSelf } = resolveMentionTarget(member.name);
-                const idx = placeholders.length;
-                placeholders.push(createMentionSpan(member.escapedHtml, member.name, uid || member.uid, isSelf));
-                return `${prefix}ORIONMENTIONTOK${idx}END`;
-            });
-        }
-
-        // 2. Match @everyone, @here, and valid @username handles (never matching email addresses)
-        const genericRx = /(^|[\s(\[{"'\u2018\u201C]|&quot;|&#039;|&gt;)@([A-Za-z0-9_](?:[A-Za-z0-9_.-]{0,30}[A-Za-z0-9_])?)(?=$|[\s.,!?;:)\]}"'\u2019\u201D<]|&quot;|&#039;|&lt;)/g;
-        textSeg = textSeg.replace(genericRx, (full, prefix, handle) => {
-            const { uid, isSelf } = resolveMentionTarget(handle);
-            const idx = placeholders.length;
-            placeholders.push(createMentionSpan(escapeHTML(handle), handle, uid, isSelf));
-            return `${prefix}ORIONMENTIONTOK${idx}END`;
-        });
-
-        segments[i] = textSeg.replace(/ORIONMENTIONTOK(\d+)END/g, (_, idx) => placeholders[Number(idx)] || '');
-    }
-
-    return segments.join('');
+    return htmlContent;
 }
+
+window.syncRecentMessageFlags = function(container = document.getElementById('messages-container')) {
+    if (!container) return;
+    const rows = Array.from(container.querySelectorAll('.msg-wrapper[data-msg-id]'));
+    const cutoff = Math.max(0, rows.length - 15);
+    for (let i = 0; i < rows.length; i++) {
+        rows[i].classList.toggle('is-recent-msg', i >= cutoff);
+    }
+};
+
+let _mentionRefreshTimer = null;
+window.refreshRenderedMentions = function(container = document.getElementById('messages-container')) {
+    if (!container || !orionState.currentChatId) return;
+    const cacheEntry = window.chatMessageCache?.get(orionState.currentChatId);
+    const myUid = auth.currentUser?.uid || '';
+    const rows = container.querySelectorAll('.msg-wrapper[data-msg-id]');
+    rows.forEach((wrap) => {
+        const msgId = wrap.dataset.msgId;
+        if (!msgId) return;
+        const cachedMsg = cacheEntry?.messages?.get(msgId) || null;
+        const rawText = cachedMsg?.text ?? wrap.dataset.textValue ?? '';
+        const hasMentionsMeta = Boolean(cachedMsg && Array.isArray(cachedMsg.mentions) && cachedMsg.mentions.length > 0);
+        if ((!rawText || !String(rawText).includes('@')) && !hasMentionsMeta) return;
+        if (wrap.classList.contains('system-event-divider') || wrap.classList.contains('poll-msg') || wrap.classList.contains('sticker-msg')) return;
+        const msgObj = cachedMsg || { text: rawText, sender_id: wrap.dataset.senderId || '' };
+        if (msgObj.quoteText || parseQuoteCommand(msgObj.text)) return;
+        const textNode = wrap.querySelector('.msg-text-body');
+        if (textNode) {
+            const { htmlContent } = buildFormattedMessageHtml(msgObj);
+            if (htmlContent && textNode.innerHTML !== htmlContent) {
+                textNode.innerHTML = htmlContent;
+                if (window.twemoji) twemoji.parse(textNode);
+            }
+        }
+        const senderUid = msgObj.sender_id || msgObj.sender || msgObj.senderId || '';
+        const isMeRow = Boolean(myUid && senderUid === myUid);
+        const isMentioned = !isMeRow && Boolean(window.Orion?.isUserMentionedInMessage?.(msgObj, myUid, currentChatMemberNames));
+        wrap.classList.toggle('user-mentioned', isMentioned);
+    });
+};
+
+window.scheduleMentionRefresh = function() {
+    if (_mentionRefreshTimer) clearTimeout(_mentionRefreshTimer);
+    _mentionRefreshTimer = setTimeout(() => {
+        _mentionRefreshTimer = null;
+        window.refreshRenderedMentions();
+    }, 90);
+};
 
 function buildFormattedMessageHtml(msg, formattedOverride = null) {
     if (msg && msg.quoteText) {
@@ -8846,7 +9784,7 @@ function buildFormattedMessageHtml(msg, formattedOverride = null) {
         htmlContent = "";
     }
 
-    htmlContent = formatOrionMentionsInHtml(htmlContent);
+    htmlContent = formatOrionMentionsInHtml(htmlContent, msg?.mentions || null);
     return { htmlContent, formatted };
 }
 
@@ -8869,7 +9807,7 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe, options = {}) 
     // 1. React
     const reactBtn = document.createElement('button');
     reactBtn.type = 'button';
-    reactBtn.className = 'msg-qa-core-btn';
+    reactBtn.className = 'msg-qa-core-btn reaction-picker-trigger';
     reactBtn.title = 'React';
     reactBtn.setAttribute('aria-label', 'React');
     reactBtn.innerHTML = createQuickActionSvg('<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/>');
@@ -8880,20 +9818,18 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe, options = {}) 
         const picker = document.getElementById('emoji-picker');
         if (!picker) return;
         const isCurrentlyOpen = picker.style.display !== 'none' && window.getComputedStyle(picker).display !== 'none';
-        const isSameMessage = orionState.activeReactionMessageId === messageId;
+        const isSameMessage = orionState.activeReactionMessageId === messageId && orionState.mediaPickerMode === 'reaction';
         if (isCurrentlyOpen && isSameMessage) {
-            picker.style.display = 'none';
-            orionState.activeReactionMessageId = null;
+            window.closeEmojiPickerPanel?.(picker);
         } else {
             const pm = document.getElementById('plus-menu');
             if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
-            orionState.activeReactionMessageId = messageId;
-            if (typeof window.openEmojiPickerPanel === 'function') {
-                await window.openEmojiPickerPanel(picker);
+            if (typeof window.openMediaPicker === 'function') {
+                await window.openMediaPicker({ mode: 'reaction', messageId, anchorEl: reactBtn });
             } else {
+                orionState.activeReactionMessageId = messageId;
                 await renderEmojiPicker();
                 picker.style.display = 'flex';
-                picker.scrollTop = 0;
             }
         }
     };
@@ -9134,7 +10070,6 @@ function createMessageAvatarNode(senderUid, isSystem = false, senderRole = null)
 function assembleMessageWrapper(wrap, { messageId, msg, senderUid, isMe, isSystem, bubble }) {
     if (!isSystem) {
         wrap._quickActionsContext = { messageId, msg, bubble, isMe };
-        wrap.appendChild(buildQuickActionsBar(messageId, msg, bubble, wrap, isMe));
     }
 
     const avatarCol = createMessageAvatarNode(senderUid, isSystem, msg?.sender_role || null);
@@ -9206,23 +10141,24 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
     wrap.dataset.textValue = msg.text || '';
     wrap.dataset.mediaKey = `${msg.imageUrl || ''}|${msg.videoUrl || ''}|${msg.fileUrl || ''}`;
 
-    const isMe = senderUid === auth.currentUser?.uid;
+    const myUid = auth.currentUser?.uid || '';
+    const isMe = senderUid === myUid;
     const isSystem = senderUid === 'system' || msg.type === 'system';
     const isGameInviteMsg = Boolean(msg.gameInvite || msg.isGameInvite);
-    const myName = document.getElementById('current-user-name')?.innerText || '';
-    const escapedMyName = myName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const myMentionRegex = myName ? new RegExp(`@${escapedMyName}\\b`, 'i') : null;
-    const everyoneMentionRegex = /@everyone\b/i;
-    const isUserMentioned = !isMe && msg.text && ((myMentionRegex && myMentionRegex.test(msg.text)) || everyoneMentionRegex.test(msg.text));
+    const isUserMentioned = !isMe && Boolean(
+        window.Orion?.isUserMentionedInMessage?.(msg, myUid, currentChatMemberNames)
+    );
+    const shouldEagerMedia = Boolean(options?.eagerMedia);
 
     if (msg.poll) {
         const pollEl = populatePollMessageElement(wrap, msg, isConsecutive, messageId, isMe, isUserMentioned);
         if (options?.isLive) pollEl?.classList.add('msg-enter-live');
+        if (shouldEagerMedia) pollEl?.classList.add('is-recent-msg');
         return pollEl;
     }
 
     if (msg.stickerId) {
-        const stkEl = populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe, isUserMentioned);
+        const stkEl = populateStickerMessageElement(wrap, msg, isConsecutive, messageId, isMe, isUserMentioned, { eagerMedia: shouldEagerMedia });
         if (options?.isLive) stkEl?.classList.add('msg-enter-live');
         return stkEl;
     }
@@ -9247,6 +10183,9 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
     }
     if (options?.isLive) {
         wrap.classList.add('msg-enter-live');
+    }
+    if (shouldEagerMedia) {
+        wrap.classList.add('is-recent-msg');
     }
 
     const bubble = document.createElement('div');
@@ -9343,14 +10282,22 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
     msgContent.className = 'msg-content';
     bubble.appendChild(msgContent);
 
-    const reactionsCont = buildReactionsContainer(messageId, msg.reactions);
+    const reactionsCont = buildReactionsContainer(messageId, msg.reactions, msg.reactionMeta || null);
     if (reactionsCont) {
         msgContent.appendChild(reactionsCont);
     }
 
     const { htmlContent, formatted } = buildFormattedMessageHtml(msg);
     bubble.classList.toggle('orion-quote-bubble', Boolean(formatted.isQuoteCard));
-    const hasMediaAttachment = Boolean(formatted.imageUrls.length > 0 || msg.videoUrl || msg.fileUrl || msg.type === 'file');
+    const hasMediaAttachment = Boolean(formatted.imageUrls.length > 0 || msg.gifUrl || msg.type === 'gif' || msg.videoUrl || msg.fileUrl || msg.type === 'file');
+    if (hasMediaAttachment || formatted.youtubeId || formatted.tiktokId || formatted.tiktokShort || formatted.instagramId) {
+        wrap.classList.add('has-media');
+    }
+
+    const renderUrls = Array.isArray(formatted.imageUrls) ? [...formatted.imageUrls] : [];
+    if (msg.gifUrl && !renderUrls.includes(msg.gifUrl)) {
+        renderUrls.push(msg.gifUrl);
+    }
 
     if (msg.metadata && msg.metadata.type === 'app_update' && !msg.text?.includes('[UPDATE_VERSION:')) {
         const updateVersion = msg.metadata.version || CURRENT_APP_VERSION;
@@ -9365,9 +10312,10 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         msgContent.appendChild(updateCard);
     }
 
-    formatted.imageUrls.forEach(url => {
+    renderUrls.forEach(url => {
+        const isGifMedia = Boolean(msg.type === 'gif' || msg.gifUrl === url || (typeof window.isGifUrl === 'function' && window.isGifUrl(url)));
         const imgWrap = document.createElement('div');
-        imgWrap.className = 'image-embed-wrapper';
+        imgWrap.className = `image-embed-wrapper${isGifMedia ? ' is-gif-embed' : ''}`;
         imgWrap.style.borderRadius = '10px';
         imgWrap.style.display = 'flex';
         imgWrap.style.alignItems = 'center';
@@ -9378,13 +10326,14 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         img.dataset.rawUrl = url;
         img.dataset.senderName = msg.sender_name || msg.senderName || (isMe ? 'You' : 'Photo');
         img.className = 'chat-embedded-image';
-        img.loading = 'lazy';
+        img.loading = shouldEagerMedia ? 'eager' : 'lazy';
         img.decoding = 'async';
         img.referrerPolicy = 'no-referrer';
         img.setAttribute('referrerpolicy', 'no-referrer');
         img.alt = 'Shared image';
         img.onclick = (e) => {
             e.stopPropagation();
+            if (typeof window.blurActiveInputForMedia === 'function') window.blurActiveInputForMedia();
             if (typeof window.openOrionImageLightbox === 'function') {
                 window.openOrionImageLightbox({
                     el: img,
@@ -9400,22 +10349,42 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         };
         const markLoaded = () => {
             img.classList.add('img-loaded');
-            if (cont && (orionState.userPinnedToBottom || window.isUserNearBottom())) {
-                cont.scrollTop = cont.scrollHeight;
+            imgWrap.classList.add('is-loaded');
+            const liveCont = document.getElementById('messages-container') || cont;
+            if (liveCont && window.isOrionInitialPinActive?.()) {
+                liveCont.scrollTop = liveCont.scrollHeight;
             }
         };
-        img.onload = markLoaded;
+        img.addEventListener('load', markLoaded, { once: true });
         img.onerror = () => {
             if (!img.dataset.driveFallbackTried && window.extractDriveFileId(url)) {
                 window.handleDriveImgError(img, url);
                 return;
             }
             img.classList.add('img-loaded');
+            imgWrap.classList.add('is-loaded');
         };
         if (img.complete && img.naturalWidth > 0) {
             markLoaded();
         }
         imgWrap.appendChild(img);
+        if (isGifMedia && !msg.fromSavedGif && typeof window.isGifSaved === 'function' && !window.isGifSaved(url)) {
+            const saveBtn = document.createElement('button');
+            saveBtn.type = 'button';
+            saveBtn.className = 'save-gif-pill-btn';
+            saveBtn.dataset.gifNorm = typeof window.normalizeGifUrl === 'function' ? window.normalizeGifUrl(url) : url;
+            saveBtn.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg><span>Save</span>`;
+            saveBtn.title = 'Save GIF';
+            saveBtn.setAttribute('aria-label', 'Save GIF');
+            saveBtn.onclick = (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                if (typeof window.saveOrionGif === 'function') {
+                    window.saveOrionGif(url);
+                }
+            };
+            imgWrap.appendChild(saveBtn);
+        }
         msgContent.appendChild(imgWrap);
     });
 
@@ -9432,18 +10401,43 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
 
         const videoEl = document.createElement('video');
         videoEl.className = 'chat-video-player';
-        videoEl.src = directVideoUrl;
+        const cachedSyncUrl = window.Orion?.mediaCache?.getSync?.(directVideoUrl);
+        videoEl.src = cachedSyncUrl || directVideoUrl;
+        videoEl.dataset.rawVideoUrl = directVideoUrl;
         videoEl.controls = true;
         videoEl.playsInline = true;
         videoEl.setAttribute('playsinline', '');
         videoEl.preload = 'metadata';
 
+        const hydrateVideoFromCache = () => {
+            if (videoEl.dataset.cacheHydrated === '1' || !window.Orion?.mediaCache?.getOrFetch) return;
+            videoEl.dataset.cacheHydrated = '1';
+            if (window.Orion.mediaCache.getSync?.(directVideoUrl)) return;
+            window.Orion.mediaCache.getOrFetch(directVideoUrl).then((resolvedUrl) => {
+                if (!resolvedUrl || resolvedUrl === directVideoUrl || resolvedUrl === videoEl.src) return;
+                if (!videoEl.isConnected) return;
+                const wasPaused = videoEl.paused;
+                const savedTime = videoEl.currentTime || 0;
+                if (wasPaused && savedTime === 0) {
+                    videoEl.src = resolvedUrl;
+                }
+            }).catch(() => {});
+        };
+        videoEl.addEventListener('play', hydrateVideoFromCache, { once: true });
+        if (typeof window.observeOrionVideoForCache === 'function') {
+            window.observeOrionVideoForCache(videoEl, hydrateVideoFromCache);
+        }
+
         const handleVideoMediaInteract = (e) => {
             e.stopPropagation();
-            const msgInput = document.getElementById('message-input');
-            if (msgInput && typeof msgInput.blur === 'function') msgInput.blur();
-            if (document.activeElement && document.activeElement !== document.body && document.activeElement.tagName !== 'VIDEO' && typeof document.activeElement.blur === 'function') {
-                try { document.activeElement.blur(); } catch (_) {}
+            if (typeof window.blurActiveInputForMedia === 'function') {
+                window.blurActiveInputForMedia();
+            } else {
+                const msgInput = document.getElementById('message-input');
+                if (msgInput && typeof msgInput.blur === 'function') msgInput.blur();
+                if (document.activeElement && document.activeElement !== document.body && document.activeElement.tagName !== 'VIDEO' && typeof document.activeElement.blur === 'function') {
+                    try { document.activeElement.blur(); } catch (_) {}
+                }
             }
         };
         videoEl.addEventListener('pointerdown', handleVideoMediaInteract);
@@ -9454,11 +10448,24 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         videoWrap.addEventListener('click', handleVideoMediaInteract);
 
         let fellBackToPreview = false;
+        const onVideoReadySnap = () => {
+            videoWrap.classList.add('is-loaded');
+            const liveCont = document.getElementById('messages-container') || cont;
+            if (liveCont && window.isOrionInitialPinActive?.()) {
+                liveCont.scrollTop = liveCont.scrollHeight;
+            }
+        };
+        videoEl.addEventListener('loadedmetadata', onVideoReadySnap, { once: true });
+        videoEl.addEventListener('loadeddata', onVideoReadySnap, { once: true });
         videoEl.onerror = () => {
             if (fellBackToPreview || !previewIframeUrl) return;
             fellBackToPreview = true;
-            videoWrap.className = 'drive-video-wrapper';
+            videoWrap.className = 'drive-video-wrapper is-loaded';
             videoWrap.innerHTML = `<iframe src="${previewIframeUrl}" referrerpolicy="no-referrer" allowfullscreen></iframe>`;
+            const liveCont = document.getElementById('messages-container') || cont;
+            if (liveCont && window.isOrionInitialPinActive?.()) {
+                liveCont.scrollTop = liveCont.scrollHeight;
+            }
         };
 
         videoWrap.appendChild(videoEl);
@@ -9617,11 +10624,13 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
 
     const isMePatch = (msg.sender_id || msg.sender || msg.senderId) === auth.currentUser?.uid;
     const isSysPatch = (msg.sender_id || msg.sender) === 'system' || msg.type === 'system';
-    const existingQuickBar = wrap.querySelector('.msg-quick-actions');
     const patchBubble = wrap.querySelector('.msg-bubble');
-    if (existingQuickBar && !isSysPatch) {
+    if (!isSysPatch) {
         wrap._quickActionsContext = { messageId, msg, bubble: patchBubble, isMe: isMePatch };
-        existingQuickBar.replaceWith(buildQuickActionsBar(messageId, msg, patchBubble, wrap, isMePatch));
+    }
+    const existingQuickBar = wrap.querySelector('.msg-quick-actions:not(.msg-quick-actions--context)');
+    if (existingQuickBar) {
+        existingQuickBar.remove();
     }
 
     // Update Poll in place without rebuilding or moving wrapper
@@ -9656,12 +10665,12 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
     }
 
     if (msg.stickerId) {
-        syncReactionsContainerInPlace(bubble, messageId, msg.reactions);
+        syncReactionsContainerInPlace(bubble, messageId, msg.reactions, msg.reactionMeta || null);
         return;
     }
 
     const msgContent = wrap.querySelector('.msg-content');
-    syncReactionsContainerInPlace(msgContent, messageId, msg.reactions);
+    syncReactionsContainerInPlace(msgContent, messageId, msg.reactions, msg.reactionMeta || null);
 
     const prevText = wrap.dataset.textValue || '';
     const newText = msg.text || '';
@@ -9684,6 +10693,9 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
         const { htmlContent, formatted } = buildFormattedMessageHtml(msg);
         if (patchBubble) patchBubble.classList.toggle('orion-quote-bubble', Boolean(formatted.isQuoteCard));
         const hasMediaAttachment = Boolean(formatted.imageUrls.length > 0 || msg.videoUrl || msg.fileUrl || msg.type === 'file');
+        wrap.classList.toggle('has-media', Boolean(hasMediaAttachment || formatted.youtubeId || formatted.tiktokId || formatted.tiktokShort || formatted.instagramId));
+        const isMePatchMent = (msg.sender_id || msg.sender || msg.senderId) === auth.currentUser?.uid;
+        wrap.classList.toggle('user-mentioned', !isMePatchMent && Boolean(window.Orion?.isUserMentionedInMessage?.(msg, auth.currentUser?.uid || '', currentChatMemberNames)));
         let textNode = msgContent.querySelector('.msg-text-body');
         const shouldShowText = Boolean(!isGameInviteMsg && (htmlContent || (!hasMediaAttachment && !formatted.youtubeId && !formatted.tiktokId && !formatted.tiktokShort && !formatted.instagramId && formatted.joinChatIds.length === 0)));
 
@@ -9729,13 +10741,13 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
     }
 }
 
-function renderMessage(msg, isConsecutive = false, messageId) {
+function renderMessage(msg, isConsecutive = false, messageId, options = {}) {
     const existing = document.getElementById(`msg-${messageId}`);
     if (existing) {
         patchMessageElementInPlace(existing, messageId, msg);
         return existing;
     }
-    const el = buildMessageElement(messageId, msg, isConsecutive);
+    const el = buildMessageElement(messageId, msg, isConsecutive, options);
     const cont = document.getElementById('messages-container');
     if (cont) {
         window.insertMessageInOrder(cont, el);
@@ -9744,6 +10756,7 @@ function renderMessage(msg, isConsecutive = false, messageId) {
             window.updateMessageGrouping(el.nextElementSibling);
         }
         window.syncDateDividers(cont);
+        if (typeof window.syncRecentMessageFlags === 'function') window.syncRecentMessageFlags(cont);
     }
     return el;
 }
@@ -9967,11 +10980,12 @@ async function renderMembersList(msnap, groupCreatorId) {
     });
     const memberDetails = await Promise.all(memberDetailsPromises);
 
-    // Populate names cache for tooltips
+    // Populate names cache for tooltips & refresh any cold-loaded @mentions
     memberDetails.forEach(m => {
         currentChatMemberNames.set(m.uid, m.displayName);
         currentChatMemberPics.set(m.uid, m.profilePic);
     });
+    if (typeof window.scheduleMentionRefresh === 'function') window.scheduleMentionRefresh();
 
     // Prioritize users currently marked as online, then group creator, then alphabetically
     memberDetails.sort((a, b) => {
@@ -10032,13 +11046,18 @@ async function renderMembersList(msnap, groupCreatorId) {
         for (const member of section.members) {
             const div = document.createElement('div');
             div.className = 'member-item';
+            div.dataset.uid = member.uid;
+            div.setAttribute('role', 'button');
+            div.setAttribute('tabindex', '0');
             
             // Real-time profile listener for this specific member (status, name, nameplate)
             const userRef = ref(db, `users/${member.uid}`);
             const userOff = onValue(userRef, (uSnap) => {
                 const uData = uSnap.val() || {};
                 const isAdmin = uData.isAdmin === true || String(uData.isAdmin).toLowerCase() === "true";
-                const isPremium = isAdmin || uData.type === "Premium";
+                const isPremium = typeof window.hasActivePremium === 'function'
+                    ? window.hasActivePremium(uData)
+                    : (isAdmin || uData.type === "Premium");
                 const resolvedPlate = resolveNameplateId(uData.nameplate);
                 userNameplateCache.set(member.uid, resolvedPlate);
                 const hasHat = window.userHasSantaHat(member.uid, resolvedPlate);
@@ -10076,7 +11095,7 @@ async function renderMembersList(msnap, groupCreatorId) {
                     <div class="member-item-content">
                         <div class="member-avatar-container">
                             <div class="avatar-wrap">
-                                ${pfp ? `<img src="${escapeHTML(pfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
+                                ${pfp ? `<img src="${escapeHTML(pfp)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
                                 ${hasHat ? window.getSantaHatSvgHtml() : ''}
                             </div>
                             <span class="status-dot ${status === 'online' ? 'online' : ''}"></span>
@@ -10093,8 +11112,12 @@ async function renderMembersList(msnap, groupCreatorId) {
                 applyNameplateToElement(div, uData.nameplate, isPremium);
                 twemoji.parse(div);
                 
-                // Update cache for tooltips
+                // Update cache for tooltips & refresh mentions if display name changed
+                const prevCachedName = currentChatMemberNames.get(member.uid);
                 currentChatMemberNames.set(member.uid, displayUsername);
+                if (prevCachedName !== displayUsername && typeof window.scheduleMentionRefresh === 'function') {
+                    window.scheduleMentionRefresh();
+                }
                 currentChatMemberPics.set(member.uid, pfp);
                 currentChatMemberBadges.set(member.uid, memberRole);
                 updateMessageAvatarsForUser(member.uid, pfp); // Update avatars in existing messages
@@ -10173,27 +11196,43 @@ function updateMessageAvatarsForUser(targetUid, newPfp) {
 
 function restoreComposerFocusAndScroll(feed, keepFocus) {
     if (feed) {
-        try {
-            feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
-        } catch (_) {
-            feed.scrollTop = feed.scrollHeight;
-        }
+        orionState.userScrolledUp = false;
+        orionState.unreadBelowCount = 0;
+        if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
+        else orionState.userPinnedToBottom = true;
+        orionState.isProgrammaticScroll = true;
+        feed.scrollTop = feed.scrollHeight;
+        requestAnimationFrame(() => {
+            if (!orionState.userScrolledUp && feed.isConnected) {
+                orionState.isProgrammaticScroll = true;
+                feed.scrollTop = feed.scrollHeight;
+            }
+            setTimeout(() => { orionState.isProgrammaticScroll = false; }, 60);
+        });
     }
     if (keepFocus) {
         const inp = document.getElementById('message-input');
+        // Never call .focus() if already focused (avoids Android IME bounce/tweak)
         if (inp && !inp.disabled && document.activeElement !== inp) {
             try { inp.focus({ preventScroll: true }); } catch (_) { inp.focus(); }
         }
-        requestAnimationFrame(() => {
-            const liveInp = document.getElementById('message-input');
-            if (liveInp && !liveInp.disabled && document.activeElement !== liveInp) {
-                try { liveInp.focus({ preventScroll: true }); } catch (_) { liveInp.focus(); }
-            }
-        });
     }
 }
 
+function armSendingKeepFocusWindow() {
+    window._orionSendingKeepFocus = true;
+    if (window._orionSendingKeepFocusTimer) clearTimeout(window._orionSendingKeepFocusTimer);
+    window._orionSendingKeepFocusTimer = setTimeout(() => {
+        window._orionSendingKeepFocus = false;
+        window._orionSendingKeepFocusTimer = null;
+    }, 120);
+}
+
 async function sendMessage(eventOrUnused = null, options = null) {
+    if (!options || !options.overrideText) {
+        window.Orion?.native?.haptics?.impact?.('LIGHT');
+    }
+    armSendingKeepFocusWindow();
     // Clear typing status immediately on send
     updateTypingStatus(false);
     if (orionState.typingTimeout) {
@@ -10298,6 +11337,23 @@ async function sendMessage(eventOrUnused = null, options = null) {
         return;
     }
 
+    if (!stickerToSend && !hasStaged && txt && /^\/monopoly(?:\s+([\s\S]*))?$/i.test(txt)) {
+        if (!hasOverrideText && input) {
+            input.value = '';
+            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+            clearChatDraft(orionState.currentChatId);
+            updateInputButtons();
+            if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('send');
+        }
+        restoreComposerFocusAndScroll(null, shouldKeepInputFocus);
+        if (!orionState.currentChatId || isSystemChannelId(orionState.currentChatId) || isSavedMessagesChatId(orionState.currentChatId)) {
+            showNotification('Start Monopoly inside a DM or group chat.', 'info');
+            return;
+        }
+        await window.OrionMonopoly?.createOrOpenLobby?.(orionState.currentChatId);
+        return;
+    }
+
     let resolvedQuotePayload = null;
     if (!stickerToSend && !hasStaged && txt) {
         const quoteCheck = parseQuoteCommand(txt);
@@ -10380,6 +11436,7 @@ async function sendMessage(eventOrUnused = null, options = null) {
 
     const isBugReportsChannel = orionState.currentChatId === BUG_REPORTS_CHANNEL_ID;
     const bugSuggestionCategory = orionState.bugSuggestionCategory === 'suggestion' ? 'suggestion' : 'bug';
+    let _releaseBugSendLock = null;
     if (isBugReportsChannel) {
         if (stickerToSend && !txt && !hasStaged) {
             showNotification("Please describe your bug report or suggestion.", "info");
@@ -10389,6 +11446,9 @@ async function sendMessage(eventOrUnused = null, options = null) {
             showNotification(`Submissions are limited to ${BUG_REPORT_MAX_CHARS} characters (${txt.length}/${BUG_REPORT_MAX_CHARS}).`, "error");
             return;
         }
+        if (orionState._bugSubmitLockUntil && Date.now() < orionState._bugSubmitLockUntil) {
+            return;
+        }
         if (!orionState.currentEditingMessage) {
             const remainingSec = getRemainingBugReportCooldownSeconds(myUid);
             if (remainingSec > 0) {
@@ -10396,10 +11456,39 @@ async function sendMessage(eventOrUnused = null, options = null) {
                 return;
             }
         }
+        // Immediately lock & disable send button with Sending... state + 3s cooldown guard
+        const bugSendBtn = document.getElementById('send-btn');
+        orionState._bugSubmitLockUntil = Date.now() + 3000;
+        const origBtnHtml = bugSendBtn ? bugSendBtn.innerHTML : '';
+        const origBtnDisabled = bugSendBtn ? bugSendBtn.disabled : false;
+        if (bugSendBtn) {
+            bugSendBtn.classList.add('is-sending');
+            bugSendBtn.setAttribute('aria-busy', 'true');
+            bugSendBtn.innerHTML = '<span class="orion-btn-spinner" aria-hidden="true"></span><span class="orion-btn-sending-label">Sending...</span>';
+        }
+        _releaseBugSendLock = () => {
+            if (!bugSendBtn) return;
+            const remainingMs = Math.max(0, (orionState._bugSubmitLockUntil || 0) - Date.now());
+            setTimeout(() => {
+                bugSendBtn.disabled = origBtnDisabled;
+                bugSendBtn.classList.remove('is-sending');
+                bugSendBtn.removeAttribute('aria-busy');
+                bugSendBtn.innerHTML = origBtnHtml;
+            }, remainingMs);
+        };
         if (txt && !hasStaged && !stickerToSend) {
             txt = formatTaggedBugSuggestionMessage(txt, bugSuggestionCategory);
         }
     }
+
+    // Rapid double-tap guard against laggy mobile network duplicates (~150ms identical text dedupe)
+    const _sendGuardNow = Date.now();
+    const _sendSig = `${orionState.currentChatId || ''}|${stickerToSend || ''}|${hasStaged ? 'att' : ''}|${txt}`;
+    if (!hasOverrideText && !isBugReportsChannel && _sendSig === orionState._lastSendSig && (_sendGuardNow - (orionState._lastSendSigAt || 0)) < 150) {
+        return;
+    }
+    orionState._lastSendSig = _sendSig;
+    orionState._lastSendSigAt = _sendGuardNow;
 
     // Check if we are sending staged attachment(s) (with optional caption & reply)
     if (hasStaged && !stickerToSend) {
@@ -10413,6 +11502,8 @@ async function sendMessage(eventOrUnused = null, options = null) {
         const captionText = txt;
         const attachmentsToSend = orionState.stagedAttachments.slice();
         const replyToPayload = orionState.currentReplyMessage ? { ...orionState.currentReplyMessage } : null;
+        const pendingSelectedMentions = Array.isArray(orionState.selectedMentions) ? orionState.selectedMentions.slice() : [];
+        orionState.selectedMentions = [];
 
         if (input) {
             input.value = '';
@@ -10435,6 +11526,7 @@ async function sendMessage(eventOrUnused = null, options = null) {
             clearUnreadMessagesDivider(true);
             saveChatLastReadTimestamp(destChatId, currentTime);
             orionState.userPinnedToBottom = true;
+            orionState.stickToBottom = true;
             orionState.unreadBelowCount = 0;
             updateJumpToBottomButton(true);
             if (typeof resetPinnedCycleToLatest === 'function') resetPinnedCycleToLatest();
@@ -10449,7 +11541,8 @@ async function sendMessage(eventOrUnused = null, options = null) {
             await sendStagedAttachmentMessage(att, {
                 destChatId,
                 captionText: idx === 0 ? captionText : '',
-                replyToPayload: idx === 0 ? replyToPayload : null
+                replyToPayload: idx === 0 ? replyToPayload : null,
+                selectedMentions: idx === 0 ? pendingSelectedMentions : []
             });
         }
 
@@ -10465,6 +11558,7 @@ async function sendMessage(eventOrUnused = null, options = null) {
                 category: isSuggestion ? 'suggestion' : 'bug'
             });
             showNotification(isSuggestion ? "Suggestion logged for review!" : "Bug report logged for review!", "success");
+            if (typeof _releaseBugSendLock === 'function') _releaseBugSendLock();
         }
 
         if (captionText) {
@@ -10482,10 +11576,17 @@ async function sendMessage(eventOrUnused = null, options = null) {
         try {
             const editBasePath = getChatMessagesBasePath(orionState.currentChatId, myUid);
             if (!editBasePath) return;
-            await update(ref(db, `${editBasePath}/${orionState.currentEditingMessage}`), {
+            const editSelectedMentions = Array.isArray(orionState.selectedMentions) ? orionState.selectedMentions.slice() : [];
+            orionState.selectedMentions = [];
+            const editMentions = (typeof window.Orion?.resolveMessageMentions === 'function')
+                ? window.Orion.resolveMessageMentions(txt, currentChatMemberNames, editSelectedMentions)
+                : [];
+            const editUpdate = {
                 text: txt,
-                edited_at: serverTimestamp()
-            });
+                edited_at: serverTimestamp(),
+                mentions: editMentions.length > 0 ? editMentions : null
+            };
+            await update(ref(db, `${editBasePath}/${orionState.currentEditingMessage}`), editUpdate);
             exitEditMode();
             if (input) {
                 input.value = '';
@@ -10513,6 +11614,8 @@ async function sendMessage(eventOrUnused = null, options = null) {
         : (document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User');
 
     const localTimestamp = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+    const pendingSelectedMentions = Array.isArray(orionState.selectedMentions) ? orionState.selectedMentions.slice() : [];
+    orionState.selectedMentions = [];
     const payload = {
         sender_id: myUid,
         sender_name: identityName,
@@ -10520,6 +11623,12 @@ async function sendMessage(eventOrUnused = null, options = null) {
         createdAt: serverTimestamp(),
         timestamp: localTimestamp
     };
+    if (!stickerToSend && payload.text && typeof window.Orion?.resolveMessageMentions === 'function') {
+        const resolvedMentions = window.Orion.resolveMessageMentions(payload.text, currentChatMemberNames, pendingSelectedMentions);
+        if (resolvedMentions.length > 0) {
+            payload.mentions = resolvedMentions;
+        }
+    }
     if (resolvedQuotePayload) {
         payload.quoteText = resolvedQuotePayload.quoteText;
         payload.quoteAuthorName = resolvedQuotePayload.quoteAuthorName || '';
@@ -10579,22 +11688,23 @@ async function sendMessage(eventOrUnused = null, options = null) {
         const lastMsgEl = Array.from(feed.children).reverse().find(el => el.dataset?.msgId);
         const prevDayKey = lastMsgEl ? window.getDateKey(lastMsgEl.dataset.timestamp) : null;
         const isConsecutive = Boolean(lastMsgEl && lastMsgEl.dataset.senderId === myUid);
-        optimisticEl = buildMessageElement(msgId, optimisticPayload, isConsecutive, { isLive: true });
+        optimisticEl = buildMessageElement(msgId, optimisticPayload, isConsecutive, { isLive: true, eagerMedia: true });
         optimisticEl.classList.add('msg-pending');
         window.insertMessageInOrder(feed, optimisticEl);
         window.updateMessageGrouping(optimisticEl);
         if (prevDayKey !== window.getDateKey(localTimestamp) || !feed.querySelector('.chat-date-divider')) {
             window.syncDateDividers(feed);
         }
+        if (typeof window.syncRecentMessageFlags === 'function') window.syncRecentMessageFlags(feed);
         if (queueEntry && typeof window.applyPendingBubbleState === 'function') {
             window.applyPendingBubbleState(optimisticEl, queueEntry);
         }
     }
 
-    // 2. Immediately clear input, reply bar, pickers, and scroll to bottom
-    if (text && typeof text === 'string') {
-        const hasXmas = /\bchristmas\b/i.test(text);
-        const has2027 = /\b2027\b/.test(text);
+    // 2. Immediately clear input, reply bar, pickers, and scroll to bottom (using `txt`, NOT undefined `text`!)
+    if (txt && typeof txt === 'string') {
+        const hasXmas = /\bchristmas\b/i.test(txt);
+        const has2027 = /\b2027\b/.test(txt);
         if (has2027) {
             window.Orion?.play2027WordAnimation?.();
         } else if (hasXmas) {
@@ -10603,6 +11713,7 @@ async function sendMessage(eventOrUnused = null, options = null) {
     }
     if (!hasOverrideText && input) {
         input.value = '';
+        input.style.height = 'auto';
         if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
     }
     if (!hasOverrideText) {
@@ -10621,7 +11732,8 @@ async function sendMessage(eventOrUnused = null, options = null) {
     if (feed) {
         clearUnreadMessagesDivider(true);
         saveChatLastReadTimestamp(destChatId, localTimestamp);
-        orionState.userPinnedToBottom = true;
+        if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
+        else orionState.userPinnedToBottom = true;
         orionState.unreadBelowCount = 0;
         updateJumpToBottomButton(true);
         if (typeof resetPinnedCycleToLatest === 'function') resetPinnedCycleToLatest();
@@ -10635,14 +11747,20 @@ async function sendMessage(eventOrUnused = null, options = null) {
     if (queueEntry && typeof window.deliverPendingMessageEntry === 'function') {
         if (queueEntry.status === 'offline') {
             showNotification("You're offline — message queued and will send automatically", "info");
+            if (typeof _releaseBugSendLock === 'function') _releaseBugSendLock();
             return;
         }
-        await window.deliverPendingMessageEntry(queueEntry, { optimisticEl, antiSpamCurrentTime: currentTime });
+        try {
+            await window.deliverPendingMessageEntry(queueEntry, { optimisticEl, antiSpamCurrentTime: currentTime });
+        } finally {
+            if (typeof _releaseBugSendLock === 'function') _releaseBugSendLock();
+        }
         return;
     }
 
     try {
-        await set(newMsgRef, payload);
+        const cleanPayload = typeof stripUndefinedProps === 'function' ? stripUndefinedProps(payload) : payload;
+        await set(newMsgRef, cleanPayload);
 
         if (resolvedQuotePayload && destChatId !== BUG_REPORTS_CHANNEL_ID && !isSavedMessagesChatId(destChatId)) {
             if (typeof window.indexQuoteInHallOfFame === 'function') {
@@ -10662,6 +11780,8 @@ async function sendMessage(eventOrUnused = null, options = null) {
         }
 
         if (stickerToSend) {
+            const isGifSticker = Boolean(payload.stickerIsGif);
+            window.Orion?.stats?.trackMedia?.({ kind: isGifSticker ? 'gif' : 'sticker', count: 1 });
             const targetPackId = stickerPackIdToSend || findPackByStickerId(stickerToSend)?.id;
             if (targetPackId) {
                 runTransaction(ref(db, `sticker_packs/${targetPackId}/usageCount`), (curr) => (Number(curr || 0) + 1)).catch(() => {});
@@ -10670,6 +11790,16 @@ async function sendMessage(eventOrUnused = null, options = null) {
                 runTransaction(ref(db, `stickerStats/${stickerToSend}/usageCount`), (curr) => (Number(curr || 0) + 1)).catch(() => {});
                 set(ref(db, `stickerStats/${stickerToSend}/usedBy/${myUid}`), true).catch(() => {});
             }
+        } else if (destChatId !== BUG_REPORTS_CHANNEL_ID) {
+            const isGroupOrCh = Boolean(orionState.currentChatData?.isGroup || orionState.currentChatData?.isChannel || orionState.currentChatData?.groupId);
+            window.Orion?.stats?.trackMessage?.({
+                chatId: destChatId,
+                chatType: isGroupOrCh ? 'group' : 'dm',
+                groupId: orionState.currentChatData?.groupId || null,
+                text: payload.text || '',
+                isReply: Boolean(payload.reply_to),
+                mentionCount: Array.isArray(payload.mentions) ? payload.mentions.length : 0
+            });
         }
 
         userRecentMessages.push({ text: txt, timestamp: currentTime });
@@ -10679,52 +11809,77 @@ async function sendMessage(eventOrUnused = null, options = null) {
         recentUserMessages.set(myUid, userRecentMessages);
     } catch (err) {
         console.error("[Chat] Failed to send message:", err);
-        showNotification("Failed to send message.", "error");
+        showNotification("Failed to send message — tap to retry.", "error");
+        if (!hasOverrideText && input && !input.value.trim() && txt) {
+            input.value = txt;
+            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+        }
+    } finally {
+        orionState.isSending = false;
+        if (typeof _releaseBugSendLock === 'function') _releaseBugSendLock();
     }
 }
 
 const sendBtn = document.getElementById('send-btn');
 
 if (sendBtn) {
-    let touchStartedOnSend = false;
-    let lastTouchSentAt = 0;
-    const preserveFocusOnSendPress = (e) => {
+    // Non-focusable div[role="button"] send trigger: zero blur / zero keyboard jump on Android & iOS
+    let touchStartPos = null;
+    let lastTouchSendAt = 0;
+
+    const blockFocusSteal = (e) => {
         e.preventDefault();
+        e.stopPropagation();
         const inp = document.getElementById('message-input');
-        if (inp && document.activeElement === inp) {
-            orionState.keepComposerFocusOnSend = true;
-        } else {
-            orionState.keepComposerFocusOnSend = false;
-        }
+        orionState.keepComposerFocusOnSend = Boolean(inp && document.activeElement === inp);
+        if (orionState.keepComposerFocusOnSend) armSendingKeepFocusWindow();
     };
-    sendBtn.addEventListener('pointerdown', preserveFocusOnSendPress);
-    sendBtn.addEventListener('mousedown', preserveFocusOnSendPress);
+
+    sendBtn.addEventListener('pointerdown', blockFocusSteal, { passive: false });
+    sendBtn.addEventListener('mousedown', blockFocusSteal, { passive: false });
+
     sendBtn.addEventListener('touchstart', (e) => {
-        touchStartedOnSend = true;
-        preserveFocusOnSendPress(e);
+        blockFocusSteal(e);
+        const touch = e.touches?.[0];
+        touchStartPos = touch ? { x: touch.clientX, y: touch.clientY } : null;
+        sendBtn.classList.add('active');
     }, { passive: false });
+
     sendBtn.addEventListener('touchend', (e) => {
-        if (!touchStartedOnSend) return;
-        touchStartedOnSend = false;
+        e.preventDefault();
+        e.stopPropagation();
+        sendBtn.classList.remove('active');
         const touch = e.changedTouches?.[0];
+        let withinBounds = true;
         if (touch) {
             const rect = sendBtn.getBoundingClientRect();
-            const inside = touch.clientX >= rect.left - 8 && touch.clientX <= rect.right + 8 &&
-                touch.clientY >= rect.top - 8 && touch.clientY <= rect.bottom + 8;
-            if (inside) {
-                e.preventDefault();
-                lastTouchSentAt = Date.now();
-                sendMessage();
-            }
+            const movedDist = touchStartPos
+                ? Math.hypot(touch.clientX - touchStartPos.x, touch.clientY - touchStartPos.y)
+                : 0;
+            withinBounds = movedDist <= 44 &&
+                touch.clientX >= rect.left - 44 && touch.clientX <= rect.right + 44 &&
+                touch.clientY >= rect.top - 44 && touch.clientY <= rect.bottom + 44;
+        }
+        touchStartPos = null;
+        if (withinBounds && !sendBtn.classList.contains('is-empty')) {
+            lastTouchSendAt = Date.now();
+            armSendingKeepFocusWindow();
+            sendMessage(e);
         }
     }, { passive: false });
+
     sendBtn.addEventListener('touchcancel', () => {
-        touchStartedOnSend = false;
+        touchStartPos = null;
+        sendBtn.classList.remove('active');
     });
-    sendBtn.onclick = (e) => {
-        if (Date.now() - lastTouchSentAt < 450) return;
+
+    sendBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (Date.now() - lastTouchSendAt < 600) return;
+        if (sendBtn.classList.contains('is-empty')) return;
+        armSendingKeepFocusWindow();
         sendMessage(e);
-    };
+    });
 }
 
 const stickerBtn = document.getElementById('sticker-btn');
@@ -10732,12 +11887,14 @@ const stickerBtn = document.getElementById('sticker-btn');
 if (stickerBtn) stickerBtn.onclick = openStickerPicker;
 
 const messageInput = document.getElementById('message-input');
+const messageInputWrapper = document.getElementById('message-input-wrapper');
 
 if (orionState.composerToolsManuallyExpanded === undefined) orionState.composerToolsManuallyExpanded = false;
 
+let _lastComposerTypingClass = null;
 function syncComposerTypingMode(reason = 'sync') {
-    const wrapper = document.getElementById('message-input-wrapper');
-    const input = document.getElementById('message-input');
+    const wrapper = messageInputWrapper || document.getElementById('message-input-wrapper');
+    const input = messageInput || document.getElementById('message-input');
     if (!wrapper || !input) return;
 
     if (reason === 'input' || reason === 'send') {
@@ -10745,23 +11902,32 @@ function syncComposerTypingMode(reason = 'sync') {
     }
 
     const val = input.value || '';
-    const hasDraft = val.trim().length > 0;
-    if (val.length === 0 || !hasDraft) {
+    const hasDraft = val.length > 0 && val.trim().length > 0;
+    const shouldBeTyping = hasDraft && !orionState.composerToolsManuallyExpanded;
+    if (reason !== 'sync' && _lastComposerTypingClass === shouldBeTyping) return;
+    _lastComposerTypingClass = shouldBeTyping;
+    if (!hasDraft) {
         orionState.composerToolsManuallyExpanded = false;
-        wrapper.classList.remove('is-typing');
-        return;
     }
-
-    if (hasDraft && !orionState.composerToolsManuallyExpanded) {
-        wrapper.classList.add('is-typing');
-    } else {
-        wrapper.classList.remove('is-typing');
-    }
+    wrapper.classList.toggle('is-typing', shouldBeTyping);
 }
 
 if (messageInput) {
     messageInput.addEventListener('input', () => syncComposerTypingMode('input'));
-    messageInput.addEventListener('focus', () => syncComposerTypingMode('focus'));
+    messageInput.addEventListener('focus', () => {
+        // Zero synchronous DOM reads / layout mutations on focus so Android opens IME on next vsync (<1ms)
+        if (!orionState.userScrolledUp) scheduleKeyboardBottomPin();
+    });
+    // Safety net: ONLY re-focus if an Android keyboard drops focus during the 120ms send window
+    messageInput.addEventListener('blur', () => {
+        if (window._orionSendingKeepFocus && !messageInput.disabled) {
+            requestAnimationFrame(() => {
+                if (window._orionSendingKeepFocus && !messageInput.disabled && document.activeElement !== messageInput) {
+                    try { messageInput.focus({ preventScroll: true }); } catch (_) { messageInput.focus(); }
+                }
+            });
+        }
+    });
 }
 
 const composerExpandToolsBtn = document.getElementById('composer-expand-tools-btn');
@@ -10771,31 +11937,51 @@ if (composerExpandToolsBtn) {
         e.preventDefault();
         e.stopPropagation();
         orionState.composerToolsManuallyExpanded = true;
-        document.getElementById('message-input-wrapper')?.classList.remove('is-typing');
+        _lastComposerTypingClass = false;
+        (messageInputWrapper || document.getElementById('message-input-wrapper'))?.classList.remove('is-typing');
     });
 }
 
-function autoResizeMessageInput() {
+let _autoResizeRafId = null;
+function applyAutoResizeMessageInput() {
+    _autoResizeRafId = null;
     if (!messageInput) return;
     const minH = 38;
     const maxH = 110;
+    const val = messageInput.value || '';
     const prevH = messageInput.style.height;
-    messageInput.style.height = 'auto';
-    if (!messageInput.value) {
-        messageInput.style.height = minH + 'px';
-        messageInput.style.overflowY = 'hidden';
-        messageInput.scrollTop = 0;
-        if (prevH !== messageInput.style.height && typeof window.positionReplyPreview === 'function') {
-            window.positionReplyPreview();
+
+    // Fast path: empty or short single-line text avoids forcing scrollHeight reflow on every keystroke
+    if (!val) {
+        const nextStr = minH + 'px';
+        if (prevH !== nextStr) {
+            messageInput.style.height = nextStr;
+            messageInput.style.overflowY = 'hidden';
+            messageInput.scrollTop = 0;
+            if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
         }
         return;
     }
-    const nextH = Math.min(Math.max(messageInput.scrollHeight, minH), maxH);
-    messageInput.style.height = nextH + 'px';
-    messageInput.style.overflowY = messageInput.scrollHeight > maxH ? 'auto' : 'hidden';
-    if (prevH !== messageInput.style.height && typeof window.positionReplyPreview === 'function') {
+    const isLikelySingleLine = val.indexOf('\n') === -1 && val.length <= 28;
+    if (isLikelySingleLine && (prevH === '38px' || !prevH)) {
+        return;
+    }
+
+    // Read then write
+    messageInput.style.height = 'auto';
+    const measured = messageInput.scrollHeight;
+    const nextH = Math.min(Math.max(measured, minH), maxH);
+    const nextStr = nextH + 'px';
+    messageInput.style.height = nextStr;
+    messageInput.style.overflowY = measured > maxH ? 'auto' : 'hidden';
+    if (prevH !== nextStr && typeof window.positionReplyPreview === 'function') {
         window.positionReplyPreview();
     }
+}
+
+function autoResizeMessageInput() {
+    if (_autoResizeRafId !== null) return;
+    _autoResizeRafId = requestAnimationFrame(applyAutoResizeMessageInput);
 }
 
 (function initMobileKeyboardDetector() {
@@ -10815,61 +12001,51 @@ function autoResizeMessageInput() {
         return false;
     }
 
-    function syncMobileKeyboardState() {
+    let kbRafId = null;
+    let lastKbVvHeight = 0;
+
+    function applyMobileKeyboardState() {
+        kbRafId = null;
+        // On Capacitor Android with native adjustResize, do zero :root CSS variable writes or body class toggles during keyboard animation
+        if (isNativeAndroidWebView) {
+            return;
+        }
         const isMobile = window.innerWidth <= 768;
         if (!isMobile) {
             if (document.body.classList.contains('mobile-keyboard-open')) {
                 document.body.classList.remove('mobile-keyboard-open');
                 document.documentElement.style.removeProperty('--mobile-vvh');
-                if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
             }
-            document.documentElement.style.setProperty('--app-height', '100dvh');
             baselineHeight = window.innerHeight;
+            lastKbVvHeight = 0;
             return;
         }
 
         const vv = window.visualViewport;
-        const vvHeight = vv ? vv.height : window.innerHeight;
-        document.documentElement.style.setProperty('--app-height', `${Math.round(vvHeight)}px`);
-        if (vv && vv.offsetTop > 0) {
-            try { window.scrollTo(0, 0); } catch (_) {}
-        }
-
+        const winH = window.innerHeight;
+        const vvHeight = vv ? vv.height : winH;
         const activeIsInput = isSoftKeyboardTarget(document.activeElement);
-        const viewportShrunk = vv ? (vvHeight < window.innerHeight * 0.78 || vvHeight < baselineHeight * 0.78) : false;
+        const viewportShrunk = vv ? (vvHeight < winH * 0.78 || vvHeight < baselineHeight * 0.78) : false;
         const shouldOpen = activeIsInput || viewportShrunk;
         const wasOpen = document.body.classList.contains('mobile-keyboard-open');
+        const heightDelta = Math.abs(vvHeight - lastKbVvHeight);
 
-        if (shouldOpen) {
-            const feed = document.getElementById('messages-container') || document.getElementById('chat-messages');
-            const wasNearBottom = feed
-                ? ((feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 120 || Boolean(typeof orionState.userPinnedToBottom !== 'undefined' && orionState.userPinnedToBottom))
-                : false;
-
-            document.documentElement.style.setProperty('--mobile-vvh', `${Math.round(vvHeight)}px`);
-            document.body.classList.add('mobile-keyboard-open');
-
-            if (!wasOpen || vv) {
-                requestAnimationFrame(() => {
-                    if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
-                    if (feed && wasNearBottom) {
-                        feed.scrollTo({ top: feed.scrollHeight, behavior: wasOpen ? 'auto' : 'smooth' });
-                    }
-                });
-            }
-        } else {
-            const viewportRestored = !vv || vvHeight >= window.innerHeight * 0.85;
-            if (viewportRestored && !activeIsInput) {
-                baselineHeight = Math.max(baselineHeight, window.innerHeight);
-                if (wasOpen) {
-                    document.body.classList.remove('mobile-keyboard-open');
-                    document.documentElement.style.removeProperty('--mobile-vvh');
-                    requestAnimationFrame(() => {
-                        if (typeof window.positionReplyPreview === 'function') window.positionReplyPreview();
-                    });
-                }
-            }
+        if (lastKbVvHeight > 0 && heightDelta < 20 && shouldOpen === wasOpen) {
+            return;
         }
+        lastKbVvHeight = vvHeight;
+
+        if (shouldOpen && !wasOpen) {
+            document.body.classList.add('mobile-keyboard-open');
+        } else if (!shouldOpen && wasOpen && (!vv || vvHeight >= winH * 0.85)) {
+            baselineHeight = Math.max(baselineHeight, winH);
+            document.body.classList.remove('mobile-keyboard-open');
+        }
+    }
+
+    function syncMobileKeyboardState() {
+        if (kbRafId !== null) cancelAnimationFrame(kbRafId);
+        kbRafId = requestAnimationFrame(applyMobileKeyboardState);
     }
 
     document.addEventListener('focusin', (e) => {
@@ -10881,7 +12057,7 @@ function autoResizeMessageInput() {
         if (isSoftKeyboardTarget(e.target)) {
             syncMobileKeyboardState();
         }
-    });
+    }, { passive: true });
 
     document.addEventListener('focusout', () => {
         if (window.innerWidth > 768) return;
@@ -10890,13 +12066,13 @@ function autoResizeMessageInput() {
             focusOutTimer = null;
             syncMobileKeyboardState();
         }, 120);
-    });
+    }, { passive: true });
 
     if (window.visualViewport) {
-        window.visualViewport.addEventListener('resize', syncMobileKeyboardState);
-        window.visualViewport.addEventListener('scroll', syncMobileKeyboardState);
+        window.visualViewport.addEventListener('resize', syncMobileKeyboardState, { passive: true });
+        window.visualViewport.addEventListener('scroll', syncMobileKeyboardState, { passive: true });
     }
-    window.addEventListener('resize', syncMobileKeyboardState);
+    window.addEventListener('resize', syncMobileKeyboardState, { passive: true });
 
     // Dismiss mobile keyboard naturally when tapping message feed or intentionally scrolling up
     const msgFeedEl = document.getElementById('messages-container');
@@ -10915,6 +12091,7 @@ function autoResizeMessageInput() {
 
         msgFeedEl.addEventListener('touchmove', (e) => {
             if (window.innerWidth > 768 || e.touches.length !== 1) return;
+            if (window._orionSendingKeepFocus || e.target.closest?.('.composer-wrapper, #send-btn, #message-input')) return;
             const inp = document.getElementById('message-input');
             if (!inp || document.activeElement !== inp) return;
             const dx = e.touches[0].clientX - feedScrollTouchX;
@@ -10930,8 +12107,8 @@ function autoResizeMessageInput() {
                 feedScrollMoved = false;
                 return;
             }
-            if (window._orionSuppressSwipeClick) return;
-            if (e.target.closest('button, a, input, textarea, select, .msg-quick-actions, .chat-embedded-image, .image-embed-wrapper')) return;
+            if (window._orionSuppressSwipeClick || window._orionSendingKeepFocus) return;
+            if (e.target.closest('button, a, input, textarea, select, .composer-wrapper, #send-btn, #message-input, .msg-quick-actions, .chat-embedded-image, .image-embed-wrapper')) return;
             const inp = document.getElementById('message-input');
             if (inp && document.activeElement === inp) {
                 inp.blur();
@@ -10940,106 +12117,270 @@ function autoResizeMessageInput() {
     }
 })();
 
-messageInput.onkeydown = (e) => {
-    if (e.key === 'Escape') {
-        exitEditMode();
-        exitReplyMode();
-        closeMentionDropdown();
+const MENTION_IGNORED_KEYS = new Set([
+    'ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight',
+    'Shift', 'Control', 'Alt', 'Meta', 'Enter', 'Tab', 'Escape'
+]);
+
+function getMentionAutocompleteCandidates() {
+    const byLower = new Map();
+    const addCand = (rawName, uid = '', isSpecial = false) => {
+        const cleanName = String(rawName || '').trim().replace(/^@+/, '');
+        if (!cleanName) return;
+        const lower = cleanName.toLowerCase();
+        const existing = byLower.get(lower);
+        if (existing) {
+            if (!existing.uid && uid) existing.uid = String(uid);
+            return;
+        }
+        byLower.set(lower, { uid: uid ? String(uid) : '', name: cleanName, isSpecial: Boolean(isSpecial) });
+    };
+
+    const isGroupOrChannel = Boolean(
+        orionState.currentChatCreatorId ||
+        orionState.currentChatData?.isGroup ||
+        orionState.currentChatData?.isChannel ||
+        orionState.currentChatData?.groupId
+    );
+    if (isGroupOrChannel) {
+        addCand('everyone', '', true);
+        addCand('here', '', true);
     }
 
-    if (orionState.isMentionMode) {
-        const items = document.querySelectorAll('.mention-item');
-        if (e.key === 'ArrowDown') {
-            e.preventDefault();
-            orionState.mentionSelectedIndex = (orionState.mentionSelectedIndex + 1) % items.length;
-            renderMentionDropdownList();
-        } else if (e.key === 'ArrowUp') {
-            e.preventDefault();
-            orionState.mentionSelectedIndex = (orionState.mentionSelectedIndex - 1 + items.length) % items.length;
-            renderMentionDropdownList();
-        } else if (e.key === 'Enter' || e.key === 'Tab') {
-            if (items.length > 0) {
-                e.preventDefault();
-                items[orionState.mentionSelectedIndex].click();
-            }
-        }
-    } else if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        sendMessage();
+    if (currentChatMemberNames && currentChatMemberNames.size > 0) {
+        currentChatMemberNames.forEach((name, uid) => {
+            addCand(name, uid, false);
+        });
     }
-};
+    return Array.from(byLower.values());
+}
+
+function updateMentionActiveHighlight() {
+    const dropdown = document.getElementById('mention-dropdown');
+    if (!dropdown) return;
+    const matches = Array.isArray(orionState.mentionMatches) ? orionState.mentionMatches : [];
+    if (matches.length === 0) return;
+    const idx = Math.max(0, Math.min(matches.length - 1, Number(orionState.mentionActiveIndex || 0)));
+    orionState.mentionActiveIndex = idx;
+    orionState.mentionSelectedIndex = idx;
+
+    const items = dropdown.querySelectorAll('.mention-item');
+    items.forEach((item, i) => {
+        const isActive = i === idx;
+        item.classList.toggle('active', isActive);
+        item.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    });
+    const activeEl = items[idx];
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+        activeEl.scrollIntoView({ block: 'nearest' });
+    }
+}
+
+function selectMentionCandidate(candidate) {
+    if (!candidate || !candidate.name || !messageInput) return;
+    const text = messageInput.value;
+    const startIdx = Number(orionState.mentionStartIndex);
+    const cursorPos = typeof messageInput.selectionStart === 'number' ? messageInput.selectionStart : text.length;
+    if (startIdx < 0 || startIdx > text.length) {
+        closeMentionDropdown();
+        return;
+    }
+    const before = text.substring(0, startIdx);
+    const after = text.substring(cursorPos);
+    const inserted = `@${candidate.name} `;
+    messageInput.value = `${before}${inserted}${after}`;
+    const nextCursor = before.length + inserted.length;
+
+    if (!candidate.isSpecial && candidate.uid) {
+        if (!Array.isArray(orionState.selectedMentions)) orionState.selectedMentions = [];
+        const exists = orionState.selectedMentions.some((m) => m && m.uid === candidate.uid && m.name === candidate.name);
+        if (!exists) {
+            orionState.selectedMentions.push({ uid: String(candidate.uid), name: String(candidate.name) });
+        }
+    }
+
+    closeMentionDropdown();
+    if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+    if (typeof updateInputButtons === 'function') updateInputButtons();
+    if (!orionState.currentEditingMessage && orionState.currentChatId) {
+        scheduleChatDraftSave(orionState.currentChatId, messageInput.value);
+    }
+    try {
+        messageInput.focus({ preventScroll: true });
+    } catch (_) {
+        messageInput.focus();
+    }
+    try {
+        messageInput.setSelectionRange(nextCursor, nextCursor);
+    } catch (_) {}
+}
 
 function closeMentionDropdown() {
     orionState.isMentionMode = false;
     orionState.mentionStartIndex = -1;
-    document.getElementById('mention-dropdown').style.display = 'none';
+    orionState.mentionQuery = '';
+    orionState.mentionMatches = [];
+    orionState.mentionActiveIndex = 0;
+    orionState.mentionSelectedIndex = 0;
+    const dropdown = document.getElementById('mention-dropdown');
+    if (dropdown) {
+        dropdown.style.display = 'none';
+        dropdown.innerHTML = '';
+    }
 }
+window.closeMentionDropdown = closeMentionDropdown;
 
 function renderMentionDropdownList(filter = "") {
     const dropdown = document.getElementById('mention-dropdown');
-    let candidates = Array.from(currentChatMemberNames.values());
-    if (orionState.currentChatCreatorId) { // Check if it's a group chat context
-        candidates.unshift("everyone");
-    }
-    const filtered = candidates.filter(name => name.toLowerCase().includes(filter.toLowerCase()));
+    if (!dropdown) return;
+    const queryStr = String(filter ?? '');
+    const queryLower = queryStr.toLowerCase();
+    const candidates = getMentionAutocompleteCandidates();
+    const filtered = queryLower
+        ? candidates.filter((cand) => cand.name.toLowerCase().includes(queryLower))
+        : candidates;
 
     if (filtered.length === 0) {
         closeMentionDropdown();
         return;
     }
 
+    // Preserve active index only if the exact query hasn't changed; otherwise reset to 0
+    if (orionState.mentionQuery !== queryStr) {
+        orionState.mentionActiveIndex = 0;
+        orionState.mentionSelectedIndex = 0;
+    }
+    orionState.mentionQuery = queryStr;
+    orionState.mentionMatches = filtered;
+    if (orionState.mentionActiveIndex < 0 || orionState.mentionActiveIndex >= filtered.length) {
+        orionState.mentionActiveIndex = 0;
+    }
+    orionState.mentionSelectedIndex = orionState.mentionActiveIndex;
+
+    const escapedFilter = escapeHTML(queryStr).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const highlightRx = queryStr ? new RegExp(`(${escapedFilter})`, 'gi') : null;
+
     dropdown.innerHTML = '';
-    filtered.forEach((name, index) => {
+    filtered.forEach((cand, index) => {
         const div = document.createElement('div');
-        div.className = `mention-item ${index === orionState.mentionSelectedIndex ? 'active' : ''}`;
-        
-        let highlightedName = escapeHTML(name);
-        if (filter) {
-            const regex = new RegExp(`(${filter})`, 'gi');
-            highlightedName = highlightedName.replace(regex, '<span class="mention-match">$1</span>');
+        const isActive = index === orionState.mentionActiveIndex;
+        div.className = `mention-item ${isActive ? 'active' : ''}`;
+        div.setAttribute('role', 'option');
+        div.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        if (cand.uid) div.dataset.uid = cand.uid;
+        div.dataset.name = cand.name;
+
+        let highlightedName = escapeHTML(cand.name);
+        if (highlightRx) {
+            highlightRx.lastIndex = 0;
+            highlightedName = highlightedName.replace(highlightRx, '<span class="mention-match">$1</span>');
         }
-        
+
         div.innerHTML = `
             <div class="mention-avatar">${window.getOrionSvg('user', 15)}</div>
             <span class="mention-name">${highlightedName}</span>
         `;
 
-        div.onclick = () => {
-            const text = messageInput.value;
-            const before = text.substring(0, orionState.mentionStartIndex);
-            const after = text.substring(messageInput.selectionStart);
-            messageInput.value = `${before}@${name} ${after}`;
-            closeMentionDropdown();
-            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
-            if (typeof updateInputButtons === 'function') updateInputButtons();
-            if (!orionState.currentEditingMessage && orionState.currentChatId) {
-                scheduleChatDraftSave(orionState.currentChatId, messageInput.value);
-            }
-            messageInput.focus();
+        div.onmousedown = (ev) => {
+            ev.preventDefault();
+        };
+        div.onclick = (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            selectMentionCandidate(cand);
         };
         dropdown.appendChild(div);
     });
-    twemoji.parse(dropdown);
+    if (window.twemoji) twemoji.parse(dropdown);
 
     dropdown.style.display = 'flex';
-    // Ensure index doesn't go out of bounds after filtering
-    if (orionState.mentionSelectedIndex >= filtered.length) orionState.mentionSelectedIndex = 0;
+    const activeEl = dropdown.querySelector('.mention-item.active');
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+        activeEl.scrollIntoView({ block: 'nearest' });
+    }
 }
 
+messageInput.onkeydown = (e) => {
+    const dropdown = document.getElementById('mention-dropdown');
+    const isMentionOpen = Boolean(
+        orionState.isMentionMode &&
+        dropdown &&
+        dropdown.style.display !== 'none' &&
+        Array.isArray(orionState.mentionMatches) &&
+        orionState.mentionMatches.length > 0
+    );
+
+    if (isMentionOpen) {
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            e.stopPropagation();
+            const len = orionState.mentionMatches.length;
+            orionState.mentionActiveIndex = (Number(orionState.mentionActiveIndex || 0) + 1) % len;
+            orionState.mentionSelectedIndex = orionState.mentionActiveIndex;
+            updateMentionActiveHighlight();
+            return;
+        }
+        if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            e.stopPropagation();
+            const len = orionState.mentionMatches.length;
+            orionState.mentionActiveIndex = (Number(orionState.mentionActiveIndex || 0) - 1 + len) % len;
+            orionState.mentionSelectedIndex = orionState.mentionActiveIndex;
+            updateMentionActiveHighlight();
+            return;
+        }
+        if (e.key === 'Enter' || e.key === 'Tab') {
+            e.preventDefault();
+            e.stopPropagation();
+            const idx = Math.max(0, Math.min(orionState.mentionMatches.length - 1, Number(orionState.mentionActiveIndex || 0)));
+            selectMentionCandidate(orionState.mentionMatches[idx]);
+            return;
+        }
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            closeMentionDropdown();
+            return;
+        }
+        return;
+    }
+
+    if (e.key === 'Escape') {
+        exitEditMode();
+        exitReplyMode();
+        closeMentionDropdown();
+        return;
+    }
+
+    if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendMessage();
+    }
+};
+
+messageInput.onkeyup = (e) => {
+    if (MENTION_IGNORED_KEYS.has(e?.key)) return;
+};
+
 messageInput.oninput = (e) => {
+    if (e && e.key && MENTION_IGNORED_KEYS.has(e.key)) return;
     const val = e.target.value;
-    const cursor = e.target.selectionStart;
-    const lastChar = val.charAt(cursor - 1);
+    const cursor = typeof e.target.selectionStart === 'number' ? e.target.selectionStart : val.length;
     const textBeforeCursor = val.substring(0, cursor);
-    
-    // Detect @ trigger (at start of line or after a space)
-    const mentionMatch = textBeforeCursor.match(/@(\w*)$/);
-    
+
+    // Detect @ trigger (start of line or after whitespace/opening punct), allowing spaces for multi-word names
+    const mentionMatch = textBeforeCursor.match(/(?:^|[\s(\[{"'\u2018\u201C])@([^@\n\r]*)$/);
+
     if (mentionMatch) {
-        orionState.isMentionMode = true;
-        orionState.mentionStartIndex = textBeforeCursor.lastIndexOf('@');
-        const query = mentionMatch[1];
-        renderMentionDropdownList(query);
+        const rawQuery = mentionMatch[1] || '';
+        const atIndex = textBeforeCursor.lastIndexOf('@');
+        if (rawQuery.length <= 40) {
+            orionState.isMentionMode = true;
+            orionState.mentionStartIndex = atIndex;
+            renderMentionDropdownList(rawQuery);
+        } else {
+            closeMentionDropdown();
+        }
     } else {
         closeMentionDropdown();
     }
@@ -11101,11 +12442,13 @@ function updateInputButtons() {
     const hasStaged = Array.isArray(orionState.stagedAttachments) && orionState.stagedAttachments.length > 0;
 
     if (hasText || hasStaged) {
+        sendBtn.classList.remove('is-empty');
         sendBtn.style.display = isMobile ? 'flex' : 'none';
         if (isMobile && plusBtn) plusBtn.style.display = hasText ? 'none' : 'inline-flex';
         if (isMobile && cameraBtn) cameraBtn.style.display = 'none';
         if (stickerBtn) stickerBtn.style.display = 'none';
     } else {
+        sendBtn.classList.add('is-empty');
         sendBtn.style.display = 'none';
         if (plusBtn) plusBtn.style.display = 'inline-flex';
         if (cameraBtn) cameraBtn.style.display = 'none';
@@ -11114,7 +12457,13 @@ function updateInputButtons() {
     if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('sync');
 }
 
-window.addEventListener('resize', updateInputButtons);
+let _lastInputBtnsWidth = window.innerWidth;
+window.addEventListener('resize', () => {
+    const w = window.innerWidth;
+    if (w === _lastInputBtnsWidth) return;
+    _lastInputBtnsWidth = w;
+    updateInputButtons();
+}, { passive: true });
 
 async function populateCreationSelection() {
     const myUid = auth.currentUser.uid;
@@ -11441,6 +12790,11 @@ if (closeAdminPanelTopBtn) {
 }
 
 function closeSettings() {
+    // Always dismiss any open reaction/media picker so it can never be left orphaned
+    const ep = document.getElementById('emoji-picker');
+    if (ep && ep.style.display !== 'none' && ep.style.display !== '') {
+        window.closeEmojiPickerPanel?.(ep);
+    }
     const pwInput = document.getElementById('settings-email-password');
     if (pwInput) {
         pwInput.value = '';
@@ -11706,7 +13060,14 @@ window.openBugSuggestionModal = function(defaultCategory = orionState.bugSuggest
                 }
 
                 const category = orionState.bugSuggestionCategory === 'suggestion' ? 'suggestion' : 'bug';
-                const taggedText = formatTaggedBugSuggestionMessage(rawText, category);
+                let enrichedText = rawText;
+                if (window.Orion?.native?.device?.formatTag && window.Orion?.native?.isNative?.()) {
+                    try {
+                        const tag = await window.Orion.native.device.formatTag(CURRENT_APP_VERSION);
+                        if (tag) enrichedText = `${rawText}\n\n${tag}`;
+                    } catch (_) {}
+                }
+                const taggedText = formatTaggedBugSuggestionMessage(enrichedText, category);
                 const senderName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User';
                 const basePath = getChatMessagesBasePath(BUG_REPORTS_CHANNEL_ID, myUid);
                 if (!basePath) return;
@@ -12964,7 +14325,7 @@ async function openGroupInviteModal(chatId, chatData = null) {
                     if (friend.isMember) opt.disabled = true;
 
                     const avatarMarkup = friend.pic
-                        ? `<img src="${escapeHTML(friend.pic)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`
+                        ? `<img src="${escapeHTML(friend.pic)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`
                         : window.getOrionSvg('user', 14);
 
                     opt.innerHTML = `
@@ -13433,7 +14794,7 @@ Orion.onBetaStatusChange?.(async (allowed) => {
     syncActiveSidebarGroupHighlight(null);
     syncAndroidApkDownloadUi();
             orionState.currentChatData = null;
-            document.body.classList.remove('chat-open');
+            document.body.classList.remove('chat-open'); window.Orion?.minimizedGame?.syncHost?.();
             const cont = document.getElementById('messages-container');
             if (cont) cont.innerHTML = '';
             showNotification('Beta Tests access was removed.', 'info');
@@ -13777,17 +15138,34 @@ function buildPackStickerSendCard(sticker, pack) {
     card.title = `${pack.name} • ${formatMoney(sticker.usageCount || 0)} uses`;
     card.onclick = (e) => {
         e.stopPropagation();
+        const stickerChoice = {
+            type: 'sticker',
+            id: sticker.id,
+            packId: pack.id || '',
+            url: sticker.url || thumbSrc,
+            thumbUrl: thumbSrc,
+            label: pack.name || 'Sticker'
+        };
+        window.Orion?.recents?.addSticker?.(stickerChoice);
+        if (typeof orionState.mediaPickerOnSelect === 'function') {
+            const cb = orionState.mediaPickerOnSelect;
+            orionState.mediaPickerOnSelect = null;
+            window.closeEmojiPickerPanel?.();
+            cb(stickerChoice);
+            return;
+        }
         if (orionState.activeReactionMessageId) {
             const targetMsgId = orionState.activeReactionMessageId;
             orionState.activeReactionMessageId = null;
-            if (emojiPicker) emojiPicker.style.display = 'none';
+            window.closeEmojiPickerPanel?.();
             if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
-            toggleReaction(targetMsgId, `stk_${sticker.id}`);
+            toggleReaction(targetMsgId, `stk_${sticker.id}`, stickerChoice);
             return;
         }
         orionState.currentStickerPickerMessageId = sticker.id;
         orionState.currentStickerPickerPackId = pack.id;
         orionState.currentStickerPickerUrl = sticker.url;
+        window.closeEmojiPickerPanel?.();
         sendMessage();
     };
     return card;
@@ -13912,7 +15290,7 @@ function saveChatScrollToCache(chatIdToSave) {
     const feed = document.getElementById('messages-container');
     if (!feed) return;
     const entry = window.chatMessageCache.get(chatIdToSave);
-    entry.scrollTop = (orionState.userPinnedToBottom || window.isUserNearBottom()) ? null : feed.scrollTop;
+    entry.scrollTop = ((window.isOrionStickToBottom ? window.isOrionStickToBottom() : orionState.userPinnedToBottom) || window.isUserNearBottom()) ? null : feed.scrollTop;
     window.chatMessageCache.delete(chatIdToSave);
     window.chatMessageCache.set(chatIdToSave, entry);
 }
@@ -13974,6 +15352,9 @@ function exitChat() {
         typingEl.style.display = 'none';
         typingEl.style.visibility = 'hidden';
         typingEl.innerHTML = '';
+        document.querySelector('.chat-center-column')?.classList.remove('has-typing');
+        document.querySelector('.glass-main')?.classList.remove('has-typing');
+        document.getElementById('messages-container')?.classList.remove('has-typing');
     }
     dismissKeyboard();
     if (typeof window.closeInChatSearch === 'function') window.closeInChatSearch();
@@ -13981,6 +15362,12 @@ function exitChat() {
     if (typeof window.syncChatHeaderToolButtons === 'function') window.syncChatHeaderToolButtons(null);
     const bugComposerBar = document.getElementById('bugs-suggestions-composer-bar');
     if (bugComposerBar) bugComposerBar.style.display = 'none';
+    [document.querySelector('.glass-main'), document.querySelector('.chat-center-column'), document.getElementById('messages-container')].forEach((el) => {
+        if (el) {
+            el.classList.remove('has-bugs-bar');
+            el.classList.remove('has-upload-bar');
+        }
+    });
     const bugHeaderBtn = document.getElementById('open-bug-suggestion-modal-btn');
     if (bugHeaderBtn) bugHeaderBtn.style.display = 'none';
     const exitChevron = document.getElementById('chat-title-chevron');
@@ -13989,7 +15376,7 @@ function exitChat() {
         window.syncComposerChristmasTreeVisibility();
     }
     window._activeChatJumpHelper = null;
-    document.body.classList.remove('chat-open');
+    document.body.classList.remove('chat-open'); window.Orion?.minimizedGame?.syncHost?.();
     window.Orion?.closeAllMobileOverlays?.('glass-sidebar');
     if (window.innerWidth <= 768) {
         openSidebarDrawer();
@@ -14457,68 +15844,165 @@ const emojiList = [
 "🛰️"
 ];
 
+const PICKER_LAST_TAB_STORAGE_KEY = 'orion_picker_last_tab';
+
+function handleEmojiCellPick(emoji) {
+    window.Orion?.recents?.addEmoji?.(emoji);
+    if (typeof orionState.mediaPickerOnSelect === 'function') {
+        const cb = orionState.mediaPickerOnSelect;
+        orionState.mediaPickerOnSelect = null;
+        window.closeEmojiPickerPanel?.();
+        cb({ type: 'emoji', value: emoji });
+        return;
+    }
+    if (orionState.activeReactionMessageId) {
+        const targetMsgId = orionState.activeReactionMessageId;
+        orionState.activeReactionMessageId = null;
+        toggleReaction(targetMsgId, emoji);
+        if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
+        window.closeEmojiPickerPanel?.();
+    } else {
+        const input = document.getElementById('message-input');
+        if (input) {
+            input.value += emoji;
+            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+            updateInputButtons();
+            if (window.innerWidth > 768) {
+                input.focus();
+            }
+        }
+        window.closeEmojiPickerPanel?.();
+    }
+}
+
+function renderRecentEmojisSection(emojisTabContent) {
+    if (!emojisTabContent) return;
+    const prevRecent = emojisTabContent.querySelector('#picker-recent-emojis-wrap');
+    if (prevRecent) prevRecent.remove();
+    const recents = window.Orion?.recents?.getEmojis?.() || [];
+    if (recents.length === 0) return;
+
+    const wrap = document.createElement('div');
+    wrap.id = 'picker-recent-emojis-wrap';
+    wrap.className = 'picker-recent-section';
+
+    const label = document.createElement('div');
+    label.className = 'picker-section-label';
+    label.textContent = '🕒 Recent';
+    wrap.appendChild(label);
+
+    const grid = document.createElement('div');
+    grid.className = 'picker-recent-emoji-grid';
+    recents.forEach((em) => {
+        const span = document.createElement('span');
+        span.innerText = em;
+        span.setAttribute('role', 'button');
+        span.setAttribute('aria-label', em);
+        span.onclick = (e) => {
+            e.stopPropagation();
+            handleEmojiCellPick(em);
+        };
+        grid.appendChild(span);
+    });
+    wrap.appendChild(grid);
+
+    const allLabel = document.createElement('div');
+    allLabel.className = 'picker-section-label picker-all-emojis-label';
+    allLabel.textContent = 'All Emojis';
+    wrap.appendChild(allLabel);
+
+    emojisTabContent.insertBefore(wrap, emojisTabContent.firstChild);
+    if (window.twemoji) twemoji.parse(wrap);
+}
+
 async function renderEmojiPicker() {
     if (!emojiPicker) return;
 
     const emojisBtn = document.getElementById('picker-tab-emojis');
     const stickersBtn = document.getElementById('picker-tab-stickers');
+    const gifsBtn = document.getElementById('picker-tab-gifs');
+    const trackEl = emojiPicker.querySelector('.glider-track');
     const thumb = document.querySelector('.picker-glider-thumb');
     const emojisTabContent = document.getElementById('picker-tab-content-emojis');
     const stickersTabContent = document.getElementById('picker-tab-content-stickers');
+    const gifsTabContent = document.getElementById('picker-tab-content-gifs');
 
     if (!emojisBtn || !stickersBtn || !emojisTabContent || !stickersTabContent) return;
 
-    const switchTab = (tab) => {
-        orionState.activePickerTab = tab;
-        if (tab === 'emojis') {
-            emojisBtn.classList.add('active');
-            stickersBtn.classList.remove('active');
-            if (thumb) thumb.style.transform = 'translateX(0%)';
-            emojisTabContent.style.display = 'grid';
-            stickersTabContent.style.display = 'none';
-        } else {
-            stickersBtn.classList.add('active');
-            emojisBtn.classList.remove('active');
-            if (thumb) thumb.style.transform = 'translateX(calc(100% + 4px))';
-            stickersTabContent.style.display = 'flex';
-            emojisTabContent.style.display = 'none';
+    const isReactionMode = orionState.mediaPickerMode === 'reaction';
+    emojiPicker.classList.toggle('is-reaction-mode', isReactionMode);
+    if (trackEl) trackEl.classList.toggle('is-two-tabs', isReactionMode);
+    if (gifsBtn) gifsBtn.style.display = isReactionMode ? 'none' : '';
+    if (isReactionMode && gifsTabContent) gifsTabContent.style.display = 'none';
+
+    const switchTab = (tab, persist = true) => {
+        const allowGifs = !isReactionMode && Boolean(gifsBtn && gifsTabContent);
+        const nextTab = (tab === 'gifs' && allowGifs) ? 'gifs' : (tab === 'stickers' ? 'stickers' : 'emojis');
+        orionState.activePickerTab = nextTab;
+        if (persist && !isReactionMode) {
+            try { localStorage.setItem(PICKER_LAST_TAB_STORAGE_KEY, nextTab); } catch (_) {}
+        }
+        emojisBtn.classList.toggle('active', nextTab === 'emojis');
+        stickersBtn.classList.toggle('active', nextTab === 'stickers');
+        if (gifsBtn) gifsBtn.classList.toggle('active', nextTab === 'gifs');
+
+        if (thumb) {
+            if (isReactionMode) {
+                thumb.style.transform = nextTab === 'stickers' ? 'translateX(calc(100% + 2px))' : 'translateX(0%)';
+            } else {
+                if (nextTab === 'emojis') thumb.style.transform = 'translateX(0%)';
+                else if (nextTab === 'stickers') thumb.style.transform = 'translateX(calc(100% + 2px))';
+                else thumb.style.transform = 'translateX(calc(200% + 4px))';
+            }
+        }
+
+        emojisTabContent.style.display = nextTab === 'emojis' ? 'grid' : 'none';
+        stickersTabContent.style.display = nextTab === 'stickers' ? 'flex' : 'none';
+        if (gifsTabContent) gifsTabContent.style.display = (!isReactionMode && nextTab === 'gifs') ? 'grid' : 'none';
+
+        if (nextTab === 'emojis') {
+            renderRecentEmojisSection(emojisTabContent);
+        } else if (nextTab === 'stickers') {
             renderPickerStickers();
+        } else if (nextTab === 'gifs' && gifsTabContent && typeof window.renderPickerGifs === 'function') {
+            window.renderPickerGifs();
         }
     };
 
     emojisBtn.onclick = (e) => { e.stopPropagation(); switchTab('emojis'); };
     stickersBtn.onclick = (e) => { e.stopPropagation(); switchTab('stickers'); };
+    if (gifsBtn) gifsBtn.onclick = (e) => { e.stopPropagation(); switchTab('gifs'); };
 
-    if (emojisTabContent.children.length === 0) {
+    if (!emojisTabContent.querySelector('[data-emoji-all-populated="1"]')) {
+        const frag = document.createDocumentFragment();
         emojiList.forEach(emoji => {
             const span = document.createElement('span');
+            span.dataset.emojiAllPopulated = '1';
             span.innerText = emoji;
+            span.setAttribute('role', 'button');
+            span.setAttribute('aria-label', emoji);
             span.onclick = (e) => {
                 e.stopPropagation();
-                if (orionState.activeReactionMessageId) {
-                    toggleReaction(orionState.activeReactionMessageId, emoji);
-                    orionState.activeReactionMessageId = null;
-                    if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
-                    if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
-                    else emojiPicker.style.display = 'none';
-                } else {
-                    const input = document.getElementById('message-input');
-                    input.value += emoji;
-                    if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
-                    updateInputButtons();
-                    if (window.innerWidth > 768) {
-                        input.focus();
-                    }
-                    if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
-                    else emojiPicker.style.display = 'none';
-                }
+                handleEmojiCellPick(emoji);
             };
-            emojisTabContent.appendChild(span);
+            frag.appendChild(span);
         });
-        twemoji.parse(emojisTabContent);
+        emojisTabContent.appendChild(frag);
+        if (window.twemoji) twemoji.parse(emojisTabContent);
     }
 
-    switchTab(orionState.activePickerTab);
+    let targetTab = orionState.activePickerTab || 'emojis';
+    if (!isReactionMode) {
+        try {
+            const savedTab = localStorage.getItem(PICKER_LAST_TAB_STORAGE_KEY);
+            if (savedTab === 'emojis' || savedTab === 'stickers' || savedTab === 'gifs') {
+                targetTab = savedTab;
+            }
+        } catch (_) {}
+    } else if (targetTab === 'gifs') {
+        targetTab = 'emojis';
+    }
+    switchTab(targetTab, false);
 }
 
 async function safeGet(r) {
@@ -14567,17 +16051,32 @@ function buildInlineStickerCard(meta, usageCount, ownerCount) {
     card.title = `${name} \u{2022} ${formatMoney(usageCount)} uses \u{2022} ${formatMoney(ownerCount)} saved`;
     card.onclick = (e) => {
         e.stopPropagation();
+        const stickerChoice = {
+            type: 'sticker',
+            id: meta.stickerId,
+            packId: meta.packId || '',
+            url: meta.storagePath || stickerUrl,
+            thumbUrl: stickerUrl,
+            label: name
+        };
+        window.Orion?.recents?.addSticker?.(stickerChoice);
+        if (typeof orionState.mediaPickerOnSelect === 'function') {
+            const cb = orionState.mediaPickerOnSelect;
+            orionState.mediaPickerOnSelect = null;
+            window.closeEmojiPickerPanel?.();
+            cb(stickerChoice);
+            return;
+        }
         if (orionState.activeReactionMessageId) {
             const targetMsgId = orionState.activeReactionMessageId;
             orionState.activeReactionMessageId = null;
-            if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
-            else if (emojiPicker) emojiPicker.style.display = 'none';
+            window.closeEmojiPickerPanel?.();
             if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
-            toggleReaction(targetMsgId, `stk_${meta.stickerId}`);
+            toggleReaction(targetMsgId, `stk_${meta.stickerId}`, stickerChoice);
             return;
         }
         orionState.currentStickerPickerMessageId = meta.stickerId;
-        if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
+        window.closeEmojiPickerPanel?.();
         sendMessage();
     };
     return card;
@@ -14590,6 +16089,7 @@ async function renderPickerStickers() {
     const myUid = auth.currentUser?.uid;
     if (!myUid) return;
 
+    const recentStickers = window.Orion?.recents?.getStickers?.() || [];
     const allPacks = Array.from(window.stickerPacksCache.values());
     const libraryPacks = allPacks
         .filter(p => window.myStickerPackIds.has(p.id) && getPackStickersList(p).length > 0)
@@ -14597,30 +16097,63 @@ async function renderPickerStickers() {
 
     container.innerHTML = '';
 
-    // Slim top bar of pack cover thumbnails + Explore compass button
+    // Pinned sticky pack switcher bar at top of Stickers tab
     const navBar = document.createElement('div');
     navBar.className = 'picker-pack-nav';
 
+    const scrollArea = document.createElement('div');
+    scrollArea.className = 'picker-stickers-scroll';
+
+    const activateNavBtn = (targetBtn) => {
+        navBar.querySelectorAll('.picker-pack-thumb-btn').forEach(b => b.classList.remove('active'));
+        if (targetBtn) targetBtn.classList.add('active');
+    };
+
+    const scrollToSection = (packId) => {
+        const sec = scrollArea.querySelector(`[data-picker-pack-id="${packId}"]`);
+        if (sec) {
+            const top = Math.max(0, sec.offsetTop - 4);
+            scrollArea.scrollTo({ top, behavior: 'smooth' });
+        }
+    };
+
+    // 1. Recent stickers pill (always first in sticky header)
+    const recentBtn = document.createElement('button');
+    recentBtn.type = 'button';
+    recentBtn.className = `picker-pack-thumb-btn picker-pack-recent-btn ${recentStickers.length > 0 ? 'active' : ''}`;
+    recentBtn.dataset.packId = '__recent__';
+    recentBtn.title = 'Recent Stickers';
+    recentBtn.setAttribute('aria-label', 'Recent Stickers');
+    recentBtn.textContent = '🕒';
+    recentBtn.onclick = (e) => {
+        e.stopPropagation();
+        activateNavBtn(recentBtn);
+        scrollArea.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    navBar.appendChild(recentBtn);
+
+    // 2. Pack cover pills
     libraryPacks.forEach((pack, idx) => {
         const stickers = getPackStickersList(pack);
         const cover = stickers[0];
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `picker-pack-thumb-btn ${idx === 0 ? 'active' : ''}`;
+        btn.className = `picker-pack-thumb-btn ${(recentStickers.length === 0 && idx === 0) ? 'active' : ''}`;
+        btn.dataset.packId = pack.id;
         btn.title = pack.name;
+        btn.setAttribute('aria-label', pack.name);
         btn.innerHTML = cover
             ? `<img src="${escapeHTML(cover.thumbUrl || window.toDisplayableDriveImageUrl(cover.url, 220))}" alt="${escapeHTML(pack.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this, '${escapeHTML(cover.url)}', 220)">`
             : window.getOrionSvg('bookmark', 15);
         btn.onclick = (e) => {
             e.stopPropagation();
-            navBar.querySelectorAll('.picker-pack-thumb-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            const sec = container.querySelector(`[data-picker-pack-id="${pack.id}"]`);
-            if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            activateNavBtn(btn);
+            scrollToSection(pack.id);
         };
         navBar.appendChild(btn);
     });
 
+    // 3. Explore compass button
     const exploreBtn = document.createElement('button');
     exploreBtn.type = 'button';
     exploreBtn.className = 'picker-pack-thumb-btn picker-pack-explore-btn';
@@ -14629,16 +16162,44 @@ async function renderPickerStickers() {
     exploreBtn.innerHTML = window.getOrionSvg('compass', 16);
     exploreBtn.onclick = (e) => {
         e.stopPropagation();
-        if (emojiPicker) emojiPicker.style.display = 'none';
-        orionState.activeReactionMessageId = null;
+        window.closeEmojiPickerPanel?.();
         if (typeof window.openStickerCollectionsModal === 'function') {
             window.openStickerCollectionsModal('explore');
         }
     };
     navBar.appendChild(exploreBtn);
+
     container.appendChild(navBar);
 
-    if (libraryPacks.length === 0) {
+    // Scrollable grid underneath sticky pack bar
+    if (recentStickers.length > 0) {
+        const recentSec = document.createElement('div');
+        recentSec.className = 'sticker-pack-section';
+        recentSec.setAttribute('data-picker-pack-id', '__recent__');
+        recentSec.innerHTML = `
+            <div class="sticker-pack-header">
+                <span class="pack-title-author">🕒 Recent</span>
+                <small style="opacity:0.6; font-weight:600;">${recentStickers.length}</small>
+            </div>
+        `;
+        const recentGrid = document.createElement('div');
+        recentGrid.className = 'theme-grid sticker-grid';
+        recentStickers.forEach((entry) => {
+            const matchedPack = (entry.packId && window.stickerPacksCache.get(entry.packId))
+                || (entry.id ? findPackByStickerId(entry.id) : null)
+                || { id: entry.packId || '', name: entry.label || 'Recent' };
+            recentGrid.appendChild(buildPackStickerSendCard({
+                id: entry.id || entry.url,
+                url: entry.url,
+                thumbUrl: entry.thumbUrl || window.toDisplayableDriveImageUrl(entry.url, 220),
+                usageCount: 0
+            }, matchedPack));
+        });
+        recentSec.appendChild(recentGrid);
+        scrollArea.appendChild(recentSec);
+    }
+
+    if (libraryPacks.length === 0 && recentStickers.length === 0) {
         const emptyBox = document.createElement('div');
         emptyBox.style.cssText = 'text-align:center; padding:18px 10px; display:flex; flex-direction:column; align-items:center; gap:10px;';
         emptyBox.innerHTML = `
@@ -14647,13 +16208,12 @@ async function renderPickerStickers() {
         `;
         emptyBox.querySelector('button').onclick = (e) => {
             e.stopPropagation();
-            if (emojiPicker) emojiPicker.style.display = 'none';
-            orionState.activeReactionMessageId = null;
+            window.closeEmojiPickerPanel?.();
             if (typeof window.openStickerCollectionsModal === 'function') {
                 window.openStickerCollectionsModal('explore');
             }
         };
-        container.appendChild(emptyBox);
+        scrollArea.appendChild(emptyBox);
     } else {
         libraryPacks.forEach(pack => {
             const stickers = getPackStickersList(pack);
@@ -14675,12 +16235,14 @@ async function renderPickerStickers() {
                 grid.appendChild(buildPackStickerSendCard(s, pack));
             });
             section.appendChild(grid);
-            container.appendChild(section);
+            scrollArea.appendChild(section);
         });
     }
 
+    container.appendChild(scrollArea);
+
     if (window.twemoji) twemoji.parse(container);
-    hydrateLazyStickerImages(container);
+    hydrateLazyStickerImages(scrollArea);
 }
 
 const EMOJI_PICKER_POS_STORAGE_KEY = 'orion_emoji_sticker_picker_pos';
@@ -14772,18 +16334,113 @@ function applySavedEmojiPickerPosition(pickerEl = document.getElementById('emoji
 
 window.closeEmojiPickerPanel = function(pickerEl = document.getElementById('emoji-picker')) {
     if (!pickerEl) return;
-    pickerEl.classList.remove('is-open');
+    const activeTab = orionState.activePickerTab || 'emojis';
+    const activeContent = document.getElementById(`picker-tab-content-${activeTab}`);
+    if (activeContent && window._emojiPickerScrollByTab) {
+        window._emojiPickerScrollByTab[activeTab] = activeContent.scrollTop;
+    }
+    pickerEl.classList.remove('is-open', 'is-reaction-mode');
     pickerEl.style.display = 'none';
+    pickerEl.style.removeProperty('bottom');
+    pickerEl.style.removeProperty('max-height');
+    pickerEl.style.removeProperty('height');
     orionState.activeReactionMessageId = null;
+    orionState.mediaPickerOnSelect = null;
+    orionState.mediaPickerMode = 'composer';
     window.Orion?.hideMobileSheetBackdrop?.('emoji-picker');
     window.Orion?.restoreFromBodyMobileSheet?.(pickerEl);
 };
 
-window.openEmojiPickerPanel = async function(pickerEl = document.getElementById('emoji-picker')) {
+window.positionMobileMediaPickerAboveComposer = function(pickerEl = document.getElementById('emoji-picker')) {
+    if (!pickerEl || window.innerWidth > 768) return;
+    if (orionState.mediaPickerOnSelect) {
+        pickerEl.style.removeProperty('bottom');
+        pickerEl.style.removeProperty('max-height');
+        pickerEl.style.removeProperty('height');
+        return;
+    }
+    const composerEl = document.querySelector('#message-input-wrapper, .composer-input-pill, .composer-wrapper, .glass-input-area');
+    const cRect = composerEl ? composerEl.getBoundingClientRect() : null;
+    const headerEl = document.querySelector('.chat-header-glass, .chat-header');
+    const headerBottom = headerEl ? headerEl.getBoundingClientRect().bottom : 56;
+    if (cRect && cRect.height > 0 && cRect.top > 120) {
+        const bottomPx = Math.max(76, Math.round(window.innerHeight - cRect.top + 8));
+        const maxH = Math.min(380, Math.max(180, Math.round(cRect.top - headerBottom - 16)));
+        pickerEl.style.setProperty('bottom', `${bottomPx}px`, 'important');
+        pickerEl.style.setProperty('max-height', `${maxH}px`, 'important');
+        pickerEl.style.setProperty('height', `${Math.min(Math.round(window.innerHeight * 0.46), maxH)}px`, 'important');
+    } else {
+        pickerEl.style.removeProperty('bottom');
+        pickerEl.style.removeProperty('max-height');
+        pickerEl.style.removeProperty('height');
+    }
+};
+
+window._emojiPickerScrollByTab = window._emojiPickerScrollByTab || { emojis: 0, stickers: 0, gifs: 0 };
+window._emojiPickerStickersRendered = false;
+
+window.positionEmojiPickerAboveTrigger = function(pickerEl = document.getElementById('emoji-picker'), anchorOverride = null) {
+    if (!pickerEl || window.innerWidth <= 768) return;
+    if (pickerEl.parentElement !== document.body) {
+        document.body.appendChild(pickerEl);
+    }
+    const trigger = anchorOverride || document.getElementById('emoji-btn') || document.getElementById('o2-action-emoji');
+    const pad = 12;
+    const pRect = pickerEl.getBoundingClientRect();
+    const pW = pRect.width || 340;
+    const pH = pRect.height || 420;
+    if (trigger && typeof trigger.getBoundingClientRect === 'function') {
+        const tRect = trigger.getBoundingClientRect();
+        let left = tRect.left;
+        let top = tRect.top - pH - 10;
+        if (left + pW > window.innerWidth - pad) left = window.innerWidth - pW - pad;
+        if (left < pad) left = pad;
+        if (top < pad) top = Math.min(window.innerHeight - pH - pad, tRect.bottom + 8);
+        if (top < pad) top = pad;
+        pickerEl.style.position = 'fixed';
+        pickerEl.style.left = `${Math.round(left)}px`;
+        pickerEl.style.top = `${Math.round(top)}px`;
+        pickerEl.style.right = 'auto';
+        pickerEl.style.bottom = 'auto';
+    }
+};
+
+window.openMediaPicker = async function(options = {}) {
+    const pickerEl = document.getElementById('emoji-picker');
     if (!pickerEl) return;
-    window.Orion?.closeAllMobileOverlays?.('emoji-picker');
+    const mode = options.mode === 'reaction' ? 'reaction' : 'composer';
+    orionState.mediaPickerMode = mode;
+    orionState.activeReactionMessageId = mode === 'reaction' ? (options.messageId || null) : null;
+    orionState.mediaPickerOnSelect = typeof options.onSelect === 'function' ? options.onSelect : null;
+    await window.openEmojiPickerPanel(pickerEl, options.anchorEl || null);
+};
+
+window.openEmojiPickerPanel = async function(pickerEl = document.getElementById('emoji-picker'), anchorEl = null) {
+    if (!pickerEl) return;
+    pickerEl.classList.add('orion-media-picker');
+
+    // Avoid closing an open Settings modal when opening reaction picker from Settings!
+    if (!orionState.mediaPickerOnSelect) {
+        window.Orion?.closeAllMobileOverlays?.('emoji-picker');
+    }
+
+    // Bind passive scroll memory once per tab content element
+    ['emojis', 'stickers', 'gifs'].forEach((tKey) => {
+        const el = document.getElementById(`picker-tab-content-${tKey}`);
+        if (el && el.dataset.scrollMemoBound !== '1') {
+            el.dataset.scrollMemoBound = '1';
+            el.addEventListener('scroll', () => {
+                window._emojiPickerScrollByTab[tKey] = el.scrollTop;
+            }, { passive: true });
+        }
+    });
 
     const isMobile = window.innerWidth <= 768;
+    // Always portal to document.body so picker sits above Members panel & modals cleanly
+    if (pickerEl.parentElement !== document.body) {
+        document.body.appendChild(pickerEl);
+    }
+
     if (isMobile) {
         const hadKeyboard = document.body.classList.contains('mobile-keyboard-open') ||
             document.activeElement === document.getElementById('message-input');
@@ -14791,49 +16448,68 @@ window.openEmojiPickerPanel = async function(pickerEl = document.getElementById(
         if (hadKeyboard) {
             await new Promise(resolve => setTimeout(resolve, 90));
         }
-        window.Orion?.portalToBodyForMobileSheet?.(pickerEl);
-        window.Orion?.ensureSheetDragHandle?.(pickerEl);
-        pickerEl.classList.add('orion-mobile-sheet');
-        pickerEl.classList.remove('is-open');
-        window.Orion?.showMobileSheetBackdrop?.('emoji-picker', () => window.closeEmojiPickerPanel(pickerEl));
-        const activeTabEl = pickerEl.querySelector('.picker-tab-content.active') || pickerEl;
-        window.Orion?.attachMobileSheetSwipeDismiss?.(pickerEl, () => window.closeEmojiPickerPanel(pickerEl), activeTabEl);
+        // Explicitly do NOT cover the mobile picker with a backdrop overlay
+        window.Orion?.hideMobileSheetBackdrop?.();
+        pickerEl.classList.add('orion-mobile-sheet', 'is-open');
+        pickerEl.style.left = '';
+        pickerEl.style.right = '';
+        pickerEl.style.top = '';
+        pickerEl.style.bottom = '';
+        pickerEl.style.transform = '';
+        pickerEl.style.transition = '';
+        window.positionMobileMediaPickerAboveComposer(pickerEl);
         window.Orion?.pushMobileNavState?.('emoji-picker');
     } else {
-        window.Orion?.restoreFromBodyMobileSheet?.(pickerEl);
+        pickerEl.classList.remove('orion-mobile-sheet', 'is-open');
+        pickerEl.style.removeProperty('bottom');
+        pickerEl.style.removeProperty('max-height');
+        pickerEl.style.removeProperty('height');
     }
 
     await renderEmojiPicker();
     pickerEl.style.display = 'flex';
-    applySavedEmojiPickerPosition(pickerEl);
-    pickerEl.scrollTop = 0;
-    if (isMobile) {
-        requestAnimationFrame(() => {
-            if (pickerEl.style.display !== 'none') pickerEl.classList.add('is-open');
-        });
+    pickerEl.style.pointerEvents = 'auto';
+    if (!isMobile) {
+        const hasSavedPos = !anchorEl && Boolean(localStorage.getItem(EMOJI_PICKER_POS_STORAGE_KEY));
+        if (hasSavedPos) {
+            applySavedEmojiPickerPosition(pickerEl);
+        } else {
+            window.positionEmojiPickerAboveTrigger(pickerEl, anchorEl);
+        }
     }
+    requestAnimationFrame(() => {
+        const curTab = orionState.activePickerTab || 'emojis';
+        const tabEl = document.getElementById(`picker-tab-content-${curTab}`);
+        const savedScroll = Number(window._emojiPickerScrollByTab?.[curTab] || 0);
+        if (tabEl && savedScroll > 0 && curTab !== 'stickers') tabEl.scrollTop = savedScroll;
+    });
 };
 
 if (emojiBtn && emojiPicker) {
+    emojiPicker.classList.add('orion-media-picker');
+
     emojiBtn.onclick = async (e) => {
         e.stopPropagation();
-        orionState.activeReactionMessageId = null; // Reset to regular typing mode
-        if (emojiPicker.style.display === 'none' || !emojiPicker.style.display) {
-            await window.openEmojiPickerPanel(emojiPicker);
+        const isOpen = emojiPicker.style.display !== 'none' && Boolean(emojiPicker.style.display);
+        if (!isOpen || orionState.mediaPickerMode === 'reaction') {
+            await window.openMediaPicker({ mode: 'composer', anchorEl: emojiBtn });
         } else {
             window.closeEmojiPickerPanel(emojiPicker);
         }
     };
 
-    document.addEventListener('click', () => {
+    document.addEventListener('click', (e) => {
         if (suppressEmojiPickerOutsideClick) return;
-        if (emojiPicker.style.display !== 'none') {
-            window.closeEmojiPickerPanel(emojiPicker);
+        if (!emojiPicker || emojiPicker.style.display === 'none' || !emojiPicker.style.display) return;
+        const target = e.target;
+        if (target && target.closest && target.closest('#emoji-picker, .orion-media-picker, #emoji-btn, #o2-action-emoji, .reaction-picker-trigger')) {
+            return;
         }
+        window.closeEmojiPickerPanel(emojiPicker);
     });
 
-    // Prevent clicks inside the picker from closing it (except on an emoji or sticker action)
-    emojiPicker.onclick = (e) => e.stopPropagation();
+    // Prevent clicks inside the picker from closing it (except explicit item handlers)
+    emojiPicker.addEventListener('click', (e) => e.stopPropagation());
 
     const dragHandle = document.getElementById('emoji-picker-drag-handle');
     if (dragHandle) {
@@ -15132,7 +16808,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             row.className = 'o2-friend-row';
             const safeO2Pic = user.profilePic ? window.toDisplayableDriveImageUrl(user.profilePic) : '';
             const avatarInner = safeO2Pic
-                ? `<img src="${escapeHTML(safeO2Pic)}" alt="${escapeHTML(name)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`
+                ? `<img src="${escapeHTML(safeO2Pic)}" alt="${escapeHTML(name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`
                 : `<span class="orion-ui-icon">${window.getOrionSvg('user', 18)}</span>`;
 
             row.innerHTML = `
@@ -15336,9 +17012,11 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         e.stopPropagation();
         const picker = document.getElementById('emoji-picker');
         if (!picker) return;
-        orionState.activeReactionMessageId = null;
-        if (picker.style.display === 'none' || !picker.style.display) {
-            if (typeof window.openEmojiPickerPanel === 'function') {
+        const isOpen = picker.style.display !== 'none' && Boolean(picker.style.display);
+        if (!isOpen || orionState.mediaPickerMode === 'reaction') {
+            if (typeof window.openMediaPicker === 'function') {
+                await window.openMediaPicker({ mode: 'composer', anchorEl: e.currentTarget });
+            } else if (typeof window.openEmojiPickerPanel === 'function') {
                 await window.openEmojiPickerPanel(picker);
             } else {
                 await renderEmojiPicker();
@@ -15348,6 +17026,69 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             window.closeEmojiPickerPanel?.(picker);
         }
     });
+
+    const dtrChangeBtn = document.getElementById('double-tap-reaction-change-btn');
+    if (dtrChangeBtn) {
+        dtrChangeBtn.onclick = async (e) => {
+            e.stopPropagation();
+            if (typeof window.openMediaPicker === 'function') {
+                await window.openMediaPicker({
+                    mode: 'reaction',
+                    anchorEl: dtrChangeBtn,
+                    onSelect: async (choice) => {
+                        await window.setDoubleTapReaction?.(choice);
+                        showNotification?.('Double-tap reaction updated!', 'success');
+                    }
+                });
+            }
+        };
+    }
+    const dtrResetBtn = document.getElementById('double-tap-reaction-reset-btn');
+    if (dtrResetBtn) {
+        dtrResetBtn.onclick = async (e) => {
+            e.stopPropagation();
+            await window.resetDoubleTapReaction?.();
+        };
+    }
+    window.syncDoubleTapReactionSettingsUI?.();
+
+    // Native Android & Watch (Galaxy Fit3) notification settings
+    document.getElementById('toggle-native-msg-alerts')?.addEventListener('change', (e) => {
+        saveNativeNotifPrefs({ messageAlerts: Boolean(e.target.checked) });
+    });
+    document.getElementById('toggle-native-game-alerts')?.addEventListener('change', (e) => {
+        saveNativeNotifPrefs({ gameAlerts: Boolean(e.target.checked) });
+    });
+    document.getElementById('toggle-native-other-chats')?.addEventListener('change', (e) => {
+        saveNativeNotifPrefs({ notifyOtherChats: Boolean(e.target.checked) });
+    });
+    document.getElementById('btn-send-test-notif')?.addEventListener('click', async () => {
+        const ln = window.Orion?.native?.localNotifications;
+        if (!ln || !ln.isAvailable()) {
+            showNotification?.('Install the Android APK to test native & Fit3 notifications.', 'info');
+            syncNativeNotifPermissionStatus();
+            return;
+        }
+        await ln.ensureChannels();
+        let perm = await ln.checkPermissions();
+        if (perm?.display !== 'granted') {
+            perm = await ln.requestPermissions();
+        }
+        await syncNativeNotifPermissionStatus();
+        if (perm?.display !== 'granted') {
+            showNotification?.('Notification permission denied — enable in Android Settings.', 'error');
+            return;
+        }
+        const ok = await ln.schedule({
+            id: ln.makeNotifId(`orion_test_${Date.now()}`),
+            title: 'Orion Test Alert',
+            body: 'If you feel this on your phone or band, notifications are working!',
+            channelId: 'orion_messages',
+            extra: { kind: 'test' }
+        });
+        showNotification?.(ok ? 'Test notification sent!' : 'Could not schedule test notification.', ok ? 'success' : 'error');
+    });
+    syncNativeNotifPermissionStatus();
 
     const sidebarSettingsBtn = document.getElementById('beta-sidebar-settings-btn');
     if (sidebarSettingsBtn) {
@@ -15586,6 +17327,151 @@ Orion.fn.startChat = startChat;
 Orion.fn.closeSidebarDrawer = closeSidebarDrawer;
 Orion.fn.syncGroupMemberCount = syncGroupMemberCount;
 Orion.fn.sendPushNotification = sendPushNotification;
+
+window.Orion.sendGameInviteMessage = async function sendGameInviteMessage({
+    chatId,
+    gameId,
+    gameType,
+    type,
+    text,
+    previewText,
+    senderBadge = null,
+    gameStatus = 'lobby'
+} = {}) {
+    const myUid = auth.currentUser?.uid;
+    if (!myUid || !chatId || !gameId) return null;
+    const msgBase = getChatMessagesBasePath(chatId, myUid);
+    if (!msgBase) return null;
+
+    const myName = (
+        getDisplayName(window.currentUserData || {}) ||
+        document.getElementById('current-user-name')?.innerText?.trim() ||
+        auth.currentUser?.displayName ||
+        'Player'
+    );
+    const localTimestamp = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+    const readableText = String(text || previewText || `🎮 ${myName} started a game! Tap Join to play.`);
+    const preview = String(previewText || readableText).replace(/\*\*/g, '').slice(0, 100);
+    const resolvedType = String(type || gameType || 'game');
+
+    const msgRef = push(ref(db, msgBase));
+    const msgId = msgRef.key;
+    const payload = {
+        sender: myUid,
+        sender_id: myUid,
+        senderId: myUid,
+        uid: myUid,
+        sender_name: myName,
+        senderName: myName,
+        text: readableText,
+        type: resolvedType,
+        gameType: gameType || resolvedType,
+        gameId,
+        gameInvite: true,
+        isGameInvite: true,
+        gameStatus,
+        timestamp: localTimestamp,
+        createdAt: serverTimestamp()
+    };
+    if (senderBadge) payload.sender_badge = senderBadge;
+
+    await set(msgRef, payload);
+
+    if (!isSystemChannelId(chatId) && !isSavedMessagesChatId(chatId)) {
+        const metaUpdates = {
+            [`/chats/${chatId}/last_message`]: preview,
+            [`/chats/${chatId}/lastMessage`]: preview,
+            [`/chats/${chatId}/lastSender`]: myName,
+            [`/chats/${chatId}/timestamp`]: serverTimestamp(),
+            [`/chats/${chatId}/lastMessageTime`]: localTimestamp
+        };
+
+        let chatMeta = (orionState.currentChatId === chatId ? orionState.currentChatData : null) || allChatsStore.get(chatId) || null;
+        if (!chatMeta) {
+            try {
+                const cSnap = await get(ref(db, `chats/${chatId}`));
+                chatMeta = cSnap.val() || null;
+            } catch (_) {}
+        }
+        const groupId = chatMeta?.groupId || null;
+        if (groupId) {
+            metaUpdates[`/groups/${groupId}/channels/${chatId}/last_message`] = preview;
+            metaUpdates[`/groups/${groupId}/channels/${chatId}/lastMessage`] = preview;
+            metaUpdates[`/groups/${groupId}/channels/${chatId}/lastSender`] = myName;
+            metaUpdates[`/groups/${groupId}/channels/${chatId}/timestamp`] = serverTimestamp();
+        }
+
+        // Gather recipients from members/${chatId}, falling back to chats/${chatId}/members and groups/${groupId}/members
+        const recipientSet = new Set();
+        try {
+            let members = (orionState.currentChatId === chatId && orionState.currentChatMemberData && Object.keys(orionState.currentChatMemberData).length > 0)
+                ? orionState.currentChatMemberData
+                : null;
+            if (!members) {
+                const mSnap = await get(ref(db, `members/${chatId}`));
+                members = mSnap.val();
+            }
+            if (members && typeof members === 'object') {
+                Object.keys(members).forEach((u) => { if (u && u !== myUid) recipientSet.add(u); });
+            }
+        } catch (_) {}
+        if (chatMeta?.members && typeof chatMeta.members === 'object') {
+            Object.keys(chatMeta.members).forEach((u) => { if (u && u !== myUid) recipientSet.add(u); });
+        }
+        if (recipientSet.size === 0 && groupId) {
+            try {
+                const gmSnap = await get(ref(db, `groups/${groupId}/members`));
+                const gm = gmSnap.val();
+                if (gm && typeof gm === 'object') {
+                    Object.keys(gm).forEach((u) => { if (u && u !== myUid) recipientSet.add(u); });
+                }
+            } catch (_) {}
+        }
+
+        recipientSet.forEach((rUid) => {
+            metaUpdates[`/unread/${rUid}/${chatId}`] = true;
+        });
+
+        await update(ref(db), metaUpdates).catch((err) => console.warn('[GameInvite] Metadata update error:', err));
+
+        // Update local sender chat preview so sidebar moves immediately
+        const storedChat = allChatsStore.get(chatId);
+        if (storedChat) {
+            storedChat.last_message = preview;
+            storedChat.timestamp = localTimestamp;
+            allChatsStore.set(chatId, storedChat);
+        }
+
+        // Fire push notifications for every other participant
+        recipientSet.forEach(async (rUid) => {
+            try {
+                const tokSnap = await get(ref(db, `users/${rUid}/fcmToken`));
+                const tok = tokSnap.val();
+                if (tok) {
+                    sendPushNotification(tok, myName, preview, {
+                        chatId,
+                        recipientUid: rUid,
+                        rawText: preview,
+                        gameId,
+                        gameType: resolvedType
+                    });
+                }
+            } catch (_) {}
+        });
+
+        try {
+            window.Orion?.stats?.trackMessage?.({
+                chatId,
+                chatType: (chatMeta?.isGroup || chatMeta?.isChannel || groupId) ? 'group' : 'dm',
+                groupId,
+                text: preview
+            });
+        } catch (_) {}
+    }
+
+    if (typeof window.scrollToBottom === 'function') window.scrollToBottom();
+    return msgId;
+};
 Orion.fn.updateInputButtons = updateInputButtons;
 Orion.fn.renderMessage = renderMessage;
 Orion.fn.patchMessageElementInPlace = patchMessageElementInPlace;
@@ -16188,12 +18074,18 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
             const h = Math.ceil(composer.getBoundingClientRect().height || 0);
             if (h > 0 && h !== lastHeight) {
                 const wasNearBottom = msgContainer
-                    ? (msgContainer.scrollHeight - msgContainer.scrollTop - msgContainer.clientHeight) < 120
+                    ? Boolean(window.isOrionAtBottom?.())
                     : false;
                 lastHeight = h;
-                main.style.setProperty('--composer-height', `${h}px`);
+                if (typeof window.positionReplyPreview === 'function') {
+                    window.positionReplyPreview();
+                }
                 if (wasNearBottom && msgContainer) {
-                    msgContainer.scrollTop = msgContainer.scrollHeight;
+                    requestAnimationFrame(() => {
+                        if (window.isOrionAtBottom?.()) {
+                            msgContainer.scrollTop = msgContainer.scrollHeight;
+                        }
+                    });
                 }
             }
         };
@@ -16207,5 +18099,106 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         document.addEventListener('DOMContentLoaded', initComposerHeightObserver, { once: true });
     } else {
         initComposerHeightObserver();
+    }
+})();
+
+// ============================================================================
+// EXACT MEASURED --composer-clearance ON .chat-stage (NO HARDCODED GUESSES)
+// ============================================================================
+(function initComposerClearanceObserver() {
+    let lastClearancePx = 0;
+    let rafId = 0;
+
+    function measure(forceSnap = false) {
+        rafId = 0;
+        const stage = document.querySelector('.chat-stage');
+        const composer = document.querySelector('.glass-input-area');
+        const feed = document.getElementById('messages-container');
+        if (!stage || !composer) return;
+        const rect = composer.getBoundingClientRect();
+        const rawH = rect.height || 0;
+        const clearance = Math.max(82, Math.ceil(rawH) + 18);
+        if (clearance !== lastClearancePx || forceSnap) {
+            lastClearancePx = clearance;
+            stage.style.setProperty('--composer-clearance', `${clearance}px`);
+            if (feed && !orionState.userScrolledUp) {
+                feed.scrollTop = feed.scrollHeight;
+            }
+        }
+    }
+
+    function scheduleMeasure(forceSnap = false) {
+        if (rafId) cancelAnimationFrame(rafId);
+        rafId = requestAnimationFrame(() => measure(forceSnap));
+    }
+
+    window.measureComposerClearance = scheduleMeasure;
+
+    function setup() {
+        const composer = document.querySelector('.glass-input-area');
+        if (!composer || typeof ResizeObserver === 'undefined') return;
+        const ro = new ResizeObserver(() => scheduleMeasure(false));
+        ro.observe(composer);
+        const bugBar = document.getElementById('bugs-suggestions-composer-bar');
+        if (bugBar) ro.observe(bugBar);
+        scheduleMeasure(true);
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', setup, { once: true });
+    } else {
+        setup();
+    }
+})();
+
+// ============================================================================
+// VIDEO CACHE INTERSECTION OBSERVER & SETTINGS "CLEAR MEDIA CACHE" BUTTON
+// ============================================================================
+(function initVideoCacheHelpers() {
+    const callbacks = new WeakMap();
+    let io = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+        io = new IntersectionObserver((entries) => {
+            entries.forEach((entry) => {
+                if (!entry.isIntersecting) return;
+                const fn = callbacks.get(entry.target);
+                if (typeof fn === 'function') {
+                    fn();
+                    io.unobserve(entry.target);
+                    callbacks.delete(entry.target);
+                }
+            });
+        }, { rootMargin: '120px 0px', threshold: 0.1 });
+    }
+
+    window.observeOrionVideoForCache = function(el, hydrateFn) {
+        if (!el || typeof hydrateFn !== 'function' || !io) return;
+        callbacks.set(el, hydrateFn);
+        io.observe(el);
+    };
+
+    function bindClearCacheBtn() {
+        const btn = document.getElementById('account-clear-media-cache-btn');
+        if (!btn || btn.dataset.cacheBtnBound === '1') return;
+        btn.dataset.cacheBtnBound = '1';
+        btn.addEventListener('click', async () => {
+            const mc = window.Orion?.mediaCache;
+            if (!mc) return;
+            const stats = mc.getStats?.() || { memoryCount: 0, diskCount: 0 };
+            const total = Math.max(stats.memoryCount || 0, stats.diskCount || 0);
+            await mc.clear();
+            showNotification(
+                total > 0
+                    ? `Cleared ${total} cached video${total === 1 ? '' : 's'}!`
+                    : 'Media cache cleared!',
+                'success'
+            );
+        });
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindClearCacheBtn, { once: true });
+    } else {
+        bindClearCacheBtn();
     }
 })();

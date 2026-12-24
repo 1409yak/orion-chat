@@ -2447,6 +2447,7 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
 
         await setupLocalAudioProcessingPipeline(stream);
         startSpeakingLoop();
+        window.Orion?.native?.keepAwake?.keepAwake?.('voice-call');
 
         const iceServers = await fetchVoiceIceServers();
         if (voiceState.activeRoomId !== roomId) {
@@ -2633,6 +2634,7 @@ export async function leaveVoiceRoom(options = {}) {
     voiceState.muted = false;
     voiceState.deafened = false;
     voiceState.wasMutedBeforeDeafen = false;
+    window.Orion?.native?.keepAwake?.allowSleep?.('voice-call');
     voiceState.joining = false;
 
     clearOutgoingCallInvite();

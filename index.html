@@ -578,6 +578,11 @@
                 </div>
             </div>
 
+            <div id="orion-offline-banner" class="orion-offline-banner" role="status" aria-live="polite" style="display: none;">
+                <span class="orion-offline-dot" aria-hidden="true"></span>
+                <span>Offline &mdash; reconnecting...</span>
+            </div>
+
             <div id="voice-stage-panel" class="voice-stage-panel" style="display: none;" aria-label="Voice Stage">
                 <div class="voice-stage-header">
                     <div class="voice-stage-header-left">
@@ -1413,7 +1418,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.113</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.114</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
@@ -1519,6 +1524,15 @@
                             </div>
                         </div>
 
+                        <div id="native-android-system-tools" class="setting-card" style="display: none; margin-top: 10px; margin-bottom: 14px;">
+                            <h5 style="margin: 0 0 6px;">Android System Controls</h5>
+                            <small style="opacity: 0.78; display: block; margin-bottom: 10px;">Fix delayed or blocked phone &amp; Galaxy Fit3 alerts in one tap.</small>
+                            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                                <button type="button" id="btn-open-android-notif-settings" class="glass-btn-secondary" style="font-size: 12.5px; padding: 8px 14px;">Android Notification Settings</button>
+                                <button type="button" id="btn-open-android-battery-settings" class="glass-btn-secondary" style="font-size: 12.5px; padding: 8px 14px;">Battery Optimization</button>
+                            </div>
+                        </div>
+
                         <div class="settings-section-label">Badges</div>
                         <div class="settings-mobile-group">
                             <div class="setting-row">
@@ -1587,7 +1601,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                                 <h5 style="margin: 0; font-size: 16px;">Orion Chat</h5>
-                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">2.0.83</span>
+                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">2.0.114</span>
                             </div>
                             <small style="display: block; margin-bottom: 14px; opacity: 0.75; line-height: 1.45;">
                                 Keep Orion Chat updated with the latest performance enhancements, security fixes, and features over the air.
@@ -1605,6 +1619,29 @@
                                 </a>
                             </div>
                             <small id="settings-update-msg" class="settings-msg" style="display: block; margin-top: 10px;"></small>
+                        </div>
+                        <div class="settings-section-label" style="margin-top: 16px;">Device &amp; Privacy</div>
+                        <div class="settings-mobile-group">
+                            <div class="setting-row">
+                                <div class="setting-text">
+                                    <strong>Haptic Feedback</strong>
+                                    <p>Subtle vibration feedback when sending messages, reacting, opening menus, and playing games.</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="toggle-haptics" aria-label="Haptic Feedback" checked>
+                                    <span class="switch-slider"></span>
+                                </label>
+                            </div>
+                            <div class="setting-row">
+                                <div class="setting-text">
+                                    <strong>Privacy Screen (Hide in Recents &amp; Block Screenshots)</strong>
+                                    <p>Blanks Orion in the Android app switcher and blocks screenshots or screen recording while enabled.</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="toggle-privacy-screen" aria-label="Privacy Screen">
+                                    <span class="switch-slider"></span>
+                                </label>
+                            </div>
                         </div>
                     </div>
                     <button id="close-premium-panel" class="glass-btn-secondary" style="margin-top: 20px; width: 100%;">Close</button>

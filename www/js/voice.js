@@ -2447,6 +2447,7 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
 
         await setupLocalAudioProcessingPipeline(stream);
         startSpeakingLoop();
+        window.Orion?.native?.keepAwake?.keepAwake?.('voice-call');
 
         const iceServers = await fetchVoiceIceServers();
         if (voiceState.activeRoomId !== roomId) {
@@ -2557,6 +2558,23 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
         });
 
         voiceState.joining = false;
+        // Year-in-Review voice session tracking (60s heartbeat + exact partial flush on leave)
+        voiceState.statsJoinAt = Date.now();
+        voiceState.statsLastFlushAt = voiceState.statsJoinAt;
+        if (voiceState.statsHeartbeatTimer) {
+            clearInterval(voiceState.statsHeartbeatTimer);
+            voiceState.statsHeartbeatTimer = null;
+        }
+        window.Orion?.stats?.trackVoiceJoin?.(roomId);
+        voiceState.statsHeartbeatTimer = setInterval(() => {
+            if (!voiceState.activeRoomId || !voiceState.statsLastFlushAt) return;
+            const now = Date.now();
+            const elapsed = Math.floor((now - voiceState.statsLastFlushAt) / 1000);
+            if (elapsed > 0) {
+                voiceState.statsLastFlushAt = now;
+                window.Orion?.stats?.trackVoiceHeartbeat?.(elapsed);
+            }
+        }, 60000);
         playVoiceChime('join');
         renderChatVoiceButton();
         renderVoiceStage();
@@ -2586,6 +2604,25 @@ export async function leaveVoiceRoom(options = {}) {
     const oldVcId = voiceState.activeVcId;
     const myUid = getMyUid();
 
+    // Flush exact remaining voice seconds once (resetting state first prevents double-counting)
+    if (voiceState.statsHeartbeatTimer) {
+        clearInterval(voiceState.statsHeartbeatTimer);
+        voiceState.statsHeartbeatTimer = null;
+    }
+    if (voiceState.statsJoinAt) {
+        const now = Date.now();
+        const remainingSec = voiceState.statsLastFlushAt
+            ? Math.floor((now - voiceState.statsLastFlushAt) / 1000)
+            : 0;
+        const totalCallSec = Math.floor((now - voiceState.statsJoinAt) / 1000);
+        voiceState.statsJoinAt = 0;
+        voiceState.statsLastFlushAt = 0;
+        if (remainingSec > 0) {
+            window.Orion?.stats?.trackVoiceHeartbeat?.(remainingSec);
+        }
+        window.Orion?.stats?.trackVoiceLeave?.(totalCallSec);
+    }
+
     voiceState.activeRoomId = null;
     voiceState.activeRoomName = '';
     voiceState.activeRoomIsDm = false;
@@ -2597,6 +2634,7 @@ export async function leaveVoiceRoom(options = {}) {
     voiceState.muted = false;
     voiceState.deafened = false;
     voiceState.wasMutedBeforeDeafen = false;
+    window.Orion?.native?.keepAwake?.allowSleep?.('voice-call');
     voiceState.joining = false;
 
     clearOutgoingCallInvite();
@@ -3027,11 +3065,13 @@ if (typeof document !== 'undefined') {
 }
 
 if (typeof window !== 'undefined') {
-    window.addEventListener('beforeunload', () => {
+    const flushVoiceOnExit = () => {
         if (voiceState.activeRoomId) {
             leaveVoiceRoom({ silent: true });
         }
-    });
+    };
+    window.addEventListener('pagehide', flushVoiceOnExit);
+    window.addEventListener('beforeunload', flushVoiceOnExit);
 }
 
 if (typeof Orion.onBetaStatusChange === 'function') {

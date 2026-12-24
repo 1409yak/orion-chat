@@ -1,15 +1,15 @@
 {
-  "version": "2.0.113",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.113/bundle.zip",
-  "checksum": "89c12254a7e331f2803587e463ea57ddbe82559e31075dc6aefb4eaa759d115b",
+  "version": "2.0.114",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.114/bundle.zip",
+  "checksum": "82eb92ca2ad350240069ac72ce9578e8dcb17e3e8c74a2ccdde5e2d77781268d",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.113: QA Audit Polish Sweep (Escape key layering for #emoji-picker over Settings, mobile picker raised above composer, duplicate Games/Leaderboard emojis removed, Monopoly outline SVG top-hat in Leaderboards, overflow cues & non-truncating stat pills, mobile 390px truncations & snow cap offset)",
-  "apkVersion": "2.0.112",
-  "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.112/Orion-v2.0.112.apk",
+  "notes": "Orion Chat v2.0.114: Forever Base APK — all 30 Capacitor 8 plugins, future-proof AndroidManifest/FileProvider/orion:// deep links/alternate app icon aliases (Dark, Emerald, Crimson), expanded classic window.Orion.native bridge, and live Haptics, Keep Awake, Status Bar theme sync, Chrome Custom Tabs, Native Clipboard, Network auto-reconnect, Privacy Screen toggle, Launcher unread Badge, App Shortcuts, Android System Controls, and Bug Report device tags.",
+  "apkVersion": "2.0.114",
+  "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.114/Orion-v2.0.114.apk",
   "androidApk": {
-    "version": "2.0.112",
-    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.112/Orion-v2.0.112.apk",
-    "size": "8.9 MB",
-    "note": "All 15 Capacitor plugins (Local Notifications, Haptics, Keep Awake, Share Target, Browser, Share, Media, Status Bar, Network, Screen Orientation)"
+    "version": "2.0.114",
+    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.114/Orion-v2.0.114.apk",
+    "size": "20.7 MB",
+    "note": "Forever Base APK — All 30 Capacitor 8 plugins + deep links + FileProvider + ForegroundService + 3 alternate app icons (Dark, Emerald, Crimson)"
   }
 }

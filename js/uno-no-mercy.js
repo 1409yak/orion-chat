@@ -919,8 +919,10 @@ function syncModalVisibility() {
         } else {
             window.Orion?.minimizedGame?.hide?.('uno');
         }
+        window.Orion?.native?.keepAwake?.[unoUiState.minimized ? 'allowSleep' : 'keepAwake']?.('uno');
     } else {
         window.Orion?.minimizedGame?.hide?.('uno');
+        window.Orion?.native?.keepAwake?.allowSleep?.('uno');
         if (window.Orion?.activeGame?.type === 'uno') {
             window.Orion?.clearActiveGameSession?.('uno');
         }
@@ -1473,6 +1475,13 @@ async function submitSelectedCardsPlay(chosenWildColor = null) {
     if (!res?.committed) {
         showNotification(txError || 'Move could not be completed (table state changed).', 'info');
     } else {
+        const hasPlus10 = selectedCards.some((c) => c.value === 'wild_draw10');
+        if (hasPlus10) {
+            window.Orion?.native?.haptics?.notification?.('WARNING');
+            window.Orion?.native?.haptics?.impact?.('HEAVY');
+        } else {
+            window.Orion?.native?.haptics?.impact?.('MEDIUM');
+        }
         const plusCardsCount = selectedCards.filter((c) => isDrawCard(c)).length;
         if (plusCardsCount > 0) {
             window.Orion?.stats?.trackGame?.({

@@ -996,6 +996,7 @@ export async function openWatchTogether() {
 
     document.body.classList.add('wt-open');
     document.body.classList.remove('wt-minimized');
+    window.Orion?.native?.keepAwake?.keepAwake?.('watch-together');
 
     window.Orion?.pushMobileNavState?.('watch-together');
 
@@ -1022,6 +1023,7 @@ export function minimizeWatchTogether() {
     }
     document.body.classList.remove('wt-open');
     document.body.classList.add('wt-minimized');
+    window.Orion?.native?.keepAwake?.allowSleep?.('watch-together');
     renderMiniPill();
 }
 
@@ -1039,6 +1041,7 @@ export function closeLocalOverlay(destroyPlayerInstance = false) {
     if (pill) pill.style.display = 'none';
 
     document.body.classList.remove('wt-open', 'wt-minimized');
+    window.Orion?.native?.keepAwake?.allowSleep?.('watch-together');
 
     if (destroyPlayerInstance) {
         stopWtWatchTracking();

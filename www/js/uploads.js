@@ -116,12 +116,14 @@ async function compressImageAsync(file, maxWidth = 1280, quality = 0.8) {
 
 export function openImageLightbox(url, senderName = 'Photo') {
     const displayUrl = window.toDisplayableDriveImageUrl(url);
+    window.blurActiveInputForMedia?.();
     const modal = document.getElementById('image-viewer-modal');
     const modalImg = document.getElementById('viewer-main-img');
     const modalVideo = document.getElementById('viewer-main-video');
     const zoomControls = document.getElementById('lightbox-zoom-controls');
     const senderNameEl = document.getElementById('viewer-sender-name');
     if (modal && modalImg && senderNameEl) {
+        _guardLightboxFocus(modal);
         if (modalVideo) {
             try { modalVideo.pause(); } catch (_) {}
             modalVideo.removeAttribute('src');
@@ -144,6 +146,7 @@ export function openImageLightbox(url, senderName = 'Photo') {
     const lb = document.getElementById('image-lightbox');
     const img = document.getElementById('lightbox-img');
     if (!lb || !img) return;
+    _guardLightboxFocus(lb);
     img.referrerPolicy = 'no-referrer';
     img.setAttribute('referrerpolicy', 'no-referrer');
     img.dataset.driveFallbackTried = '';
@@ -153,14 +156,30 @@ export function openImageLightbox(url, senderName = 'Photo') {
     lb.style.display = 'flex';
 }
 
+window.blurActiveInputForMedia = function() {
+    try {
+        const msgInput = document.getElementById('message-input');
+        if (msgInput && typeof msgInput.blur === 'function') msgInput.blur();
+        const active = document.activeElement;
+        if (active && active !== document.body && active.tagName !== 'VIDEO' && typeof active.blur === 'function') {
+            active.blur();
+        }
+    } catch (_) {}
+};
+
+function _guardLightboxFocus(el) {
+    if (!el || el.dataset.focusGuardBound) return;
+    el.dataset.focusGuardBound = '1';
+    el.setAttribute('tabindex', '-1');
+    el.addEventListener('focusin', (e) => {
+        e.stopPropagation();
+    }, true);
+}
+
 window.openImageLightbox = openImageLightbox;
 
 window.openVideoLightbox = function(videoUrl, senderName = 'Video') {
-    const msgInput = document.getElementById('message-input');
-    if (msgInput && typeof msgInput.blur === 'function') msgInput.blur();
-    if (document.activeElement && document.activeElement !== document.body && typeof document.activeElement.blur === 'function') {
-        try { document.activeElement.blur(); } catch (_) {}
-    }
+    window.blurActiveInputForMedia?.();
     const directUrl = window.toDirectDriveVideoUrl(videoUrl);
     const modal = document.getElementById('image-viewer-modal');
     const modalImg = document.getElementById('viewer-main-img');
@@ -171,6 +190,7 @@ window.openVideoLightbox = function(videoUrl, senderName = 'Video') {
         window.open(directUrl, '_blank', 'noopener,noreferrer');
         return;
     }
+    _guardLightboxFocus(modal);
     if (modalImg) {
         modalImg.style.display = 'none';
         modalImg.src = '';
@@ -840,6 +860,19 @@ function getUploadProgressTargetLabel(fileName, mediaKind = 'file') {
     return cleanName || 'file';
 }
 
+function syncUploadBarState() {
+    const feed = document.getElementById('messages-container');
+    const hasActiveUpload = Boolean(feed && feed.querySelector('.upload-progress-wrapper'));
+    const targets = [
+        document.querySelector('.glass-main'),
+        document.querySelector('.chat-center-column'),
+        feed
+    ];
+    targets.forEach((el) => {
+        if (el) el.classList.toggle('has-upload-bar', hasActiveUpload);
+    });
+}
+
 function showUploadProgressBubble(mediaKind = 'photo', fileName = '') {
     const feed = document.getElementById('messages-container');
     if (!feed) return null;
@@ -864,6 +897,8 @@ function showUploadProgressBubble(mediaKind = 'photo', fileName = '') {
         </div>
     `;
     feed.appendChild(tempEl);
+    syncUploadBarState();
+    if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
     feed.scrollTop = feed.scrollHeight;
     return tempEl;
 }
@@ -903,6 +938,48 @@ function removeUploadProgressBubble(tempEl) {
     if (tempEl && tempEl.parentNode) {
         tempEl.remove();
     }
+    syncUploadBarState();
+}
+
+function getMediaDurationSec(file) {
+    return new Promise((resolve) => {
+        try {
+            if (!file || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function' || typeof document === 'undefined') {
+                resolve(0);
+                return;
+            }
+            const mime = String(file.type || '').toLowerCase();
+            const name = String(file.name || '').toLowerCase();
+            const isVideoFile = mime.startsWith('video/') || (!mime && /\.(mp4|mov|webm|mkv|avi|m4v)$/i.test(name));
+            const isAudioFile = mime.startsWith('audio/') || (!mime && /\.(mp3|wav|ogg|m4a|aac|opus|flac)$/i.test(name));
+            if (!isVideoFile && !isAudioFile) {
+                resolve(0);
+                return;
+            }
+            const el = document.createElement(isVideoFile ? 'video' : 'audio');
+            el.preload = 'metadata';
+            const objectUrl = URL.createObjectURL(file);
+            let settled = false;
+            const done = (val) => {
+                if (settled) return;
+                settled = true;
+                clearTimeout(timer);
+                try {
+                    el.removeAttribute('src');
+                    el.load();
+                } catch (_) {}
+                try { URL.revokeObjectURL(objectUrl); } catch (_) {}
+                const n = Number(val);
+                resolve(Number.isFinite(n) && n > 0 ? Math.round(n) : 0);
+            };
+            const timer = setTimeout(() => done(0), 2500);
+            el.addEventListener('loadedmetadata', () => done(el.duration), { once: true });
+            el.addEventListener('error', () => done(0), { once: true });
+            el.src = objectUrl;
+        } catch (_) {
+            resolve(0);
+        }
+    });
 }
 
 function detectChatUploadMediaKind(file) {
@@ -1054,7 +1131,7 @@ function stageAttachmentsForComposer(fileList, sourceLabel = 'File') {
     }
 
     const maxSizeBytes = window.getUserMaxUploadBytes();
-    const allowAnyFile = window.isGlobalAdmin();
+    const allowAnyFile = Boolean(window.isGlobalAdmin?.() || orionState.isCurrentUserPremium);
     let stagedCount = 0;
 
     for (const file of files) {
@@ -1069,7 +1146,7 @@ function stageAttachmentsForComposer(fileList, sourceLabel = 'File') {
 
         const kind = detectChatUploadMediaKind(file);
         if (kind.isOtherFile && !allowAnyFile) {
-            showNotification("Only administrators can upload non-media files.", "error");
+            showNotification("Sending general files is a Premium feature. Upgrade to Premium to share PDFs, ZIPs, docs & more!", "info");
             continue;
         }
 
@@ -1103,7 +1180,7 @@ function stageAttachmentsForComposer(fileList, sourceLabel = 'File') {
 
 window.stageAttachmentsForComposer = stageAttachmentsForComposer;
 
-export async function sendStagedAttachmentMessage(stagedItem, { destChatId = orionState.currentChatId, captionText = '', replyToPayload = null, onProgress = null } = {}) {
+export async function sendStagedAttachmentMessage(stagedItem, { destChatId = orionState.currentChatId, captionText = '', replyToPayload = null, selectedMentions = null, onProgress = null } = {}) {
     const file = stagedItem?.file || stagedItem;
     if (!file) return;
     if (!destChatId) {
@@ -1218,6 +1295,17 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = ori
             msgPayload.reply_to = replyToPayload;
         }
 
+        if (cleanCaption && typeof window.Orion?.resolveMessageMentions === 'function') {
+            const resolvedMentions = window.Orion.resolveMessageMentions(
+                cleanCaption,
+                currentChatMemberNames,
+                Array.isArray(selectedMentions) ? selectedMentions : (Array.isArray(orionState.selectedMentions) ? orionState.selectedMentions : null)
+            );
+            if (resolvedMentions.length > 0) {
+                msgPayload.mentions = resolvedMentions;
+            }
+        }
+
         if (isOtherFile) {
             const uploadedFileId = window.extractDriveFileId(driveUrl) || '';
             const directFileUrl = uploadedFileId
@@ -1233,10 +1321,36 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = ori
 
         await update(msgRef, msgPayload);
 
+        // Non-blocking Year-in-Review media stat tracking (including Share to Orion)
+        try {
+            if (!isBugReportsDest) {
+                const fileMime = String(selectedFile?.type || '').toLowerCase();
+                const fileNameLower = String(selectedFile?.name || '').toLowerCase();
+                const isGifFile = isImage && (fileMime === 'image/gif' || /\.gif$/i.test(fileNameLower));
+                const isAudioFile = !isImage && !isVideo && (fileMime.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|opus|flac)$/i.test(fileNameLower));
+                const statKind = isGifFile ? 'gif' : (isImage ? 'photo' : (isVideo ? 'video' : (isAudioFile ? 'voice_note' : 'file')));
+                const fileBytes = Number(selectedFile?.size || 0);
+                const knownDuration = Number(stagedItem?.durationSec || 0);
+                const reportMedia = (durSec) => {
+                    window.Orion?.stats?.trackMedia?.({
+                        kind: statKind,
+                        count: 1,
+                        durationSec: Number.isFinite(durSec) && durSec > 0 ? Math.round(durSec) : 0,
+                        bytes: Number.isFinite(fileBytes) && fileBytes > 0 ? fileBytes : 0
+                    });
+                };
+                if (knownDuration > 0 || (statKind !== 'video' && statKind !== 'voice_note')) {
+                    reportMedia(knownDuration);
+                } else {
+                    getMediaDurationSec(selectedFile).then(reportMedia).catch(() => reportMedia(0));
+                }
+            }
+        } catch (_) {}
+
         uploadFinished = true;
         clearTimeout(revealTimer);
         if (orionState.currentChatId === destChatId && msgId) {
-            renderMessage({ ...msgPayload, timestamp: localTimestamp }, false, msgId);
+            renderMessage({ ...msgPayload, timestamp: localTimestamp }, false, msgId, { eagerMedia: true });
         }
         removeUploadProgressBubble(uploadBubbleEl);
         uploadBubbleEl = null;
@@ -1266,21 +1380,22 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = ori
                 const members = membersSnap.val();
                 const replyTargetUid = replyToPayload?.senderId || '';
                 if (members) {
-                    const isEveryoneOrHereMentioned = cleanCaption
-                        ? /(?:^|[\s(\[{"'\u2018\u201C])@(?:everyone|here)(?=$|[\s.,!?;:)\]}"'\u2019\u201D<])/i.test(cleanCaption)
-                        : false;
+                    const mentionCheckUsers = currentChatMemberNames;
                     Object.keys(members).forEach(uid => {
                         if (uid !== auth.currentUser.uid) {
                             chatUpdates[`/unread/${uid}/${destChatId}`] = true;
                             const isDirectReply = Boolean(replyTargetUid && replyTargetUid === uid);
-                            let isNameMentioned = false;
-                            if (cleanCaption) {
-                                const targetName = currentChatMemberNames.get(uid);
-                                const escapedTarget = targetName ? String(targetName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '';
-                                const mentionRegex = escapedTarget ? new RegExp(`@${escapedTarget}\\b`, 'i') : null;
-                                isNameMentioned = Boolean(mentionRegex && mentionRegex.test(cleanCaption));
-                            }
-                            if (isEveryoneOrHereMentioned || isDirectReply || isNameMentioned) {
+                            const targetName = orionState.currentChatId === destChatId ? currentChatMemberNames.get(uid) : null;
+                            const isNameMentioned = Boolean(
+                                (cleanCaption || msgPayload.mentions?.length) &&
+                                window.Orion?.isUserMentionedInMessage?.(
+                                    msgPayload,
+                                    uid,
+                                    mentionCheckUsers,
+                                    targetName ? [targetName] : null
+                                )
+                            );
+                            if (isDirectReply || isNameMentioned) {
                                 chatUpdates[`/mentions/${uid}/${destChatId}`] = increment(1);
                             }
                         }
@@ -1360,6 +1475,15 @@ if (chatContainerDropTarget) {
 }
 
 const fileUploadInput = document.getElementById('file-upload-input');
+const generalFileUploadInput = document.getElementById('general-file-upload-input');
+const uploadGeneralFileOption = document.getElementById('upload-general-file-option');
+
+window.syncFileUploadAcceptAttribute = function() {
+    const canSendGeneral = Boolean(window.isGlobalAdmin?.() || orionState.isCurrentUserPremium);
+    if (fileUploadInput) {
+        fileUploadInput.setAttribute('accept', canSendGeneral ? 'image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z,.apk,.mp3,.wav,.ogg,.m4a,.json,.xml,.md,application/pdf,application/zip,audio/*' : 'image/*,video/*');
+    }
+};
 
 if (fileUploadInput) {
     fileUploadInput.onchange = (e) => {
@@ -1372,6 +1496,36 @@ if (fileUploadInput) {
             fileUploadInput.value = '';
         }
     };
+}
+
+if (generalFileUploadInput) {
+    generalFileUploadInput.onchange = (e) => {
+        const selectedFiles = e.target.files ? Array.from(e.target.files) : [];
+        if (selectedFiles.length === 0) return;
+
+        try {
+            stageAttachmentsForComposer(selectedFiles, 'File');
+        } finally {
+            generalFileUploadInput.value = '';
+        }
+    };
+}
+
+if (uploadGeneralFileOption) {
+    uploadGeneralFileOption.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const plusMenu = document.getElementById('plus-menu');
+        if (plusMenu) {
+            plusMenu.classList.add('hidden');
+            plusMenu.style.display = 'none';
+        }
+        const canSendGeneral = Boolean(window.isGlobalAdmin?.() || orionState.isCurrentUserPremium);
+        if (!canSendGeneral) {
+            showNotification("Sending general files (PDF, ZIP, DOCX, APK, MP3, etc.) is a Premium feature!", "info");
+            return;
+        }
+        generalFileUploadInput?.click();
+    });
 }
 
 window.openPcCameraModal = async function() {

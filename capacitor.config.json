@@ -16,6 +16,13 @@
       "smallIcon": "ic_stat_orion",
       "iconColor": "#7C3AED",
       "sound": "default"
+    },
+    "PrivacyScreen": {
+      "enable": false
+    },
+    "Badge": {
+      "persist": true,
+      "autoClear": false
     }
   }
 }
