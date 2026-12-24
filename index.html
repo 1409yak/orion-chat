@@ -364,7 +364,7 @@
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
                     <span id="o2-rail-friends-badge" class="o2-rail-badge" style="display: none;">0</span>
                 </button>
-                <button type="button" id="o2-rail-stickers-btn" class="o2-rail-btn" data-rail="stickers" title="Stickers" aria-label="Stickers">
+                <button type="button" id="o2-rail-stickers-btn" class="o2-rail-btn" data-rail="stickers" title="Stickers" aria-label="Open Stickers">
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"></path><path d="M14 3v4a2 2 0 0 0 2 2h4"></path><path d="M8 13h.01"></path><path d="M16 13h.01"></path><path d="M10 16s.8 1 2 1c1.3 0 2-1 2-1"></path></svg>
                 </button>
                 <button type="button" id="o2-rail-customization-btn" class="o2-rail-btn" data-rail="customization" title="Customization" aria-label="Customization">
@@ -669,7 +669,7 @@
                     <div class="picker-glider-container">
                         <div class="glider-track">
                             <button class="glider-tab active" id="picker-tab-emojis" data-tab="emojis">Emojis</button>
-                            <button class="glider-tab" id="picker-tab-stickers" data-tab="stickers">Stickers</button>
+                            <button class="glider-tab" id="picker-tab-stickers" data-tab="stickers" aria-label="Stickers tab">Stickers</button>
                             <button class="glider-tab" id="picker-tab-gifs" data-tab="gifs">GIFs</button>
                             <div class="glider-thumb picker-glider-thumb"></div>
                         </div>
@@ -1413,7 +1413,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.112</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.113</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
@@ -1805,7 +1805,7 @@
                 <h3 style="margin: 0;">Games Library</h3>
                 <button type="button" id="open-games-leaderboard-btn" class="glass-btn-secondary orion-games-lb-trigger">
                     <span class="orion-ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg></span>
-                    <span>🏆 Leaderboard</span>
+                    <span>Leaderboard</span>
                 </button>
             </div>
             <div class="theme-grid" style="grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 15px; margin-top: 20px;">
@@ -2243,14 +2243,18 @@
             </div>
 
             <div class="orion-lb-controls">
-                <div class="orion-lb-game-pills" id="orion-lb-game-pills" role="tablist" aria-label="Game selector">
-                    <button type="button" class="orion-lb-game-pill active" data-game="all">All Games</button>
-                    <button type="button" class="orion-lb-game-pill" data-game="wordle">Word Rush</button>
-                    <button type="button" class="orion-lb-game-pill" data-game="flags">World Flags</button>
-                    <button type="button" class="orion-lb-game-pill" data-game="doodle">Doodle Dash</button>
-                    <button type="button" class="orion-lb-game-pill" data-game="spy">Spy</button>
-                    <button type="button" class="orion-lb-game-pill" data-game="uno" id="orion-lb-uno-pill" style="display: none;">UNO No Mercy</button>
-                    <button type="button" class="orion-lb-game-pill" data-game="monopoly" id="orion-lb-monopoly-pill">🎩 Monopoly</button>
+                <div class="orion-lb-game-pills-wrap">
+                    <button type="button" id="orion-lb-scroll-left" class="orion-lb-scroll-btn is-left" aria-label="Scroll games left">‹</button>
+                    <div class="orion-lb-game-pills" id="orion-lb-game-pills" role="tablist" aria-label="Game selector">
+                        <button type="button" class="orion-lb-game-pill active" data-game="all">All Games</button>
+                        <button type="button" class="orion-lb-game-pill" data-game="wordle">Word Rush</button>
+                        <button type="button" class="orion-lb-game-pill" data-game="flags">World Flags</button>
+                        <button type="button" class="orion-lb-game-pill" data-game="doodle">Doodle Dash</button>
+                        <button type="button" class="orion-lb-game-pill" data-game="spy">Spy</button>
+                        <button type="button" class="orion-lb-game-pill" data-game="uno" id="orion-lb-uno-pill" style="display: none;">UNO No Mercy</button>
+                        <button type="button" class="orion-lb-game-pill" data-game="monopoly" id="orion-lb-monopoly-pill"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;margin-right:4px;"><path d="M4 17h16"></path><path d="M7 17V9a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v8"></path><path d="M7 13h10"></path><path d="M2.5 17a1.5 1.5 0 0 0 1.5 1.5h16a1.5 1.5 0 0 0 1.5-1.5"></path></svg><span>Monopoly</span></button>
+                    </div>
+                    <button type="button" id="orion-lb-scroll-right" class="orion-lb-scroll-btn is-right" aria-label="Scroll games right">›</button>
                 </div>
                 <div class="orion-lb-scope-toggle" id="orion-lb-scope-toggle" role="group" aria-label="Leaderboard scope">
                     <button type="button" class="orion-lb-scope-btn" data-scope="group">This Group</button>

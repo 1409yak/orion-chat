@@ -7293,10 +7293,38 @@ setupComposerCountdownPicker();
         window.syncUnoBetaCardVisibility?.();
         openAnimatedModal(modal);
         loadAndRenderLeaderboard();
+        requestAnimationFrame(() => updateLbPillsOverflow());
         backfillMyMonopolyLeaderboard().then((didWrite) => {
             if (didWrite && modal.style.display !== 'none') loadAndRenderLeaderboard();
         });
     }
+
+    function updateLbPillsOverflow() {
+        const pillsEl = document.getElementById('orion-lb-game-pills');
+        const wrapEl = pillsEl?.closest('.orion-lb-game-pills-wrap');
+        if (!pillsEl || !wrapEl) return;
+        const maxScroll = pillsEl.scrollWidth - pillsEl.clientWidth;
+        const hasLeft = pillsEl.scrollLeft > 4;
+        const hasRight = maxScroll - pillsEl.scrollLeft > 4;
+        wrapEl.classList.toggle('has-overflow-left', hasLeft);
+        wrapEl.classList.toggle('has-overflow-right', hasRight);
+    }
+
+    const lbPillsEl = document.getElementById('orion-lb-game-pills');
+    if (lbPillsEl) {
+        lbPillsEl.addEventListener('scroll', updateLbPillsOverflow, { passive: true });
+    }
+    document.getElementById('orion-lb-scroll-left')?.addEventListener('click', () => {
+        document.getElementById('orion-lb-game-pills')?.scrollBy({ left: -160, behavior: 'smooth' });
+    });
+    document.getElementById('orion-lb-scroll-right')?.addEventListener('click', () => {
+        document.getElementById('orion-lb-game-pills')?.scrollBy({ left: 160, behavior: 'smooth' });
+    });
+    window.addEventListener('resize', () => {
+        if (document.getElementById('orion-leaderboard-modal')?.classList.contains('modal-visible')) {
+            updateLbPillsOverflow();
+        }
+    });
 
     document.querySelectorAll('#orion-lb-game-pills .orion-lb-game-pill').forEach((pill) => {
         pill.addEventListener('click', () => {
@@ -7304,6 +7332,7 @@ setupComposerCountdownPicker();
             if (g && GAME_META[g] && lbState.gameId !== g) {
                 lbState.gameId = g;
                 loadAndRenderLeaderboard();
+                requestAnimationFrame(() => updateLbPillsOverflow());
             }
         });
     });

@@ -3470,6 +3470,18 @@ window.addEventListener('keydown', (e) => {
             return;
         }
 
+        // 2.5. Body-portaled Media / Emoji / Reaction Picker (always above Settings & modals!)
+        const emojiPickerEsc = document.getElementById('emoji-picker');
+        if (emojiPickerEsc && emojiPickerEsc.style.display !== 'none' && isElementVisible(emojiPickerEsc)) {
+            if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel(emojiPickerEsc);
+            else {
+                emojiPickerEsc.style.display = 'none';
+                orionState.activeReactionMessageId = null;
+            }
+            stopEsc();
+            return;
+        }
+
         // 3. Active Modals (never close active in-progress game overlays)
         const pcCameraModal = document.getElementById('pc-camera-modal');
         if (pcCameraModal) {
@@ -12617,6 +12629,11 @@ if (closeAdminPanelTopBtn) {
 }
 
 function closeSettings() {
+    // Always dismiss any open reaction/media picker so it can never be left orphaned
+    const ep = document.getElementById('emoji-picker');
+    if (ep && ep.style.display !== 'none' && ep.style.display !== '') {
+        window.closeEmojiPickerPanel?.(ep);
+    }
     const pwInput = document.getElementById('settings-email-password');
     if (pwInput) {
         pwInput.value = '';
@@ -16156,11 +16173,39 @@ window.closeEmojiPickerPanel = function(pickerEl = document.getElementById('emoj
     }
     pickerEl.classList.remove('is-open', 'is-reaction-mode');
     pickerEl.style.display = 'none';
+    pickerEl.style.removeProperty('bottom');
+    pickerEl.style.removeProperty('max-height');
+    pickerEl.style.removeProperty('height');
     orionState.activeReactionMessageId = null;
     orionState.mediaPickerOnSelect = null;
     orionState.mediaPickerMode = 'composer';
     window.Orion?.hideMobileSheetBackdrop?.('emoji-picker');
     window.Orion?.restoreFromBodyMobileSheet?.(pickerEl);
+};
+
+window.positionMobileMediaPickerAboveComposer = function(pickerEl = document.getElementById('emoji-picker')) {
+    if (!pickerEl || window.innerWidth > 768) return;
+    if (orionState.mediaPickerOnSelect) {
+        pickerEl.style.removeProperty('bottom');
+        pickerEl.style.removeProperty('max-height');
+        pickerEl.style.removeProperty('height');
+        return;
+    }
+    const composerEl = document.querySelector('#message-input-wrapper, .composer-input-pill, .composer-wrapper, .glass-input-area');
+    const cRect = composerEl ? composerEl.getBoundingClientRect() : null;
+    const headerEl = document.querySelector('.chat-header-glass, .chat-header');
+    const headerBottom = headerEl ? headerEl.getBoundingClientRect().bottom : 56;
+    if (cRect && cRect.height > 0 && cRect.top > 120) {
+        const bottomPx = Math.max(76, Math.round(window.innerHeight - cRect.top + 8));
+        const maxH = Math.min(380, Math.max(180, Math.round(cRect.top - headerBottom - 16)));
+        pickerEl.style.setProperty('bottom', `${bottomPx}px`, 'important');
+        pickerEl.style.setProperty('max-height', `${maxH}px`, 'important');
+        pickerEl.style.setProperty('height', `${Math.min(Math.round(window.innerHeight * 0.46), maxH)}px`, 'important');
+    } else {
+        pickerEl.style.removeProperty('bottom');
+        pickerEl.style.removeProperty('max-height');
+        pickerEl.style.removeProperty('height');
+    }
 };
 
 window._emojiPickerScrollByTab = window._emojiPickerScrollByTab || { emojis: 0, stickers: 0, gifs: 0 };
@@ -16244,9 +16289,13 @@ window.openEmojiPickerPanel = async function(pickerEl = document.getElementById(
         pickerEl.style.bottom = '';
         pickerEl.style.transform = '';
         pickerEl.style.transition = '';
+        window.positionMobileMediaPickerAboveComposer(pickerEl);
         window.Orion?.pushMobileNavState?.('emoji-picker');
     } else {
         pickerEl.classList.remove('orion-mobile-sheet', 'is-open');
+        pickerEl.style.removeProperty('bottom');
+        pickerEl.style.removeProperty('max-height');
+        pickerEl.style.removeProperty('height');
     }
 
     await renderEmojiPicker();

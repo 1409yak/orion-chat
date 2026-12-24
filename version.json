@@ -1,9 +1,9 @@
 {
-  "version": "2.0.112",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.112/bundle.zip",
-  "checksum": "04bd92e34aea34dc5d4e44f4bbd44bab9c06448ebaa578c76ae15c57ef83b26c",
+  "version": "2.0.113",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.113/bundle.zip",
+  "checksum": "89c12254a7e331f2803587e463ea57ddbe82559e31075dc6aefb4eaa759d115b",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.112: 10-plugin native Capacitor 8 bundle, window.Orion.native bridge, Galaxy Fit3-ready Local Notifications (Messages, Games & Turns, Voice & Watch Together), Settings test notification button, tap-to-open routing, and fresh Orion-v2.0.112.apk",
+  "notes": "Orion Chat v2.0.113: QA Audit Polish Sweep (Escape key layering for #emoji-picker over Settings, mobile picker raised above composer, duplicate Games/Leaderboard emojis removed, Monopoly outline SVG top-hat in Leaderboards, overflow cues & non-truncating stat pills, mobile 390px truncations & snow cap offset)",
   "apkVersion": "2.0.112",
   "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.112/Orion-v2.0.112.apk",
   "androidApk": {

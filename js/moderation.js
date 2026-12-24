@@ -259,6 +259,8 @@ export function getBugsSuggestionsCategoryTag(category) {
 }
 
 export function getBugsSuggestionsPlaceholder(category = orionState.bugSuggestionCategory || 'bug') {
+    const isNarrow = typeof window !== 'undefined' && window.innerWidth <= 480;
+    if (isNarrow) return 'Describe a bug or idea...';
     return category === 'suggestion'
         ? "Report a bug or suggestion..."
         : "Report a bug or suggestion...";
