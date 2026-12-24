@@ -2044,6 +2044,7 @@ function renderUnoOverlay() {
                     <span class="uno-brand-sub">2–8 Players · 25-Card KO</span>
                 </div>
                 <div class="uno-topbar-actions">
+                    <button type="button" class="uno-icon-btn" id="uno-share-link-btn" title="Share Link">Share Link</button>
                     <button type="button" class="uno-icon-btn" id="uno-minimize-btn" title="Minimize to chat">Minimize</button>
                     <button type="button" class="uno-icon-btn is-danger" id="uno-leave-close-btn">${isHost ? 'Cancel Lobby' : 'Close'}</button>
                 </div>
@@ -2072,6 +2073,16 @@ function renderUnoOverlay() {
             </div>
         `;
 
+        shell.querySelector('#uno-share-link-btn')?.addEventListener('click', () => {
+            if (unoUiState.gameId) {
+                const deepUrl = `orion://game/uno/${encodeURIComponent(unoUiState.gameId)}`;
+                if (typeof window.shareOrionContent === 'function') {
+                    window.shareOrionContent({ title: 'Join my UNO game on Orion', text: 'Join my UNO No Mercy match on Orion!', url: deepUrl });
+                } else {
+                    navigator.clipboard?.writeText(deepUrl).catch(() => {});
+                }
+            }
+        });
         shell.querySelector('#uno-minimize-btn')?.addEventListener('click', () => {
             unoUiState.minimized = true;
             syncModalVisibility();
@@ -2732,7 +2743,30 @@ const OrionUno = {
     minimize: minimizeUnoOverlay,
     restore: restoreUnoOverlay,
     closeOverlay: detachUnoMatchListener,
-    isOpen: () => Boolean(unoUiState.chatId && unoUiState.gameId && !unoUiState.minimized)
+    isOpen: () => Boolean(unoUiState.chatId && unoUiState.gameId && !unoUiState.minimized),
+    openByGameId: async (gameId) => {
+        if (!gameId) return false;
+        let foundChatId = null;
+        if (orionState?.currentChatId) {
+            try {
+                const s = await get(ref(db, `unoGames/${orionState.currentChatId}/${gameId}`));
+                if (s.exists()) foundChatId = orionState.currentChatId;
+            } catch (_) {}
+        }
+        if (!foundChatId && allChatsStore) {
+            for (const cid of allChatsStore.keys()) {
+                try {
+                    const s = await get(ref(db, `unoGames/${cid}/${gameId}`));
+                    if (s.exists()) { foundChatId = cid; break; }
+                } catch (_) {}
+            }
+        }
+        if (foundChatId) {
+            await openLobby(foundChatId, gameId);
+            return true;
+        }
+        return false;
+    }
 };
 
 if (typeof window !== 'undefined') {

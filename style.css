@@ -32308,3 +32308,172 @@ body.orion-beta .reaction-sticker-img {
     pointer-events: none;
     transition: opacity 0.2s ease;
 }
+
+/* Biometric App Lock Screen */
+.orion-lock-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #0a0a12;
+    padding: 24px;
+}
+.orion-lock-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    max-width: 320px;
+    width: 100%;
+    padding: 32px 24px;
+    border-radius: 22px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.orion-lock-emblem {
+    width: 68px;
+    height: 68px;
+    border-radius: 18px;
+    margin-bottom: 16px;
+    box-shadow: 0 10px 28px rgba(124, 58, 237, 0.35);
+}
+.orion-lock-title {
+    margin: 0 0 6px;
+    font-size: 20px;
+    font-weight: 700;
+    color: #fff;
+}
+.orion-lock-sub {
+    margin: 0 0 22px;
+    font-size: 13.5px;
+    color: rgba(255, 255, 255, 0.68);
+}
+.orion-unlock-btn {
+    min-width: 160px;
+    padding: 11px 26px;
+    font-weight: 600;
+}
+.orion-compact-select {
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 10px;
+    padding: 7px 10px;
+    font-size: 12.5px;
+    flex-shrink: 0;
+}
+.orion-compact-select option {
+    background: #14141f;
+    color: #fff;
+}
+
+/* Custom App Icon Switcher Grid */
+.orion-app-icon-section {
+    margin-top: 22px;
+    padding-top: 18px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.orion-app-icon-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 10px;
+}
+@media (max-width: 480px) {
+    .orion-app-icon-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+.orion-app-icon-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 10px;
+    border-radius: 14px;
+    border: 1.5px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.04);
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+}
+.orion-app-icon-card.is-active {
+    border-color: var(--accent, #7c3aed);
+    background: rgba(124, 58, 237, 0.14);
+}
+.orion-app-icon-card .icon-check {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 18px;
+    height: 18px;
+    border-radius: 999px;
+    background: var(--accent, #7c3aed);
+    color: #fff;
+    font-size: 11px;
+    display: none;
+    align-items: center;
+    justify-content: center;
+}
+.orion-app-icon-card.is-active .icon-check {
+    display: inline-flex;
+}
+.orion-app-icon-thumb {
+    width: 48px;
+    height: 48px;
+    border-radius: 13px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+.orion-app-icon-thumb img {
+    width: 34px;
+    height: 34px;
+    object-fit: contain;
+}
+.orion-app-icon-thumb.is-default {
+    background: linear-gradient(135deg, #2e1065, #7c3aed);
+}
+.orion-app-icon-thumb.is-dark {
+    background: linear-gradient(135deg, #09090d, #272733);
+}
+.orion-app-icon-thumb.is-dark img { filter: grayscale(1) brightness(1.1); }
+.orion-app-icon-thumb.is-emerald {
+    background: linear-gradient(135deg, #042620, #059669);
+}
+.orion-app-icon-thumb.is-emerald img { filter: hue-rotate(95deg) saturate(1.2); }
+.orion-app-icon-thumb.is-crimson {
+    background: linear-gradient(135deg, #260810, #be123c);
+}
+.orion-app-icon-thumb.is-crimson img { filter: hue-rotate(255deg) saturate(1.25); }
+
+/* Speech-to-Text Dictation Pill */
+.orion-dictation-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    align-self: center;
+    margin: 0 auto 6px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(124, 58, 237, 0.22);
+    border: 1px solid rgba(167, 139, 250, 0.45);
+    color: #ede9fe;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+.orion-dictation-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #fb7185;
+    box-shadow: 0 0 10px rgba(251, 113, 133, 0.9);
+    animation: orionOfflinePulse 1s ease-in-out infinite;
+}

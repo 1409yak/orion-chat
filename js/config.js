@@ -192,22 +192,9 @@ try {
             }
             return;
         }
-        // Support custom deep links: orion://chat/<id>, orion://invite/<code>, orion://game/<id>
-        const schemeMatch = rawUrl.match(/^orion:\/\/([a-z0-9_-]+)(?:\/([^?#]+))?/i);
-        if (schemeMatch) {
-            const host = schemeMatch[1].toLowerCase();
-            const target = schemeMatch[2] ? decodeURIComponent(schemeMatch[2].replace(/^\/+|\/+$/g, '')) : '';
-            if (host === 'invite' && target && /^[a-zA-Z0-9_-]+$/.test(target)) {
-                try { sessionStorage.setItem('orion_pending_invite', target); } catch (_) {}
-                if (typeof window.joinGroupByInvite === 'function' && auth?.currentUser) {
-                    window.joinGroupByInvite(target, false);
-                }
-            } else if (host === 'chat' && target && typeof window.openChat === 'function' && auth?.currentUser) {
-                window.openChat(target, 'Chat');
-            } else if (host === 'game' && auth?.currentUser) {
-                const gm = document.getElementById('games-library-modal');
-                if (gm && typeof window.openAnimatedModal === 'function') window.openAnimatedModal(gm);
-            }
+        // Delegate custom deep links to centralized window.Orion.handleDeepLink router
+        if (/^orion:\/\//i.test(rawUrl) && typeof window.Orion?.handleDeepLink === 'function') {
+            window.Orion.handleDeepLink(rawUrl);
         }
     });
 } catch (_) {}
@@ -440,6 +427,7 @@ export const activeGroupChannelWatchers = new Map();
 const ORION_BASE_TITLE = 'Orion Chat';
 
 export const allChatsStore = new Map();
+if (typeof window !== 'undefined') window.allChatsStore = allChatsStore;
 
 if (orionState.globalUnreadMap === undefined) orionState.globalUnreadMap = {};
 
@@ -1699,7 +1687,7 @@ export async function fetchWorkerWithAuth(url, options = {}) {
     return response;
 }
 
-export const CURRENT_APP_VERSION = '2.0.116';
+export const CURRENT_APP_VERSION = '2.0.117';
 
 export const CURRENT_VERSION = CURRENT_APP_VERSION;
 

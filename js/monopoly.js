@@ -3382,6 +3382,17 @@ function handleModalClick(e) {
             break;
         }
         case 'send-trade': sendTradeOffer(); break;
+        case 'share-link': {
+            if (ui.gameId) {
+                const deepUrl = `orion://game/monopoly/${encodeURIComponent(ui.gameId)}`;
+                if (typeof window.shareOrionContent === 'function') {
+                    window.shareOrionContent({ title: 'Join my Monopoly game on Orion', text: 'Join my Monopoly match on Orion!', url: deepUrl });
+                } else {
+                    navigator.clipboard?.writeText(deepUrl).catch(() => {});
+                }
+            }
+            break;
+        }
         case 'trade-accept': respondToTrade('accept'); break;
         case 'trade-decline': respondToTrade('decline'); break;
         case 'trade-cancel': respondToTrade('cancel'); break;
@@ -3456,6 +3467,7 @@ function renderTopBar(m) {
                 ${potHtml}
             </div>
             <div class="mp-topbar-actions">
+                ${isLobby && ui.gameId ? `<button type="button" class="mp-top-btn" data-mp-act="share-link" title="Share Link">Share Link</button>` : ''}
                 <button type="button" class="mp-top-btn mp-perf-btn${ui.perfMenuOpen ? ' is-active' : ''}" data-mp-act="toggle-perf-menu" title="Performance &amp; Display Settings" aria-label="Performance Settings">⚙️</button>
                 <button type="button" class="mp-top-btn" data-mp-act="minimize" title="Minimize to chat">─</button>
                 <button type="button" class="mp-top-btn is-danger" data-mp-act="leave" title="${isLobby ? 'Leave Lobby' : (isFinished ? 'Close' : 'Leave Match')}">${isFinished ? 'Close' : 'Leave'}</button>
@@ -4560,7 +4572,31 @@ const OrionMonopoly = {
     isOpen: () => Boolean(ui.chatId && ui.gameId && ui.match && !ui.minimized && ui.match.status !== 'closed'),
     BOARD,
     COLOR_GROUPS,
-    TOKENS
+    TOKENS,
+    openByGameId: async (gameId) => {
+        if (!gameId) return false;
+        // Find chatId containing this Monopoly game in memory or via chats store
+        let foundChatId = null;
+        if (window.Orion?.state?.currentChatId) {
+            try {
+                const s = await get(ref(db, `monopolyGames/${window.Orion.state.currentChatId}/${gameId}`));
+                if (s.exists()) foundChatId = window.Orion.state.currentChatId;
+            } catch (_) {}
+        }
+        if (!foundChatId && typeof window.allChatsStore?.keys === 'function') {
+            for (const cid of window.allChatsStore.keys()) {
+                try {
+                    const s = await get(ref(db, `monopolyGames/${cid}/${gameId}`));
+                    if (s.exists()) { foundChatId = cid; break; }
+                } catch (_) {}
+            }
+        }
+        if (foundChatId) {
+            await openLobby(foundChatId, gameId);
+            return true;
+        }
+        return false;
+    }
 };
 
 if (typeof window !== 'undefined') {

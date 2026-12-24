@@ -1,9 +1,9 @@
 {
-  "version": "2.0.116",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.116/bundle.zip",
-  "checksum": "70cb87487d503cc6c34cc51fdfc24bdecbd008586fca549851dbfc568f003740",
+  "version": "2.0.117",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.117/bundle.zip",
+  "checksum": "4a19c9094dda16f2ffb9f607ac2544e37071c495873a69c3bdd6a333e1d681ad",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.116 (OTA): Calls & Watch Together native pack — Android Foreground Service with reference-counted active session notifications (Mute/Unmute/Leave & Play/Pause/Stop), Speakerphone/Earpiece toggle & non-intrusive audio focus via Native Audio, and auto-landscape fullscreen with Android Back integration for Watch Together and chat video lightbox.",
+  "notes": "Orion Chat v2.0.117 (OTA): Final dormant native plugin pack — Biometric App Lock (with timeout selector, verification-before-toggle guard, and anti-loop suppression), Custom App Icon switcher (Default, Dark, Emerald, Crimson), live-streaming Speech-to-Text dictation, and cold/warm orion:// deep links + shareable chat/game links.",
   "apkVersion": "2.0.115",
   "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.115/Orion-v2.0.115.apk",
   "androidApk": {

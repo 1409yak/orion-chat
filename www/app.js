@@ -1733,6 +1733,290 @@ if (typeof window.Orion?.native?.localNotifications?.addActionListener === 'func
             }
         });
     }
+
+    // 13. Biometric App Lock (@capgo/capacitor-native-biometric)
+    const APP_LOCK_KEY = 'orion_app_lock_enabled';
+    const APP_LOCK_TIMEOUT_KEY = 'orion_app_lock_timeout';
+    const lockScreenEl = document.getElementById('orion-lock-screen');
+    const unlockBtn = document.getElementById('orion-unlock-btn');
+    const appLockRow = document.getElementById('app-lock-setting-row');
+    const appLockToggle = document.getElementById('toggle-app-lock');
+    const appLockTimeoutRow = document.getElementById('app-lock-timeout-row');
+    const appLockTimeoutSelect = document.getElementById('select-app-lock-timeout');
+    let _isLocked = false;
+    let _lastBackgroundedAt = 0;
+
+    function isAppLockEnabled() {
+        try { return localStorage.getItem(APP_LOCK_KEY) === 'true'; } catch (_) { return false; }
+    }
+    function getAppLockTimeoutMs() {
+        try {
+            const v = Number(localStorage.getItem(APP_LOCK_TIMEOUT_KEY) || 0);
+            return Number.isFinite(v) && v >= 0 ? v : 0;
+        } catch (_) { return 0; }
+    }
+    function showLockScreen(autoPrompt = true) {
+        if (!lockScreenEl || !isAppLockEnabled()) return;
+        _isLocked = true;
+        window.Orion._isAppLocked = true;
+        lockScreenEl.style.display = 'flex';
+        if (autoPrompt) {
+            setTimeout(() => { attemptUnlock(); }, 180);
+        }
+    }
+    function hideLockScreen() {
+        _isLocked = false;
+        window.Orion._isAppLocked = false;
+        if (lockScreenEl) lockScreenEl.style.display = 'none';
+        if (typeof window.flushPendingOrionDeepLink === 'function') {
+            window.flushPendingOrionDeepLink();
+        }
+    }
+    async function attemptUnlock() {
+        if (!_isLocked) return true;
+        const ok = await n.biometric?.verifyIdentity?.({
+            reason: 'Unlock Orion',
+            title: 'Unlock Orion',
+            useFallback: true
+        });
+        if (ok) {
+            n.haptics?.impact?.('LIGHT');
+            hideLockScreen();
+            return true;
+        }
+        return false;
+    }
+    unlockBtn?.addEventListener('click', () => { attemptUnlock(); });
+
+    (async () => {
+        if (!n.biometric?.isAvailable?.()) return;
+        const avail = await n.biometric.checkAvailability({ useFallback: true });
+        if (!avail?.isAvailable) return;
+        if (appLockRow) appLockRow.style.display = '';
+        if (appLockToggle) {
+            appLockToggle.checked = isAppLockEnabled();
+            if (appLockTimeoutRow) appLockTimeoutRow.style.display = appLockToggle.checked ? '' : 'none';
+            appLockToggle.addEventListener('change', async () => {
+                const desired = appLockToggle.checked;
+                const verified = await n.biometric.verifyIdentity({
+                    reason: 'Confirm your identity to update App Lock',
+                    title: 'Confirm Identity',
+                    useFallback: true
+                });
+                if (!verified) {
+                    appLockToggle.checked = !desired;
+                    if (appLockTimeoutRow) appLockTimeoutRow.style.display = appLockToggle.checked ? '' : 'none';
+                    return;
+                }
+                try { localStorage.setItem(APP_LOCK_KEY, desired ? 'true' : 'false'); } catch (_) {}
+                if (appLockTimeoutRow) appLockTimeoutRow.style.display = desired ? '' : 'none';
+                n.haptics?.impact?.('LIGHT');
+                showNotification?.(desired ? 'App Lock enabled.' : 'App Lock disabled.', 'success');
+            });
+        }
+        if (appLockTimeoutSelect) {
+            appLockTimeoutSelect.value = String(getAppLockTimeoutMs());
+            appLockTimeoutSelect.addEventListener('change', () => {
+                try { localStorage.setItem(APP_LOCK_TIMEOUT_KEY, String(Number(appLockTimeoutSelect.value) || 0)); } catch (_) {}
+            });
+        }
+        // Cold-start lock when enabled
+        if (isAppLockEnabled()) {
+            showLockScreen(true);
+        }
+        // Background/foreground resume lock with timeout & external-activity anti-loop guard
+        n.deepLinks?.onAppStateChange?.((state) => {
+            if (!state) return;
+            if (state.isActive === false) {
+                _lastBackgroundedAt = Date.now();
+            } else if (state.isActive === true) {
+                if (!isAppLockEnabled() || _isLocked) return;
+                if (n.shouldSuppressLock?.()) return;
+                const elapsed = _lastBackgroundedAt > 0 ? (Date.now() - _lastBackgroundedAt) : 0;
+                if (_lastBackgroundedAt > 0 && elapsed >= getAppLockTimeoutMs()) {
+                    showLockScreen(true);
+                }
+            }
+        });
+    })();
+
+    // 14. Speech-to-Text Dictation (@capgo/capacitor-speech-recognition + Web fallback)
+    const dictatePill = document.getElementById('orion-dictation-pill');
+    const dictateMenuBtn = document.getElementById('dictate-option-btn');
+    let _dictPrefix = '';
+    if (dictateMenuBtn && !n.speechRecognition?.isAvailable?.()) {
+        dictateMenuBtn.style.display = 'none';
+    }
+    window._orionDictationActive = false;
+
+    window.stopOrionDictation = async function() {
+        if (!window._orionDictationActive) return;
+        window._orionDictationActive = false;
+        if (dictatePill) dictatePill.style.display = 'none';
+        try { await n.speechRecognition?.stop?.(); } catch (_) {}
+    };
+
+    n.speechRecognition?.onPartialResults?.((ev) => {
+        if (!window._orionDictationActive) return;
+        const input = document.getElementById('message-input');
+        if (!input) return;
+        const acc = String(ev?.accumulated || '').trim();
+        const match = Array.isArray(ev?.matches) ? String(ev.matches[0] || '').trim() : '';
+        const spoken = [acc, match].filter(Boolean).join(' ').trim();
+        if (!spoken) return;
+        input.value = _dictPrefix ? `${_dictPrefix} ${spoken}` : spoken;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    n.speechRecognition?.onListeningState?.((ev) => {
+        if (ev?.status === 'stopped' && window._orionDictationActive) {
+            window._orionDictationActive = false;
+            if (dictatePill) dictatePill.style.display = 'none';
+        }
+    });
+
+    window.toggleOrionDictation = async function() {
+        if (window._orionDictationActive) {
+            await window.stopOrionDictation();
+            return;
+        }
+        const sr = n.speechRecognition;
+        if (!sr || !sr.isAvailable()) {
+            showNotification?.('Dictation is not available on this device.', 'info');
+            return;
+        }
+        const perm = await sr.requestPermissions();
+        if (String(perm?.speechRecognition || '').toLowerCase() === 'denied') {
+            showNotification?.('Microphone permission is needed for dictation.', 'error');
+            return;
+        }
+        const input = document.getElementById('message-input');
+        _dictPrefix = input ? input.value.trimEnd() : '';
+        window._orionDictationActive = true;
+        if (dictatePill) dictatePill.style.display = 'inline-flex';
+        n.haptics?.impact?.('LIGHT');
+        try {
+            await sr.start({ partialResults: true, popup: false });
+        } catch (err) {
+            window._orionDictationActive = false;
+            if (dictatePill) dictatePill.style.display = 'none';
+            showNotification?.('Could not start dictation.', 'error');
+        }
+    };
+    dictatePill?.addEventListener('click', () => { window.stopOrionDictation(); });
+
+    // 15. Central orion:// Deep Link Router (cold-start + warm-start + auth/lock queue)
+    let _pendingDeepLinkUrl = null;
+    async function executeDeepLink(rawUrl) {
+        if (!rawUrl) return false;
+        const str = String(rawUrl).trim();
+        const m = str.match(/^orion:\/\/([a-z0-9_-]+)(?:\/([^?#]*))?/i);
+        if (!m) return false;
+        const root = m[1].toLowerCase();
+        const parts = (m[2] || '').split('/').filter(Boolean).map((p) => decodeURIComponent(p));
+
+        if (root === 'updates') {
+            if (typeof openChat === 'function') openChat('channel_orion_updates', 'Orion Updates');
+            return true;
+        }
+        if (root === 'bugs') {
+            if (typeof openChat === 'function') openChat('channel_bug_reports', 'Bugs & Suggestions');
+            return true;
+        }
+        if (root === 'chat') {
+            const kind = (parts[0] || '').toLowerCase();
+            if (kind === 'dm' && parts[1]) {
+                const partnerUid = parts[1];
+                const myUid = auth?.currentUser?.uid;
+                if (myUid && typeof openChat === 'function') {
+                    const dmId = [myUid, partnerUid].sort().join('_');
+                    openChat(dmId, 'Chat');
+                    return true;
+                }
+            } else if (kind === 'group' && parts[1]) {
+                const groupId = parts[1];
+                const channelId = parts[2] || null;
+                if (channelId && typeof openChat === 'function') {
+                    openChat(channelId, 'Channel');
+                    return true;
+                }
+                // Default to first channel in the group if omitted
+                if (typeof allChatsStore !== 'undefined' && allChatsStore) {
+                    for (const [cid, c] of allChatsStore.entries()) {
+                        if (cid === groupId || c?.groupId === groupId) {
+                            openChat(cid, c?.name || c?.title || 'Group');
+                            return true;
+                        }
+                    }
+                }
+                if (typeof openChat === 'function') openChat(groupId, 'Group');
+                return true;
+            }
+        }
+        if (root === 'game') {
+            const gType = (parts[0] || '').toLowerCase();
+            const gId = parts[1] || '';
+            if (gType === 'monopoly' && gId && typeof window.OrionMonopoly?.openByGameId === 'function') {
+                const ok = await window.OrionMonopoly.openByGameId(gId);
+                if (!ok) showNotification?.('That Monopoly game is no longer available.', 'info');
+                return ok;
+            }
+            if (gType === 'uno' && gId && typeof window.OrionUno?.openByGameId === 'function') {
+                const ok = await window.OrionUno.openByGameId(gId);
+                if (!ok) showNotification?.('That UNO game is no longer available.', 'info');
+                return ok;
+            }
+            const gm = document.getElementById('games-library-modal');
+            if (gm && typeof openAnimatedModal === 'function') openAnimatedModal(gm);
+            return true;
+        }
+        return false;
+    }
+
+    window.flushPendingOrionDeepLink = function() {
+        if (!_pendingDeepLinkUrl) return;
+        if (!auth?.currentUser || window.Orion._isAppLocked) return;
+        const url = _pendingDeepLinkUrl;
+        _pendingDeepLinkUrl = null;
+        setTimeout(() => { executeDeepLink(url).catch(() => {}); }, 250);
+    };
+
+    window.Orion.handleDeepLink = function(url) {
+        if (!url || !/^orion:\/\//i.test(String(url).trim())) return false;
+        if (!auth?.currentUser || window.Orion._isAppLocked) {
+            _pendingDeepLinkUrl = String(url).trim();
+            return true;
+        }
+        executeDeepLink(String(url).trim()).catch(() => {});
+        return true;
+    };
+
+    n.deepLinks?.onUrlOpen?.((url) => {
+        window.Orion.handleDeepLink(url);
+    });
+    n.deepLinks?.getLaunchUrl?.().then((url) => {
+        if (url) window.Orion.handleDeepLink(url);
+    }).catch(() => {});
+
+    // Periodically flush pending deep link once Firebase Auth finishes restoring session
+    const dlFlushTimer = setInterval(() => {
+        if (_pendingDeepLinkUrl && auth?.currentUser && !window.Orion._isAppLocked) {
+            window.flushPendingOrionDeepLink();
+        }
+    }, 600);
+    setTimeout(() => clearInterval(dlFlushTimer), 20000);
+
+    // 16. Share App Link button inside Group Info modal
+    document.getElementById('group-info-share-app-link-btn')?.addEventListener('click', () => {
+        const cid = orionState.currentChatId;
+        const cData = orionState.currentChatData || {};
+        if (!cid) return;
+        const deepUrl = cData.groupId
+            ? `orion://chat/group/${encodeURIComponent(cData.groupId)}/${encodeURIComponent(cid)}`
+            : `orion://chat/group/${encodeURIComponent(cid)}`;
+        if (typeof window.shareOrionContent === 'function') {
+            window.shareOrionContent({ title: cData.name || cData.title || 'Orion Chat', text: 'Open this chat in Orion:', url: deepUrl });
+        }
+    });
 })();
 
 function buildUncachedManifestUrl() {
@@ -4496,6 +4780,17 @@ if (!isNativeAndroidWebView && window.innerWidth <= 768) {
     };
 
     Orion.handleBackNavigation = function() {
+        // -1. Block back navigation bypass while biometric lock screen is active
+        const lockScreenEl = document.getElementById('orion-lock-screen');
+        if (lockScreenEl && lockScreenEl.style.display !== 'none') {
+            window.Orion?.native?.deepLinks?.minimizeApp?.();
+            return true;
+        }
+        // -0.5. Stop active speech-to-text dictation on back press
+        if (window._orionDictationActive && typeof window.stopOrionDictation === 'function') {
+            window.stopOrionDictation();
+            return true;
+        }
         // 0. If Watch Together is in fullscreen/landscape, exit fullscreen & restore portrait first
         const wtModalFs = document.getElementById('orion-watch-together-modal');
         if (wtModalFs && wtModalFs.classList.contains('is-video-fullscreen')) {
@@ -7115,6 +7410,9 @@ function startChat(me, them, name) {
 }
 
 async function openChat(chatId, title) {
+    if (window._orionDictationActive && typeof window.stopOrionDictation === 'function') {
+        window.stopOrionDictation();
+    }
     if (isBetaChatOrGroup(chatId, allChatsStore.get(chatId)) && !Orion.isBetaUser?.()) {
         showNotification('Beta Tests is only accessible to Admin and invited Beta Testers.', 'error');
         return;
@@ -11385,6 +11683,9 @@ function armSendingKeepFocusWindow() {
 }
 
 async function sendMessage(eventOrUnused = null, options = null) {
+    if (window._orionDictationActive && typeof window.stopOrionDictation === 'function') {
+        await window.stopOrionDictation();
+    }
     if (!options || !options.overrideText) {
         window.Orion?.native?.haptics?.impact?.('LIGHT');
     }

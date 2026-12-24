@@ -2082,6 +2082,12 @@ function renderCustomizationHub(targetBodyEl, subTab = orionState.activeCustomiz
                 <small style="opacity: 0.72; display: block; margin-bottom: 10px;">Customize your color palette and atmospheric theme.</small>
                 <div id="theme-selection-grid" class="theme-grid"></div>
             </div>
+
+            <div id="orion-app-icon-section" class="customization-section orion-app-icon-section" style="display: none;">
+                <h4 style="margin-top: 0; margin-bottom: 4px;">App Icon</h4>
+                <small style="opacity: 0.72; display: block; margin-bottom: 10px;">Choose Orion&apos;s home screen icon. Switching briefly refreshes the app.</small>
+                <div id="orion-app-icon-grid" class="orion-app-icon-grid"></div>
+            </div>
         `;
 
         renderSeasonalCustomizationSection(document.getElementById('seasonal-customization-section'), targetBodyEl);
@@ -2089,6 +2095,69 @@ function renderCustomizationHub(targetBodyEl, subTab = orionState.activeCustomiz
         syncUiPrefToggles();
         renderWallpaperOptions(document.getElementById('wallpaper-selection-grid'));
         renderThemeOptions();
+        renderAppIconSwitcher(document.getElementById('orion-app-icon-section'), document.getElementById('orion-app-icon-grid'));
+    }
+
+async function renderAppIconSwitcher(sectionEl, gridEl) {
+        if (!sectionEl || !gridEl) return;
+        const ai = window.Orion?.native?.appIcon;
+        if (!ai || !ai.isAvailable || !ai.isAvailable()) return;
+        let supported = false;
+        try {
+            const res = await ai.isSupported();
+            supported = Boolean(res?.available);
+        } catch (_) {}
+        if (!supported) return;
+
+        let activeIcon = 'Default';
+        try {
+            const cur = await ai.getCurrentIcon();
+            if (cur?.icon && ai.PRESETS?.includes(cur.icon)) activeIcon = cur.icon;
+            else if (cur?.icon === 'AppIconDefault' || !cur?.icon) activeIcon = 'Default';
+        } catch (_) {}
+
+        const options = [
+            { id: 'Default', label: 'Default', cls: 'is-default' },
+            { id: 'Dark', label: 'Dark', cls: 'is-dark' },
+            { id: 'Emerald', label: 'Emerald', cls: 'is-emerald' },
+            { id: 'Crimson', label: 'Crimson', cls: 'is-crimson' }
+        ];
+        sectionEl.style.display = '';
+        gridEl.innerHTML = options.map((opt) => `
+            <button type="button" class="orion-app-icon-card${activeIcon === opt.id ? ' is-active' : ''}" data-icon-id="${opt.id}" aria-pressed="${activeIcon === opt.id ? 'true' : 'false'}">
+                <span class="icon-check" aria-hidden="true">✓</span>
+                <span class="orion-app-icon-thumb ${opt.cls}"><img src="orion.png" alt=""></span>
+                <span>${opt.label}</span>
+            </button>
+        `).join('');
+
+        gridEl.querySelectorAll('.orion-app-icon-card').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+                const iconId = btn.dataset.iconId || 'Default';
+                if (iconId === activeIcon) return;
+                window.Orion?.native?.haptics?.impact?.('LIGHT');
+                // Preserve unsent draft before Android refreshes the launcher activity
+                try {
+                    const input = document.getElementById('message-input');
+                    if (input && input.value.trim() && orionState.currentChatId) {
+                        localStorage.setItem(`orion_draft_${orionState.currentChatId}`, input.value);
+                    }
+                } catch (_) {}
+                activeIcon = iconId;
+                gridEl.querySelectorAll('.orion-app-icon-card').forEach((c) => {
+                    const on = c.dataset.iconId === iconId;
+                    c.classList.toggle('is-active', on);
+                    c.setAttribute('aria-pressed', on ? 'true' : 'false');
+                });
+                if (typeof showNotification === 'function') {
+                    showNotification('App icon updated — your home screen may take a moment to refresh.', 'success');
+                }
+                setTimeout(() => {
+                    const alias = iconId === 'Default' ? 'Default' : (ai.ALIASES?.[iconId] || iconId);
+                    ai.setIcon(alias, true).catch(() => {});
+                }, 220);
+            });
+        });
     }
 
 window.openCustomizationHub = function(subTab = 'appearance') {

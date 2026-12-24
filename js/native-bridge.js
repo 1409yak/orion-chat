@@ -487,12 +487,21 @@
     /* ========================================================================
      * 5. Browser (@capacitor/browser)
      * ====================================================================== */
+    let _suppressLockUntil = 0;
+    function suppressNextLock(ms = 12000) {
+        _suppressLockUntil = Math.max(_suppressLockUntil, Date.now() + Number(ms || 12000));
+    }
+    function shouldSuppressLock() {
+        return Date.now() < _suppressLockUntil;
+    }
+
     const browser = {
         isAvailable() { return isNative() && hasPlugin('Browser'); },
         async open(url, options) {
             if (!url) return false;
             if (this.isAvailable()) {
                 try {
+                    suppressNextLock();
                     await getPlugin('Browser').open(Object.assign({ url: String(url) }, options || {}));
                     return true;
                 } catch (_) {}
@@ -519,7 +528,7 @@
         async share(options) {
             if (!options) return false;
             if (this.isAvailable()) {
-                try { return await getPlugin('Share').share(options); } catch (_) { return false; }
+                try { suppressNextLock(); return await getPlugin('Share').share(options); } catch (_) { return false; }
             }
             if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
                 try { await navigator.share(options); return true; } catch (_) { return false; }
@@ -995,11 +1004,11 @@
         isAvailable() { return isNative() && hasPlugin('Camera'); },
         async getPhoto(options) {
             if (!this.isAvailable()) return null;
-            try { return await getPlugin('Camera').getPhoto(options || { resultType: 'uri', quality: 85 }); } catch (_) { return null; }
+            try { suppressNextLock(30000); return await getPlugin('Camera').getPhoto(options || { resultType: 'uri', quality: 85 }); } catch (_) { return null; }
         },
         async pickImages(options) {
             if (!this.isAvailable()) return { photos: [] };
-            try { return await getPlugin('Camera').pickImages(options || { quality: 85 }); } catch (_) { return { photos: [] }; }
+            try { suppressNextLock(30000); return await getPlugin('Camera').pickImages(options || { quality: 85 }); } catch (_) { return { photos: [] }; }
         },
         async checkPermissions() {
             if (!this.isAvailable()) return { camera: 'prompt', photos: 'prompt' };
@@ -1019,6 +1028,7 @@
         async open(options) {
             if (!this.isAvailable() || !options?.filePath) return false;
             try {
+                suppressNextLock();
                 await getPlugin('FileOpener').open(options);
                 return true;
             } catch (_) {
@@ -1147,6 +1157,7 @@
         async openAndroid(option) {
             if (!this.isAvailable()) return false;
             try {
+                suppressNextLock(20000);
                 await getPlugin('NativeSettings').openAndroid({ option: String(option || 'application_details') });
                 return true;
             } catch (_) {
@@ -1156,6 +1167,7 @@
         async openIOS(option) {
             if (!this.isAvailable()) return false;
             try {
+                suppressNextLock(20000);
                 await getPlugin('NativeSettings').openIOS({ option: String(option || 'app') });
                 return true;
             } catch (_) {
@@ -1187,13 +1199,23 @@
     const biometric = {
         isAvailable() { return isNative() && hasPlugin('NativeBiometric'); },
         async checkAvailability(options) {
-            if (!this.isAvailable()) return { isAvailable: false };
-            try { return await getPlugin('NativeBiometric').isAvailable(options || {}); } catch (_) { return { isAvailable: false }; }
+            if (!this.isAvailable()) return { isAvailable: false, deviceIsSecure: false };
+            try {
+                return await getPlugin('NativeBiometric').isAvailable(Object.assign({ useFallback: true }, options || {}));
+            } catch (_) {
+                return { isAvailable: false, deviceIsSecure: false };
+            }
         },
         async verifyIdentity(options) {
             if (!this.isAvailable()) return false;
+            suppressNextLock(15000);
             try {
-                await getPlugin('NativeBiometric').verifyIdentity(options || { reason: 'Unlock Orion', title: 'Orion Security' });
+                await getPlugin('NativeBiometric').verifyIdentity(Object.assign({
+                    reason: 'Confirm your identity to unlock Orion',
+                    title: 'Unlock Orion',
+                    useFallback: true
+                }, options || {}));
+                suppressNextLock(4000);
                 return true;
             } catch (_) {
                 return false;
@@ -1331,32 +1353,109 @@
     };
 
     /* ========================================================================
-     * 23. Speech Recognition (@capgo/capacitor-speech-recognition)
+     * 23. Speech Recognition (@capgo/capacitor-speech-recognition + Web fallback)
      * ====================================================================== */
+    let _webSpeechRec = null;
+    const _speechPartialHandlers = new Set();
+    const _speechStateHandlers = new Set();
+    let _nativeSpeechListenersBound = false;
+
     const speechRecognition = {
-        isAvailable() { return isNative() && hasPlugin('SpeechRecognition'); },
+        isNativeAvailable() { return isNative() && hasPlugin('SpeechRecognition'); },
+        hasWebSpeech() {
+            return typeof window !== 'undefined' && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+        },
+        isAvailable() { return this.isNativeAvailable() || this.hasWebSpeech(); },
         async available() {
-            if (!this.isAvailable()) return { available: false };
-            try { return await getPlugin('SpeechRecognition').available(); } catch (_) { return { available: false }; }
-        },
-        async start(options) {
-            if (!this.isAvailable()) return null;
-            try { return await getPlugin('SpeechRecognition').start(options || { language: 'en-US', partialResults: true, popup: false }); } catch (_) { return null; }
-        },
-        async stop() {
-            if (!this.isAvailable()) return false;
-            try { await getPlugin('SpeechRecognition').stop(); return true; } catch (_) { return false; }
+            if (this.isNativeAvailable()) {
+                try { return await getPlugin('SpeechRecognition').available(); } catch (_) { return { available: false }; }
+            }
+            return { available: this.hasWebSpeech() };
         },
         async checkPermissions() {
-            if (!this.isAvailable()) return { speechRecognition: 'denied' };
-            try { return await getPlugin('SpeechRecognition').checkPermissions(); } catch (_) { return { speechRecognition: 'denied' }; }
+            if (this.isNativeAvailable()) {
+                try { return await getPlugin('SpeechRecognition').checkPermissions(); } catch (_) { return { speechRecognition: 'denied' }; }
+            }
+            return { speechRecognition: this.hasWebSpeech() ? 'granted' : 'denied' };
         },
         async requestPermissions() {
-            if (!this.isAvailable()) return { speechRecognition: 'denied' };
-            try { return await getPlugin('SpeechRecognition').requestPermissions(); } catch (_) { return { speechRecognition: 'denied' }; }
+            if (this.isNativeAvailable()) {
+                try { return await getPlugin('SpeechRecognition').requestPermissions(); } catch (_) { return { speechRecognition: 'denied' }; }
+            }
+            return { speechRecognition: this.hasWebSpeech() ? 'granted' : 'denied' };
+        },
+        onPartialResults(cb) {
+            if (typeof cb === 'function') _speechPartialHandlers.add(cb);
+            return () => _speechPartialHandlers.delete(cb);
+        },
+        onListeningState(cb) {
+            if (typeof cb === 'function') _speechStateHandlers.add(cb);
+            return () => _speechStateHandlers.delete(cb);
+        },
+        async _ensureNativeListeners() {
+            if (!this.isNativeAvailable() || _nativeSpeechListenersBound) return;
+            _nativeSpeechListenersBound = true;
+            const plugin = getPlugin('SpeechRecognition');
+            try {
+                await plugin.addListener('partialResults', (ev) => {
+                    _speechPartialHandlers.forEach((fn) => { try { fn(ev); } catch (_) {} });
+                });
+                await plugin.addListener('listeningState', (ev) => {
+                    _speechStateHandlers.forEach((fn) => { try { fn(ev); } catch (_) {} });
+                });
+            } catch (_) {
+                _nativeSpeechListenersBound = false;
+            }
+        },
+        async start(options) {
+            const opts = Object.assign({ language: (typeof navigator !== 'undefined' && navigator.language) || 'en-US', partialResults: true, popup: false }, options || {});
+            if (this.isNativeAvailable()) {
+                await this._ensureNativeListeners();
+                try {
+                    suppressNextLock(6000);
+                    return await getPlugin('SpeechRecognition').start(opts);
+                } catch (err) {
+                    throw err;
+                }
+            }
+            if (this.hasWebSpeech()) {
+                const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
+                try { _webSpeechRec?.stop?.(); } catch (_) {}
+                _webSpeechRec = new Ctor();
+                _webSpeechRec.lang = opts.language;
+                _webSpeechRec.interimResults = true;
+                _webSpeechRec.continuous = true;
+                _webSpeechRec.onresult = (event) => {
+                    let text = '';
+                    for (let i = 0; i < event.results.length; i++) {
+                        text += event.results[i][0]?.transcript || '';
+                    }
+                    _speechPartialHandlers.forEach((fn) => { try { fn({ matches: [text.trim()] }); } catch (_) {} });
+                };
+                _webSpeechRec.onstart = () => {
+                    _speechStateHandlers.forEach((fn) => { try { fn({ status: 'started' }); } catch (_) {} });
+                };
+                _webSpeechRec.onend = () => {
+                    _speechStateHandlers.forEach((fn) => { try { fn({ status: 'stopped' }); } catch (_) {} });
+                };
+                _webSpeechRec.start();
+                return { matches: [] };
+            }
+            throw new Error('Speech recognition unavailable');
+        },
+        async stop() {
+            if (this.isNativeAvailable()) {
+                try { await getPlugin('SpeechRecognition').stop(); return true; } catch (_) { return false; }
+            }
+            if (_webSpeechRec) {
+                try { _webSpeechRec.stop(); } catch (_) {}
+                _webSpeechRec = null;
+                return true;
+            }
+            return false;
         },
         async addListener(eventName, cb) {
-            if (!this.isAvailable() || typeof cb !== 'function') return null;
+            if (!this.isNativeAvailable() || typeof cb !== 'function') return null;
             try { return await getPlugin('SpeechRecognition').addListener(eventName, cb); } catch (_) { return null; }
         }
     };
@@ -1390,9 +1489,11 @@
 
     /* ========================================================================
      * 25. Alternate App Icon (@capawesome/capacitor-app-icon)
+     *     Exact AndroidManifest.xml aliases: AppIconDefault (enabled), Dark, Emerald, Crimson
      * ====================================================================== */
     const appIcon = {
         PRESETS: ['Default', 'Dark', 'Emerald', 'Crimson'],
+        ALIASES: Object.freeze({ Default: 'AppIconDefault', Dark: 'Dark', Emerald: 'Emerald', Crimson: 'Crimson' }),
         isAvailable() { return isNative() && hasPlugin('AppIcon'); },
         async isSupported() {
             if (!this.isAvailable()) return { available: false };
@@ -1402,7 +1503,7 @@
             if (!this.isAvailable()) return { icon: null };
             try { return await getPlugin('AppIcon').getCurrentIcon(); } catch (_) { return { icon: null }; }
         },
-        async setIcon(icon, relaunch = false) {
+        async setIcon(icon, relaunch = true) {
             if (!this.isAvailable() || !icon) return false;
             try {
                 if (icon === 'Default' || icon === 'AppIconDefault') {
@@ -1415,9 +1516,43 @@
                 return false;
             }
         },
-        async resetIcon(relaunch = false) {
+        async resetIcon(relaunch = true) {
             if (!this.isAvailable()) return false;
             try { await getPlugin('AppIcon').resetIcon({ relaunch: Boolean(relaunch) }); return true; } catch (_) { return false; }
+        }
+    };
+
+    /* ========================================================================
+     * 25b. Deep Links (@capacitor/app)
+     * ====================================================================== */
+    const deepLinks = {
+        isAvailable() { return isNative() && hasPlugin('App'); },
+        async getLaunchUrl() {
+            if (!this.isAvailable()) return null;
+            try {
+                const res = await getPlugin('App').getLaunchUrl();
+                return res?.url || null;
+            } catch (_) {
+                return null;
+            }
+        },
+        async onUrlOpen(cb) {
+            if (!this.isAvailable() || typeof cb !== 'function') return null;
+            try {
+                return await getPlugin('App').addListener('appUrlOpen', (ev) => {
+                    if (ev?.url) cb(String(ev.url));
+                });
+            } catch (_) {
+                return null;
+            }
+        },
+        async onAppStateChange(cb) {
+            if (!this.isAvailable() || typeof cb !== 'function') return null;
+            try { return await getPlugin('App').addListener('appStateChange', cb); } catch (_) { return null; }
+        },
+        async minimizeApp() {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('App').minimizeApp(); return true; } catch (_) { return false; }
         }
     };
 
@@ -1488,6 +1623,8 @@
         hasPlugin,
         getPlugin,
         isAppInBackground,
+        suppressNextLock,
+        shouldSuppressLock,
         localNotifications,
         haptics,
         keepAwake,
@@ -1514,6 +1651,7 @@
         speechRecognition,
         cameraPreview,
         appIcon,
+        deepLinks,
         splashScreen,
         filesystem
     };
