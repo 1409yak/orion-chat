@@ -3316,7 +3316,17 @@ async function setupNotifications(uid) {
             }
         }
     } catch (err) {
-        console.error("FCM Setup failed:", err);
+        const isExpectedWebPushSkip =
+            (typeof Notification !== 'undefined' && Notification.permission === 'denied') ||
+            err?.name === 'AbortError' ||
+            err?.name === 'NotAllowedError' ||
+            err?.name === 'InvalidStateError' ||
+            (typeof DOMException !== 'undefined' && err instanceof DOMException);
+        if (isExpectedWebPushSkip) {
+            console.debug("FCM setup skipped on web:", err?.name || err?.message || err);
+        } else {
+            console.warn("FCM Setup failed:", err?.message || err);
+        }
     }
 }
 
@@ -10817,7 +10827,8 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe, options = {}) 
             const pm = document.getElementById('plus-menu');
             if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
             if (typeof window.openMediaPicker === 'function') {
-                await window.openMediaPicker({ mode: 'reaction', messageId, anchorEl: reactBtn });
+                const liveAnchor = wrap?.querySelector?.('.msg-bubble, .message-bubble') || wrap || reactBtn;
+                await window.openMediaPicker({ mode: 'reaction', messageId, anchorEl: liveAnchor });
             } else {
                 orionState.activeReactionMessageId = messageId;
                 await renderEmojiPicker();
@@ -10922,6 +10933,23 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe, options = {}) 
             window.copyMessageText(msg.text);
         };
         bar.appendChild(copyBtn);
+
+        // 3b. Read Aloud (Text-to-Speech via native plugin or Web speechSynthesis)
+        if (window.Orion?.native?.textToSpeech?.isAvailable?.() && typeof window.readOrionMessageAloud === 'function') {
+            const ttsBtn = document.createElement('button');
+            ttsBtn.type = 'button';
+            ttsBtn.className = 'msg-qa-extended-btn';
+            ttsBtn.title = 'Read Aloud';
+            ttsBtn.setAttribute('aria-label', 'Read message aloud');
+            ttsBtn.innerHTML = createQuickActionSvg('<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>');
+            ttsBtn.onclick = (e) => {
+                e.stopPropagation();
+                window.closeTouchMessageActions();
+                window.closeDesktopContextQuickActions();
+                window.readOrionMessageAloud(msg.text);
+            };
+            bar.appendChild(ttsBtn);
+        }
     }
 
     // 4. Edit (own text/media non-poll, non-sticker messages)
@@ -13239,6 +13267,14 @@ function updateMentionActiveHighlight() {
     }
 }
 
+window.Orion = window.Orion || {};
+window.Orion.SLASH_COMMANDS = [
+    { name: 'tts', usage: '/tts <message>', desc: 'Send a message read aloud with Text-to-Speech' },
+    { name: 'quote', usage: '/quote <text> | <author>', desc: 'Format a message as a styled quote card' },
+    { name: 'uno', usage: '/uno', desc: 'Start an UNO No Mercy match in this chat' },
+    { name: 'monopoly', usage: '/monopoly', desc: 'Start a Monopoly match in this chat' }
+];
+
 function selectMentionCandidate(candidate) {
     if (!candidate || !candidate.name || !messageInput) return;
     const text = messageInput.value;
@@ -13250,11 +13286,11 @@ function selectMentionCandidate(candidate) {
     }
     const before = text.substring(0, startIdx);
     const after = text.substring(cursorPos);
-    const inserted = `@${candidate.name} `;
+    const inserted = candidate.isSlashCommand ? `/${candidate.name} ` : `@${candidate.name} `;
     messageInput.value = `${before}${inserted}${after}`;
     const nextCursor = before.length + inserted.length;
 
-    if (!candidate.isSpecial && candidate.uid) {
+    if (!candidate.isSpecial && !candidate.isSlashCommand && candidate.uid) {
         if (!Array.isArray(orionState.selectedMentions)) orionState.selectedMentions = [];
         const exists = orionState.selectedMentions.some((m) => m && m.uid === candidate.uid && m.name === candidate.name);
         if (!exists) {
@@ -13276,6 +13312,61 @@ function selectMentionCandidate(candidate) {
     try {
         messageInput.setSelectionRange(nextCursor, nextCursor);
     } catch (_) {}
+}
+
+function renderSlashCommandDropdownList(filter = "") {
+    const dropdown = document.getElementById('mention-dropdown');
+    if (!dropdown) return;
+    const queryStr = String(filter || '').trim().toLowerCase();
+    const list = Array.isArray(window.Orion?.SLASH_COMMANDS) ? window.Orion.SLASH_COMMANDS : [];
+    const filtered = list
+        .filter((cmd) => !queryStr || cmd.name.toLowerCase().includes(queryStr) || cmd.desc.toLowerCase().includes(queryStr))
+        .map((cmd) => ({ ...cmd, isSlashCommand: true, isSpecial: true }));
+
+    if (filtered.length === 0) {
+        closeMentionDropdown();
+        return;
+    }
+
+    if (orionState.mentionQuery !== `/${queryStr}`) {
+        orionState.mentionActiveIndex = 0;
+        orionState.mentionSelectedIndex = 0;
+    }
+    orionState.mentionQuery = `/${queryStr}`;
+    orionState.mentionMatches = filtered;
+    if (orionState.mentionActiveIndex < 0 || orionState.mentionActiveIndex >= filtered.length) {
+        orionState.mentionActiveIndex = 0;
+    }
+    orionState.mentionSelectedIndex = orionState.mentionActiveIndex;
+
+    dropdown.innerHTML = '';
+    filtered.forEach((cmd, index) => {
+        const div = document.createElement('div');
+        const isActive = index === orionState.mentionActiveIndex;
+        div.className = `mention-item slash-cmd-item ${isActive ? 'active' : ''}`;
+        div.setAttribute('role', 'option');
+        div.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        div.dataset.cmd = cmd.name;
+        div.innerHTML = `
+            <span class="slash-cmd-badge">/</span>
+            <div class="slash-cmd-meta">
+                <span class="slash-cmd-usage">${escapeHTML(cmd.usage)}</span>
+                <span class="slash-cmd-desc">${escapeHTML(cmd.desc)}</span>
+            </div>
+        `;
+        div.onmousedown = (ev) => { ev.preventDefault(); };
+        div.onclick = (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            selectMentionCandidate(cmd);
+        };
+        dropdown.appendChild(div);
+    });
+    dropdown.style.display = 'flex';
+    const activeEl = dropdown.querySelector('.mention-item.active');
+    if (activeEl && typeof activeEl.scrollIntoView === 'function') {
+        activeEl.scrollIntoView({ block: 'nearest' });
+    }
 }
 
 function closeMentionDropdown() {
@@ -13431,10 +13522,21 @@ messageInput.oninput = (e) => {
     const cursor = typeof e.target.selectionStart === 'number' ? e.target.selectionStart : val.length;
     const textBeforeCursor = val.substring(0, cursor);
 
+    // Detect leading / slash command trigger (e.g. "/t", "/tts", "/tts ")
+    const slashMatch = textBeforeCursor.match(/^\/([a-zA-Z0-9_-]*)$/);
+    const slashArgMatch = !slashMatch ? textBeforeCursor.match(/^\/([a-zA-Z0-9_-]+)\s+$/) : null;
     // Detect @ trigger (start of line or after whitespace/opening punct), allowing spaces for multi-word names
     const mentionMatch = textBeforeCursor.match(/(?:^|[\s(\[{"'\u2018\u201C])@([^@\n\r]*)$/);
 
-    if (mentionMatch) {
+    if (slashMatch) {
+        orionState.isMentionMode = true;
+        orionState.mentionStartIndex = 0;
+        renderSlashCommandDropdownList(slashMatch[1] || '');
+    } else if (slashArgMatch && (window.Orion?.SLASH_COMMANDS || []).some((c) => c.name === slashArgMatch[1].toLowerCase())) {
+        orionState.isMentionMode = true;
+        orionState.mentionStartIndex = 0;
+        renderSlashCommandDropdownList(slashArgMatch[1]);
+    } else if (mentionMatch) {
         const rawQuery = mentionMatch[1] || '';
         const atIndex = textBeforeCursor.lastIndexOf('@');
         if (rawQuery.length <= 40) {
@@ -15783,7 +15885,7 @@ async function handleChatHeaderClick(openMenuSheet = false) {
 const headerInfoEl = document.getElementById('chat-header-info');
 
 if (headerInfoEl) headerInfoEl.onclick = () => {
-    if (window.innerWidth <= 768 && orionState.currentChatId && typeof window.openOrionChannelDetails === 'function') {
+    if (orionState.currentChatId && !isSavedMessagesChatId(orionState.currentChatId) && typeof window.openOrionChannelDetails === 'function') {
         window.openOrionChannelDetails('members');
     } else {
         handleChatHeaderClick(false);
@@ -15820,6 +15922,7 @@ if (groupInfoMediaBtn) {
 }
 
 window.openGroupInfoModal = openGroupInfoModal;
+window.showUserProfile = showUserProfile;
 window.openChat = openChat;
 
 Orion.onBetaStatusChange?.(async (allowed) => {
@@ -17453,22 +17556,52 @@ window.positionEmojiPickerAboveTrigger = function(pickerEl = document.getElement
     if (pickerEl.parentElement !== document.body) {
         document.body.appendChild(pickerEl);
     }
-    const trigger = anchorOverride || document.getElementById('emoji-btn') || document.getElementById('o2-action-emoji');
+    const isReaction = orionState.mediaPickerMode === 'reaction';
+    let trigger = anchorOverride;
+    if (trigger && typeof trigger.getBoundingClientRect === 'function') {
+        const probe = trigger.getBoundingClientRect();
+        if (probe.width === 0 && probe.height === 0) trigger = null;
+    }
+    if (!trigger && isReaction && orionState.activeReactionMessageId) {
+        const msgRow = document.querySelector(`#messages-container [data-msg-id="${orionState.activeReactionMessageId}"]`);
+        trigger = msgRow?.querySelector?.('.msg-bubble, .message-bubble') || msgRow || null;
+    }
+    if (!trigger && !isReaction) {
+        trigger = document.getElementById('emoji-btn') || document.getElementById('o2-action-emoji');
+    }
+
     const pad = 12;
+    const minTop = isReaction ? 56 : pad;
+    const sidebarEl = document.getElementById('glass-sidebar');
+    const sidebarRect = sidebarEl ? sidebarEl.getBoundingClientRect() : null;
+    const minLeft = (isReaction && sidebarRect && sidebarRect.width > 0 && sidebarRect.right < window.innerWidth - 360)
+        ? Math.max(pad, Math.round(sidebarRect.right) + pad)
+        : pad;
+
     const pRect = pickerEl.getBoundingClientRect();
     const pW = pRect.width || 340;
     const pH = pRect.height || 420;
     if (trigger && typeof trigger.getBoundingClientRect === 'function') {
         const tRect = trigger.getBoundingClientRect();
-        let left = tRect.left;
+        let left = isReaction ? (tRect.right - pW) : tRect.left;
+        if (isReaction && left < minLeft) left = tRect.left;
         let top = tRect.top - pH - 10;
+        if (top < minTop) top = Math.min(window.innerHeight - pH - pad, tRect.bottom + 8);
         if (left + pW > window.innerWidth - pad) left = window.innerWidth - pW - pad;
-        if (left < pad) left = pad;
-        if (top < pad) top = Math.min(window.innerHeight - pH - pad, tRect.bottom + 8);
-        if (top < pad) top = pad;
+        if (left < minLeft) left = minLeft;
+        if (top + pH > window.innerHeight - pad) top = window.innerHeight - pH - pad;
+        if (top < minTop) top = minTop;
         pickerEl.style.position = 'fixed';
         pickerEl.style.left = `${Math.round(left)}px`;
         pickerEl.style.top = `${Math.round(top)}px`;
+        pickerEl.style.right = 'auto';
+        pickerEl.style.bottom = 'auto';
+    } else if (isReaction) {
+        const left = Math.max(minLeft, Math.round((window.innerWidth + minLeft - pW) / 2));
+        const top = Math.max(minTop, Math.round((window.innerHeight - pH) / 2));
+        pickerEl.style.position = 'fixed';
+        pickerEl.style.left = `${left}px`;
+        pickerEl.style.top = `${top}px`;
         pickerEl.style.right = 'auto';
         pickerEl.style.bottom = 'auto';
     }
@@ -17539,7 +17672,8 @@ window.openEmojiPickerPanel = async function(pickerEl = document.getElementById(
     pickerEl.style.display = 'flex';
     pickerEl.style.pointerEvents = 'auto';
     if (!isMobile) {
-        const hasSavedPos = !anchorEl && Boolean(localStorage.getItem(EMOJI_PICKER_POS_STORAGE_KEY));
+        const isReaction = orionState.mediaPickerMode === 'reaction';
+        const hasSavedPos = !isReaction && !anchorEl && Boolean(localStorage.getItem(EMOJI_PICKER_POS_STORAGE_KEY));
         if (hasSavedPos) {
             applySavedEmojiPickerPosition(pickerEl);
         } else {
@@ -19399,11 +19533,20 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
                 `;
             }).join('');
             bodyEl.querySelectorAll('[data-cd-uid]').forEach((row) => {
-                row.addEventListener('click', () => {
+                row.addEventListener('click', (e) => {
+                    e.stopPropagation();
                     const uid = row.dataset.cdUid;
-                    if (typeof window.showUserProfile === 'function') {
+                    if (!uid) return;
+                    if (typeof window.openMiniProfilePopover === 'function') {
+                        window.openMiniProfilePopover({
+                            targetUid: uid,
+                            anchorEl: row,
+                            chatId: orionState.currentChatId,
+                            groupCreatorId: orionState.currentChatCreatorId || null
+                        });
+                    } else if (typeof window.showUserProfile === 'function') {
                         window.closeOrionChannelDetails();
-                        window.showUserProfile(uid);
+                        window.showUserProfile(uid, orionState.currentChatId, orionState.currentChatCreatorId || null);
                     }
                 });
             });

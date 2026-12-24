@@ -278,6 +278,17 @@
         setLastRoute,
         getLastRoute,
         setUser,
+        saveUser: setUser,
+        saveUsers: (mapOrArr) => {
+            if (!mapOrArr) return;
+            if (Array.isArray(mapOrArr)) {
+                mapOrArr.forEach((entry) => { if (entry && entry.uid) setUser(entry.uid, entry); });
+            } else if (mapOrArr instanceof Map) {
+                mapOrArr.forEach((val, key) => setUser(key, val));
+            } else if (typeof mapOrArr === 'object') {
+                Object.entries(mapOrArr).forEach(([key, val]) => setUser(key, val));
+            }
+        },
         getUser,
         setMessages,
         getMessages,

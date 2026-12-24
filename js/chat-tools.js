@@ -4476,17 +4476,96 @@ if (typeof window.openMiniProfilePopover === 'function' && typeof window.openUse
         }
     }
 
+    let gifPickerFilterQuery = '';
+
     function renderPickerGifs() {
         const container = document.getElementById('picker-tab-content-gifs');
         if (!container) return;
-        container.innerHTML = '';
 
-        const items = Array.from(savedGifsMap.values()).sort((a, b) => Number(b.addedAt || 0) - Number(a.addedAt || 0));
+        let toolbar = container.querySelector('.saved-gifs-toolbar');
+        let gridHost = container.querySelector('.saved-gifs-grid-host');
+        if (!toolbar || !gridHost) {
+            container.innerHTML = '';
+            toolbar = document.createElement('div');
+            toolbar.className = 'saved-gifs-toolbar';
+            toolbar.innerHTML = `
+                <input type="text" class="saved-gifs-filter-input" placeholder="Filter saved GIFs or paste a GIF URL to save..." autocomplete="off" value="${escapeHTML(gifPickerFilterQuery)}" />
+                <button type="button" class="saved-gifs-save-url-btn" style="display: none;">Save</button>
+            `;
+            gridHost = document.createElement('div');
+            gridHost.className = 'saved-gifs-grid-host';
+            container.appendChild(toolbar);
+            container.appendChild(gridHost);
+
+            const filterInput = toolbar.querySelector('.saved-gifs-filter-input');
+            const saveUrlBtn = toolbar.querySelector('.saved-gifs-save-url-btn');
+            const syncSaveBtn = () => {
+                const v = String(filterInput?.value || '').trim();
+                const isUrl = /^https?:\/\//i.test(v) && isGifUrl(v);
+                if (saveUrlBtn) saveUrlBtn.style.display = isUrl ? 'inline-flex' : 'none';
+            };
+            filterInput?.addEventListener('click', (e) => e.stopPropagation());
+            filterInput?.addEventListener('input', () => {
+                gifPickerFilterQuery = filterInput.value || '';
+                syncSaveBtn();
+                renderSavedGifGrid(gridHost);
+            });
+            filterInput?.addEventListener('keydown', async (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const v = String(filterInput.value || '').trim();
+                    if (/^https?:\/\//i.test(v) && isGifUrl(v)) {
+                        const ok = await saveOrionGif(v);
+                        if (ok) {
+                            gifPickerFilterQuery = '';
+                            filterInput.value = '';
+                            syncSaveBtn();
+                            renderSavedGifGrid(gridHost);
+                        }
+                    }
+                }
+            });
+            saveUrlBtn?.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                const v = String(filterInput?.value || '').trim();
+                if (!v) return;
+                const ok = await saveOrionGif(v);
+                if (ok) {
+                    gifPickerFilterQuery = '';
+                    if (filterInput) filterInput.value = '';
+                    syncSaveBtn();
+                    renderSavedGifGrid(gridHost);
+                }
+            });
+            syncSaveBtn();
+        }
+        renderSavedGifGrid(gridHost);
+    }
+
+    function renderSavedGifGrid(gridHost) {
+        if (!gridHost) return;
+        gridHost.innerHTML = '';
+
+        const q = String(gifPickerFilterQuery || '').trim().toLowerCase();
+        const allItems = Array.from(savedGifsMap.values()).sort((a, b) => Number(b.addedAt || 0) - Number(a.addedAt || 0));
+        const items = q ? allItems.filter((it) => String(it.url || '').toLowerCase().includes(q)) : allItems;
+
+        if (allItems.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'saved-gifs-empty';
+            empty.innerHTML = `<strong>No saved GIFs yet</strong><span>Paste a GIF URL above or tap <b>Save</b> on any GIF in chat to keep it here across Web &amp; Android.</span>`;
+            gridHost.appendChild(empty);
+            return;
+        }
         if (items.length === 0) {
             const empty = document.createElement('div');
             empty.className = 'saved-gifs-empty';
-            empty.innerHTML = `<strong>No saved GIFs yet</strong><span>Hover or tap any GIF in chat and press <b>Save GIF</b> to keep it here across Web &amp; Android.</span>`;
-            container.appendChild(empty);
+            const isUrl = /^https?:\/\//i.test(q) && isGifUrl(q);
+            empty.innerHTML = isUrl
+                ? `<strong>New GIF URL detected</strong><span>Tap <b>Save</b> above (or press Enter) to add this GIF to your collection.</span>`
+                : `<strong>No matching saved GIFs</strong><span>Try clearing the filter or paste a full GIF link to save it.</span>`;
+            gridHost.appendChild(empty);
             return;
         }
 
@@ -4510,7 +4589,7 @@ if (typeof window.openMiniProfilePopover === 'function' && typeof window.openUse
                     removeSavedGif(item.id);
                 };
             }
-            container.appendChild(tile);
+            gridHost.appendChild(tile);
         });
     }
 
@@ -5315,9 +5394,13 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         }
     }
 
-    document.getElementById('close-orion-qr-modal')?.addEventListener('click', () => {
+    const closeQrModal = () => {
         closeAnimatedModal(document.getElementById('orion-qr-modal'));
         window.Orion?.native?.screenBrightness?.resetBrightness?.()?.catch?.(() => {});
+    };
+    document.getElementById('close-orion-qr-modal')?.addEventListener('click', closeQrModal);
+    document.getElementById('orion-qr-modal')?.addEventListener('click', (e) => {
+        if (e.target === e.currentTarget) closeQrModal();
     });
 
     document.getElementById('orion-qr-copy-btn')?.addEventListener('click', async () => {

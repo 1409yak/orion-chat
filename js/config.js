@@ -1365,6 +1365,16 @@ window.cacheOrionUserProfile = function(uid, userData) {
         handle,
         avatar
     });
+    if (window.Orion?.store?.setUser) {
+        window.Orion.store.setUser(uid, {
+            displayName,
+            username,
+            profilePic: avatar || userData.profilePic || '',
+            status: userData.status || '',
+            type: userData.type || '',
+            role: userData.role || ''
+        });
+    }
 };
 
 window.compareMessages = function(a, b) {
@@ -1687,7 +1697,7 @@ export async function fetchWorkerWithAuth(url, options = {}) {
     return response;
 }
 
-export const CURRENT_APP_VERSION = '2.0.120';
+export const CURRENT_APP_VERSION = '2.0.121';
 
 export const CURRENT_VERSION = CURRENT_APP_VERSION;
 

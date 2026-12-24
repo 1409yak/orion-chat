@@ -1047,7 +1047,6 @@ export function closeLocalOverlay(destroyPlayerInstance = false) {
     window.Orion?.native?.screenBrightness?.resetBrightness?.()?.catch?.(() => {});
     if (destroyPlayerInstance) {
         window.Orion?.native?.ongoingSession?.update?.({ watching: false, watchPaused: false });
-    }
         stopWtWatchTracking();
         destroyPlayer();
     }
