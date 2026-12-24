@@ -2044,6 +2044,7 @@ function renderUnoOverlay() {
                     <span class="uno-brand-sub">2–8 Players · 25-Card KO</span>
                 </div>
                 <div class="uno-topbar-actions">
+                    <button type="button" class="uno-icon-btn" id="uno-qr-btn" title="QR Code">QR</button>
                     <button type="button" class="uno-icon-btn" id="uno-share-link-btn" title="Share Link">Share Link</button>
                     <button type="button" class="uno-icon-btn" id="uno-minimize-btn" title="Minimize to chat">Minimize</button>
                     <button type="button" class="uno-icon-btn is-danger" id="uno-leave-close-btn">${isHost ? 'Cancel Lobby' : 'Close'}</button>
@@ -2073,6 +2074,19 @@ function renderUnoOverlay() {
             </div>
         `;
 
+        shell.querySelector('#uno-qr-btn')?.addEventListener('click', () => {
+            if (unoUiState.gameId && typeof window.openOrionQrModal === 'function') {
+                const deepUrl = `orion://game/uno/${encodeURIComponent(unoUiState.gameId)}`;
+                window.openOrionQrModal({
+                    heading: 'UNO No Mercy QR Code',
+                    title: 'Join UNO Match',
+                    subtitle: 'Scan with Orion to join this lobby',
+                    value: deepUrl,
+                    copyText: deepUrl,
+                    copyLabel: 'Copy Link'
+                });
+            }
+        });
         shell.querySelector('#uno-share-link-btn')?.addEventListener('click', () => {
             if (unoUiState.gameId) {
                 const deepUrl = `orion://game/uno/${encodeURIComponent(unoUiState.gameId)}`;

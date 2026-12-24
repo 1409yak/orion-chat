@@ -1,15 +1,15 @@
 {
-  "version": "2.0.117",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.117/bundle.zip",
-  "checksum": "4a19c9094dda16f2ffb9f607ac2544e37071c495873a69c3bdd6a333e1d681ad",
+  "version": "2.0.118",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.118/bundle.zip",
+  "checksum": "edb7f78442148c0e8818d09562170ab8a4078fa0dbe30fd428a214b0c9fe71ba",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.117 (OTA): Final dormant native plugin pack — Biometric App Lock (with timeout selector, verification-before-toggle guard, and anti-loop suppression), Custom App Icon switcher (Default, Dark, Emerald, Crimson), live-streaming Speech-to-Text dictation, and cold/warm orion:// deep links + shareable chat/game links.",
-  "apkVersion": "2.0.115",
-  "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.115/Orion-v2.0.115.apk",
+  "notes": "Orion Chat v2.0.118: Final Long-Term Base APK — 40 native Android plugins (+ @capacitor/motion web API = 41 total), ML Kit Play Services metadata (barcode, barcode_ui, ocr), location & flashlight permissions, plus live Native File Picker, QR Code brightness boost & ML Kit Scan QR, fullscreen Watch Together swipe brightness, and Monopoly Shake-to-Roll dice.",
+  "apkVersion": "2.0.118",
+  "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.118/Orion-v2.0.118.apk",
   "androidApk": {
-    "version": "2.0.115",
-    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.115/Orion-v2.0.115.apk",
-    "size": "20.7 MB",
-    "note": "31 Capacitor 8 plugins including SplashScreen, hardware-accelerated rendering, FileCompressor, Camera, Media, Share, FileOpener, deep links, FileProvider & alternate app icons"
+    "version": "2.0.118",
+    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.118/Orion-v2.0.118.apk",
+    "size": "144.1 MB",
+    "note": "Final Long-Term Base APK — 40 native Android plugins + @capacitor/motion (41 total), ML Kit Barcode/OCR/Translation, File Picker, Screen Brightness, Torch, Voice Recorder, TTS, Geolocation, Biometrics, App Icon aliases, deep links & Foreground Service"
   }
 }

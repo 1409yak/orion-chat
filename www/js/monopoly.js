@@ -169,16 +169,18 @@ function getPlayerColor(match, uid) {
 const PERF_STORAGE_KEY = 'orion_monopoly_perf';
 
 function loadMonopolyPerf() {
+    const defaultShake = (typeof window !== 'undefined') && (window.innerWidth <= 900 || Boolean(window.Orion?.native?.isNative?.()));
     try {
         const raw = localStorage.getItem(PERF_STORAGE_KEY);
         const parsed = raw ? JSON.parse(raw) : {};
         return {
             use2DTokens: Boolean(parsed?.use2DTokens),
             fastAnimations: Boolean(parsed?.fastAnimations),
-            lowPower3D: Boolean(parsed?.lowPower3D)
+            lowPower3D: Boolean(parsed?.lowPower3D),
+            shakeToRoll: parsed?.shakeToRoll !== undefined ? Boolean(parsed.shakeToRoll) : defaultShake
         };
     } catch (_) {
-        return { use2DTokens: false, fastAnimations: false, lowPower3D: false };
+        return { use2DTokens: false, fastAnimations: false, lowPower3D: false, shakeToRoll: defaultShake };
     }
 }
 
@@ -187,7 +189,8 @@ function saveMonopolyPerf(perf) {
         localStorage.setItem(PERF_STORAGE_KEY, JSON.stringify({
             use2DTokens: Boolean(perf.use2DTokens),
             fastAnimations: Boolean(perf.fastAnimations),
-            lowPower3D: Boolean(perf.lowPower3D)
+            lowPower3D: Boolean(perf.lowPower3D),
+            shakeToRoll: perf.shakeToRoll !== false
         }));
     } catch (_) {}
 }
@@ -1564,9 +1567,11 @@ function syncVisibilityAndSession() {
             window.Orion?.minimizedGame?.hide?.('monopoly');
         }
         window.Orion?.native?.keepAwake?.[ui.minimized ? 'allowSleep' : 'keepAwake']?.('monopoly');
+        syncShakeListener(!ui.minimized && ui.match?.status === 'playing');
     } else {
         window.Orion?.minimizedGame?.hide?.('monopoly');
         window.Orion?.native?.keepAwake?.allowSleep?.('monopoly');
+        syncShakeListener(false);
         if (window.Orion?.activeGame?.type === 'monopoly') {
             window.Orion?.clearActiveGameSession?.('monopoly');
         }
@@ -1587,7 +1592,44 @@ function restoreMonopoly() {
     return true;
 }
 
+let _shakeHandle = null;
+let _lastShakeAt = 0;
+let _lastAccelMag = 0;
+
+function syncShakeListener(shouldRun) {
+    const enabled = Boolean(shouldRun && ui.perf?.shakeToRoll !== false && window.Orion?.native?.motion?.isAvailable?.());
+    if (!enabled) {
+        if (_shakeHandle && typeof _shakeHandle.remove === 'function') {
+            try { _shakeHandle.remove(); } catch (_) {}
+        }
+        _shakeHandle = null;
+        return;
+    }
+    if (_shakeHandle) return;
+    window.Orion.native.motion.addAccelListener((ev) => {
+        if (ui.minimized || !ui.match || ui.match.status !== 'playing' || ui.isAnimatingMove) return;
+        const myUid = getMyUid();
+        if (getCurrentTurnUid(ui.match) !== myUid) return;
+        const me = ui.match.players?.[myUid];
+        if (!me || me.bankrupt || me.cash < 0) return;
+        const canRoll = ui.match.phase === 'pre_roll' || (ui.match.phase === 'post_roll' && ui.match.canRollAgain && !me.inJail);
+        if (!canRoll) return;
+        const a = ev?.accelerationIncludingGravity || ev?.acceleration;
+        if (!a) return;
+        const mag = Math.sqrt((a.x || 0) ** 2 + (a.y || 0) ** 2 + (a.z || 0) ** 2);
+        const delta = Math.abs(mag - _lastAccelMag);
+        _lastAccelMag = mag;
+        const now = Date.now();
+        if (delta > 16 && (now - _lastShakeAt) > 1500) {
+            _lastShakeAt = now;
+            window.Orion?.native?.haptics?.impact?.('MEDIUM');
+            rollDiceAction();
+        }
+    }).then((h) => { _shakeHandle = h; }).catch(() => {});
+}
+
 function detachListener() {
+    syncShakeListener(false);
     if (typeof ui.unsub === 'function') {
         try { ui.unsub(); } catch (_) {}
         ui.unsub = null;
@@ -3221,6 +3263,12 @@ function handleModalClick(e) {
             try { window.Orion?.monopoly3D?.setLowPower?.(ui.perf.lowPower3D); } catch (_) {}
             render();
             break;
+        case 'toggle-perf-shake':
+            ui.perf.shakeToRoll = !ui.perf.shakeToRoll;
+            saveMonopolyPerf(ui.perf);
+            syncShakeListener(!ui.minimized && ui.match?.status === 'playing');
+            render();
+            break;
         case 'token': selectLobbyToken(btn.dataset.tokenId); break;
         case 'start': startMatch(); break;
         case 'opt-cash': updateLobbyOption('startingCash', Number(btn.dataset.val)); break;
@@ -3393,6 +3441,20 @@ function handleModalClick(e) {
             }
             break;
         }
+        case 'show-qr': {
+            if (ui.gameId && typeof window.openOrionQrModal === 'function') {
+                const deepUrl = `orion://game/monopoly/${encodeURIComponent(ui.gameId)}`;
+                window.openOrionQrModal({
+                    heading: 'Monopoly QR Code',
+                    title: 'Join Monopoly Match',
+                    subtitle: 'Scan with Orion to join this lobby',
+                    value: deepUrl,
+                    copyText: deepUrl,
+                    copyLabel: 'Copy Link'
+                });
+            }
+            break;
+        }
         case 'trade-accept': respondToTrade('accept'); break;
         case 'trade-decline': respondToTrade('decline'); break;
         case 'trade-cancel': respondToTrade('cancel'); break;
@@ -3447,6 +3509,13 @@ function renderPerfPopover() {
                 </span>
                 <input type="checkbox" data-mp-act="toggle-perf-lowpower3d"${lowPower ? ' checked' : ''}>
             </label>` : ''}
+            <label class="mp-perf-row">
+                <span class="mp-perf-meta">
+                    <strong>Shake to Roll</strong>
+                    <small>Shake phone to roll dice on your turn</small>
+                </span>
+                <input type="checkbox" data-mp-act="toggle-perf-shake"${ui.perf?.shakeToRoll !== false ? ' checked' : ''}>
+            </label>
         </div>
     `;
 }
@@ -3467,7 +3536,7 @@ function renderTopBar(m) {
                 ${potHtml}
             </div>
             <div class="mp-topbar-actions">
-                ${isLobby && ui.gameId ? `<button type="button" class="mp-top-btn" data-mp-act="share-link" title="Share Link">Share Link</button>` : ''}
+                ${isLobby && ui.gameId ? `<button type="button" class="mp-top-btn" data-mp-act="show-qr" title="QR Code">QR</button><button type="button" class="mp-top-btn" data-mp-act="share-link" title="Share Link">Share Link</button>` : ''}
                 <button type="button" class="mp-top-btn mp-perf-btn${ui.perfMenuOpen ? ' is-active' : ''}" data-mp-act="toggle-perf-menu" title="Performance &amp; Display Settings" aria-label="Performance Settings">⚙️</button>
                 <button type="button" class="mp-top-btn" data-mp-act="minimize" title="Minimize to chat">─</button>
                 <button type="button" class="mp-top-btn is-danger" data-mp-act="leave" title="${isLobby ? 'Leave Lobby' : (isFinished ? 'Close' : 'Leave Match')}">${isFinished ? 'Close' : 'Leave'}</button>

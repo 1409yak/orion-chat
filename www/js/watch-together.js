@@ -1044,6 +1044,7 @@ export function closeLocalOverlay(destroyPlayerInstance = false) {
     document.body.classList.remove('wt-open', 'wt-minimized');
     window.Orion?.native?.keepAwake?.allowSleep?.('watch-together');
     window.Orion?.native?.screenOrientation?.restorePortrait?.();
+    window.Orion?.native?.screenBrightness?.resetBrightness?.()?.catch?.(() => {});
     if (destroyPlayerInstance) {
         window.Orion?.native?.ongoingSession?.update?.({ watching: false, watchPaused: false });
     }
@@ -1413,9 +1414,11 @@ function setWatchTogetherFullscreenState(active) {
     if (active) {
         if (window.innerWidth <= 768 || window.Orion?.native?.isNative?.()) {
             window.Orion?.native?.screenOrientation?.lock?.('landscape');
+            attachWtBrightnessSwipe(modal);
         }
     } else {
         window.Orion?.native?.screenOrientation?.restorePortrait?.();
+        window.Orion?.native?.screenBrightness?.resetBrightness?.()?.catch?.(() => {});
     }
     if (btn) {
         btn.textContent = active ? '⤢' : '⛶';
@@ -1471,6 +1474,58 @@ if (typeof document !== 'undefined') {
             }
         }
     });
+}
+
+let _wtBrightHideTimer = null;
+function attachWtBrightnessSwipe(modal) {
+    if (!modal || modal.dataset.wtBrightBound === '1') return;
+    modal.dataset.wtBrightBound = '1';
+    let startY = 0;
+    let startBright = 0.65;
+    let activeDrag = false;
+    let pill = null;
+
+    const showPill = (pct) => {
+        if (!pill) {
+            pill = document.createElement('div');
+            pill.className = 'wt-brightness-pill';
+            document.body.appendChild(pill);
+        }
+        pill.style.opacity = '1';
+        pill.textContent = `☀️ ${pct}%`;
+        if (_wtBrightHideTimer) clearTimeout(_wtBrightHideTimer);
+        _wtBrightHideTimer = setTimeout(() => {
+            if (pill) pill.style.opacity = '0';
+        }, 900);
+    };
+
+    modal.addEventListener('touchstart', (e) => {
+        if (!modal.classList.contains('is-video-fullscreen')) return;
+        if (e.touches.length !== 1) return;
+        const t = e.touches[0];
+        if (t.clientX > window.innerWidth * 0.35) return;
+        activeDrag = true;
+        startY = t.clientY;
+        const sb = window.Orion?.native?.screenBrightness;
+        if (sb?.isAvailable?.()) {
+            sb.getBrightness().then((r) => {
+                if (Number.isFinite(r?.brightness) && r.brightness >= 0) startBright = r.brightness;
+            }).catch(() => {});
+        }
+    }, { passive: true });
+
+    modal.addEventListener('touchmove', (e) => {
+        if (!activeDrag || e.touches.length !== 1) return;
+        const dy = startY - e.touches[0].clientY;
+        if (Math.abs(dy) < 6) return;
+        const next = Math.max(0.05, Math.min(1, startBright + (dy / 220)));
+        window.Orion?.native?.screenBrightness?.setBrightness?.(next)?.catch?.(() => {});
+        showPill(Math.round(next * 100));
+    }, { passive: true });
+
+    const endDrag = () => { activeDrag = false; };
+    modal.addEventListener('touchend', endDrag, { passive: true });
+    modal.addEventListener('touchcancel', endDrag, { passive: true });
 }
 
 function renderMiniPill() {

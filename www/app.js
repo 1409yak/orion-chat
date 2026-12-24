@@ -2005,7 +2005,7 @@ if (typeof window.Orion?.native?.localNotifications?.addActionListener === 'func
     }, 600);
     setTimeout(() => clearInterval(dlFlushTimer), 20000);
 
-    // 16. Share App Link button inside Group Info modal
+    // 16. Share App Link & QR Code buttons inside Group Info modal
     document.getElementById('group-info-share-app-link-btn')?.addEventListener('click', () => {
         const cid = orionState.currentChatId;
         const cData = orionState.currentChatData || {};
@@ -2017,6 +2017,51 @@ if (typeof window.Orion?.native?.localNotifications?.addActionListener === 'func
             window.shareOrionContent({ title: cData.name || cData.title || 'Orion Chat', text: 'Open this chat in Orion:', url: deepUrl });
         }
     });
+    document.getElementById('group-info-qr-app-link-btn')?.addEventListener('click', () => {
+        const cid = orionState.currentChatId;
+        const cData = orionState.currentChatData || {};
+        if (!cid || typeof window.openOrionQrModal !== 'function') return;
+        const deepUrl = cData.groupId
+            ? `orion://chat/group/${encodeURIComponent(cData.groupId)}/${encodeURIComponent(cid)}`
+            : `orion://chat/group/${encodeURIComponent(cid)}`;
+        window.openOrionQrModal({
+            heading: 'App Link QR Code',
+            title: cData.name || cData.title || 'Orion Chat',
+            subtitle: 'Scan with Orion to open this chat',
+            value: deepUrl,
+            copyText: deepUrl,
+            copyLabel: 'Copy Link'
+        });
+    });
+
+    // 17. Native QR Code Scanner (@capacitor-mlkit/barcode-scanning)
+    const scanQrBtn = document.getElementById('btn-scan-qr-code');
+    if (scanQrBtn && n.barcodeScanning?.isAvailable?.()) {
+        scanQrBtn.style.display = 'inline-flex';
+        scanQrBtn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const bs = n.barcodeScanning;
+            try {
+                const mod = await bs.isModuleAvailable();
+                if (!mod?.available) {
+                    showNotification?.('Preparing QR scanner...', 'info');
+                    await bs.installModule();
+                }
+                const res = await bs.scan({ formats: ['QR_CODE'] });
+                const raw = String(res?.barcodes?.[0]?.rawValue || res?.barcodes?.[0]?.displayValue || '').trim();
+                if (!raw) return;
+                if (/^orion:\/\//i.test(raw) && typeof window.Orion?.handleDeepLink === 'function') {
+                    n.haptics?.notification?.('SUCCESS');
+                    window.Orion.handleDeepLink(raw);
+                } else {
+                    showNotification?.('Not an Orion QR code.', 'info');
+                }
+            } catch (err) {
+                console.warn('[QR] Scan failed:', err);
+                showNotification?.('Could not open QR scanner.', 'error');
+            }
+        });
+    }
 })();
 
 function buildUncachedManifestUrl() {

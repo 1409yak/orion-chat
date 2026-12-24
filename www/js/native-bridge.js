@@ -1615,6 +1615,233 @@
         }
     };
 
+    /* ========================================================================
+     * 28. File Picker (@capawesome/capacitor-file-picker)
+     * ====================================================================== */
+    const filePicker = {
+        isAvailable() { return isNative() && hasPlugin('FilePicker'); },
+        async pickFiles(options) {
+            if (!this.isAvailable()) return { files: [] };
+            try {
+                suppressNextLock(30000);
+                return await getPlugin('FilePicker').pickFiles(Object.assign({ limit: 1, readData: false }, options || {}));
+            } catch (_) {
+                return { files: [] };
+            }
+        },
+        async pickImages(options) {
+            if (!this.isAvailable()) return { files: [] };
+            try {
+                suppressNextLock(30000);
+                return await getPlugin('FilePicker').pickImages(Object.assign({ limit: 1, readData: false }, options || {}));
+            } catch (_) {
+                return { files: [] };
+            }
+        }
+    };
+
+    /* ========================================================================
+     * 29. Voice Recorder (capacitor-voice-recorder)
+     * ====================================================================== */
+    const voiceRecorder = {
+        isAvailable() { return isNative() && hasPlugin('VoiceRecorder'); },
+        async requestPermissions() {
+            if (!this.isAvailable()) return { value: false };
+            try { return await getPlugin('VoiceRecorder').requestAudioRecordingPermission(); } catch (_) { return { value: false }; }
+        },
+        async start() {
+            if (!this.isAvailable()) return { value: false };
+            try { return await getPlugin('VoiceRecorder').startRecording(); } catch (_) { return { value: false }; }
+        },
+        async stop() {
+            if (!this.isAvailable()) return null;
+            try { return await getPlugin('VoiceRecorder').stopRecording(); } catch (_) { return null; }
+        }
+    };
+
+    /* ========================================================================
+     * 30. Barcode Scanning (@capacitor-mlkit/barcode-scanning)
+     * ====================================================================== */
+    const barcodeScanning = {
+        isAvailable() { return isNative() && hasPlugin('BarcodeScanner'); },
+        async isModuleAvailable() {
+            if (!this.isAvailable()) return { available: false };
+            try { return await getPlugin('BarcodeScanner').isGoogleBarcodeScannerModuleAvailable(); } catch (_) { return { available: false }; }
+        },
+        async installModule() {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('BarcodeScanner').installGoogleBarcodeScannerModule(); return true; } catch (_) { return false; }
+        },
+        async scan(options) {
+            if (!this.isAvailable()) return { barcodes: [] };
+            try {
+                suppressNextLock(30000);
+                return await getPlugin('BarcodeScanner').scan(Object.assign({ formats: ['QR_CODE'] }, options || {}));
+            } catch (_) {
+                return { barcodes: [] };
+            }
+        }
+    };
+
+    /* ========================================================================
+     * 31. Screen Brightness (@capawesome/capacitor-screen-brightness)
+     * ====================================================================== */
+    const screenBrightness = {
+        isAvailable() { return isNative() && hasPlugin('ScreenBrightness'); },
+        async getBrightness() {
+            if (!this.isAvailable()) return { brightness: -1 };
+            try { return await getPlugin('ScreenBrightness').getBrightness(); } catch (_) { return { brightness: -1 }; }
+        },
+        async setBrightness(brightness) {
+            if (!this.isAvailable()) return false;
+            const val = Number(brightness);
+            if (!Number.isFinite(val)) return false;
+            if (val < 0) return this.resetBrightness();
+            try {
+                await getPlugin('ScreenBrightness').setBrightness({ brightness: Math.max(0.05, Math.min(1, val)) });
+                return true;
+            } catch (_) {
+                return false;
+            }
+        },
+        async resetBrightness() {
+            if (!this.isAvailable()) return false;
+            try {
+                await getPlugin('ScreenBrightness').resetBrightness();
+                return true;
+            } catch (_) {
+                return false;
+            }
+        }
+    };
+
+    /* ========================================================================
+     * 32. Motion / Accelerometer (@capacitor/motion — DeviceMotionEvent on Android WebView)
+     * ====================================================================== */
+    const motion = {
+        isAvailable() {
+            return Boolean(hasPlugin('Motion') || (typeof window !== 'undefined' && 'DeviceMotionEvent' in window));
+        },
+        async addAccelListener(cb) {
+            if (typeof cb !== 'function') return null;
+            if (hasPlugin('Motion')) {
+                try { return await getPlugin('Motion').addListener('accel', cb); } catch (_) {}
+            }
+            if (typeof window !== 'undefined' && 'DeviceMotionEvent' in window) {
+                const handler = (ev) => {
+                    const a = ev.accelerationIncludingGravity || ev.acceleration;
+                    if (!a) return;
+                    cb({
+                        accelerationIncludingGravity: {
+                            x: Number(a.x) || 0,
+                            y: Number(a.y) || 0,
+                            z: Number(a.z) || 0
+                        },
+                        acceleration: {
+                            x: Number(ev.acceleration?.x) || 0,
+                            y: Number(ev.acceleration?.y) || 0,
+                            z: Number(ev.acceleration?.z) || 0
+                        },
+                        interval: Number(ev.interval) || 16
+                    });
+                };
+                window.addEventListener('devicemotion', handler, { passive: true });
+                return { remove: () => window.removeEventListener('devicemotion', handler) };
+            }
+            return null;
+        }
+    };
+
+    /* ========================================================================
+     * 33. Text-to-Speech (@capacitor-community/text-to-speech + Web fallback)
+     * ====================================================================== */
+    const textToSpeech = {
+        isAvailable() { return (isNative() && hasPlugin('TextToSpeech')) || (typeof window !== 'undefined' && 'speechSynthesis' in window); },
+        async speak(options) {
+            if (!options?.text) return false;
+            if (isNative() && hasPlugin('TextToSpeech')) {
+                try { await getPlugin('TextToSpeech').speak(options); return true; } catch (_) {}
+            }
+            if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                try {
+                    const u = new SpeechSynthesisUtterance(String(options.text));
+                    if (options.lang) u.lang = options.lang;
+                    if (options.rate) u.rate = options.rate;
+                    window.speechSynthesis.speak(u);
+                    return true;
+                } catch (_) {}
+            }
+            return false;
+        },
+        async stop() {
+            if (isNative() && hasPlugin('TextToSpeech')) {
+                try { await getPlugin('TextToSpeech').stop(); return true; } catch (_) {}
+            }
+            try { window.speechSynthesis?.cancel?.(); return true; } catch (_) { return false; }
+        }
+    };
+
+    /* ========================================================================
+     * 34. On-Device Translation (@capacitor-mlkit/translation)
+     * ====================================================================== */
+    const translation = {
+        isAvailable() { return isNative() && hasPlugin('Translation'); },
+        async translate(options) {
+            if (!this.isAvailable() || !options?.text) return null;
+            try { return await getPlugin('Translation').translate(options); } catch (_) { return null; }
+        },
+        async downloadModel(language) {
+            if (!this.isAvailable() || !language) return false;
+            try { await getPlugin('Translation').downloadModel({ language }); return true; } catch (_) { return false; }
+        }
+    };
+
+    /* ========================================================================
+     * 35. On-Device OCR Text Recognition (@capacitor-mlkit/text-recognition)
+     * ====================================================================== */
+    const textRecognition = {
+        isAvailable() { return isNative() && hasPlugin('TextRecognition'); },
+        async processImage(options) {
+            if (!this.isAvailable() || !options?.path) return null;
+            try { return await getPlugin('TextRecognition').processImage(options); } catch (_) { return null; }
+        }
+    };
+
+    /* ========================================================================
+     * 36. Geolocation (@capacitor/geolocation + Web fallback)
+     * ====================================================================== */
+    const geolocation = {
+        isAvailable() { return (isNative() && hasPlugin('Geolocation')) || Boolean(typeof navigator !== 'undefined' && navigator.geolocation); },
+        async getCurrentPosition(options) {
+            if (isNative() && hasPlugin('Geolocation')) {
+                try { return await getPlugin('Geolocation').getCurrentPosition(options || {}); } catch (_) {}
+            }
+            if (typeof navigator !== 'undefined' && navigator.geolocation) {
+                return new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, options || {}));
+            }
+            return null;
+        }
+    };
+
+    /* ========================================================================
+     * 37. Flashlight / Torch (@capawesome/capacitor-torch)
+     * ====================================================================== */
+    const torch = {
+        isAvailable() { return isNative() && hasPlugin('Torch'); },
+        async checkAvailable() {
+            if (!this.isAvailable()) return { available: false };
+            try { return await getPlugin('Torch').isAvailable(); } catch (_) { return { available: false }; }
+        },
+        async enable() {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('Torch').enable(); return true; } catch (_) { return false; }
+        },
+        async disable() {
+            if (!this.isAvailable()) return false;
+            try { await getPlugin('Torch').disable(); return true; } catch (_) { return false; }
+        }
+    };
+
     bindAppStateTracking();
 
     window.Orion.native = {
@@ -1653,7 +1880,17 @@
         appIcon,
         deepLinks,
         splashScreen,
-        filesystem
+        filesystem,
+        filePicker,
+        voiceRecorder,
+        barcodeScanning,
+        screenBrightness,
+        motion,
+        textToSpeech,
+        translation,
+        textRecognition,
+        geolocation,
+        torch
     };
 
     // Strict 5000ms safety timeout so a JS error can never trap the splash screen

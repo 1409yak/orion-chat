@@ -5243,10 +5243,15 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         }
 
         openAnimatedModal(modal);
+        // Temporarily boost screen brightness on Android so cameras scan cleanly
+        if (window.Orion?.native?.screenBrightness?.isAvailable?.()) {
+            window.Orion.native.screenBrightness.setBrightness(0.9).catch?.(() => {});
+        }
     }
 
     document.getElementById('close-orion-qr-modal')?.addEventListener('click', () => {
         closeAnimatedModal(document.getElementById('orion-qr-modal'));
+        window.Orion?.native?.screenBrightness?.resetBrightness?.()?.catch?.(() => {});
     });
 
     document.getElementById('orion-qr-copy-btn')?.addEventListener('click', async () => {

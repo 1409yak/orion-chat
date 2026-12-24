@@ -1580,7 +1580,7 @@ if (generalFileUploadInput) {
 }
 
 if (uploadGeneralFileOption) {
-    uploadGeneralFileOption.addEventListener('click', (e) => {
+    uploadGeneralFileOption.addEventListener('click', async (e) => {
         e.stopPropagation();
         const plusMenu = document.getElementById('plus-menu');
         if (plusMenu) {
@@ -1591,6 +1591,34 @@ if (uploadGeneralFileOption) {
         if (!canSendGeneral) {
             showNotification("Sending general files (PDF, ZIP, DOCX, APK, MP3, etc.) is a Premium feature!", "info");
             return;
+        }
+        const fp = window.Orion?.native?.filePicker;
+        if (fp?.isAvailable?.()) {
+            try {
+                const res = await fp.pickFiles({ limit: 1, readData: true });
+                const picked = Array.isArray(res?.files) ? res.files[0] : null;
+                if (!picked) return;
+                let fileObj = null;
+                if (picked.blob) {
+                    fileObj = new File([picked.blob], picked.name || 'file', { type: picked.mimeType || 'application/octet-stream', lastModified: Date.now() });
+                } else if (picked.data) {
+                    const binStr = atob(picked.data);
+                    const len = binStr.length;
+                    const bytes = new Uint8Array(len);
+                    for (let i = 0; i < len; i++) bytes[i] = binStr.charCodeAt(i);
+                    fileObj = new File([bytes], picked.name || 'file', { type: picked.mimeType || 'application/octet-stream', lastModified: Date.now() });
+                } else if (picked.path && window.Capacitor?.convertFileSrc) {
+                    const resp = await fetch(window.Capacitor.convertFileSrc(picked.path));
+                    const blob = await resp.blob();
+                    fileObj = new File([blob], picked.name || 'file', { type: picked.mimeType || blob.type || 'application/octet-stream', lastModified: Date.now() });
+                }
+                if (fileObj) {
+                    stageAttachmentsForComposer([fileObj], 'File');
+                    return;
+                }
+            } catch (err) {
+                console.warn('[FILE] Native FilePicker fallback:', err);
+            }
         }
         generalFileUploadInput?.click();
     });
