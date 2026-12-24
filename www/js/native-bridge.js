@@ -1645,17 +1645,38 @@
      * ====================================================================== */
     const voiceRecorder = {
         isAvailable() { return isNative() && hasPlugin('VoiceRecorder'); },
+        async canRecord() {
+            if (!this.isAvailable()) return { value: Boolean(typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') };
+            try { return await getPlugin('VoiceRecorder').canDeviceVoiceRecord(); } catch (_) { return { value: false }; }
+        },
         async requestPermissions() {
             if (!this.isAvailable()) return { value: false };
-            try { return await getPlugin('VoiceRecorder').requestAudioRecordingPermission(); } catch (_) { return { value: false }; }
+            try {
+                suppressNextLock(15000);
+                return await getPlugin('VoiceRecorder').requestAudioRecordingPermission();
+            } catch (_) {
+                return { value: false };
+            }
         },
         async start() {
             if (!this.isAvailable()) return { value: false };
             try { return await getPlugin('VoiceRecorder').startRecording(); } catch (_) { return { value: false }; }
         },
+        async pause() {
+            if (!this.isAvailable()) return { value: false };
+            try { return await getPlugin('VoiceRecorder').pauseRecording(); } catch (_) { return { value: false }; }
+        },
+        async resume() {
+            if (!this.isAvailable()) return { value: false };
+            try { return await getPlugin('VoiceRecorder').resumeRecording(); } catch (_) { return { value: false }; }
+        },
         async stop() {
             if (!this.isAvailable()) return null;
             try { return await getPlugin('VoiceRecorder').stopRecording(); } catch (_) { return null; }
+        },
+        async getStatus() {
+            if (!this.isAvailable()) return { status: 'NONE' };
+            try { return await getPlugin('VoiceRecorder').getCurrentStatus(); } catch (_) { return { status: 'NONE' }; }
         }
     };
 
@@ -1757,19 +1778,45 @@
      * ====================================================================== */
     const textToSpeech = {
         isAvailable() { return (isNative() && hasPlugin('TextToSpeech')) || (typeof window !== 'undefined' && 'speechSynthesis' in window); },
+        async getSupportedLanguages() {
+            if (isNative() && hasPlugin('TextToSpeech')) {
+                try { return await getPlugin('TextToSpeech').getSupportedLanguages(); } catch (_) {}
+            }
+            return { languages: [] };
+        },
         async speak(options) {
             if (!options?.text) return false;
+            const text = String(options.text);
+            const lang = options.lang || (typeof navigator !== 'undefined' && navigator.language) || 'en-US';
+            const rate = Number.isFinite(Number(options.rate)) ? Number(options.rate) : 1.0;
             if (isNative() && hasPlugin('TextToSpeech')) {
-                try { await getPlugin('TextToSpeech').speak(options); return true; } catch (_) {}
-            }
-            if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
                 try {
-                    const u = new SpeechSynthesisUtterance(String(options.text));
-                    if (options.lang) u.lang = options.lang;
-                    if (options.rate) u.rate = options.rate;
-                    window.speechSynthesis.speak(u);
+                    await getPlugin('TextToSpeech').speak({
+                        text,
+                        lang,
+                        rate,
+                        pitch: 1.0,
+                        volume: 1.0,
+                        category: 'ambient',
+                        queueStrategy: 0
+                    });
                     return true;
                 } catch (_) {}
+            }
+            if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                return new Promise((resolve) => {
+                    try {
+                        window.speechSynthesis.cancel();
+                        const u = new SpeechSynthesisUtterance(text);
+                        u.lang = lang;
+                        u.rate = rate;
+                        u.onend = () => resolve(true);
+                        u.onerror = () => resolve(false);
+                        window.speechSynthesis.speak(u);
+                    } catch (_) {
+                        resolve(false);
+                    }
+                });
             }
             return false;
         },
@@ -1786,13 +1833,29 @@
      * ====================================================================== */
     const translation = {
         isAvailable() { return isNative() && hasPlugin('Translation'); },
-        async translate(options) {
-            if (!this.isAvailable() || !options?.text) return null;
-            try { return await getPlugin('Translation').translate(options); } catch (_) { return null; }
+        async getDownloadedModels() {
+            if (!this.isAvailable()) return { languages: [] };
+            try { return await getPlugin('Translation').getDownloadedModels(); } catch (_) { return { languages: [] }; }
         },
         async downloadModel(language) {
             if (!this.isAvailable() || !language) return false;
-            try { await getPlugin('Translation').downloadModel({ language }); return true; } catch (_) { return false; }
+            try { await getPlugin('Translation').downloadModel({ language: String(language) }); return true; } catch (_) { return false; }
+        },
+        async deleteDownloadedModel(language) {
+            if (!this.isAvailable() || !language) return false;
+            try { await getPlugin('Translation').deleteDownloadedModel({ language: String(language) }); return true; } catch (_) { return false; }
+        },
+        async translate(options) {
+            if (!this.isAvailable() || !options?.text) return null;
+            try {
+                return await getPlugin('Translation').translate({
+                    text: String(options.text),
+                    sourceLanguage: String(options.sourceLanguage || 'en'),
+                    targetLanguage: String(options.targetLanguage || 'en')
+                });
+            } catch (_) {
+                return null;
+            }
         }
     };
 
@@ -1803,7 +1866,14 @@
         isAvailable() { return isNative() && hasPlugin('TextRecognition'); },
         async processImage(options) {
             if (!this.isAvailable() || !options?.path) return null;
-            try { return await getPlugin('TextRecognition').processImage(options); } catch (_) { return null; }
+            try {
+                return await getPlugin('TextRecognition').processImage({
+                    path: String(options.path),
+                    script: options.script || 'LATIN'
+                });
+            } catch (_) {
+                return null;
+            }
         }
     };
 
@@ -1812,14 +1882,26 @@
      * ====================================================================== */
     const geolocation = {
         isAvailable() { return (isNative() && hasPlugin('Geolocation')) || Boolean(typeof navigator !== 'undefined' && navigator.geolocation); },
-        async getCurrentPosition(options) {
+        async requestPermissions() {
             if (isNative() && hasPlugin('Geolocation')) {
-                try { return await getPlugin('Geolocation').getCurrentPosition(options || {}); } catch (_) {}
+                try {
+                    suppressNextLock(15000);
+                    return await getPlugin('Geolocation').requestPermissions();
+                } catch (_) {
+                    return { location: 'denied', coarseLocation: 'denied' };
+                }
+            }
+            return { location: 'prompt', coarseLocation: 'prompt' };
+        },
+        async getCurrentPosition(options) {
+            const opts = Object.assign({ enableHighAccuracy: true, timeout: 10000 }, options || {});
+            if (isNative() && hasPlugin('Geolocation')) {
+                try { return await getPlugin('Geolocation').getCurrentPosition(opts); } catch (err) { throw err; }
             }
             if (typeof navigator !== 'undefined' && navigator.geolocation) {
-                return new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, options || {}));
+                return new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, opts));
             }
-            return null;
+            throw new Error('Location unavailable');
         }
     };
 

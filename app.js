@@ -1245,6 +1245,7 @@ function formatOrionNotifPreview(msgData) {
     if (msgData.stickerId || msgData.type === 'sticker') return '🎭 Sent a sticker';
     if (msgData.videoUrl || msgData.type === 'video') return '🎬 Sent a video';
     if (msgData.audioUrl || msgData.voiceUrl || msgData.type === 'audio' || msgData.type === 'voice') return '🎤 Voice message';
+    if (msgData.type === 'location') return msgData.label ? `📍 Shared a location: ${msgData.label}` : '📍 Shared a location';
     if (msgData.imageUrl || msgData.type === 'image') return '📷 Sent a photo';
     if (msgData.fileUrl || msgData.type === 'file') return msgData.fileName ? `📄 ${msgData.fileName}` : '📄 Sent a file';
     if (msgData.poll) return `📊 Poll: ${msgData.poll.question || 'New poll'}`;
@@ -2062,6 +2063,432 @@ if (typeof window.Orion?.native?.localNotifications?.addActionListener === 'func
             }
         });
     }
+
+    // 18. Native AAC Voice Notes (capacitor-voice-recorder + Web MediaRecorder fallback)
+    const recBar = document.getElementById('orion-voice-rec-bar');
+    const recTimerEl = document.getElementById('orion-voice-rec-timer');
+    const recPauseBtn = document.getElementById('orion-voice-rec-pause-btn');
+    const recCancelBtn = document.getElementById('orion-voice-rec-cancel-btn');
+    const recSendBtn = document.getElementById('orion-voice-rec-send-btn');
+    let _recTimer = null;
+    let _recStartAt = 0;
+    let _recPausedMs = 0;
+    let _recPauseStart = 0;
+    let _recPaused = false;
+    let _webRecorder = null;
+    let _webChunks = [];
+    window._orionVoiceRecActive = false;
+
+    function updateRecTimerUi() {
+        if (!recTimerEl) return;
+        const elapsed = Math.max(0, Date.now() - _recStartAt - _recPausedMs - (_recPaused ? (Date.now() - _recPauseStart) : 0));
+        const sec = Math.floor(elapsed / 1000);
+        recTimerEl.textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+    }
+    function resetRecUi() {
+        window._orionVoiceRecActive = false;
+        _recPaused = false;
+        if (_recTimer) { clearInterval(_recTimer); _recTimer = null; }
+        if (recBar) recBar.style.display = 'none';
+        if (recPauseBtn) recPauseBtn.textContent = 'Pause';
+    }
+    window.cancelOrionVoiceNote = async function() {
+        if (!window._orionVoiceRecActive) return;
+        resetRecUi();
+        n.haptics?.impact?.('LIGHT');
+        if (n.voiceRecorder?.isAvailable?.()) {
+            try { await n.voiceRecorder.stop(); } catch (_) {}
+        }
+        if (_webRecorder) {
+            try { _webRecorder.stream?.getTracks?.().forEach((t) => t.stop()); _webRecorder.stop(); } catch (_) {}
+            _webRecorder = null;
+            _webChunks = [];
+        }
+    };
+    window.startOrionVoiceNote = async function() {
+        if (window._orionVoiceRecActive) return;
+        if (!orionState.currentChatId) {
+            showNotification?.('Open a chat first to record a voice note.', 'info');
+            return;
+        }
+        const vr = n.voiceRecorder;
+        if (vr?.isAvailable?.()) {
+            const perm = await vr.requestPermissions();
+            if (!perm?.value) {
+                showNotification?.('Microphone permission is needed to record voice notes.', 'error');
+                return;
+            }
+            const ok = await vr.start();
+            if (!ok?.value) {
+                showNotification?.('Could not start recording.', 'error');
+                return;
+            }
+        } else if (navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                _webChunks = [];
+                _webRecorder = new MediaRecorder(stream);
+                _webRecorder.ondataavailable = (ev) => { if (ev.data?.size > 0) _webChunks.push(ev.data); };
+                _webRecorder.start();
+            } catch (_) {
+                showNotification?.('Microphone permission is needed to record voice notes.', 'error');
+                return;
+            }
+        } else {
+            showNotification?.('Voice recording is not supported here.', 'info');
+            return;
+        }
+        window._orionVoiceRecActive = true;
+        _recStartAt = Date.now();
+        _recPausedMs = 0;
+        _recPaused = false;
+        if (recBar) recBar.style.display = 'flex';
+        updateRecTimerUi();
+        _recTimer = setInterval(updateRecTimerUi, 400);
+        n.haptics?.impact?.('LIGHT');
+    };
+    recPauseBtn?.addEventListener('click', async () => {
+        if (!window._orionVoiceRecActive) return;
+        if (!_recPaused) {
+            _recPaused = true;
+            _recPauseStart = Date.now();
+            recPauseBtn.textContent = 'Resume';
+            if (n.voiceRecorder?.isAvailable?.()) await n.voiceRecorder.pause();
+            else if (_webRecorder?.state === 'recording') _webRecorder.pause();
+        } else {
+            _recPausedMs += Date.now() - _recPauseStart;
+            _recPaused = false;
+            recPauseBtn.textContent = 'Pause';
+            if (n.voiceRecorder?.isAvailable?.()) await n.voiceRecorder.resume();
+            else if (_webRecorder?.state === 'paused') _webRecorder.resume();
+        }
+    });
+    recCancelBtn?.addEventListener('click', () => { window.cancelOrionVoiceNote(); });
+    recSendBtn?.addEventListener('click', async () => {
+        if (!window._orionVoiceRecActive) return;
+        const durationMs = Math.max(0, Date.now() - _recStartAt - _recPausedMs - (_recPaused ? (Date.now() - _recPauseStart) : 0));
+        resetRecUi();
+        n.haptics?.impact?.('LIGHT');
+        if (n.voiceRecorder?.isAvailable?.()) {
+            const res = await n.voiceRecorder.stop();
+            const b64 = res?.value?.recordDataBase64;
+            const mime = res?.value?.mimeType || 'audio/aac';
+            if (!b64) return;
+            const bin = atob(b64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            const ext = mime.includes('mp4') ? 'm4a' : (mime.includes('webm') ? 'webm' : 'aac');
+            const file = new File([bytes], `voice_${Date.now()}.${ext}`, { type: mime, lastModified: Date.now() });
+            await window.uploadAndSendOrionVoiceNote?.(file, res?.value?.msDuration || durationMs);
+        } else if (_webRecorder) {
+            const rec = _webRecorder;
+            _webRecorder = null;
+            await new Promise((resolve) => {
+                rec.onstop = async () => {
+                    rec.stream?.getTracks?.().forEach((t) => t.stop());
+                    const blob = new Blob(_webChunks, { type: rec.mimeType || 'audio/webm' });
+                    _webChunks = [];
+                    if (blob.size > 0) {
+                        const file = new File([blob], `voice_${Date.now()}.webm`, { type: blob.type || 'audio/webm', lastModified: Date.now() });
+                        await window.uploadAndSendOrionVoiceNote?.(file, durationMs);
+                    }
+                    resolve();
+                };
+                try { rec.stop(); } catch (_) { resolve(); }
+            });
+        }
+    });
+    n.deepLinks?.onAppStateChange?.((state) => {
+        if (state && state.isActive === false && window._orionVoiceRecActive) {
+            window.cancelOrionVoiceNote();
+        }
+    });
+
+    // 19. Offline ML Kit Message Translation (@capacitor-mlkit/translation)
+    const TRANS_LANG_KEY = 'orion_translate_target_lang';
+    const LANG_OPTIONS = [
+        ['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['de', 'German'],
+        ['it', 'Italian'], ['pt', 'Portuguese'], ['ru', 'Russian'], ['ar', 'Arabic'],
+        ['hi', 'Hindi'], ['zh', 'Chinese'], ['ja', 'Japanese'], ['ko', 'Korean'],
+        ['tr', 'Turkish'], ['nl', 'Dutch'], ['pl', 'Polish'], ['el', 'Greek']
+    ];
+    function guessSourceLang(text) {
+        const s = String(text || '');
+        if (/[\u0400-\u04FF]/.test(s)) return 'ru';
+        if (/[\u0600-\u06FF]/.test(s)) return 'ar';
+        if (/[\u4E00-\u9FFF]/.test(s)) return 'zh';
+        if (/[\u3040-\u30FF]/.test(s)) return 'ja';
+        if (/[\uAC00-\uD7AF]/.test(s)) return 'ko';
+        if (/[\u0900-\u097F]/.test(s)) return 'hi';
+        if (/[\u0370-\u03FF]/.test(s)) return 'el';
+        const tgt = getPreferredTargetLang();
+        return tgt === 'en' ? 'es' : 'en';
+    }
+    function getPreferredTargetLang() {
+        try {
+            const saved = localStorage.getItem(TRANS_LANG_KEY);
+            if (saved) return saved;
+        } catch (_) {}
+        return String(navigator.language || 'en').slice(0, 2).toLowerCase() || 'en';
+    }
+    async function refreshTranslationPacksUI() {
+        const row = document.getElementById('offline-translation-packs-row');
+        const summary = document.getElementById('offline-translation-packs-summary');
+        if (!row || !summary || !n.translation?.isAvailable?.()) return;
+        row.style.display = '';
+        const res = await n.translation.getDownloadedModels();
+        const langs = Array.isArray(res?.languages) ? res.languages : [];
+        summary.textContent = langs.length ? `Downloaded: ${langs.map((l) => l.toUpperCase()).join(', ')}` : 'No packs downloaded';
+    }
+    refreshTranslationPacksUI();
+    document.getElementById('btn-clear-translation-packs')?.addEventListener('click', async () => {
+        if (!n.translation?.isAvailable?.()) return;
+        const res = await n.translation.getDownloadedModels();
+        const langs = Array.isArray(res?.languages) ? res.languages : [];
+        for (const l of langs) {
+            await n.translation.deleteDownloadedModel(l);
+        }
+        await refreshTranslationPacksUI();
+        showNotification?.(langs.length ? 'Offline translation packs removed.' : 'No packs to remove.', 'success');
+    });
+
+    window.translateOrionMessage = async function(wrapEl, rawText, overrideSrc = null, overrideTgt = null) {
+        if (!n.translation?.isAvailable?.() || !rawText) return;
+        const host = wrapEl?.querySelector?.('.msg-bubble') || wrapEl || document.body;
+        let card = host.querySelector?.('.orion-translation-card');
+        if (!card) {
+            card = document.createElement('div');
+            card.className = 'orion-translation-card';
+            host.appendChild(card);
+        }
+        const srcLang = overrideSrc || guessSourceLang(rawText);
+        const tgtLang = overrideTgt || getPreferredTargetLang();
+        const makeOpts = (sel) => LANG_OPTIONS.map(([code, name]) => `<option value="${code}"${code === sel ? ' selected' : ''}>${name}</option>`).join('');
+        card.innerHTML = `<div class="orion-translation-head"><span>Translating ${srcLang.toUpperCase()} → ${tgtLang.toUpperCase()}...</span></div>`;
+        try {
+            const dl = await n.translation.getDownloadedModels();
+            const have = new Set(Array.isArray(dl?.languages) ? dl.languages : []);
+            for (const code of [srcLang, tgtLang]) {
+                if (!have.has(code)) {
+                    card.innerHTML = `<div class="orion-translation-head"><span>Downloading offline language pack (${code.toUpperCase()})...</span></div>`;
+                    await n.translation.downloadModel(code);
+                }
+            }
+            const res = await n.translation.translate({ text: rawText, sourceLanguage: srcLang, targetLanguage: tgtLang });
+            const outText = String(res?.text || '').trim();
+            if (!outText) throw new Error('Empty translation');
+            card.innerHTML = `
+                <div class="orion-translation-head">
+                    <span>Translated</span>
+                    <select data-tr="src" aria-label="Source language">${makeOpts(srcLang)}</select>
+                    <span>→</span>
+                    <select data-tr="tgt" aria-label="Target language">${makeOpts(tgtLang)}</select>
+                    <button type="button" data-tr="copy">Copy</button>
+                    <button type="button" data-tr="close" aria-label="Hide">×</button>
+                </div>
+                <div class="orion-translation-body">${escapeHTML(outText)}</div>
+            `;
+            card.querySelector('[data-tr="src"]')?.addEventListener('change', (ev) => {
+                window.translateOrionMessage(wrapEl, rawText, ev.target.value, tgtLang);
+            });
+            card.querySelector('[data-tr="tgt"]')?.addEventListener('change', (ev) => {
+                const nextTgt = ev.target.value;
+                try { localStorage.setItem(TRANS_LANG_KEY, nextTgt); } catch (_) {}
+                window.translateOrionMessage(wrapEl, rawText, srcLang, nextTgt);
+            });
+            card.querySelector('[data-tr="copy"]')?.addEventListener('click', async () => {
+                const ok = await copyTextToClipboard(outText);
+                if (ok) showNotification?.('Translation copied!', 'success');
+            });
+            card.querySelector('[data-tr="close"]')?.addEventListener('click', () => card.remove());
+            refreshTranslationPacksUI();
+        } catch (err) {
+            console.warn('[TRANSLATE] Failed:', err);
+            card.innerHTML = `<div class="orion-translation-head"><span>Could not translate message.</span><button type="button" data-tr="close">×</button></div>`;
+            card.querySelector('[data-tr="close"]')?.addEventListener('click', () => card.remove());
+        }
+    };
+
+    // 20. ML Kit Image Text Extraction / OCR (@capacitor-mlkit/text-recognition)
+    const ocrModal = document.getElementById('orion-ocr-modal');
+    const ocrOutput = document.getElementById('orion-ocr-text-output');
+    const ocrTranslateBtn = document.getElementById('orion-ocr-translate-btn');
+    document.getElementById('close-orion-ocr-modal')?.addEventListener('click', () => {
+        if (ocrModal) closeAnimatedModal(ocrModal);
+    });
+    document.getElementById('orion-ocr-copy-btn')?.addEventListener('click', async () => {
+        if (ocrOutput?.value && await copyTextToClipboard(ocrOutput.value)) {
+            showNotification?.('Copied extracted text!', 'success');
+        }
+    });
+    ocrTranslateBtn?.addEventListener('click', () => {
+        const text = ocrOutput?.value?.trim();
+        if (!text) return;
+        if (ocrModal) closeAnimatedModal(ocrModal);
+        if (n.translation?.isAvailable?.()) {
+            const container = document.getElementById('messages-container');
+            const dummyWrap = document.createElement('div');
+            if (container) container.appendChild(dummyWrap);
+            window.translateOrionMessage(dummyWrap, text);
+        }
+    });
+    window.extractTextFromOrionImage = async function(imageUrl) {
+        if (!imageUrl || !n.textRecognition?.isAvailable?.() || !n.filesystem?.isAvailable?.()) return;
+        let tempPath = null;
+        try {
+            showNotification?.('Scanning text...', 'info');
+            const displayUrl = typeof window.toDisplayableDriveImageUrl === 'function' ? window.toDisplayableDriveImageUrl(imageUrl) : imageUrl;
+            const resp = await fetch(displayUrl);
+            if (!resp.ok) throw new Error('Image fetch failed');
+            const blob = await resp.blob();
+            const b64 = await new Promise((resolve, reject) => {
+                const fr = new FileReader();
+                fr.onload = () => {
+                    const s = String(fr.result || '');
+                    const idx = s.indexOf(',');
+                    resolve(idx >= 0 ? s.slice(idx + 1) : s);
+                };
+                fr.onerror = reject;
+                fr.readAsDataURL(blob);
+            });
+            tempPath = `orion_ocr/scan_${Date.now()}.jpg`;
+            const uri = await n.filesystem.writeCacheFile(tempPath, b64);
+            if (!uri) throw new Error('Cache write failed');
+            const res = await n.textRecognition.processImage({ path: uri, script: 'LATIN' });
+            const extracted = String(res?.text || '').trim();
+            if (!extracted) {
+                showNotification?.('No readable text found in this image.', 'info');
+                return;
+            }
+            if (ocrOutput) ocrOutput.value = extracted;
+            if (ocrTranslateBtn) ocrTranslateBtn.style.display = n.translation?.isAvailable?.() ? '' : 'none';
+            if (ocrModal) openAnimatedModal(ocrModal);
+        } catch (err) {
+            console.warn('[OCR] Failed:', err);
+            showNotification?.('Could not extract text from this image.', 'error');
+        } finally {
+            if (tempPath) {
+                try {
+                    await n.getPlugin('Filesystem')?.deleteFile?.({ path: tempPath, directory: 'CACHE' });
+                } catch (_) {}
+            }
+        }
+    };
+
+    // 21. Text-to-Speech Read Aloud & /tts Settings (@capacitor-community/text-to-speech)
+    const TTS_ENABLED_KEY = 'orion_tts_enabled';
+    const TTS_RATE_KEY = 'orion_tts_rate';
+    const ttsPill = document.getElementById('orion-tts-pill');
+    const ttsToggle = document.getElementById('toggle-tts-enabled');
+    const ttsRateSelect = document.getElementById('select-tts-rate');
+    window._orionTtsSpeaking = false;
+
+    function isTtsEnabled() {
+        try { return localStorage.getItem(TTS_ENABLED_KEY) !== 'false'; } catch (_) { return true; }
+    }
+    function getTtsRate() {
+        try {
+            const v = Number(localStorage.getItem(TTS_RATE_KEY) || 1.0);
+            return Number.isFinite(v) && v >= 0.5 && v <= 2 ? v : 1.0;
+        } catch (_) { return 1.0; }
+    }
+    if (ttsToggle) {
+        ttsToggle.checked = isTtsEnabled();
+        ttsToggle.addEventListener('change', () => {
+            try { localStorage.setItem(TTS_ENABLED_KEY, ttsToggle.checked ? 'true' : 'false'); } catch (_) {}
+        });
+    }
+    if (ttsRateSelect) {
+        ttsRateSelect.value = String(getTtsRate());
+        ttsRateSelect.addEventListener('change', () => {
+            try { localStorage.setItem(TTS_RATE_KEY, String(Number(ttsRateSelect.value) || 1.0)); } catch (_) {}
+        });
+    }
+    window.stopOrionTts = async function() {
+        window._orionTtsSpeaking = false;
+        if (ttsPill) ttsPill.style.display = 'none';
+        try { await n.textToSpeech?.stop?.(); } catch (_) {}
+    };
+    window.readOrionMessageAloud = async function(text) {
+        const clean = String(text || '').trim();
+        if (!clean || !n.textToSpeech?.isAvailable?.()) return;
+        window._orionTtsSpeaking = true;
+        if (ttsPill) ttsPill.style.display = 'inline-flex';
+        try {
+            await n.textToSpeech.speak({ text: clean, rate: getTtsRate() });
+        } finally {
+            window._orionTtsSpeaking = false;
+            if (ttsPill) ttsPill.style.display = 'none';
+        }
+    };
+    window.isOrionTtsAutoPlayEnabled = isTtsEnabled;
+    document.getElementById('orion-tts-stop-btn')?.addEventListener('click', () => { window.stopOrionTts(); });
+
+    // 22. Share Location (@capacitor/geolocation + Web fallback)
+    const locModal = document.getElementById('orion-location-modal');
+    const locCoordsEl = document.getElementById('orion-location-coords-preview');
+    const locAccEl = document.getElementById('orion-location-accuracy-preview');
+    const locLabelInput = document.getElementById('orion-location-label-input');
+    let _pendingLocation = null;
+
+    window.openOrionLocationPicker = async function() {
+        if (!orionState.currentChatId) {
+            showNotification?.('Open a chat first to share your location.', 'info');
+            return;
+        }
+        try {
+            await n.geolocation.requestPermissions();
+            showNotification?.('Getting your location...', 'info');
+            const pos = await n.geolocation.getCurrentPosition({ enableHighAccuracy: true, timeout: 10000 });
+            const lat = Number(pos?.coords?.latitude);
+            const lng = Number(pos?.coords?.longitude);
+            const accuracy = Number(pos?.coords?.accuracy || 0);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) throw new Error('Invalid coordinates');
+            _pendingLocation = { lat, lng, accuracy };
+            if (locCoordsEl) locCoordsEl.textContent = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+            if (locAccEl) locAccEl.textContent = accuracy > 0 ? `Accurate to ~${Math.round(accuracy)}m` : '';
+            if (locLabelInput) locLabelInput.value = '';
+            if (locModal) openAnimatedModal(locModal);
+        } catch (err) {
+            console.warn('[LOCATION] Failed:', err);
+            showNotification?.('Location permission or GPS is required to share location.', 'error');
+        }
+    };
+    document.getElementById('orion-location-cancel-btn')?.addEventListener('click', () => {
+        _pendingLocation = null;
+        if (locModal) closeAnimatedModal(locModal);
+    });
+    document.getElementById('orion-location-send-btn')?.addEventListener('click', async () => {
+        const destChatId = orionState.currentChatId;
+        const myUid = auth.currentUser?.uid;
+        if (!_pendingLocation || !destChatId || !myUid) return;
+        const basePath = getChatMessagesBasePath(destChatId, myUid);
+        if (!basePath) return;
+        const label = String(locLabelInput?.value || '').trim().slice(0, 80);
+        const senderName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User';
+        const ts = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+        const loc = _pendingLocation;
+        _pendingLocation = null;
+        if (locModal) closeAnimatedModal(locModal);
+        try {
+            const msgRef = push(ref(db, basePath));
+            await set(msgRef, {
+                sender_id: myUid,
+                sender_name: senderName,
+                type: 'location',
+                lat: loc.lat,
+                lng: loc.lng,
+                accuracy: Math.round(loc.accuracy || 0),
+                label,
+                text: '',
+                createdAt: serverTimestamp(),
+                timestamp: ts
+            });
+            n.haptics?.impact?.('LIGHT');
+        } catch (_) {
+            showNotification?.('Could not send location.', 'error');
+        }
+    });
 })();
 
 function buildUncachedManifestUrl() {
@@ -4831,6 +5258,11 @@ if (!isNativeAndroidWebView && window.innerWidth <= 768) {
             window.Orion?.native?.deepLinks?.minimizeApp?.();
             return true;
         }
+        // -0.7. Stop active TTS Read Aloud on back press
+        if (window._orionTtsSpeaking && typeof window.stopOrionTts === 'function') {
+            window.stopOrionTts();
+            return true;
+        }
         // -0.5. Stop active speech-to-text dictation on back press
         if (window._orionDictationActive && typeof window.stopOrionDictation === 'function') {
             window.stopOrionDictation();
@@ -7458,6 +7890,12 @@ async function openChat(chatId, title) {
     if (window._orionDictationActive && typeof window.stopOrionDictation === 'function') {
         window.stopOrionDictation();
     }
+    if (window._orionTtsSpeaking && typeof window.stopOrionTts === 'function') {
+        window.stopOrionTts();
+    }
+    if (window._orionVoiceRecActive && typeof window.cancelOrionVoiceNote === 'function') {
+        window.cancelOrionVoiceNote();
+    }
     if (isBetaChatOrGroup(chatId, allChatsStore.get(chatId)) && !Orion.isBetaUser?.()) {
         showNotification('Beta Tests is only accessible to Admin and invited Beta Testers.', 'error');
         return;
@@ -8991,6 +9429,18 @@ async function openChat(chatId, title) {
                     msgData,
                     senderName: msgData?.sender_name || msgData?.senderName || currentChatMemberNames.get(senderUid) || 'Someone'
                 }).catch(() => {});
+                // Auto-read incoming /tts messages in the currently open, unmuted chat
+                if (
+                    msgData?.tts === true &&
+                    msgData?.text &&
+                    chatId === orionState.currentChatId &&
+                    senderUid !== auth?.currentUser?.uid &&
+                    window.isOrionTtsAutoPlayEnabled?.() &&
+                    (typeof window.getEffectiveChatNotificationPref !== 'function' || window.getEffectiveChatNotificationPref(chatId)?.mode !== 'muted')
+                ) {
+                    const spkName = msgData.sender_name || msgData.senderName || currentChatMemberNames.get(senderUid) || 'Someone';
+                    window.readOrionMessageAloud?.(`${spkName} says: ${msgData.text}`);
+                }
             }
 
             if (shouldAutoScroll) {
@@ -10972,6 +11422,42 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         msgContent.appendChild(videoWrap);
     }
 
+    if (msg.type === 'location' && Number.isFinite(Number(msg.lat)) && Number.isFinite(Number(msg.lng))) {
+        const lat = Number(msg.lat);
+        const lng = Number(msg.lng);
+        const coordsText = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+        const mapsUrl = `https://maps.google.com/?q=${encodeURIComponent(lat)},${encodeURIComponent(lng)}`;
+        const locCard = document.createElement('div');
+        locCard.className = 'orion-location-card';
+        locCard.innerHTML = `
+            <div class="orion-location-title"><span>📍</span><span>${escapeHTML(msg.label || 'Shared Location')}</span></div>
+            <div class="orion-location-coords">${escapeHTML(coordsText)}${msg.accuracy ? ` · ~${Math.round(Number(msg.accuracy))}m` : ''}</div>
+            <div class="orion-location-actions">
+                <button type="button" class="glass-btn-secondary" data-loc-act="copy" style="font-size:11.5px;padding:5px 10px;">Copy Coordinates</button>
+                <a href="${escapeHTML(mapsUrl)}" target="_blank" rel="noopener noreferrer" class="glass-btn-primary" style="font-size:11.5px;padding:5px 10px;text-decoration:none;text-align:center;">Open in Maps</a>
+            </div>
+        `;
+        locCard.querySelector('[data-loc-act="copy"]')?.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const ok = await copyTextToClipboard(coordsText);
+            if (ok) showNotification?.('Coordinates copied!', 'success');
+        });
+        msgContent.appendChild(locCard);
+    }
+
+    if ((msg.type === 'audio' || msg.type === 'voice') && (msg.audioUrl || msg.voiceUrl)) {
+        const audioCard = document.createElement('div');
+        audioCard.className = 'orion-audio-player-card';
+        const src = msg.audioUrl || msg.voiceUrl;
+        const durSec = msg.durationMs ? Math.max(1, Math.round(Number(msg.durationMs) / 1000)) : 0;
+        const durLabel = durSec ? `${Math.floor(durSec / 60)}:${String(durSec % 60).padStart(2, '0')}` : '';
+        audioCard.innerHTML = `
+            <audio controls preload="metadata" src="${escapeHTML(src)}"></audio>
+            ${durLabel ? `<span style="font-size:11px;opacity:0.75;font-family:monospace;">${durLabel}</span>` : ''}
+        `;
+        msgContent.appendChild(audioCard);
+    }
+
     if (msg.type === 'file' || msg.fileUrl) {
         const rawFileUrl = msg.fileUrl || '';
         const fileId = msg.fileId || window.extractDriveFileId(rawFileUrl) || '';
@@ -12118,13 +12604,27 @@ async function sendMessage(eventOrUnused = null, options = null) {
     const localTimestamp = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
     const pendingSelectedMentions = Array.isArray(orionState.selectedMentions) ? orionState.selectedMentions.slice() : [];
     orionState.selectedMentions = [];
+    const isTtsCommand = !stickerToSend && /^\/tts(?:\s|$)/i.test(String(txt || ''));
+    let finalMsgText = resolvedQuotePayload ? resolvedQuotePayload.normalizedCommandText : txt;
+    let isTtsFlag = false;
+    if (isTtsCommand) {
+        const stripped = String(txt || '').replace(/^\/tts\s*/i, '').trim();
+        if (!stripped) {
+            showNotification?.('Type a message after /tts.', 'info');
+            return;
+        }
+        finalMsgText = stripped;
+        isTtsFlag = true;
+    }
+
     const payload = {
         sender_id: myUid,
         sender_name: identityName,
-        text: resolvedQuotePayload ? resolvedQuotePayload.normalizedCommandText : txt,
+        text: finalMsgText,
         createdAt: serverTimestamp(),
         timestamp: localTimestamp
     };
+    if (isTtsFlag) payload.tts = true;
     if (!stickerToSend && payload.text && typeof window.Orion?.resolveMessageMentions === 'function') {
         const resolvedMentions = window.Orion.resolveMessageMentions(payload.text, currentChatMemberNames, pendingSelectedMentions);
         if (resolvedMentions.length > 0) {

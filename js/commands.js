@@ -6396,6 +6396,24 @@ document.addEventListener('click', (e) => {
         return;
     }
 
+    if (e.target.closest('#voice-note-option-btn')) {
+        e.stopPropagation();
+        window.closePlusMenu();
+        if (typeof window.startOrionVoiceNote === 'function') {
+            window.startOrionVoiceNote();
+        }
+        return;
+    }
+
+    if (e.target.closest('#location-option-btn')) {
+        e.stopPropagation();
+        window.closePlusMenu();
+        if (typeof window.openOrionLocationPicker === 'function') {
+            window.openOrionLocationPicker();
+        }
+        return;
+    }
+
     if (e.target.closest('#camera-take-photo-btn')) {
         closeCameraModePopover();
         if (typeof window.captureNativeOrionPhoto === 'function') {

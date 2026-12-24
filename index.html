@@ -228,6 +228,33 @@
         </div>
     </div>
 
+    <div id="orion-ocr-modal" class="modal" style="display: none;">
+        <div class="glass-card modal-content" style="max-width: 440px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                <h3 style="margin:0;">Extracted Text</h3>
+                <button type="button" id="close-orion-ocr-modal" class="mobile-panel-close-btn" aria-label="Close">×</button>
+            </div>
+            <textarea id="orion-ocr-text-output" readonly rows="7" class="bug-suggestion-textarea" style="user-select:text;-webkit-user-select:text;"></textarea>
+            <div style="display:flex;gap:8px;margin-top:12px;">
+                <button type="button" id="orion-ocr-copy-btn" class="glass-btn-primary" style="flex:1;">Copy Text</button>
+                <button type="button" id="orion-ocr-translate-btn" class="glass-btn-secondary" style="flex:1;display:none;">Translate Text</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="orion-location-modal" class="modal" style="display: none;">
+        <div class="glass-card modal-content" style="max-width: 400px;">
+            <h3 style="margin:0 0 8px;">Share Location</h3>
+            <p id="orion-location-coords-preview" style="margin:0 0 4px;font-family:monospace;font-size:13.5px;"></p>
+            <small id="orion-location-accuracy-preview" style="opacity:0.75;display:block;margin-bottom:12px;"></small>
+            <input type="text" id="orion-location-label-input" placeholder="Optional label (e.g., Meet here)" maxlength="80" style="width:100%;margin-bottom:14px;">
+            <div style="display:flex;gap:8px;">
+                <button type="button" id="orion-location-cancel-btn" class="glass-btn-secondary" style="flex:1;">Cancel</button>
+                <button type="button" id="orion-location-send-btn" class="glass-btn-primary" style="flex:1;">Send Location</button>
+            </div>
+        </div>
+    </div>
+
     <div id="notification-container"></div>
     <div id="theme-overlay"></div>
     <div id="lg-orbs" aria-hidden="true"><i class="lg-orb o1"></i><i class="lg-orb o2"></i><i class="lg-orb o3"></i></div>
@@ -703,6 +730,8 @@
                     <button type="button" id="upload-general-file-option"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg></span><span>Send File</span></button>
                     <button type="button" id="camera-option-btn"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg></span><span>Camera</span></button>
                     <button type="button" id="dictate-option-btn"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg></span><span>Dictate</span></button>
+                    <button type="button" id="voice-note-option-btn"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="3" fill="currentColor"></circle></svg></span><span>Voice Note</span></button>
+                    <button type="button" id="location-option-btn"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg></span><span>Location</span></button>
                     <button type="button" id="clipboard-paste-option" onclick="pasteLastCopiedItem()"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="4" rx="1"></rect><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path></svg></span><span>Clipboard paste</span></button>
                     <div class="plus-menu-section-label">Special Commands</div>
                     <button type="button" id="create-poll-option"><span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"></line><line x1="12" y1="20" x2="12" y2="4"></line><line x1="6" y1="20" x2="6" y2="14"></line></svg></span><span>Poll</span></button>
@@ -790,6 +819,21 @@
                 <div id="orion-dictation-pill" class="orion-dictation-pill" role="status" aria-live="polite" style="display: none;">
                     <span class="orion-dictation-dot" aria-hidden="true"></span>
                     <span>Listening... &middot; Tap to stop</span>
+                </div>
+
+                <div id="orion-tts-pill" class="orion-tts-pill" role="status" aria-live="polite" style="display: none;">
+                    <span>🔊 Reading aloud...</span>
+                    <button type="button" id="orion-tts-stop-btn" class="orion-tts-stop-btn">Stop</button>
+                </div>
+
+                <div id="orion-voice-rec-bar" class="orion-voice-rec-bar" role="region" aria-label="Recording voice note" style="display: none;">
+                    <span class="orion-voice-rec-dot" aria-hidden="true"></span>
+                    <span id="orion-voice-rec-timer" class="orion-voice-rec-timer">0:00</span>
+                    <div class="orion-voice-rec-actions">
+                        <button type="button" id="orion-voice-rec-pause-btn" class="glass-btn-secondary" style="padding: 5px 10px; font-size: 12px;">Pause</button>
+                        <button type="button" id="orion-voice-rec-cancel-btn" class="glass-btn-secondary" style="padding: 5px 10px; font-size: 12px;">Cancel</button>
+                        <button type="button" id="orion-voice-rec-send-btn" class="glass-btn-primary" style="padding: 5px 12px; font-size: 12px;">Send</button>
+                    </div>
                 </div>
 
                 <div class="input-wrapper" id="message-input-wrapper">
@@ -1455,7 +1499,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.118</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.119</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
@@ -1588,6 +1632,32 @@
                                 </label>
                             </div>
                         </div>
+
+                        <div class="settings-section-label" style="margin-top: 14px;">Read Aloud</div>
+                        <div class="settings-mobile-group">
+                            <div class="setting-row">
+                                <div class="setting-text">
+                                    <strong>Play /tts Messages</strong>
+                                    <p>Automatically read /tts messages aloud in open chats.</p>
+                                </div>
+                                <label class="switch">
+                                    <input type="checkbox" id="toggle-tts-enabled" aria-label="Play /tts Messages" checked>
+                                    <span class="switch-slider"></span>
+                                </label>
+                            </div>
+                            <div class="setting-row">
+                                <div class="setting-text">
+                                    <strong>Speech Speed</strong>
+                                    <p>Adjust playback speed for Read Aloud and /tts messages.</p>
+                                </div>
+                                <select id="select-tts-rate" class="orion-compact-select" aria-label="Speech Speed">
+                                    <option value="0.8">0.8×</option>
+                                    <option value="1" selected>1.0×</option>
+                                    <option value="1.25">1.25×</option>
+                                    <option value="1.5">1.5×</option>
+                                </select>
+                            </div>
+                        </div>
                         <small style="opacity: .55; display: block; margin-top: 10px;">Notification preferences are stored per-device and synced to your profile.</small>
                     </div>
 
@@ -1643,7 +1713,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
                                 <h5 style="margin: 0; font-size: 16px;">Orion Chat</h5>
-                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">2.0.118</span>
+                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">2.0.119</span>
                             </div>
                             <small style="display: block; margin-bottom: 14px; opacity: 0.75; line-height: 1.45;">
                                 Keep Orion Chat updated with the latest performance enhancements, security fixes, and features over the air.
@@ -1704,6 +1774,13 @@
                                     <option value="60000">1 minute</option>
                                     <option value="300000">5 minutes</option>
                                 </select>
+                            </div>
+                            <div class="setting-row" id="offline-translation-packs-row" style="display: none;">
+                                <div class="setting-text">
+                                    <strong>Offline Translation Packs</strong>
+                                    <p id="offline-translation-packs-summary">No packs downloaded</p>
+                                </div>
+                                <button type="button" id="btn-clear-translation-packs" class="glass-btn-secondary" style="font-size: 12px; padding: 7px 12px; flex-shrink: 0;">Clear</button>
                             </div>
                         </div>
                     </div>

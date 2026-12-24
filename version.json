@@ -1,9 +1,9 @@
 {
-  "version": "2.0.118",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.118/bundle.zip",
-  "checksum": "edb7f78442148c0e8818d09562170ab8a4078fa0dbe30fd428a214b0c9fe71ba",
+  "version": "2.0.119",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.119/bundle.zip",
+  "checksum": "3cb3f4114b16ed8854bf35209fc8019bf13acdac633743800fba285035dbdeaa",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.118: Final Long-Term Base APK — 40 native Android plugins (+ @capacitor/motion web API = 41 total), ML Kit Play Services metadata (barcode, barcode_ui, ocr), location & flashlight permissions, plus live Native File Picker, QR Code brightness boost & ML Kit Scan QR, fullscreen Watch Together swipe brightness, and Monopoly Shake-to-Roll dice.",
+  "notes": "Orion Chat v2.0.119 (OTA): Final 5 native plugins activated — Native AAC Voice Notes (capacitor-voice-recorder), Offline ML Kit Message Translation (@capacitor-mlkit/translation), Image Text Extraction / OCR (@capacitor-mlkit/text-recognition), Text-to-Speech Read Aloud & /tts (@capacitor-community/text-to-speech), and Share Location (@capacitor/geolocation).",
   "apkVersion": "2.0.118",
   "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.118/Orion-v2.0.118.apk",
   "androidApk": {

@@ -1168,6 +1168,18 @@ window.openMobileMessageContextSheet = function(wrap) {
                 ${svg('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>')}
                 <span>Save to Gallery</span>
             </button>` : ''}
+            ${(msg.imageUrl && window.Orion?.native?.textRecognition?.isAvailable?.()) ? `<button type="button" class="orion-ctx-sheet-row" data-ctx-action="extract-text">
+                ${svg('<path d="M4 7V4h3"/><path d="M20 7V4h-3"/><path d="M4 17v3h3"/><path d="M20 17v3h-3"/><line x1="7" y1="12" x2="17" y2="12"/>')}
+                <span>Extract Text</span>
+            </button>` : ''}
+            ${(msg.text && !msg.type?.includes('location') && window.Orion?.native?.translation?.isAvailable?.()) ? `<button type="button" class="orion-ctx-sheet-row" data-ctx-action="translate">
+                ${svg('<path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>')}
+                <span>Translate</span>
+            </button>` : ''}
+            ${(msg.text && window.Orion?.native?.textToSpeech?.isAvailable?.()) ? `<button type="button" class="orion-ctx-sheet-row" data-ctx-action="read-aloud">
+                ${svg('<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>')}
+                <span>Read Aloud</span>
+            </button>` : ''}
             <button type="button" class="orion-ctx-sheet-row" data-ctx-action="share">
                 ${svg('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>')}
                 <span>Share</span>
@@ -1230,6 +1242,30 @@ window.openMobileMessageContextSheet = function(wrap) {
         const isVideo = Boolean(msg.videoUrl);
         if (mediaUrl && typeof window.saveOrionMediaToGallery === 'function') {
             window.saveOrionMediaToGallery(mediaUrl, { isVideo });
+        }
+    });
+
+    sheet.querySelector('[data-ctx-action="extract-text"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.closeMobileMessageContextSheet();
+        if (msg.imageUrl && typeof window.extractTextFromOrionImage === 'function') {
+            window.extractTextFromOrionImage(msg.imageUrl);
+        }
+    });
+
+    sheet.querySelector('[data-ctx-action="translate"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.closeMobileMessageContextSheet();
+        if (msg.text && typeof window.translateOrionMessage === 'function') {
+            window.translateOrionMessage(wrap, msg.text);
+        }
+    });
+
+    sheet.querySelector('[data-ctx-action="read-aloud"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.closeMobileMessageContextSheet();
+        if (msg.text && typeof window.readOrionMessageAloud === 'function') {
+            window.readOrionMessageAloud(msg.text);
         }
     });
 
@@ -5330,6 +5366,9 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
                     </div>
                 </div>
                 <div class="orion-lb-top-actions">
+                    <button type="button" id="orion-lb-ocr-btn" class="orion-lb-icon-btn" title="Extract Text" aria-label="Extract Text" style="display: none;">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V4h3"/><path d="M20 7V4h-3"/><path d="M4 17v3h3"/><path d="M20 17v3h-3"/><line x1="7" y1="12" x2="17" y2="12"/></svg>
+                    </button>
                     <button type="button" id="orion-lb-share-btn" class="orion-lb-icon-btn" title="Share" aria-label="Share image">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
                     </button>
@@ -5548,6 +5587,19 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         const downloadBtn = document.getElementById('orion-lb-download-btn');
         const galleryBtn = document.getElementById('orion-lb-gallery-btn');
         const shareBtn = document.getElementById('orion-lb-share-btn');
+        const ocrBtn = document.getElementById('orion-lb-ocr-btn');
+        if (ocrBtn && window.Orion?.native?.textRecognition?.isAvailable?.()) {
+            ocrBtn.style.display = 'inline-flex';
+        }
+        ocrBtn?.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const item = lbItems[lbIndex];
+            if (!item) return;
+            const targetUrl = item.rawUrl || item.url;
+            if (typeof window.extractTextFromOrionImage === 'function') {
+                window.extractTextFromOrionImage(targetUrl);
+            }
+        });
         const prevBtn = document.getElementById('orion-lb-prev-btn');
         const nextBtn = document.getElementById('orion-lb-next-btn');
         const zoomPill = document.getElementById('orion-lb-zoom-pill');

@@ -230,6 +230,43 @@ function _guardLightboxFocus(el) {
 
 window.openImageLightbox = openImageLightbox;
 
+window.uploadAndSendOrionVoiceNote = async function(audioFile, durationMs = 0) {
+    const destChatId = orionState.currentChatId;
+    const myUid = auth.currentUser?.uid;
+    if (!audioFile || !destChatId || !myUid) return false;
+    const basePath = getChatMessagesBasePath(destChatId, myUid);
+    if (!basePath) return false;
+    try {
+        showNotification?.('Sending voice note...', 'info');
+        const uploaded = await uploadMediaToDrive(audioFile, 'chat');
+        const fileId = uploaded?.id || uploaded?.fileId || '';
+        const audioUrl = uploaded?.url || (fileId ? `${CLOUDFLARE_FCM_WORKER_URL}/download-file/${encodeURIComponent(fileId)}?name=${encodeURIComponent(audioFile.name)}` : '');
+        if (!audioUrl) throw new Error('Upload returned no URL');
+        const senderName = document.getElementById('current-user-name')?.innerText || auth.currentUser?.displayName || 'User';
+        const ts = typeof window.getServerTime === 'function' ? window.getServerTime() : Date.now();
+        const msgRef = push(ref(db, basePath));
+        await set(msgRef, {
+            sender_id: myUid,
+            sender_name: senderName,
+            type: 'audio',
+            audioUrl,
+            fileId,
+            durationMs: Math.max(0, Math.round(Number(durationMs) || 0)),
+            mimeType: audioFile.type || 'audio/aac',
+            text: '',
+            createdAt: serverTimestamp(),
+            timestamp: ts
+        });
+        window.Orion?.stats?.trackMedia?.('audio');
+        window.Orion?.native?.haptics?.impact?.('LIGHT');
+        return true;
+    } catch (err) {
+        console.error('[VOICE NOTE] Upload failed:', err);
+        showNotification?.('Failed to send voice note.', 'error');
+        return false;
+    }
+};
+
 window.openVideoLightbox = function(videoUrl, senderName = 'Video') {
     window.blurActiveInputForMedia?.();
     const directUrl = window.toDirectDriveVideoUrl(videoUrl);
