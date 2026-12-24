@@ -1577,9 +1577,12 @@ function minimizeMonopoly() {
 }
 
 function restoreMonopoly() {
+    if (!ui.chatId || !ui.gameId || !ui.match) return false;
     ui.minimized = false;
+    window.Orion?.native?.localNotifications?.cancelByExtra?.((extra) => extra?.kind === 'game' && extra?.game === 'monopoly').catch?.(() => {});
     syncVisibilityAndSession();
     render();
+    return true;
 }
 
 function detachListener() {
@@ -1845,7 +1848,9 @@ async function openLobby(chatId, gameId) {
             return;
         }
         const startedAnim = handleIncomingEffects(val);
+        const prevTurnUid = ui.match ? getCurrentTurnUid(ui.match) : null;
         const prevTradeId = ui.match?.activeTrade?.id || null;
+        const wasInitialized = Boolean(ui.match);
         if (val.activeTrade?.id && val.activeTrade.id !== prevTradeId) {
             ui.incomingTradeMinimized = false;
             ui.spectatorTradeCollapsed = false;
@@ -1858,6 +1863,43 @@ async function openLobby(chatId, gameId) {
             showTradeResultFlash(val.lastTradeResult);
         }
         ui.match = val;
+
+        // Native Android turn & trade offer alerts when minimized or backgrounded
+        if (wasInitialized && val.status === 'playing') {
+            const myUidNotif = getMyUid();
+            const ln = window.Orion?.native?.localNotifications;
+            const gamePrefs = ln?.getPrefs?.() || { gameAlerts: true };
+            const shouldAlert = Boolean(ui.minimized || window.Orion?.native?.isAppInBackground?.() || document.hidden);
+            if (myUidNotif && shouldAlert && gamePrefs.gameAlerts !== false && ln?.isAvailable?.()) {
+                const newTurnUid = getCurrentTurnUid(val);
+                if (newTurnUid === myUidNotif && prevTurnUid !== myUidNotif) {
+                    const dk = `mono_turn_${gameId}_${Number(val.turnCount) || 0}_${myUidNotif}`;
+                    if (!ln.markAndCheckDuplicate(dk)) {
+                        ln.schedule({
+                            id: ln.makeNotifId(dk),
+                            title: '🎩 Monopoly — Your Turn!',
+                            body: 'Tap to roll the dice',
+                            channelId: 'orion_games',
+                            extra: { kind: 'game', game: 'monopoly', gameId, chatId }
+                        }).catch(() => {});
+                    }
+                }
+                const tr = val.activeTrade;
+                if (tr?.id && tr.id !== prevTradeId && tr.toUid === myUidNotif) {
+                    const dk = `mono_trade_${gameId}_${tr.id}`;
+                    if (!ln.markAndCheckDuplicate(dk)) {
+                        const fromName = val.players?.[tr.fromUid]?.name || 'A player';
+                        ln.schedule({
+                            id: ln.makeNotifId(dk),
+                            title: '🎩 Monopoly — Trade Offer!',
+                            body: `🤝 ${fromName} sent you a trade offer (45s)`,
+                            channelId: 'orion_games',
+                            extra: { kind: 'game', game: 'monopoly', gameId, chatId }
+                        }).catch(() => {});
+                    }
+                }
+            }
+        }
         if (val.status === 'finished') {
             handleMatchFinishedEffects(val);
         }

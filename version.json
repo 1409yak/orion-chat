@@ -1,15 +1,15 @@
 {
-  "version": "2.0.111",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.111/bundle.zip",
-  "checksum": "1a7cc7acd7f42bc7f11df45b60196a855b7948c2b8f6c85d24a2c5995c351eae",
+  "version": "2.0.112",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.112/bundle.zip",
+  "checksum": "04bd92e34aea34dc5d4e44f4bbd44bab9c06448ebaa578c76ae15c57ef83b26c",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.111: Mobile emoji/sticker/GIF picker touch fix, subtle Save GIF pill, sticky sticker pack tabs + Recent emojis/stickers, reaction mode hiding GIFs, customizable double-tap reactions (emoji or sticker), monochrome Monopoly SVG icon, and Monopoly 2D/Low-Power/Fast-Animations settings",
-  "apkVersion": "2.0.105",
-  "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.105/Orion-v2.0.105.apk",
+  "notes": "Orion Chat v2.0.112: 10-plugin native Capacitor 8 bundle, window.Orion.native bridge, Galaxy Fit3-ready Local Notifications (Messages, Games & Turns, Voice & Watch Together), Settings test notification button, tap-to-open routing, and fresh Orion-v2.0.112.apk",
+  "apkVersion": "2.0.112",
+  "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.112/Orion-v2.0.112.apk",
   "androidApk": {
-    "version": "2.0.105",
-    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.105/Orion-v2.0.105.apk",
-    "size": "8.5 MB",
-    "note": "Native Android Back button (@capacitor/app), Share menu & Mobile Voice Calls"
+    "version": "2.0.112",
+    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.112/Orion-v2.0.112.apk",
+    "size": "8.9 MB",
+    "note": "All 15 Capacitor plugins (Local Notifications, Haptics, Keep Awake, Share Target, Browser, Share, Media, Status Bar, Network, Screen Orientation)"
   }
 }

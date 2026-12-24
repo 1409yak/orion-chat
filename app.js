@@ -1191,6 +1191,10 @@ async function setupCapacitorPushNotifications(uid) {
             console.log('Capacitor push notification received in foreground:', notification);
             const notifData = notification?.data || {};
             const myUid = auth.currentUser?.uid;
+            const pushDedupeKey = notifData.messageId || (notifData.chatId ? `chat_${notifData.chatId}_${String(notification?.body || '').slice(0, 32)}` : '');
+            if (pushDedupeKey && window.Orion?.native?.localNotifications?.markAndCheckDuplicate?.(pushDedupeKey)) {
+                return;
+            }
             const isReplyToMe = Boolean(myUid && notifData.replyToSenderId && notifData.replyToSenderId === myUid);
             const isMention = Boolean(
                 isReplyToMe ||
@@ -1221,6 +1225,214 @@ async function setupCapacitorPushNotifications(uid) {
         console.warn('Capacitor Push Notifications setup failed or not supported in this environment:', err);
         return false;
     }
+}
+
+function formatOrionNotifPreview(msgData) {
+    if (!msgData || typeof msgData !== 'object') return 'New message';
+    if (msgData.gameInvite || msgData.isGameInvite || msgData.type === 'game_invite') {
+        const gRaw = String(msgData.gameType || msgData.gameInvite?.gameType || msgData.text || '').toLowerCase();
+        if (gRaw.includes('monopoly')) return '🎩 Started Monopoly!';
+        if (gRaw.includes('uno')) return '🃏 Started UNO No Mercy!';
+        if (gRaw.includes('doodle')) return '🎨 Started Doodle Dash!';
+        if (gRaw.includes('word')) return '📝 Started Word Rush!';
+        if (gRaw.includes('spy')) return '🕵️ Started Spy!';
+        return '🚩 Started a game!';
+    }
+    if (msgData.type === 'gif' || msgData.gifUrl || (typeof window.isGifUrl === 'function' && window.isGifUrl(msgData.imageUrl))) {
+        return '🎞️ Sent a GIF';
+    }
+    if (msgData.stickerId || msgData.type === 'sticker') return '🎭 Sent a sticker';
+    if (msgData.videoUrl || msgData.type === 'video') return '🎬 Sent a video';
+    if (msgData.audioUrl || msgData.voiceUrl || msgData.type === 'audio' || msgData.type === 'voice') return '🎤 Voice message';
+    if (msgData.imageUrl || msgData.type === 'image') return '📷 Sent a photo';
+    if (msgData.fileUrl || msgData.type === 'file') return msgData.fileName ? `📄 ${msgData.fileName}` : '📄 Sent a file';
+    if (msgData.poll) return `📊 Poll: ${msgData.poll.question || 'New poll'}`;
+    const txt = String(msgData.text || '').trim();
+    if (!txt) return 'New message';
+    return txt.length > 140 ? `${txt.slice(0, 137)}...` : txt;
+}
+
+function getNativeNotifPrefs() {
+    return window.Orion?.native?.localNotifications?.getPrefs?.() || {
+        messageAlerts: true,
+        gameAlerts: true,
+        notifyOtherChats: true
+    };
+}
+
+async function syncNativeNotifPermissionStatus() {
+    const statusEl = document.getElementById('native-notif-perm-status');
+    const toggleMsg = document.getElementById('toggle-native-msg-alerts');
+    const toggleGame = document.getElementById('toggle-native-game-alerts');
+    const toggleOther = document.getElementById('toggle-native-other-chats');
+    const prefs = getNativeNotifPrefs();
+    if (toggleMsg) toggleMsg.checked = prefs.messageAlerts !== false;
+    if (toggleGame) toggleGame.checked = prefs.gameAlerts !== false;
+    if (toggleOther) toggleOther.checked = prefs.notifyOtherChats !== false;
+
+    if (!statusEl) return;
+    const ln = window.Orion?.native?.localNotifications;
+    if (!ln || !ln.isAvailable()) {
+        statusEl.textContent = 'Running on web — install the Android APK for native & Fit3 alerts.';
+        statusEl.style.color = '';
+        return;
+    }
+    const perm = await ln.checkPermissions();
+    const disp = String(perm?.display || 'default').toLowerCase();
+    if (disp === 'granted') {
+        statusEl.textContent = 'Permission: Granted';
+        statusEl.style.color = '#6ee7b7';
+    } else if (disp === 'denied') {
+        statusEl.textContent = 'Permission: Denied — enable in Android Settings';
+        statusEl.style.color = '#fca5a5';
+    } else {
+        statusEl.textContent = 'Permission: Not requested yet';
+        statusEl.style.color = '#fde047';
+    }
+}
+
+async function saveNativeNotifPrefs(partial) {
+    const ln = window.Orion?.native?.localNotifications;
+    const next = ln?.savePrefs ? ln.savePrefs(partial) : { ...getNativeNotifPrefs(), ...partial };
+    const uid = auth?.currentUser?.uid;
+    if (uid) {
+        try {
+            await set(ref(db, `users/${uid}/settings/notifications`), next);
+        } catch (_) {}
+    }
+    return next;
+}
+
+async function maybeDispatchNativeChatNotification({ chatId, msgId = null, msgData = null, senderName = '', titleOverride = '', bodyOverride = '', isGameStart = false }) {
+    const ln = window.Orion?.native?.localNotifications;
+    if (!ln || !ln.isAvailable() || !chatId) return false;
+    if (isSavedMessagesChatId(chatId)) return false;
+
+    const myUid = auth?.currentUser?.uid;
+    if (msgData && myUid && (msgData.sender_id || msgData.sender || msgData.senderId) === myUid) return false;
+
+    const prefs = getNativeNotifPrefs();
+    const isGame = Boolean(isGameStart || msgData?.gameInvite || msgData?.isGameInvite || msgData?.type === 'game_invite');
+    if (isGame && prefs.gameAlerts === false) return false;
+    if (!isGame && prefs.messageAlerts === false) return false;
+
+    const inBg = Boolean(window.Orion?.native?.isAppInBackground?.() || document.hidden);
+    const isOtherChat = chatId !== orionState.currentChatId;
+    if (!inBg && (!isOtherChat || prefs.notifyOtherChats === false)) return false;
+
+    if (typeof window.getEffectiveChatNotificationPref === 'function') {
+        const chatPref = window.getEffectiveChatNotificationPref(chatId);
+        if (chatPref?.mode === 'muted') return false;
+        if (chatPref?.mode === 'mentions') {
+            const mentioned = Boolean(window.Orion?.isUserMentionedInMessage?.(msgData || bodyOverride || '', myUid, currentChatMemberNames));
+            if (!mentioned) return false;
+        }
+    }
+
+    const dedupeKey = msgId ? `msg_${msgId}` : `chat_${chatId}_${String(bodyOverride || msgData?.text || '').slice(0, 32)}`;
+    if (ln.markAndCheckDuplicate(dedupeKey)) return false;
+
+    const chatMeta = allChatsStore.get(chatId) || (chatId === orionState.currentChatId ? orionState.currentChatData : null) || {};
+    const isGroup = Boolean(chatMeta.isGroup || chatMeta.isChannel || chatMeta.groupId || chatMeta.type === 'channel');
+    const preview = bodyOverride || formatOrionNotifPreview(msgData);
+    const sName = senderName || msgData?.sender_name || msgData?.senderName || 'Someone';
+
+    let title = titleOverride;
+    let body = preview;
+    if (!title) {
+        if (isGroup) {
+            const grpName = chatMeta.groupName || chatMeta.parentGroupName || chatMeta.title || chatMeta.name || 'Group';
+            const chName = chatMeta.channelName || chatMeta.name || chatMeta.title || 'general';
+            title = grpName !== chName ? `${grpName} · #${chName.replace(/^#/, '')}` : grpName;
+            body = `${sName}: ${preview}`;
+        } else {
+            title = sName;
+            body = preview;
+        }
+    }
+
+    return await ln.schedule({
+        id: ln.makeNotifId(dedupeKey),
+        title,
+        body,
+        channelId: isGame ? 'orion_games' : 'orion_messages',
+        extra: {
+            kind: 'chat',
+            chatType: isGroup ? 'group' : 'dm',
+            chatId,
+            groupId: chatMeta.groupId || null,
+            channelId: isGroup ? chatId : null,
+            chatTitle: title,
+            messageId: msgId || null
+        }
+    });
+}
+
+let _nativeLocalNotifUnsub = null;
+async function setupNativeLocalNotifications(uid) {
+    const ln = window.Orion?.native?.localNotifications;
+    if (!ln || !ln.isAvailable()) {
+        syncNativeNotifPermissionStatus();
+        return;
+    }
+
+    await ln.ensureChannels();
+
+    // Sync user notification settings from RTDB
+    if (_nativeLocalNotifUnsub) {
+        try { _nativeLocalNotifUnsub(); } catch (_) {}
+        _nativeLocalNotifUnsub = null;
+    }
+    if (uid) {
+        _nativeLocalNotifUnsub = onValue(ref(db, `users/${uid}/settings/notifications`), (snap) => {
+            if (snap.exists() && snap.val()) {
+                ln.savePrefs(snap.val());
+                syncNativeNotifPermissionStatus();
+            }
+        });
+    }
+
+    // Request permission cleanly once per install on Android 13–16
+    try {
+        const perm = await ln.checkPermissions();
+        const prompted = localStorage.getItem('orion_local_notif_prompted') === '1';
+        if ((perm?.display === 'prompt' || perm?.display === 'prompt-with-rationale') && !prompted) {
+            localStorage.setItem('orion_local_notif_prompted', '1');
+            await ln.requestPermissions();
+        }
+    } catch (_) {}
+
+    await ln.addActionListener((action) => {
+        const extra = action?.notification?.extra || {};
+        if (extra.kind === 'game') {
+            if (extra.game === 'monopoly' && typeof window.OrionMonopoly?.restore === 'function') {
+                const restored = window.OrionMonopoly.restore();
+                if (!restored && extra.chatId) openChat(extra.chatId, 'Monopoly');
+            } else if (extra.game === 'uno' && typeof window.OrionUno?.restore === 'function') {
+                const restored = window.OrionUno.restore();
+                if (!restored && extra.chatId) openChat(extra.chatId, 'UNO No Mercy');
+            } else if (extra.chatId) {
+                openChat(extra.chatId, 'Chat');
+            }
+        } else if (extra.kind === 'chat' && extra.chatId) {
+            openChat(extra.chatId, extra.chatTitle || 'Chat');
+        }
+    });
+
+    syncNativeNotifPermissionStatus();
+}
+
+window.maybeDispatchNativeChatNotification = maybeDispatchNativeChatNotification;
+window.syncNativeNotifPermissionStatus = syncNativeNotifPermissionStatus;
+window.formatOrionNotifPreview = formatOrionNotifPreview;
+
+if (typeof window.Orion?.native?.localNotifications?.addActionListener === 'function') {
+    window.Orion.native.localNotifications.addActionListener((action) => {
+        const extra = action?.notification?.extra || {};
+        if (extra.kind === 'chat' && extra.chatId && typeof openChat === 'function') {
+            openChat(extra.chatId, extra.chatTitle || 'Chat');
+        }
+    });
 }
 
 function buildUncachedManifestUrl() {
@@ -5248,6 +5460,7 @@ function initApp(myUid) {
     if (typeof window.startDoubleTapReactionListener === 'function') {
         window.startDoubleTapReactionListener(myUid);
     }
+    setupNativeLocalNotifications(myUid).catch(() => {});
 
     onValue(ref(db, `friend_requests/${myUid}`), (snapshot) => {
         const list = document.getElementById('modal-requests-list');
@@ -6297,6 +6510,13 @@ async function renderChatLink(chatId, data, myUid) {
                 const effectiveUnread = Boolean(localIsUnread || localPendingUnreadChatIds.has(chatId));
                 updateChatLinkUI(effectiveUnread, localMentionCount);
                 if (!isInitial && !prevIsUnread && localIsUnread) {
+                    const storedChat = allChatsStore.get(chatId) || data || {};
+                    const previewTxt = storedChat.lastMessage || storedChat.last_message || `New message in ${displayTitle}`;
+                    maybeDispatchNativeChatNotification({
+                        chatId,
+                        titleOverride: (data?.isGroup || data?.isChannel || data?.groupId) ? undefined : displayTitle,
+                        bodyOverride: previewTxt
+                    }).catch(() => {});
                     notifyIncomingMessage({
                         chatId,
                         title: displayTitle,
@@ -6601,6 +6821,7 @@ async function openChat(chatId, title) {
         closeSidebarDrawer();
         window.markChatAsRead(chatId);
         clearMyUnreadNotificationBuffer(true);
+        window.Orion?.native?.localNotifications?.cancelByExtra?.((extra) => extra?.kind === 'chat' && extra?.chatId === chatId).catch?.(() => {});
         return;
     }
 
@@ -8095,6 +8316,12 @@ async function openChat(chatId, title) {
                 if (typeof window.shouldPlaySoundForIncomingMessage !== 'function' || window.shouldPlaySoundForIncomingMessage(chatId, msgData)) {
                     window.playOrionSound('incoming');
                 }
+                maybeDispatchNativeChatNotification({
+                    chatId,
+                    msgId,
+                    msgData,
+                    senderName: msgData?.sender_name || msgData?.senderName || currentChatMemberNames.get(senderUid) || 'Someone'
+                }).catch(() => {});
             }
 
             if (shouldAutoScroll) {
@@ -16607,6 +16834,44 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         };
     }
     window.syncDoubleTapReactionSettingsUI?.();
+
+    // Native Android & Watch (Galaxy Fit3) notification settings
+    document.getElementById('toggle-native-msg-alerts')?.addEventListener('change', (e) => {
+        saveNativeNotifPrefs({ messageAlerts: Boolean(e.target.checked) });
+    });
+    document.getElementById('toggle-native-game-alerts')?.addEventListener('change', (e) => {
+        saveNativeNotifPrefs({ gameAlerts: Boolean(e.target.checked) });
+    });
+    document.getElementById('toggle-native-other-chats')?.addEventListener('change', (e) => {
+        saveNativeNotifPrefs({ notifyOtherChats: Boolean(e.target.checked) });
+    });
+    document.getElementById('btn-send-test-notif')?.addEventListener('click', async () => {
+        const ln = window.Orion?.native?.localNotifications;
+        if (!ln || !ln.isAvailable()) {
+            showNotification?.('Install the Android APK to test native & Fit3 notifications.', 'info');
+            syncNativeNotifPermissionStatus();
+            return;
+        }
+        await ln.ensureChannels();
+        let perm = await ln.checkPermissions();
+        if (perm?.display !== 'granted') {
+            perm = await ln.requestPermissions();
+        }
+        await syncNativeNotifPermissionStatus();
+        if (perm?.display !== 'granted') {
+            showNotification?.('Notification permission denied — enable in Android Settings.', 'error');
+            return;
+        }
+        const ok = await ln.schedule({
+            id: ln.makeNotifId(`orion_test_${Date.now()}`),
+            title: 'Orion Test Alert',
+            body: 'If you feel this on your phone or band, notifications are working!',
+            channelId: 'orion_messages',
+            extra: { kind: 'test' }
+        });
+        showNotification?.(ok ? 'Test notification sent!' : 'Could not schedule test notification.', ok ? 'success' : 'error');
+    });
+    syncNativeNotifPermissionStatus();
 
     const sidebarSettingsBtn = document.getElementById('beta-sidebar-settings-btn');
     if (sidebarSettingsBtn) {

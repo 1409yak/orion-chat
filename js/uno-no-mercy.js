@@ -1148,7 +1148,32 @@ async function openLobby(chatId, gameId) {
             showNotification('UNO lobby was closed.', 'info');
             return;
         }
+        const wasInit = Boolean(unoUiState.matchData);
+        const prevOrdered = unoUiState.matchData ? getOrderedSeats(unoUiState.matchData) : [];
+        const prevTurnUid = unoUiState.matchData ? prevOrdered[unoUiState.matchData.turnIndex || 0] : null;
         unoUiState.matchData = val;
+
+        // Native Android UNO turn notification when minimized or backgrounded
+        if (wasInit && val.status === 'playing') {
+            const myUidNotif = getMyUid();
+            const newOrdered = getOrderedSeats(val);
+            const newTurnUid = newOrdered[val.turnIndex || 0] || null;
+            const ln = window.Orion?.native?.localNotifications;
+            const gamePrefs = ln?.getPrefs?.() || { gameAlerts: true };
+            const shouldAlert = Boolean(unoUiState.minimized || window.Orion?.native?.isAppInBackground?.() || document.hidden);
+            if (myUidNotif && shouldAlert && gamePrefs.gameAlerts !== false && ln?.isAvailable?.() && newTurnUid === myUidNotif && prevTurnUid !== myUidNotif && !val.players?.[myUidNotif]?.eliminated) {
+                const dk = `uno_turn_${gameId}_${val.turnSeq || val.updatedAt || Date.now()}_${myUidNotif}`;
+                if (!ln.markAndCheckDuplicate(dk)) {
+                    ln.schedule({
+                        id: ln.makeNotifId(dk),
+                        title: '🃏 UNO No Mercy — Your Turn!',
+                        body: 'Tap to play a card or draw',
+                        channelId: 'orion_games',
+                        extra: { kind: 'game', game: 'uno', gameId, chatId }
+                    }).catch(() => {});
+                }
+            }
+        }
         // Track own drawn cards & Mercy Rule eliminations without double-counting
         try {
             const myUidStat = getMyUid();
@@ -2684,10 +2709,19 @@ function minimizeUnoOverlay() {
     return true;
 }
 
+function restoreUnoOverlay() {
+    if (!unoUiState.chatId || !unoUiState.gameId) return false;
+    unoUiState.minimized = false;
+    window.Orion?.native?.localNotifications?.cancelByExtra?.((extra) => extra?.kind === 'game' && extra?.game === 'uno').catch?.(() => {});
+    syncModalVisibility();
+    return true;
+}
+
 const OrionUno = {
     createOrOpenLobby: createLobbyInChat,
     openLobby,
     minimize: minimizeUnoOverlay,
+    restore: restoreUnoOverlay,
     closeOverlay: detachUnoMatchListener,
     isOpen: () => Boolean(unoUiState.chatId && unoUiState.gameId && !unoUiState.minimized)
 };
