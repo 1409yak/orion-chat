@@ -1,9 +1,9 @@
 {
-  "version": "2.0.108",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.108/bundle.zip",
-  "checksum": "e10e246fbb4073f6e45129cbc19f749ad3ad0aef31f57b3acafefd17cbc865f2",
+  "version": "2.0.111",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.111/bundle.zip",
+  "checksum": "1a7cc7acd7f42bc7f11df45b60196a855b7948c2b8f6c85d24a2c5995c351eae",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.108: Monopoly major overhaul (3D sculpted tokens, minimizable Buy/Trade deals, color-coded auto-pass trades, public live trade banner, collapsible left in-game chat, deed navigation, enlarged board & compact PC log)",
+  "notes": "Orion Chat v2.0.111: Mobile emoji/sticker/GIF picker touch fix, subtle Save GIF pill, sticky sticker pack tabs + Recent emojis/stickers, reaction mode hiding GIFs, customizable double-tap reactions (emoji or sticker), monochrome Monopoly SVG icon, and Monopoly 2D/Low-Power/Fast-Animations settings",
   "apkVersion": "2.0.105",
   "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.105/Orion-v2.0.105.apk",
   "androidApk": {

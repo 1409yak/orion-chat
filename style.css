@@ -2377,25 +2377,33 @@ body.theme-hacker .uv-banner { background: linear-gradient(135deg, #001a00, #003
 
 .save-gif-pill-btn {
     position: absolute;
-    top: 8px;
-    right: 8px;
+    top: 6px;
+    right: 6px;
     z-index: 6;
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    padding: 4px 9px;
+    height: 24px;
+    padding: 0 8px;
     border-radius: 999px;
-    border: 1px solid rgba(250, 204, 21, 0.45);
-    background: rgba(12, 15, 24, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(14, 19, 20, 0.76);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
-    color: #fde047;
+    color: rgba(235, 240, 242, 0.88);
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 600;
+    line-height: 1;
     font-family: inherit;
     cursor: pointer;
     opacity: 0;
-    transition: opacity 0.16s ease, transform 0.14s ease, background 0.14s ease;
+    transition: opacity 0.16s ease, transform 0.14s ease, background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.save-gif-pill-btn svg {
+    width: 11px;
+    height: 11px;
+    flex-shrink: 0;
 }
 
 .image-embed-wrapper.is-gif-embed:hover .save-gif-pill-btn,
@@ -2406,13 +2414,15 @@ body.theme-hacker .uv-banner { background: linear-gradient(135deg, #001a00, #003
 
 @media (max-width: 768px) {
     .save-gif-pill-btn {
-        opacity: 0.88;
+        opacity: 0.84;
     }
 }
 
 .save-gif-pill-btn:hover {
-    background: rgba(250, 204, 21, 0.22);
-    transform: scale(1.03);
+    background: rgba(24, 32, 34, 0.92);
+    border-color: rgba(255, 255, 255, 0.28);
+    color: #ffffff;
+    transform: translateY(-1px);
 }
 
 /* File attachment card polish */
@@ -22674,9 +22684,12 @@ body.orion-beta .profile-dock-actions #beta-sidebar-settings-btn {
 
 /* Fast, high-opacity dark body-portaled Emoji/Sticker/GIF picker */
 #emoji-picker.emoji-picker-panel,
-body > #emoji-picker.emoji-picker-panel {
+body > #emoji-picker.emoji-picker-panel,
+#emoji-picker.orion-media-picker,
+body > #emoji-picker.orion-media-picker {
     position: fixed !important;
-    z-index: 1350 !important;
+    z-index: 1500 !important;
+    pointer-events: auto !important;
     background: rgba(15, 22, 20, 0.97) !important;
     backdrop-filter: none !important;
     -webkit-backdrop-filter: none !important;
@@ -31781,4 +31794,350 @@ body.has-minimized-game-bar .sidebar {
         padding: 7px 12px;
         font-size: 11.5px;
     }
+}
+
+/* ============================================================================
+ * v2.0.111: Mobile Picker Fix, Sticky Sticker Bar, Recents, Reaction Mode,
+ * Double-Tap Reactions & Monopoly Performance Settings
+ * ========================================================================== */
+
+/* Two-tab reaction mode glider */
+#emoji-picker.is-reaction-mode #picker-tab-gifs,
+#emoji-picker.is-reaction-mode #picker-tab-content-gifs {
+    display: none !important;
+}
+.glider-track.is-two-tabs .picker-glider-thumb {
+    width: calc(50% - 2px) !important;
+}
+
+/* Sticky Sticker Pack Header + Scrollable Grid */
+#emoji-picker #picker-tab-content-stickers {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden !important;
+    gap: 0;
+    padding: 0;
+}
+#emoji-picker #picker-tab-content-stickers .picker-pack-nav {
+    flex-shrink: 0;
+    position: sticky;
+    top: 0;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    margin-bottom: 6px;
+    border-radius: 11px;
+    background: rgba(20, 27, 25, 0.98);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+}
+#emoji-picker #picker-tab-content-stickers .picker-pack-nav::-webkit-scrollbar {
+    display: none;
+}
+#emoji-picker .picker-pack-recent-btn {
+    font-size: 16px;
+    line-height: 1;
+}
+#emoji-picker .picker-stickers-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+    touch-action: pan-y;
+    padding-right: 4px;
+    padding-bottom: 8px;
+}
+
+/* Recent Emojis Section */
+#picker-tab-content-emojis .picker-recent-section {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 6px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+#picker-tab-content-emojis .picker-section-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: rgba(235, 240, 242, 0.58);
+    padding: 0 2px;
+}
+#picker-tab-content-emojis .picker-all-emojis-label {
+    margin-top: 6px;
+}
+#picker-tab-content-emojis .picker-recent-emoji-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(34px, 1fr));
+    gap: 6px;
+}
+
+/* Mobile Media Picker: Anchored above composer, zero blocking backdrop */
+@media (max-width: 768px) {
+    #emoji-picker.emoji-picker-panel,
+    body > #emoji-picker.emoji-picker-panel,
+    #emoji-picker.orion-media-picker,
+    body > #emoji-picker.orion-media-picker,
+    #emoji-picker.orion-mobile-sheet,
+    body > #emoji-picker.orion-mobile-sheet {
+        position: fixed !important;
+        left: 8px !important;
+        right: 8px !important;
+        top: auto !important;
+        bottom: calc(var(--composer-clearance, 76px) + env(safe-area-inset-bottom, 0px)) !important;
+        width: auto !important;
+        max-width: calc(100vw - 16px) !important;
+        height: min(52dvh, 380px) !important;
+        max-height: min(52dvh, 380px) !important;
+        margin: 0 !important;
+        padding: 8px 10px 10px !important;
+        border-radius: 18px !important;
+        border: 1px solid rgba(255, 255, 255, 0.14) !important;
+        box-shadow: 0 14px 38px rgba(0, 0, 0, 0.62) !important;
+        z-index: 1500 !important;
+        pointer-events: auto !important;
+        transform: none !important;
+        transition: opacity 0.16s ease !important;
+        overflow: hidden !important;
+        flex-direction: column !important;
+        box-sizing: border-box !important;
+    }
+    #emoji-picker.orion-media-picker .picker-tab-content {
+        flex: 1 1 auto !important;
+        min-height: 0 !important;
+        overflow-y: auto !important;
+        -webkit-overflow-scrolling: touch !important;
+        touch-action: pan-y !important;
+        overscroll-behavior-y: contain !important;
+        pointer-events: auto !important;
+    }
+    #emoji-picker.orion-media-picker #picker-tab-content-stickers {
+        overflow: hidden !important;
+    }
+    #emoji-picker.orion-media-picker .picker-glider-container,
+    #emoji-picker.orion-media-picker .glider-tab,
+    #emoji-picker.orion-media-picker .picker-pack-thumb-btn,
+    #emoji-picker.orion-media-picker .sticker-card,
+    #emoji-picker.orion-media-picker .saved-gif-tile,
+    #emoji-picker.orion-media-picker #picker-tab-content-emojis span {
+        pointer-events: auto !important;
+        touch-action: manipulation;
+    }
+}
+
+/* Double-tap message reactions: disable browser double-tap zoom & pop animation */
+.msg-wrapper,
+.msg-bubble,
+.message-item {
+    touch-action: manipulation;
+}
+
+.reaction-sticker-img,
+body.orion-beta .reaction-sticker-img {
+    width: 20px !important;
+    height: 20px !important;
+    object-fit: contain;
+    display: inline-block;
+    vertical-align: middle;
+    border-radius: 4px;
+    pointer-events: none;
+}
+
+@keyframes quick-react-pop {
+    0% {
+        opacity: 0;
+        transform: translate(-50%, 6px) scale(0.45);
+    }
+    30% {
+        opacity: 1;
+        transform: translate(-50%, -18px) scale(1.22);
+    }
+    65% {
+        opacity: 1;
+        transform: translate(-50%, -26px) scale(1.0);
+    }
+    100% {
+        opacity: 0;
+        transform: translate(-50%, -44px) scale(0.88);
+    }
+}
+
+.quick-react-pop-fx {
+    position: absolute;
+    left: 50%;
+    top: -4px;
+    z-index: 40;
+    pointer-events: none;
+    font-size: 30px;
+    line-height: 1;
+    filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
+    animation: quick-react-pop 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.quick-react-pop-fx img {
+    width: 38px;
+    height: 38px;
+    object-fit: contain;
+    display: block;
+}
+.quick-react-pop-fx img.emoji {
+    width: 30px;
+    height: 30px;
+}
+
+/* Settings Double-Tap Reaction row */
+.dtr-settings-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.dtr-settings-meta {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+.dtr-settings-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+}
+.dtr-preview-badge {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 20px;
+    line-height: 1;
+    overflow: hidden;
+}
+.dtr-preview-badge img.emoji {
+    width: 22px;
+    height: 22px;
+}
+.dtr-preview-sticker {
+    width: 28px;
+    height: 28px;
+    object-fit: contain;
+    display: block;
+}
+.dtr-reset-link {
+    margin-top: 8px;
+    padding: 0;
+    background: none;
+    border: none;
+    color: var(--accent, #a78bfa);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: underline;
+    opacity: 0.88;
+}
+.dtr-reset-link:hover {
+    opacity: 1;
+}
+
+/* Monopoly Performance / Lite 2D Mode Popover */
+.mp-topbar {
+    position: relative;
+}
+.mp-perf-btn.is-active {
+    background: rgba(16, 185, 129, 0.22);
+    border-color: rgba(16, 185, 129, 0.55);
+}
+.mp-perf-popover {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 12px;
+    z-index: 1400;
+    width: 268px;
+    max-width: calc(100vw - 24px);
+    padding: 12px;
+    border-radius: 14px;
+    background: rgba(12, 16, 24, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.65);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.mp-perf-title {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: rgba(226, 232, 240, 0.65);
+    padding-bottom: 4px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.mp-perf-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    cursor: pointer;
+    padding: 4px 2px;
+}
+.mp-perf-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+.mp-perf-meta strong {
+    font-size: 12.5px;
+    color: #f8fafc;
+}
+.mp-perf-meta small {
+    font-size: 10.5px;
+    color: rgba(203, 213, 225, 0.65);
+    line-height: 1.3;
+}
+.mp-perf-row input[type="checkbox"] {
+    width: 17px;
+    height: 17px;
+    accent-color: #10b981;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.mp-token-3d-slot.is-2d-lite {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border-radius: 999px;
+    border: 2px solid var(--token-color, #10b981);
+    background: rgba(255, 255, 255, 0.06);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--token-color, #10b981) 45%, transparent);
+    font-size: 24px;
+}
+.mp-board.is-2d-lite .mp-token-dot {
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    border: 2px solid;
+    background: rgba(12, 16, 24, 0.92);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
 }

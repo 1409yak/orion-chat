@@ -1139,6 +1139,10 @@ window.openMobileMessageContextSheet = function(wrap) {
     const canPin = Boolean(canCurrentUserPinFn());
     const isPinned = canPin ? Boolean(isMessageCurrentlyPinnedFn(messageId)) : false;
     const canDelete = Boolean(window.canDeleteMessage?.(msg));
+    const msgGifUrl = (msg.type === 'gif' && msg.gifUrl)
+        ? msg.gifUrl
+        : (msg.gifUrl || ((typeof window.isGifUrl === 'function' && window.isGifUrl(msg.imageUrl)) ? msg.imageUrl : ((typeof window.isGifUrl === 'function' && window.isGifUrl(msg.text)) ? msg.text.trim() : '')));
+    const canSaveGif = Boolean(msgGifUrl && typeof window.isGifSaved === 'function' && !window.isGifSaved(msgGifUrl));
 
     const quickEmojis = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
     const svg = (inner) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
@@ -1151,7 +1155,7 @@ window.openMobileMessageContextSheet = function(wrap) {
         </div>
         <div class="orion-ctx-sheet-react-row">
             ${quickEmojis.map(em => `<button type="button" class="orion-ctx-react-chip" data-react-emoji="${escapeHTML(em)}" aria-label="React ${escapeHTML(em)}">${em}</button>`).join('')}
-            <button type="button" class="orion-ctx-react-chip is-more" data-ctx-action="react-more" aria-label="More reactions" title="More reactions">
+            <button type="button" class="orion-ctx-react-chip is-more reaction-picker-trigger" data-ctx-action="react-more" aria-label="More reactions" title="More reactions">
                 ${svg('<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>')}
             </button>
         </div>
@@ -1160,6 +1164,10 @@ window.openMobileMessageContextSheet = function(wrap) {
                 ${svg('<polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>')}
                 <span>Reply</span>
             </button>
+            ${canSaveGif ? `<button type="button" class="orion-ctx-sheet-row" data-ctx-action="save-gif">
+                ${svg('<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>')}
+                <span>Save GIF</span>
+            </button>` : ''}
             ${canForward ? `<button type="button" class="orion-ctx-sheet-row" data-ctx-action="forward">
                 ${svg('<polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/>')}
                 <span>Forward</span>
@@ -1192,18 +1200,33 @@ window.openMobileMessageContextSheet = function(wrap) {
             e.stopPropagation();
             const em = btn.dataset.reactEmoji;
             window.closeMobileMessageContextSheet();
-            if (em) toggleReactionFn(messageId, em);
+            if (em) {
+                window.Orion?.recents?.addEmoji?.(em);
+                toggleReactionFn(messageId, em);
+            }
         });
+    });
+
+    sheet.querySelector('[data-ctx-action="save-gif"]')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        window.closeMobileMessageContextSheet();
+        if (msgGifUrl && typeof window.saveOrionGif === 'function') {
+            window.saveOrionGif(msgGifUrl);
+        }
     });
 
     sheet.querySelector('[data-ctx-action="react-more"]')?.addEventListener('click', async (e) => {
         e.stopPropagation();
         window.closeMobileMessageContextSheet();
-        const picker = document.getElementById('emoji-picker');
-        if (!picker) return;
-        orionState.activeReactionMessageId = messageId;
-        if (typeof window.openEmojiPickerPanel === 'function') {
-            await window.openEmojiPickerPanel(picker);
+        if (typeof window.openMediaPicker === 'function') {
+            await window.openMediaPicker({ mode: 'reaction', messageId });
+        } else {
+            const picker = document.getElementById('emoji-picker');
+            if (!picker) return;
+            orionState.activeReactionMessageId = messageId;
+            if (typeof window.openEmojiPickerPanel === 'function') {
+                await window.openEmojiPickerPanel(picker);
+            }
         }
     });
 
@@ -1950,6 +1973,15 @@ window.addEventListener('click', (e) => {
                 const isGifSticker = Boolean(entry.payload?.stickerIsGif);
                 window.Orion?.stats?.trackMedia?.({ kind: isGifSticker ? 'gif' : 'sticker', count: 1 });
                 const targetPackId = stickerPackIdToSend || findPackByStickerId(stickerToSend)?.id;
+                const sentStkUrl = entry.payload?.stickerUrl || entry.payload?.url || window.stickersCache?.get(stickerToSend)?.storagePath || '';
+                if (sentStkUrl && window.Orion?.recents?.addSticker) {
+                    window.Orion.recents.addSticker({
+                        id: stickerToSend,
+                        packId: targetPackId || '',
+                        url: sentStkUrl,
+                        thumbUrl: entry.payload?.stickerThumbUrl || ''
+                    });
+                }
                 if (targetPackId) {
                     runTransaction(ref(db, `sticker_packs/${targetPackId}/usageCount`), (curr) => (Number(curr || 0) + 1)).catch(() => {});
                     runTransaction(ref(db, `sticker_packs/${targetPackId}/stickers/${stickerToSend}/usageCount`), (curr) => (Number(curr || 0) + 1)).catch(() => {});
@@ -6689,4 +6721,363 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
     window.openOrionQuickSwitcher = openSwitcher;
     window.closeOrionQuickSwitcher = closeSwitcher;
     window.isOrionQuickSwitcherOpen = () => Boolean(overlayEl && overlayEl.classList.contains('is-open'));
+})();
+
+/* ============================================================================
+ * RECENT EMOJIS & RECENT STICKERS (localStorage)
+ * ========================================================================== */
+(function initRecentEmojisAndStickers() {
+    const RECENT_EMOJIS_KEY = 'orion_recent_emojis';
+    const RECENT_STICKERS_KEY = 'orion_recent_stickers';
+    const MAX_RECENT_EMOJIS = 24;
+    const MAX_RECENT_STICKERS = 16;
+
+    function readJsonArray(key) {
+        try {
+            const raw = localStorage.getItem(key);
+            if (!raw) return [];
+            const parsed = JSON.parse(raw);
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (_) {
+            return [];
+        }
+    }
+
+    function writeJsonArray(key, arr) {
+        try {
+            localStorage.setItem(key, JSON.stringify(arr));
+        } catch (_) {}
+    }
+
+    function getRecentEmojis() {
+        return readJsonArray(RECENT_EMOJIS_KEY).filter((x) => typeof x === 'string' && x.trim().length > 0).slice(0, MAX_RECENT_EMOJIS);
+    }
+
+    function addRecentEmoji(emoji) {
+        const clean = String(emoji || '').trim();
+        if (!clean || clean.startsWith('stk_')) return;
+        const list = getRecentEmojis().filter((e) => e !== clean);
+        list.unshift(clean);
+        writeJsonArray(RECENT_EMOJIS_KEY, list.slice(0, MAX_RECENT_EMOJIS));
+    }
+
+    function getRecentStickers() {
+        return readJsonArray(RECENT_STICKERS_KEY)
+            .filter((s) => s && typeof s === 'object' && (s.id || s.url))
+            .slice(0, MAX_RECENT_STICKERS);
+    }
+
+    function addRecentSticker(sticker) {
+        if (!sticker || typeof sticker !== 'object') return;
+        const id = String(sticker.id || sticker.stickerId || '').trim();
+        const url = String(sticker.url || sticker.storagePath || sticker.thumbUrl || '').trim();
+        if (!id && !url) return;
+        const entry = {
+            id: id || '',
+            packId: String(sticker.packId || '').trim(),
+            url,
+            thumbUrl: String(sticker.thumbUrl || '').trim(),
+            label: String(sticker.label || sticker.name || 'Sticker').trim()
+        };
+        const list = getRecentStickers().filter((item) => {
+            if (entry.id && item.id) return item.id !== entry.id;
+            return item.url !== entry.url;
+        });
+        list.unshift(entry);
+        writeJsonArray(RECENT_STICKERS_KEY, list.slice(0, MAX_RECENT_STICKERS));
+    }
+
+    window.getRecentEmojis = getRecentEmojis;
+    window.addRecentEmoji = addRecentEmoji;
+    window.getRecentStickers = getRecentStickers;
+    window.addRecentSticker = addRecentSticker;
+    window.Orion = window.Orion || {};
+    window.Orion.recents = {
+        getEmojis: getRecentEmojis,
+        addEmoji: addRecentEmoji,
+        getStickers: getRecentStickers,
+        addSticker: addRecentSticker
+    };
+})();
+
+/* ============================================================================
+ * CUSTOMIZABLE DOUBLE-TAP MESSAGE REACTION (Emoji or Sticker, RTDB-synced)
+ * ========================================================================== */
+(function initDoubleTapReactionSystem() {
+    const STORAGE_KEY = 'orion_double_tap_reaction';
+    const DEFAULT_REACTION = Object.freeze({ type: 'emoji', value: '👍' });
+    let currentReaction = null;
+    let rtdbUnsub = null;
+
+    function normalizeReaction(raw) {
+        if (!raw) return { ...DEFAULT_REACTION };
+        if (typeof raw === 'string') {
+            const s = raw.trim();
+            if (!s) return { ...DEFAULT_REACTION };
+            return { type: 'emoji', value: s };
+        }
+        if (typeof raw === 'object') {
+            if (raw.type === 'sticker' && (raw.url || raw.id)) {
+                return {
+                    type: 'sticker',
+                    id: String(raw.id || '').trim(),
+                    url: String(raw.url || '').trim(),
+                    thumbUrl: String(raw.thumbUrl || '').trim(),
+                    label: String(raw.label || 'Sticker').trim()
+                };
+            }
+            if (raw.value && typeof raw.value === 'string') {
+                return { type: 'emoji', value: raw.value.trim() || '👍' };
+            }
+        }
+        return { ...DEFAULT_REACTION };
+    }
+
+    function loadLocal() {
+        try {
+            const raw = localStorage.getItem(STORAGE_KEY);
+            if (!raw) return { ...DEFAULT_REACTION };
+            return normalizeReaction(JSON.parse(raw));
+        } catch (_) {
+            return { ...DEFAULT_REACTION };
+        }
+    }
+
+    function saveLocal(val) {
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(val));
+        } catch (_) {}
+    }
+
+    function getDoubleTapReaction() {
+        if (!currentReaction) currentReaction = loadLocal();
+        return currentReaction;
+    }
+
+    function syncSettingsUI() {
+        const previewEl = document.getElementById('double-tap-reaction-preview');
+        const resetBtn = document.getElementById('double-tap-reaction-reset-btn');
+        const val = getDoubleTapReaction();
+        if (previewEl) {
+            if (val.type === 'sticker' && (val.thumbUrl || val.url)) {
+                const rawUrl = val.thumbUrl || val.url;
+                const displayUrl = typeof window.toDisplayableDriveImageUrl === 'function'
+                    ? window.toDisplayableDriveImageUrl(rawUrl, 80)
+                    : rawUrl;
+                previewEl.innerHTML = `<img src="${escapeHTML(displayUrl)}" alt="${escapeHTML(val.label || 'Sticker')}" class="dtr-preview-sticker" referrerpolicy="no-referrer">`;
+            } else {
+                previewEl.textContent = val.value || '👍';
+                if (window.twemoji) {
+                    try { window.twemoji.parse(previewEl); } catch (_) {}
+                }
+            }
+        }
+        if (resetBtn) {
+            const isDefault = val.type === 'emoji' && val.value === '👍';
+            resetBtn.style.display = isDefault ? 'none' : 'inline-flex';
+        }
+    }
+
+    async function setDoubleTapReaction(rawChoice, options = {}) {
+        const next = normalizeReaction(rawChoice);
+        currentReaction = next;
+        saveLocal(next);
+        syncSettingsUI();
+
+        if (!options.skipRecents) {
+            if (next.type === 'sticker') {
+                window.Orion?.recents?.addSticker?.(next);
+            } else if (next.value) {
+                window.Orion?.recents?.addEmoji?.(next.value);
+            }
+        }
+
+        const uid = auth?.currentUser?.uid;
+        if (uid && !options.skipRemote) {
+            try {
+                await set(ref(db, `users/${uid}/settings/doubleTapReaction`), next);
+            } catch (err) {
+                console.warn('[DoubleTapReaction] RTDB sync failed:', err?.message || err);
+            }
+        }
+        return next;
+    }
+
+    async function resetDoubleTapReaction() {
+        await setDoubleTapReaction({ ...DEFAULT_REACTION });
+        showNotification?.('Double-tap reaction reset to 👍', 'info');
+    }
+
+    function startDoubleTapReactionListener(uid) {
+        if (rtdbUnsub) {
+            try { rtdbUnsub(); } catch (_) {}
+            rtdbUnsub = null;
+        }
+        currentReaction = loadLocal();
+        syncSettingsUI();
+        if (!uid) return;
+
+        rtdbUnsub = onValue(ref(db, `users/${uid}/settings/doubleTapReaction`), (snap) => {
+            if (!snap.exists()) {
+                syncSettingsUI();
+                return;
+            }
+            const next = normalizeReaction(snap.val());
+            currentReaction = next;
+            saveLocal(next);
+            syncSettingsUI();
+        });
+    }
+
+    function showQuickReactPop(wrap, reaction) {
+        if (!wrap) return;
+        const anchor = wrap.querySelector('.msg-bubble') || wrap;
+        const pop = document.createElement('div');
+        pop.className = 'quick-react-pop-fx';
+        pop.setAttribute('aria-hidden', 'true');
+        if (reaction.type === 'sticker' && (reaction.thumbUrl || reaction.url)) {
+            const rawUrl = reaction.thumbUrl || reaction.url;
+            const displayUrl = typeof window.toDisplayableDriveImageUrl === 'function'
+                ? window.toDisplayableDriveImageUrl(rawUrl, 120)
+                : rawUrl;
+            pop.innerHTML = `<img src="${escapeHTML(displayUrl)}" alt="" referrerpolicy="no-referrer">`;
+        } else {
+            pop.textContent = reaction.value || '👍';
+            if (window.twemoji) {
+                try { window.twemoji.parse(pop); } catch (_) {}
+            }
+        }
+        const computedPos = getComputedStyle(anchor).position;
+        if (computedPos === 'static') anchor.style.position = 'relative';
+        anchor.appendChild(pop);
+        setTimeout(() => pop.remove(), 620);
+    }
+
+    const INTERACTIVE_GUARD_SELECTOR = [
+        'a', 'button', 'input', 'select', 'textarea', 'video', 'audio', 'iframe',
+        '.chat-video-wrapper', '.chat-video-player', '.drive-video-wrapper',
+        '.msg-avatar-img', '.msg-avatar-fallback', '.msg-avatar-col',
+        '.game-invite-bubble', '.orion-embed-card',
+        '.reaction-tag', '.reaction-pill', '.reaction-chip', '.msg-reactions-container',
+        '.msg-quick-actions', '.poll-option', '.orion-spoiler', '.save-gif-pill-btn',
+        '.image-embed-wrapper', '.chat-embedded-image'
+    ].join(', ');
+
+    function triggerDoubleTapOnWrap(wrap) {
+        if (!wrap) return;
+        const messageId = wrap.dataset.msgId || wrap.id?.replace(/^msg-/, '');
+        if (!messageId) return;
+        if (wrap.classList.contains('system-msg') || wrap.classList.contains('system-event-divider')) return;
+        if (wrap.classList.contains('msg-failed') || wrap.classList.contains('msg-pending')) return;
+        const reaction = getDoubleTapReaction();
+        const toggleFn = window.Orion?.fn?.toggleReaction;
+        if (typeof toggleFn !== 'function') return;
+
+        try { window.navigator?.vibrate?.(12); } catch (_) {}
+        showQuickReactPop(wrap, reaction);
+
+        if (reaction.type === 'sticker') {
+            const safeId = String(reaction.id || '').trim() || btoa(unescape(encodeURIComponent(reaction.url || 'stk'))).replace(/[^a-zA-Z0-9]/g, '').slice(0, 16);
+            const key = safeId.startsWith('stk_') ? safeId : `stk_${safeId}`;
+            toggleFn(messageId, key, {
+                type: 'sticker',
+                id: safeId.replace(/^stk_/, ''),
+                url: reaction.url || reaction.thumbUrl || '',
+                thumbUrl: reaction.thumbUrl || '',
+                label: reaction.label || 'Sticker'
+            });
+        } else {
+            const em = reaction.value || '👍';
+            window.Orion?.recents?.addEmoji?.(em);
+            toggleFn(messageId, em);
+        }
+    }
+
+    // Touch double-tap detection (<= 300ms, <= 24px) without blocking scroll
+    let lastTapTime = 0;
+    let lastTapX = 0;
+    let lastTapY = 0;
+    let lastTapMsgId = '';
+    let tapStartX = 0;
+    let tapStartY = 0;
+    let tapMoved = false;
+
+    document.addEventListener('touchstart', (e) => {
+        if (e.touches.length !== 1) {
+            tapMoved = true;
+            return;
+        }
+        tapStartX = e.touches[0].clientX;
+        tapStartY = e.touches[0].clientY;
+        tapMoved = false;
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+        if (tapMoved || e.touches.length !== 1) return;
+        if (Math.hypot(e.touches[0].clientX - tapStartX, e.touches[0].clientY - tapStartY) > 12) {
+            tapMoved = true;
+        }
+    }, { passive: true });
+
+    document.addEventListener('touchend', (e) => {
+        if (tapMoved || window._orionSuppressSwipeClick) {
+            lastTapTime = 0;
+            return;
+        }
+        const target = e.target;
+        if (!target || !target.closest) return;
+        if (target.closest(INTERACTIVE_GUARD_SELECTOR)) {
+            lastTapTime = 0;
+            return;
+        }
+        const wrap = target.closest('.msg-wrapper[data-msg-id]:not(.system-msg):not(.system-event-divider)');
+        if (!wrap) {
+            lastTapTime = 0;
+            return;
+        }
+        const touch = e.changedTouches && e.changedTouches[0];
+        if (!touch) return;
+        const now = Date.now();
+        const msgId = wrap.dataset.msgId;
+        const dist = Math.hypot(touch.clientX - lastTapX, touch.clientY - lastTapY);
+
+        if (lastTapTime > 0 && msgId === lastTapMsgId && (now - lastTapTime) <= 300 && dist <= 24) {
+            lastTapTime = 0;
+            lastTapMsgId = '';
+            triggerDoubleTapOnWrap(wrap);
+        } else {
+            lastTapTime = now;
+            lastTapX = touch.clientX;
+            lastTapY = touch.clientY;
+            lastTapMsgId = msgId;
+        }
+    }, { passive: true });
+
+    // Desktop double-click on empty bubble space (strictly guarded)
+    document.addEventListener('dblclick', (e) => {
+        const target = e.target;
+        if (!target || !target.closest) return;
+        if (target.closest(INTERACTIVE_GUARD_SELECTOR)) return;
+        const sel = window.getSelection?.()?.toString()?.trim();
+        if (sel && sel.length > 0) return;
+        const wrap = target.closest('.msg-wrapper[data-msg-id]:not(.system-msg):not(.system-event-divider)');
+        if (!wrap) return;
+        const bubble = wrap.querySelector('.msg-bubble');
+        if (bubble && !bubble.contains(target) && target !== wrap) return;
+        triggerDoubleTapOnWrap(wrap);
+    });
+
+    window.getDoubleTapReaction = getDoubleTapReaction;
+    window.setDoubleTapReaction = setDoubleTapReaction;
+    window.resetDoubleTapReaction = resetDoubleTapReaction;
+    window.startDoubleTapReactionListener = startDoubleTapReactionListener;
+    window.syncDoubleTapReactionSettingsUI = syncSettingsUI;
+    window.Orion = window.Orion || {};
+    window.Orion.doubleTapReaction = {
+        get: getDoubleTapReaction,
+        set: setDoubleTapReaction,
+        reset: resetDoubleTapReaction,
+        startListener: startDoubleTapReactionListener,
+        syncUI: syncSettingsUI
+    };
 })();

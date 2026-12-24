@@ -166,6 +166,32 @@ function getPlayerColor(match, uid) {
     return getTokenMeta(p?.tokenId).color;
 }
 
+const PERF_STORAGE_KEY = 'orion_monopoly_perf';
+
+function loadMonopolyPerf() {
+    try {
+        const raw = localStorage.getItem(PERF_STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return {
+            use2DTokens: Boolean(parsed?.use2DTokens),
+            fastAnimations: Boolean(parsed?.fastAnimations),
+            lowPower3D: Boolean(parsed?.lowPower3D)
+        };
+    } catch (_) {
+        return { use2DTokens: false, fastAnimations: false, lowPower3D: false };
+    }
+}
+
+function saveMonopolyPerf(perf) {
+    try {
+        localStorage.setItem(PERF_STORAGE_KEY, JSON.stringify({
+            use2DTokens: Boolean(perf.use2DTokens),
+            fastAnimations: Boolean(perf.fastAnimations),
+            lowPower3D: Boolean(perf.lowPower3D)
+        }));
+    } catch (_) {}
+}
+
 const ui = {
     chatId: null,
     gameId: null,
@@ -173,6 +199,8 @@ const ui = {
     unsub: null,
     disconnectRef: null,
     minimized: false,
+    perfMenuOpen: false,
+    perf: loadMonopolyPerf(),
     mobileTab: 'players',
     expandedPlayerUids: new Set(),
     selectedSpaceIdx: null,
@@ -495,10 +523,11 @@ async function walkTokenSegment(uid, startPos, endPos, options = {}) {
     const isBackward = Boolean(options.backward);
     const showGo = Boolean(options.passedGo);
 
+    const fast = Boolean(ui.perf?.fastAnimations);
     if (options.directJail) {
         const startTile = document.querySelector(`#orion-monopoly-modal .mp-tile[data-space="${startPos}"]`);
         if (startTile) startTile.classList.add('is-jail-shake');
-        await sleepMs(280);
+        await sleepMs(fast ? 100 : 280);
         if (!stillValid()) return false;
         if (startTile) startTile.classList.remove('is-jail-shake');
         ui.tokenVisualPos[uid] = JAIL_INDEX;
@@ -506,9 +535,9 @@ async function walkTokenSegment(uid, startPos, endPos, options = {}) {
         const jailTile = document.querySelector(`#orion-monopoly-modal .mp-tile[data-space="${JAIL_INDEX}"]`);
         if (jailTile) {
             jailTile.classList.add('is-step-active');
-            setTimeout(() => jailTile.classList.remove('is-step-active'), 420);
+            setTimeout(() => jailTile.classList.remove('is-step-active'), fast ? 180 : 420);
         }
-        await sleepMs(220);
+        await sleepMs(fast ? 80 : 220);
         return stillValid();
     }
 
@@ -518,7 +547,7 @@ async function walkTokenSegment(uid, startPos, endPos, options = {}) {
     let passedGoShown = false;
 
     if (steps > 0 && steps <= 40) {
-        const perStep = steps > 18 ? 105 : 150;
+        const perStep = fast ? (steps > 18 ? 40 : 55) : (steps > 18 ? 105 : 150);
         for (let s = 1; s <= steps; s++) {
             if (!stillValid()) return false;
             const curTileIdx = isBackward
@@ -531,7 +560,7 @@ async function walkTokenSegment(uid, startPos, endPos, options = {}) {
                 tEl.classList.remove('is-step-active');
                 void tEl.offsetWidth;
                 tEl.classList.add('is-step-active');
-                setTimeout(() => tEl.classList.remove('is-step-active'), 260);
+                setTimeout(() => tEl.classList.remove('is-step-active'), fast ? 120 : 260);
             }
             if (!isBackward && curTileIdx === 0 && showGo && !passedGoShown) {
                 passedGoShown = true;
@@ -543,7 +572,7 @@ async function walkTokenSegment(uid, startPos, endPos, options = {}) {
         ui.tokenVisualPos[uid] = endPos;
         renderBoardTokensOnly(uid, false);
     }
-    await sleepMs(200);
+    await sleepMs(fast ? 70 : 200);
     return stillValid();
 }
 
@@ -579,21 +608,23 @@ async function runMoveAnimationSequence(move) {
     ui.selectedSpaceIdx = null;
     render();
 
-    // STEP 1: Dice tumble (~750ms) + crisp 250ms hold
+    // STEP 1: Dice tumble (~750ms normal / ~260ms fast) + crisp hold
+    const fast = Boolean(ui.perf?.fastAnimations);
     const finalDice = Array.isArray(move.dice) && move.dice.length === 2 ? move.dice : [1, 1];
     ui.diceRolling = true;
     if (ui.diceTimer) { clearInterval(ui.diceTimer); ui.diceTimer = null; }
     const startT = Date.now();
-    while (Date.now() - startT < 750 && stillValid()) {
+    const tumbleMs = fast ? 260 : 750;
+    while (Date.now() - startT < tumbleMs && stillValid()) {
         ui.diceFaces = [1 + Math.floor(Math.random() * 6), 1 + Math.floor(Math.random() * 6)];
         updateDiceDomOnly();
-        await sleepMs(70);
+        await sleepMs(fast ? 55 : 70);
     }
     if (!stillValid()) return;
     ui.diceRolling = false;
     ui.diceFaces = [finalDice[0], finalDice[1]];
     updateDiceDomOnly();
-    await sleepMs(250);
+    await sleepMs(fast ? 90 : 250);
     if (!stillValid()) return;
 
     const uid = move.actorUid;
@@ -631,14 +662,14 @@ async function runMoveAnimationSequence(move) {
         ui.activeRevealMove = cardStageMove;
         ui.revealSettled = false;
         render();
-        await flipCardFromTile(initialTile, 380);
-        await sleepMs(380);
+        await flipCardFromTile(initialTile, fast ? 150 : 380);
+        await sleepMs(fast ? 150 : 380);
         if (!stillValid()) return;
         ui.revealSettled = true;
         render();
 
-        // Wait ~2.4s (with shrinking progress bar) or user tap-to-continue
-        await waitForAutoContinueOrTap(2400, stillValid);
+        // Wait ~2.4s (~950ms fast) or user tap-to-continue
+        await waitForAutoContinueOrTap(fast ? 950 : 2400, stillValid);
         if (!stillValid()) return;
         ui.activeRevealMove = null;
         ui.revealSettled = false;
@@ -686,8 +717,8 @@ async function runMoveAnimationSequence(move) {
             ui.activeRevealMove = destMove;
             ui.revealSettled = false;
             render();
-            await flipCardFromTile(targetTile, 380);
-            await sleepMs(400);
+            await flipCardFromTile(targetTile, fast ? 150 : 380);
+            await sleepMs(fast ? 160 : 400);
             if (!stillValid()) return;
             ui.revealSettled = true;
             ui.isAnimatingMove = false;
@@ -734,8 +765,8 @@ async function runMoveAnimationSequence(move) {
         ui.activeRevealMove = move;
         ui.revealSettled = false;
         render();
-        await flipCardFromTile(landedIdx, 380);
-        await sleepMs(400);
+        await flipCardFromTile(landedIdx, fast ? 150 : 380);
+        await sleepMs(fast ? 160 : 400);
         if (!stillValid()) return;
         ui.revealSettled = true;
         ui.isAnimatingMove = false;
@@ -2147,8 +2178,20 @@ function renderBoardTokensOnly(hopUid = null, triggerHop = false) {
     });
 
     const m3d = window.Orion?.monopoly3D;
-    const using3D = Boolean(m3d && m3d.isSupported() && m3d.syncBoard(board, activeData, { hopUid, triggerHop }));
+    const use2D = Boolean(ui.perf?.use2DTokens);
+    let using3D = false;
+    if (use2D) {
+        try { m3d?.disposeBoard?.(); } catch (_) {}
+    } else if (m3d && m3d.isSupported()) {
+        using3D = Boolean(m3d.syncBoard(board, activeData, {
+            hopUid,
+            triggerHop,
+            lowPower: Boolean(ui.perf?.lowPower3D),
+            instant: Boolean(ui.perf?.fastAnimations)
+        }));
+    }
     board.classList.toggle('has-3d-tokens', using3D);
+    board.classList.toggle('is-2d-lite', !using3D);
 
     board.querySelectorAll('.mp-tile-tokens').forEach((c) => { c.innerHTML = ''; });
     if (!using3D) {
@@ -3057,6 +3100,11 @@ function handleModalChange(e) {
 }
 
 function handleModalClick(e) {
+    if (ui.perfMenuOpen && !e.target.closest('.mp-perf-popover, [data-mp-act="toggle-perf-menu"]')) {
+        ui.perfMenuOpen = false;
+        const pop = document.querySelector('#orion-monopoly-modal .mp-perf-popover');
+        if (pop) pop.remove();
+    }
     const btn = e.target.closest('[data-mp-act]');
     if (!btn) {
         if (e.target.classList.contains('mp-overlay-backdrop')) {
@@ -3092,8 +3140,38 @@ function handleModalClick(e) {
     const idx = btn.dataset.idx !== undefined ? Number(btn.dataset.idx) : null;
 
     switch (act) {
-        case 'minimize': minimizeMonopoly(); break;
-        case 'leave': handleLeaveOrClose(); break;
+        case 'minimize':
+            ui.perfMenuOpen = false;
+            minimizeMonopoly();
+            break;
+        case 'leave':
+            ui.perfMenuOpen = false;
+            handleLeaveOrClose();
+            break;
+        case 'toggle-perf-menu':
+            ui.perfMenuOpen = !ui.perfMenuOpen;
+            render();
+            break;
+        case 'toggle-perf-2d':
+            ui.perf.use2DTokens = !ui.perf.use2DTokens;
+            saveMonopolyPerf(ui.perf);
+            if (ui.perf.use2DTokens) {
+                try { window.Orion?.monopoly3D?.disposeBoard?.(); } catch (_) {}
+                try { window.Orion?.monopoly3D?.disposePreviewRenderer?.(); } catch (_) {}
+            }
+            render();
+            break;
+        case 'toggle-perf-fast':
+            ui.perf.fastAnimations = !ui.perf.fastAnimations;
+            saveMonopolyPerf(ui.perf);
+            render();
+            break;
+        case 'toggle-perf-lowpower3d':
+            ui.perf.lowPower3D = !ui.perf.lowPower3D;
+            saveMonopolyPerf(ui.perf);
+            try { window.Orion?.monopoly3D?.setLowPower?.(ui.perf.lowPower3D); } catch (_) {}
+            render();
+            break;
         case 'token': selectLobbyToken(btn.dataset.tokenId); break;
         case 'start': startMatch(); break;
         case 'opt-cash': updateLobbyOption('startingCash', Number(btn.dataset.val)); break;
@@ -3279,6 +3357,40 @@ function handleModalClick(e) {
     }
 }
 
+function renderPerfPopover() {
+    if (!ui.perfMenuOpen) return '';
+    const use2D = Boolean(ui.perf?.use2DTokens);
+    const fastAnim = Boolean(ui.perf?.fastAnimations);
+    const lowPower = Boolean(ui.perf?.lowPower3D);
+    return `
+        <div class="mp-perf-popover" role="dialog" aria-label="Monopoly Performance Settings">
+            <div class="mp-perf-title">Performance &amp; Display</div>
+            <label class="mp-perf-row">
+                <span class="mp-perf-meta">
+                    <strong>2D Tokens (Lite Mode)</strong>
+                    <small>Disables WebGL 3D &amp; uses crisp 2D badges</small>
+                </span>
+                <input type="checkbox" data-mp-act="toggle-perf-2d"${use2D ? ' checked' : ''}>
+            </label>
+            <label class="mp-perf-row">
+                <span class="mp-perf-meta">
+                    <strong>Fast Animations</strong>
+                    <small>Cuts dice, walking &amp; card delays by ~60%</small>
+                </span>
+                <input type="checkbox" data-mp-act="toggle-perf-fast"${fastAnim ? ' checked' : ''}>
+            </label>
+            ${!use2D ? `
+            <label class="mp-perf-row">
+                <span class="mp-perf-meta">
+                    <strong>Low-Power 3D</strong>
+                    <small>1.0 DPR cap, no shadows, idle sleep</small>
+                </span>
+                <input type="checkbox" data-mp-act="toggle-perf-lowpower3d"${lowPower ? ' checked' : ''}>
+            </label>` : ''}
+        </div>
+    `;
+}
+
 function renderTopBar(m) {
     const isLobby = m.status === 'lobby';
     const isFinished = m.status === 'finished';
@@ -3295,9 +3407,11 @@ function renderTopBar(m) {
                 ${potHtml}
             </div>
             <div class="mp-topbar-actions">
+                <button type="button" class="mp-top-btn mp-perf-btn${ui.perfMenuOpen ? ' is-active' : ''}" data-mp-act="toggle-perf-menu" title="Performance &amp; Display Settings" aria-label="Performance Settings">⚙️</button>
                 <button type="button" class="mp-top-btn" data-mp-act="minimize" title="Minimize to chat">─</button>
                 <button type="button" class="mp-top-btn is-danger" data-mp-act="leave" title="${isLobby ? 'Leave Lobby' : (isFinished ? 'Close' : 'Leave Match')}">${isFinished ? 'Close' : 'Leave'}</button>
             </div>
+            ${renderPerfPopover()}
         </header>
     `;
 }
@@ -4299,9 +4413,14 @@ function render() {
     if (m.status === 'lobby') {
         try { window.Orion?.monopoly3D?.disposeBoard?.(); } catch (_) {}
         root.innerHTML = renderLobby(m);
-        const tokenColors = {};
-        TOKENS.forEach((t) => { tokenColors[t.id] = t.color; });
-        try { window.Orion?.monopoly3D?.renderLobbyPreviews?.(root, tokenColors); } catch (_) {}
+        if (ui.perf?.use2DTokens) {
+            try { window.Orion?.monopoly3D?.disposePreviewRenderer?.(); } catch (_) {}
+            root.querySelectorAll('.mp-token-3d-slot').forEach((s) => s.classList.add('is-2d-lite'));
+        } else {
+            const tokenColors = {};
+            TOKENS.forEach((t) => { tokenColors[t.id] = t.color; });
+            try { window.Orion?.monopoly3D?.renderLobbyPreviews?.(root, tokenColors, { lowPower: Boolean(ui.perf?.lowPower3D) }); } catch (_) {}
+        }
         return;
     }
     try { window.Orion?.monopoly3D?.stopLobbyPreviews?.(); } catch (_) {}

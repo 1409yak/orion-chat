@@ -15,6 +15,13 @@
         "customStatus": {
           ".read": "auth != null",
           ".write": "auth != null && auth.uid === $uid"
+        },
+        "settings": {
+          "doubleTapReaction": {
+            ".read": "auth != null && auth.uid === $uid",
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "!newData.exists() || ((newData.child('type').val() === 'emoji' && newData.child('value').isString()) || (newData.child('type').val() === 'sticker' && newData.child('url').isString()))"
+          }
         }
       }
     },

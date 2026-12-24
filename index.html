@@ -662,7 +662,7 @@
                         <div class="glass-input-area chat-input-bar">
                 <div id="typing-indicator" style="display:none;"></div>
                 <div id="mention-dropdown" class="mention-dropdown" style="display: none;"></div>
-                <div id="emoji-picker" class="emoji-picker-panel" style="display: none;">
+                <div id="emoji-picker" class="emoji-picker-panel orion-media-picker" style="display: none;">
                     <div id="emoji-picker-drag-handle" class="emoji-picker-drag-handle" title="Drag to move · Double-click to reset" aria-label="Drag Emoji and Stickers picker">
                         <div class="emoji-picker-drag-pill" aria-hidden="true"></div>
                     </div>
@@ -1375,6 +1375,20 @@
                                 <button type="button" id="settings-set-status-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 14px; flex-shrink: 0;">Set Status</button>
                             </div>
                         </div>
+                        <div class="settings-section-label">Chat</div>
+                        <div class="setting-card" style="margin-bottom: 14px;">
+                            <div class="dtr-settings-row">
+                                <div class="dtr-settings-meta">
+                                    <h5 style="margin: 0 0 4px;">Double-Tap Reaction</h5>
+                                    <small>Choose the emoji or sticker toggled when you double-tap a message.</small>
+                                </div>
+                                <div class="dtr-settings-controls">
+                                    <span id="double-tap-reaction-preview" class="dtr-preview-badge" aria-label="Current double-tap reaction">👍</span>
+                                    <button type="button" id="double-tap-reaction-change-btn" class="glass-btn-secondary reaction-picker-trigger" style="font-size: 12.5px; padding: 7px 12px;">Change</button>
+                                </div>
+                            </div>
+                            <button type="button" id="double-tap-reaction-reset-btn" class="dtr-reset-link" style="display: none;">Reset to 👍</button>
+                        </div>
                         <div class="settings-section-label">Security &amp; Email</div>
                         <div class="setting-card">
                             <h5>Email address</h5>
@@ -1399,7 +1413,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.110</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.111</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
@@ -1778,7 +1792,7 @@
                     <small style="opacity: 0.7;">Stack +10 &amp; 25-card KO!</small>
                 </div>
                 <div class="theme-card" id="select-monopoly-game" style="display: flex; aspect-ratio: auto; padding: 20px; flex-direction: column; gap: 10px;">
-                    <div style="font-size: 32px; line-height: 1;">🎩</div>
+                    <div class="orion-ui-icon" style="color: #e52521;"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17h16"></path><path d="M7 17V9a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v8"></path><path d="M7 13h10"></path><path d="M2.5 17a1.5 1.5 0 0 0 1.5 1.5h16a1.5 1.5 0 0 0 1.5-1.5"></path></svg></div>
                     <strong>Monopoly</strong>
                     <small style="opacity: 0.7;">Buy, build, trade &amp; win!</small>
                 </div>

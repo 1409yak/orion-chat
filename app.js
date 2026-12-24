@@ -1005,20 +1005,69 @@ async function deleteSticker(stickerId) {
 
 // (Touch long-press & desktop context menu are handled in js/chat-tools.js)
 
-async function toggleReaction(messageId, emoji) {
+async function toggleReaction(messageId, emoji, stickerMeta = null) {
     if (!orionState.currentChatId || !auth.currentUser || !emoji) return;
     const myUid = auth.currentUser.uid;
-    const safeKey = String(emoji).replace(/[.#$\[\]/]/g, '_');
+    const rawStr = String(emoji);
+    const safeKey = rawStr.replace(/[.#$\[\]/]/g, '_');
     const msgBasePath = getChatMessagesBasePath(orionState.currentChatId, myUid);
     if (!msgBasePath) return;
     const reactionRef = ref(db, `${msgBasePath}/${messageId}/reactions/${safeKey}/${myUid}`);
-    
+
     try {
         const snap = await get(reactionRef);
         if (snap.exists()) {
             await remove(reactionRef);
         } else {
-            await set(reactionRef, true);
+            const updates = {
+                [`${msgBasePath}/${messageId}/reactions/${safeKey}/${myUid}`]: true
+            };
+            if (safeKey.startsWith('stk_')) {
+                const stkId = safeKey.slice(4);
+                const resolvedMeta = stickerMeta || (() => {
+                    const cached = window.stickersCache?.get(stkId) || stickerMetadataCache?.get(stkId);
+                    if (cached) {
+                        return {
+                            type: 'sticker',
+                            id: stkId,
+                            url: cached.thumbnailStoragePath || cached.storagePath || cached.url || '',
+                            label: getStickerDisplayName(cached)
+                        };
+                    }
+                    const pack = findPackByStickerId(stkId);
+                    if (pack) {
+                        const found = getPackStickersList(pack).find(s => s.id === stkId);
+                        if (found) {
+                            return {
+                                type: 'sticker',
+                                id: stkId,
+                                url: found.url || found.thumbUrl || '',
+                                thumbUrl: found.thumbUrl || '',
+                                label: pack.name || 'Sticker'
+                            };
+                        }
+                    }
+                    return null;
+                })();
+                if (resolvedMeta && (resolvedMeta.url || resolvedMeta.thumbUrl)) {
+                    updates[`${msgBasePath}/${messageId}/reactionMeta/${safeKey}`] = {
+                        type: 'sticker',
+                        id: stkId,
+                        url: resolvedMeta.url || resolvedMeta.thumbUrl,
+                        thumbUrl: resolvedMeta.thumbUrl || '',
+                        label: resolvedMeta.label || 'Sticker'
+                    };
+                    window.Orion?.recents?.addSticker?.({
+                        id: stkId,
+                        url: resolvedMeta.url || resolvedMeta.thumbUrl,
+                        thumbUrl: resolvedMeta.thumbUrl || '',
+                        label: resolvedMeta.label || 'Sticker'
+                    });
+                }
+            } else {
+                window.Orion?.recents?.addEmoji?.(rawStr);
+            }
+            await update(ref(db), updates);
             window.Orion?.stats?.trackReaction?.();
             if (safeKey.startsWith('stk_')) {
                 const stkId = safeKey.slice(4);
@@ -5196,6 +5245,9 @@ function initApp(myUid) {
     if (typeof window.startSavedGifsListener === 'function') {
         window.startSavedGifsListener(myUid);
     }
+    if (typeof window.startDoubleTapReactionListener === 'function') {
+        window.startDoubleTapReactionListener(myUid);
+    }
 
     onValue(ref(db, `friend_requests/${myUid}`), (snapshot) => {
         const list = document.getElementById('modal-requests-list');
@@ -9065,7 +9117,7 @@ function buildMessageTimestampHtml(msg) {
     return `<span class="msg-time-text">${msg.edited_at ? "Edited \u{2022} " : ""}${timeStr}</span>${viewCounterHtml}`;
 }
 
-function buildReactionsContainer(messageId, reactionsMap) {
+function buildReactionsContainer(messageId, reactionsMap, reactionMetaMap = null) {
     if (!reactionsMap || typeof reactionsMap !== 'object') return null;
     const entries = Object.entries(reactionsMap).filter(([, users]) => users && Object.keys(users).length > 0);
     if (entries.length === 0) return null;
@@ -9099,20 +9151,27 @@ function buildReactionsContainer(messageId, reactionsMap) {
             tag.title = resolvedNames.join(", ");
         });
 
-        if (String(rawEmoji).startsWith('stk_')) {
-            const stickerId = String(rawEmoji).slice(4);
+        const rMeta = reactionMetaMap?.[rawEmoji] || null;
+        if (String(rawEmoji).startsWith('stk_') || rMeta?.type === 'sticker') {
+            const stickerId = String(rawEmoji).replace(/^stk_/, '');
             const meta = window.stickersCache.get(stickerId) || stickerMetadataCache.get(stickerId);
-            const rawStickerUrl = meta?.thumbnailStoragePath || meta?.storagePath;
-            const url = window.toDisplayableDriveImageUrl(rawStickerUrl);
+            const packFound = (!rMeta && !meta && typeof findPackByStickerId === 'function')
+                ? (() => {
+                    const p = findPackByStickerId(stickerId);
+                    return p ? getPackStickersList(p).find(s => s.id === stickerId) : null;
+                })()
+                : null;
+            const rawStickerUrl = rMeta?.thumbUrl || rMeta?.url || meta?.thumbnailStoragePath || meta?.storagePath || packFound?.thumbUrl || packFound?.url;
+            const url = window.toDisplayableDriveImageUrl(rawStickerUrl, 80);
             if (url) {
                 const img = document.createElement('img');
                 img.className = 'reaction-sticker-img';
                 img.src = url;
-                img.alt = 'sticker';
+                img.alt = rMeta?.label || 'sticker';
                 img.loading = 'lazy';
                 img.referrerPolicy = 'no-referrer';
                 img.setAttribute('referrerpolicy', 'no-referrer');
-                img.onerror = () => window.handleDriveImgError(img, rawStickerUrl);
+                img.onerror = () => window.handleDriveImgError(img, rawStickerUrl, 80);
                 tag.appendChild(img);
             } else {
                 const placeholder = document.createElement('span');
@@ -9126,7 +9185,7 @@ function buildReactionsContainer(messageId, reactionsMap) {
                         m.stickerId = m.stickerId || stickerId;
                         window.stickersCache.set(stickerId, m);
                         const rawResolved = m.thumbnailStoragePath || m.storagePath;
-                        const resolvedUrl = window.toDisplayableDriveImageUrl(rawResolved);
+                        const resolvedUrl = window.toDisplayableDriveImageUrl(rawResolved, 80);
                         if (resolvedUrl && placeholder.isConnected) {
                             const img = document.createElement('img');
                             img.className = 'reaction-sticker-img';
@@ -9135,7 +9194,7 @@ function buildReactionsContainer(messageId, reactionsMap) {
                             img.loading = 'lazy';
                             img.referrerPolicy = 'no-referrer';
                             img.setAttribute('referrerpolicy', 'no-referrer');
-                            img.onerror = () => window.handleDriveImgError(img, rawResolved);
+                            img.onerror = () => window.handleDriveImgError(img, rawResolved, 80);
                             placeholder.replaceWith(img);
                         }
                     }
@@ -9151,7 +9210,7 @@ function buildReactionsContainer(messageId, reactionsMap) {
 
         tag.onclick = (e) => {
             e.stopPropagation();
-            toggleReaction(messageId, rawEmoji);
+            toggleReaction(messageId, rawEmoji, rMeta);
         };
         reactionsCont.appendChild(tag);
     }
@@ -9159,10 +9218,10 @@ function buildReactionsContainer(messageId, reactionsMap) {
     return reactionsCont;
 }
 
-function syncReactionsContainerInPlace(container, messageId, reactionsMap) {
+function syncReactionsContainerInPlace(container, messageId, reactionsMap, reactionMetaMap = null) {
     if (!container) return;
     const existing = container.querySelector('.msg-reactions-container');
-    const nextCont = buildReactionsContainer(messageId, reactionsMap);
+    const nextCont = buildReactionsContainer(messageId, reactionsMap, reactionMetaMap);
     if (existing && nextCont) {
         existing.replaceWith(nextCont);
         if (window.twemoji) twemoji.parse(nextCont);
@@ -9351,7 +9410,7 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe, options = {}) 
     // 1. React
     const reactBtn = document.createElement('button');
     reactBtn.type = 'button';
-    reactBtn.className = 'msg-qa-core-btn';
+    reactBtn.className = 'msg-qa-core-btn reaction-picker-trigger';
     reactBtn.title = 'React';
     reactBtn.setAttribute('aria-label', 'React');
     reactBtn.innerHTML = createQuickActionSvg('<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/>');
@@ -9362,20 +9421,18 @@ function buildQuickActionsBar(messageId, msg, bubble, wrap, isMe, options = {}) 
         const picker = document.getElementById('emoji-picker');
         if (!picker) return;
         const isCurrentlyOpen = picker.style.display !== 'none' && window.getComputedStyle(picker).display !== 'none';
-        const isSameMessage = orionState.activeReactionMessageId === messageId;
+        const isSameMessage = orionState.activeReactionMessageId === messageId && orionState.mediaPickerMode === 'reaction';
         if (isCurrentlyOpen && isSameMessage) {
-            picker.style.display = 'none';
-            orionState.activeReactionMessageId = null;
+            window.closeEmojiPickerPanel?.(picker);
         } else {
             const pm = document.getElementById('plus-menu');
             if (pm) { pm.style.display = 'none'; pm.classList.add('hidden'); }
-            orionState.activeReactionMessageId = messageId;
-            if (typeof window.openEmojiPickerPanel === 'function') {
-                await window.openEmojiPickerPanel(picker);
+            if (typeof window.openMediaPicker === 'function') {
+                await window.openMediaPicker({ mode: 'reaction', messageId, anchorEl: reactBtn });
             } else {
+                orionState.activeReactionMessageId = messageId;
                 await renderEmojiPicker();
                 picker.style.display = 'flex';
-                picker.scrollTop = 0;
             }
         }
     };
@@ -9828,7 +9885,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
     msgContent.className = 'msg-content';
     bubble.appendChild(msgContent);
 
-    const reactionsCont = buildReactionsContainer(messageId, msg.reactions);
+    const reactionsCont = buildReactionsContainer(messageId, msg.reactions, msg.reactionMeta || null);
     if (reactionsCont) {
         msgContent.appendChild(reactionsCont);
     }
@@ -9919,8 +9976,9 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
             saveBtn.type = 'button';
             saveBtn.className = 'save-gif-pill-btn';
             saveBtn.dataset.gifNorm = typeof window.normalizeGifUrl === 'function' ? window.normalizeGifUrl(url) : url;
-            saveBtn.innerHTML = '&#11088; Save GIF';
-            saveBtn.title = 'Save to your GIFs menu';
+            saveBtn.innerHTML = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path></svg><span>Save</span>`;
+            saveBtn.title = 'Save GIF';
+            saveBtn.setAttribute('aria-label', 'Save GIF');
             saveBtn.onclick = (e) => {
                 e.stopPropagation();
                 e.preventDefault();
@@ -10210,12 +10268,12 @@ function patchMessageElementInPlace(wrap, messageId, msg) {
     }
 
     if (msg.stickerId) {
-        syncReactionsContainerInPlace(bubble, messageId, msg.reactions);
+        syncReactionsContainerInPlace(bubble, messageId, msg.reactions, msg.reactionMeta || null);
         return;
     }
 
     const msgContent = wrap.querySelector('.msg-content');
-    syncReactionsContainerInPlace(msgContent, messageId, msg.reactions);
+    syncReactionsContainerInPlace(msgContent, messageId, msg.reactions, msg.reactionMeta || null);
 
     const prevText = wrap.dataset.textValue || '';
     const newText = msg.text || '';
@@ -14668,17 +14726,34 @@ function buildPackStickerSendCard(sticker, pack) {
     card.title = `${pack.name} • ${formatMoney(sticker.usageCount || 0)} uses`;
     card.onclick = (e) => {
         e.stopPropagation();
+        const stickerChoice = {
+            type: 'sticker',
+            id: sticker.id,
+            packId: pack.id || '',
+            url: sticker.url || thumbSrc,
+            thumbUrl: thumbSrc,
+            label: pack.name || 'Sticker'
+        };
+        window.Orion?.recents?.addSticker?.(stickerChoice);
+        if (typeof orionState.mediaPickerOnSelect === 'function') {
+            const cb = orionState.mediaPickerOnSelect;
+            orionState.mediaPickerOnSelect = null;
+            window.closeEmojiPickerPanel?.();
+            cb(stickerChoice);
+            return;
+        }
         if (orionState.activeReactionMessageId) {
             const targetMsgId = orionState.activeReactionMessageId;
             orionState.activeReactionMessageId = null;
-            if (emojiPicker) emojiPicker.style.display = 'none';
+            window.closeEmojiPickerPanel?.();
             if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
-            toggleReaction(targetMsgId, `stk_${sticker.id}`);
+            toggleReaction(targetMsgId, `stk_${sticker.id}`, stickerChoice);
             return;
         }
         orionState.currentStickerPickerMessageId = sticker.id;
         orionState.currentStickerPickerPackId = pack.id;
         orionState.currentStickerPickerUrl = sticker.url;
+        window.closeEmojiPickerPanel?.();
         sendMessage();
     };
     return card;
@@ -15357,12 +15432,84 @@ const emojiList = [
 "🛰️"
 ];
 
+const PICKER_LAST_TAB_STORAGE_KEY = 'orion_picker_last_tab';
+
+function handleEmojiCellPick(emoji) {
+    window.Orion?.recents?.addEmoji?.(emoji);
+    if (typeof orionState.mediaPickerOnSelect === 'function') {
+        const cb = orionState.mediaPickerOnSelect;
+        orionState.mediaPickerOnSelect = null;
+        window.closeEmojiPickerPanel?.();
+        cb({ type: 'emoji', value: emoji });
+        return;
+    }
+    if (orionState.activeReactionMessageId) {
+        const targetMsgId = orionState.activeReactionMessageId;
+        orionState.activeReactionMessageId = null;
+        toggleReaction(targetMsgId, emoji);
+        if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
+        window.closeEmojiPickerPanel?.();
+    } else {
+        const input = document.getElementById('message-input');
+        if (input) {
+            input.value += emoji;
+            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+            updateInputButtons();
+            if (window.innerWidth > 768) {
+                input.focus();
+            }
+        }
+        window.closeEmojiPickerPanel?.();
+    }
+}
+
+function renderRecentEmojisSection(emojisTabContent) {
+    if (!emojisTabContent) return;
+    const prevRecent = emojisTabContent.querySelector('#picker-recent-emojis-wrap');
+    if (prevRecent) prevRecent.remove();
+    const recents = window.Orion?.recents?.getEmojis?.() || [];
+    if (recents.length === 0) return;
+
+    const wrap = document.createElement('div');
+    wrap.id = 'picker-recent-emojis-wrap';
+    wrap.className = 'picker-recent-section';
+
+    const label = document.createElement('div');
+    label.className = 'picker-section-label';
+    label.textContent = '🕒 Recent';
+    wrap.appendChild(label);
+
+    const grid = document.createElement('div');
+    grid.className = 'picker-recent-emoji-grid';
+    recents.forEach((em) => {
+        const span = document.createElement('span');
+        span.innerText = em;
+        span.setAttribute('role', 'button');
+        span.setAttribute('aria-label', em);
+        span.onclick = (e) => {
+            e.stopPropagation();
+            handleEmojiCellPick(em);
+        };
+        grid.appendChild(span);
+    });
+    wrap.appendChild(grid);
+
+    const allLabel = document.createElement('div');
+    allLabel.className = 'picker-section-label picker-all-emojis-label';
+    allLabel.textContent = 'All Emojis';
+    wrap.appendChild(allLabel);
+
+    emojisTabContent.insertBefore(wrap, emojisTabContent.firstChild);
+    if (window.twemoji) twemoji.parse(wrap);
+}
+
 async function renderEmojiPicker() {
     if (!emojiPicker) return;
 
     const emojisBtn = document.getElementById('picker-tab-emojis');
     const stickersBtn = document.getElementById('picker-tab-stickers');
     const gifsBtn = document.getElementById('picker-tab-gifs');
+    const trackEl = emojiPicker.querySelector('.glider-track');
     const thumb = document.querySelector('.picker-glider-thumb');
     const emojisTabContent = document.getElementById('picker-tab-content-emojis');
     const stickersTabContent = document.getElementById('picker-tab-content-stickers');
@@ -15370,26 +15517,42 @@ async function renderEmojiPicker() {
 
     if (!emojisBtn || !stickersBtn || !emojisTabContent || !stickersTabContent) return;
 
-    const switchTab = (tab) => {
-        const nextTab = (tab === 'gifs' && gifsBtn && gifsTabContent) ? 'gifs' : (tab === 'stickers' ? 'stickers' : 'emojis');
+    const isReactionMode = orionState.mediaPickerMode === 'reaction';
+    emojiPicker.classList.toggle('is-reaction-mode', isReactionMode);
+    if (trackEl) trackEl.classList.toggle('is-two-tabs', isReactionMode);
+    if (gifsBtn) gifsBtn.style.display = isReactionMode ? 'none' : '';
+    if (isReactionMode && gifsTabContent) gifsTabContent.style.display = 'none';
+
+    const switchTab = (tab, persist = true) => {
+        const allowGifs = !isReactionMode && Boolean(gifsBtn && gifsTabContent);
+        const nextTab = (tab === 'gifs' && allowGifs) ? 'gifs' : (tab === 'stickers' ? 'stickers' : 'emojis');
         orionState.activePickerTab = nextTab;
+        if (persist && !isReactionMode) {
+            try { localStorage.setItem(PICKER_LAST_TAB_STORAGE_KEY, nextTab); } catch (_) {}
+        }
         emojisBtn.classList.toggle('active', nextTab === 'emojis');
         stickersBtn.classList.toggle('active', nextTab === 'stickers');
         if (gifsBtn) gifsBtn.classList.toggle('active', nextTab === 'gifs');
 
         if (thumb) {
-            if (nextTab === 'emojis') thumb.style.transform = 'translateX(0%)';
-            else if (nextTab === 'stickers') thumb.style.transform = 'translateX(calc(100% + 2px))';
-            else thumb.style.transform = 'translateX(calc(200% + 4px))';
+            if (isReactionMode) {
+                thumb.style.transform = nextTab === 'stickers' ? 'translateX(calc(100% + 2px))' : 'translateX(0%)';
+            } else {
+                if (nextTab === 'emojis') thumb.style.transform = 'translateX(0%)';
+                else if (nextTab === 'stickers') thumb.style.transform = 'translateX(calc(100% + 2px))';
+                else thumb.style.transform = 'translateX(calc(200% + 4px))';
+            }
         }
 
         emojisTabContent.style.display = nextTab === 'emojis' ? 'grid' : 'none';
         stickersTabContent.style.display = nextTab === 'stickers' ? 'flex' : 'none';
-        if (gifsTabContent) gifsTabContent.style.display = nextTab === 'gifs' ? 'grid' : 'none';
+        if (gifsTabContent) gifsTabContent.style.display = (!isReactionMode && nextTab === 'gifs') ? 'grid' : 'none';
 
-        if (nextTab === 'stickers' && stickersTabContent.children.length === 0) {
+        if (nextTab === 'emojis') {
+            renderRecentEmojisSection(emojisTabContent);
+        } else if (nextTab === 'stickers') {
             renderPickerStickers();
-        } else if (nextTab === 'gifs' && gifsTabContent && gifsTabContent.children.length === 0 && typeof window.renderPickerGifs === 'function') {
+        } else if (nextTab === 'gifs' && gifsTabContent && typeof window.renderPickerGifs === 'function') {
             window.renderPickerGifs();
         }
     };
@@ -15398,36 +15561,36 @@ async function renderEmojiPicker() {
     stickersBtn.onclick = (e) => { e.stopPropagation(); switchTab('stickers'); };
     if (gifsBtn) gifsBtn.onclick = (e) => { e.stopPropagation(); switchTab('gifs'); };
 
-    if (emojisTabContent.children.length === 0) {
+    if (!emojisTabContent.querySelector('[data-emoji-all-populated="1"]')) {
+        const frag = document.createDocumentFragment();
         emojiList.forEach(emoji => {
             const span = document.createElement('span');
+            span.dataset.emojiAllPopulated = '1';
             span.innerText = emoji;
+            span.setAttribute('role', 'button');
+            span.setAttribute('aria-label', emoji);
             span.onclick = (e) => {
                 e.stopPropagation();
-                if (orionState.activeReactionMessageId) {
-                    toggleReaction(orionState.activeReactionMessageId, emoji);
-                    orionState.activeReactionMessageId = null;
-                    if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
-                    if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
-                    else emojiPicker.style.display = 'none';
-                } else {
-                    const input = document.getElementById('message-input');
-                    input.value += emoji;
-                    if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
-                    updateInputButtons();
-                    if (window.innerWidth > 768) {
-                        input.focus();
-                    }
-                    if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
-                    else emojiPicker.style.display = 'none';
-                }
+                handleEmojiCellPick(emoji);
             };
-            emojisTabContent.appendChild(span);
+            frag.appendChild(span);
         });
-        twemoji.parse(emojisTabContent);
+        emojisTabContent.appendChild(frag);
+        if (window.twemoji) twemoji.parse(emojisTabContent);
     }
 
-    switchTab(orionState.activePickerTab);
+    let targetTab = orionState.activePickerTab || 'emojis';
+    if (!isReactionMode) {
+        try {
+            const savedTab = localStorage.getItem(PICKER_LAST_TAB_STORAGE_KEY);
+            if (savedTab === 'emojis' || savedTab === 'stickers' || savedTab === 'gifs') {
+                targetTab = savedTab;
+            }
+        } catch (_) {}
+    } else if (targetTab === 'gifs') {
+        targetTab = 'emojis';
+    }
+    switchTab(targetTab, false);
 }
 
 async function safeGet(r) {
@@ -15476,17 +15639,32 @@ function buildInlineStickerCard(meta, usageCount, ownerCount) {
     card.title = `${name} \u{2022} ${formatMoney(usageCount)} uses \u{2022} ${formatMoney(ownerCount)} saved`;
     card.onclick = (e) => {
         e.stopPropagation();
+        const stickerChoice = {
+            type: 'sticker',
+            id: meta.stickerId,
+            packId: meta.packId || '',
+            url: meta.storagePath || stickerUrl,
+            thumbUrl: stickerUrl,
+            label: name
+        };
+        window.Orion?.recents?.addSticker?.(stickerChoice);
+        if (typeof orionState.mediaPickerOnSelect === 'function') {
+            const cb = orionState.mediaPickerOnSelect;
+            orionState.mediaPickerOnSelect = null;
+            window.closeEmojiPickerPanel?.();
+            cb(stickerChoice);
+            return;
+        }
         if (orionState.activeReactionMessageId) {
             const targetMsgId = orionState.activeReactionMessageId;
             orionState.activeReactionMessageId = null;
-            if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
-            else if (emojiPicker) emojiPicker.style.display = 'none';
+            window.closeEmojiPickerPanel?.();
             if (typeof window.closeTouchMessageActions === 'function') window.closeTouchMessageActions();
-            toggleReaction(targetMsgId, `stk_${meta.stickerId}`);
+            toggleReaction(targetMsgId, `stk_${meta.stickerId}`, stickerChoice);
             return;
         }
         orionState.currentStickerPickerMessageId = meta.stickerId;
-        if (typeof window.closeEmojiPickerPanel === 'function') window.closeEmojiPickerPanel();
+        window.closeEmojiPickerPanel?.();
         sendMessage();
     };
     return card;
@@ -15499,6 +15677,7 @@ async function renderPickerStickers() {
     const myUid = auth.currentUser?.uid;
     if (!myUid) return;
 
+    const recentStickers = window.Orion?.recents?.getStickers?.() || [];
     const allPacks = Array.from(window.stickerPacksCache.values());
     const libraryPacks = allPacks
         .filter(p => window.myStickerPackIds.has(p.id) && getPackStickersList(p).length > 0)
@@ -15506,30 +15685,63 @@ async function renderPickerStickers() {
 
     container.innerHTML = '';
 
-    // Slim top bar of pack cover thumbnails + Explore compass button
+    // Pinned sticky pack switcher bar at top of Stickers tab
     const navBar = document.createElement('div');
     navBar.className = 'picker-pack-nav';
 
+    const scrollArea = document.createElement('div');
+    scrollArea.className = 'picker-stickers-scroll';
+
+    const activateNavBtn = (targetBtn) => {
+        navBar.querySelectorAll('.picker-pack-thumb-btn').forEach(b => b.classList.remove('active'));
+        if (targetBtn) targetBtn.classList.add('active');
+    };
+
+    const scrollToSection = (packId) => {
+        const sec = scrollArea.querySelector(`[data-picker-pack-id="${packId}"]`);
+        if (sec) {
+            const top = Math.max(0, sec.offsetTop - 4);
+            scrollArea.scrollTo({ top, behavior: 'smooth' });
+        }
+    };
+
+    // 1. Recent stickers pill (always first in sticky header)
+    const recentBtn = document.createElement('button');
+    recentBtn.type = 'button';
+    recentBtn.className = `picker-pack-thumb-btn picker-pack-recent-btn ${recentStickers.length > 0 ? 'active' : ''}`;
+    recentBtn.dataset.packId = '__recent__';
+    recentBtn.title = 'Recent Stickers';
+    recentBtn.setAttribute('aria-label', 'Recent Stickers');
+    recentBtn.textContent = '🕒';
+    recentBtn.onclick = (e) => {
+        e.stopPropagation();
+        activateNavBtn(recentBtn);
+        scrollArea.scrollTo({ top: 0, behavior: 'smooth' });
+    };
+    navBar.appendChild(recentBtn);
+
+    // 2. Pack cover pills
     libraryPacks.forEach((pack, idx) => {
         const stickers = getPackStickersList(pack);
         const cover = stickers[0];
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.className = `picker-pack-thumb-btn ${idx === 0 ? 'active' : ''}`;
+        btn.className = `picker-pack-thumb-btn ${(recentStickers.length === 0 && idx === 0) ? 'active' : ''}`;
+        btn.dataset.packId = pack.id;
         btn.title = pack.name;
+        btn.setAttribute('aria-label', pack.name);
         btn.innerHTML = cover
             ? `<img src="${escapeHTML(cover.thumbUrl || window.toDisplayableDriveImageUrl(cover.url, 220))}" alt="${escapeHTML(pack.name)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this, '${escapeHTML(cover.url)}', 220)">`
             : window.getOrionSvg('bookmark', 15);
         btn.onclick = (e) => {
             e.stopPropagation();
-            navBar.querySelectorAll('.picker-pack-thumb-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            const sec = container.querySelector(`[data-picker-pack-id="${pack.id}"]`);
-            if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            activateNavBtn(btn);
+            scrollToSection(pack.id);
         };
         navBar.appendChild(btn);
     });
 
+    // 3. Explore compass button
     const exploreBtn = document.createElement('button');
     exploreBtn.type = 'button';
     exploreBtn.className = 'picker-pack-thumb-btn picker-pack-explore-btn';
@@ -15538,16 +15750,44 @@ async function renderPickerStickers() {
     exploreBtn.innerHTML = window.getOrionSvg('compass', 16);
     exploreBtn.onclick = (e) => {
         e.stopPropagation();
-        if (emojiPicker) emojiPicker.style.display = 'none';
-        orionState.activeReactionMessageId = null;
+        window.closeEmojiPickerPanel?.();
         if (typeof window.openStickerCollectionsModal === 'function') {
             window.openStickerCollectionsModal('explore');
         }
     };
     navBar.appendChild(exploreBtn);
+
     container.appendChild(navBar);
 
-    if (libraryPacks.length === 0) {
+    // Scrollable grid underneath sticky pack bar
+    if (recentStickers.length > 0) {
+        const recentSec = document.createElement('div');
+        recentSec.className = 'sticker-pack-section';
+        recentSec.setAttribute('data-picker-pack-id', '__recent__');
+        recentSec.innerHTML = `
+            <div class="sticker-pack-header">
+                <span class="pack-title-author">🕒 Recent</span>
+                <small style="opacity:0.6; font-weight:600;">${recentStickers.length}</small>
+            </div>
+        `;
+        const recentGrid = document.createElement('div');
+        recentGrid.className = 'theme-grid sticker-grid';
+        recentStickers.forEach((entry) => {
+            const matchedPack = (entry.packId && window.stickerPacksCache.get(entry.packId))
+                || (entry.id ? findPackByStickerId(entry.id) : null)
+                || { id: entry.packId || '', name: entry.label || 'Recent' };
+            recentGrid.appendChild(buildPackStickerSendCard({
+                id: entry.id || entry.url,
+                url: entry.url,
+                thumbUrl: entry.thumbUrl || window.toDisplayableDriveImageUrl(entry.url, 220),
+                usageCount: 0
+            }, matchedPack));
+        });
+        recentSec.appendChild(recentGrid);
+        scrollArea.appendChild(recentSec);
+    }
+
+    if (libraryPacks.length === 0 && recentStickers.length === 0) {
         const emptyBox = document.createElement('div');
         emptyBox.style.cssText = 'text-align:center; padding:18px 10px; display:flex; flex-direction:column; align-items:center; gap:10px;';
         emptyBox.innerHTML = `
@@ -15556,13 +15796,12 @@ async function renderPickerStickers() {
         `;
         emptyBox.querySelector('button').onclick = (e) => {
             e.stopPropagation();
-            if (emojiPicker) emojiPicker.style.display = 'none';
-            orionState.activeReactionMessageId = null;
+            window.closeEmojiPickerPanel?.();
             if (typeof window.openStickerCollectionsModal === 'function') {
                 window.openStickerCollectionsModal('explore');
             }
         };
-        container.appendChild(emptyBox);
+        scrollArea.appendChild(emptyBox);
     } else {
         libraryPacks.forEach(pack => {
             const stickers = getPackStickersList(pack);
@@ -15584,12 +15823,14 @@ async function renderPickerStickers() {
                 grid.appendChild(buildPackStickerSendCard(s, pack));
             });
             section.appendChild(grid);
-            container.appendChild(section);
+            scrollArea.appendChild(section);
         });
     }
 
+    container.appendChild(scrollArea);
+
     if (window.twemoji) twemoji.parse(container);
-    hydrateLazyStickerImages(container);
+    hydrateLazyStickerImages(scrollArea);
 }
 
 const EMOJI_PICKER_POS_STORAGE_KEY = 'orion_emoji_sticker_picker_pos';
@@ -15686,9 +15927,11 @@ window.closeEmojiPickerPanel = function(pickerEl = document.getElementById('emoj
     if (activeContent && window._emojiPickerScrollByTab) {
         window._emojiPickerScrollByTab[activeTab] = activeContent.scrollTop;
     }
-    pickerEl.classList.remove('is-open');
+    pickerEl.classList.remove('is-open', 'is-reaction-mode');
     pickerEl.style.display = 'none';
     orionState.activeReactionMessageId = null;
+    orionState.mediaPickerOnSelect = null;
+    orionState.mediaPickerMode = 'composer';
     window.Orion?.hideMobileSheetBackdrop?.('emoji-picker');
     window.Orion?.restoreFromBodyMobileSheet?.(pickerEl);
 };
@@ -15696,17 +15939,17 @@ window.closeEmojiPickerPanel = function(pickerEl = document.getElementById('emoj
 window._emojiPickerScrollByTab = window._emojiPickerScrollByTab || { emojis: 0, stickers: 0, gifs: 0 };
 window._emojiPickerStickersRendered = false;
 
-window.positionEmojiPickerAboveTrigger = function(pickerEl = document.getElementById('emoji-picker')) {
+window.positionEmojiPickerAboveTrigger = function(pickerEl = document.getElementById('emoji-picker'), anchorOverride = null) {
     if (!pickerEl || window.innerWidth <= 768) return;
     if (pickerEl.parentElement !== document.body) {
         document.body.appendChild(pickerEl);
     }
-    const trigger = document.getElementById('emoji-btn') || document.getElementById('o2-action-emoji');
+    const trigger = anchorOverride || document.getElementById('emoji-btn') || document.getElementById('o2-action-emoji');
     const pad = 12;
     const pRect = pickerEl.getBoundingClientRect();
     const pW = pRect.width || 340;
     const pH = pRect.height || 420;
-    if (trigger) {
+    if (trigger && typeof trigger.getBoundingClientRect === 'function') {
         const tRect = trigger.getBoundingClientRect();
         let left = tRect.left;
         let top = tRect.top - pH - 10;
@@ -15722,9 +15965,24 @@ window.positionEmojiPickerAboveTrigger = function(pickerEl = document.getElement
     }
 };
 
-window.openEmojiPickerPanel = async function(pickerEl = document.getElementById('emoji-picker')) {
+window.openMediaPicker = async function(options = {}) {
+    const pickerEl = document.getElementById('emoji-picker');
     if (!pickerEl) return;
-    window.Orion?.closeAllMobileOverlays?.('emoji-picker');
+    const mode = options.mode === 'reaction' ? 'reaction' : 'composer';
+    orionState.mediaPickerMode = mode;
+    orionState.activeReactionMessageId = mode === 'reaction' ? (options.messageId || null) : null;
+    orionState.mediaPickerOnSelect = typeof options.onSelect === 'function' ? options.onSelect : null;
+    await window.openEmojiPickerPanel(pickerEl, options.anchorEl || null);
+};
+
+window.openEmojiPickerPanel = async function(pickerEl = document.getElementById('emoji-picker'), anchorEl = null) {
+    if (!pickerEl) return;
+    pickerEl.classList.add('orion-media-picker');
+
+    // Avoid closing an open Settings modal when opening reaction picker from Settings!
+    if (!orionState.mediaPickerOnSelect) {
+        window.Orion?.closeAllMobileOverlays?.('emoji-picker');
+    }
 
     // Bind passive scroll memory once per tab content element
     ['emojis', 'stickers', 'gifs'].forEach((tKey) => {
@@ -15738,6 +15996,11 @@ window.openEmojiPickerPanel = async function(pickerEl = document.getElementById(
     });
 
     const isMobile = window.innerWidth <= 768;
+    // Always portal to document.body so picker sits above Members panel & modals cleanly
+    if (pickerEl.parentElement !== document.body) {
+        document.body.appendChild(pickerEl);
+    }
+
     if (isMobile) {
         const hadKeyboard = document.body.classList.contains('mobile-keyboard-open') ||
             document.activeElement === document.getElementById('message-input');
@@ -15745,61 +16008,64 @@ window.openEmojiPickerPanel = async function(pickerEl = document.getElementById(
         if (hadKeyboard) {
             await new Promise(resolve => setTimeout(resolve, 90));
         }
-        window.Orion?.portalToBodyForMobileSheet?.(pickerEl);
-        window.Orion?.ensureSheetDragHandle?.(pickerEl);
-        pickerEl.classList.add('orion-mobile-sheet');
-        pickerEl.classList.remove('is-open');
-        window.Orion?.showMobileSheetBackdrop?.('emoji-picker', () => window.closeEmojiPickerPanel(pickerEl));
-        const activeTabEl = pickerEl.querySelector('.picker-tab-content.active') || pickerEl;
-        window.Orion?.attachMobileSheetSwipeDismiss?.(pickerEl, () => window.closeEmojiPickerPanel(pickerEl), activeTabEl);
+        // Explicitly do NOT cover the mobile picker with a backdrop overlay
+        window.Orion?.hideMobileSheetBackdrop?.();
+        pickerEl.classList.add('orion-mobile-sheet', 'is-open');
+        pickerEl.style.left = '';
+        pickerEl.style.right = '';
+        pickerEl.style.top = '';
+        pickerEl.style.bottom = '';
+        pickerEl.style.transform = '';
+        pickerEl.style.transition = '';
         window.Orion?.pushMobileNavState?.('emoji-picker');
     } else {
-        // Portal directly to document.body on PC so picker floats cleanly OVER the right-hand Members panel
-        if (pickerEl.parentElement !== document.body) {
-            document.body.appendChild(pickerEl);
-        }
-        pickerEl.classList.remove('orion-mobile-sheet');
+        pickerEl.classList.remove('orion-mobile-sheet', 'is-open');
     }
 
     await renderEmojiPicker();
     pickerEl.style.display = 'flex';
+    pickerEl.style.pointerEvents = 'auto';
     if (!isMobile) {
-        const hasSavedPos = Boolean(localStorage.getItem('orion_emoji_picker_pos'));
+        const hasSavedPos = !anchorEl && Boolean(localStorage.getItem(EMOJI_PICKER_POS_STORAGE_KEY));
         if (hasSavedPos) {
             applySavedEmojiPickerPosition(pickerEl);
         } else {
-            window.positionEmojiPickerAboveTrigger(pickerEl);
+            window.positionEmojiPickerAboveTrigger(pickerEl, anchorEl);
         }
     }
     requestAnimationFrame(() => {
         const curTab = orionState.activePickerTab || 'emojis';
         const tabEl = document.getElementById(`picker-tab-content-${curTab}`);
         const savedScroll = Number(window._emojiPickerScrollByTab?.[curTab] || 0);
-        if (tabEl && savedScroll > 0) tabEl.scrollTop = savedScroll;
-        if (isMobile && pickerEl.style.display !== 'none') pickerEl.classList.add('is-open');
+        if (tabEl && savedScroll > 0 && curTab !== 'stickers') tabEl.scrollTop = savedScroll;
     });
 };
 
 if (emojiBtn && emojiPicker) {
+    emojiPicker.classList.add('orion-media-picker');
+
     emojiBtn.onclick = async (e) => {
         e.stopPropagation();
-        orionState.activeReactionMessageId = null; // Reset to regular typing mode
-        if (emojiPicker.style.display === 'none' || !emojiPicker.style.display) {
-            await window.openEmojiPickerPanel(emojiPicker);
+        const isOpen = emojiPicker.style.display !== 'none' && Boolean(emojiPicker.style.display);
+        if (!isOpen || orionState.mediaPickerMode === 'reaction') {
+            await window.openMediaPicker({ mode: 'composer', anchorEl: emojiBtn });
         } else {
             window.closeEmojiPickerPanel(emojiPicker);
         }
     };
 
-    document.addEventListener('click', () => {
+    document.addEventListener('click', (e) => {
         if (suppressEmojiPickerOutsideClick) return;
-        if (emojiPicker.style.display !== 'none') {
-            window.closeEmojiPickerPanel(emojiPicker);
+        if (!emojiPicker || emojiPicker.style.display === 'none' || !emojiPicker.style.display) return;
+        const target = e.target;
+        if (target && target.closest && target.closest('#emoji-picker, .orion-media-picker, #emoji-btn, #o2-action-emoji, .reaction-picker-trigger')) {
+            return;
         }
+        window.closeEmojiPickerPanel(emojiPicker);
     });
 
-    // Prevent clicks inside the picker from closing it (except on an emoji or sticker action)
-    emojiPicker.onclick = (e) => e.stopPropagation();
+    // Prevent clicks inside the picker from closing it (except explicit item handlers)
+    emojiPicker.addEventListener('click', (e) => e.stopPropagation());
 
     const dragHandle = document.getElementById('emoji-picker-drag-handle');
     if (dragHandle) {
@@ -16302,9 +16568,11 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         e.stopPropagation();
         const picker = document.getElementById('emoji-picker');
         if (!picker) return;
-        orionState.activeReactionMessageId = null;
-        if (picker.style.display === 'none' || !picker.style.display) {
-            if (typeof window.openEmojiPickerPanel === 'function') {
+        const isOpen = picker.style.display !== 'none' && Boolean(picker.style.display);
+        if (!isOpen || orionState.mediaPickerMode === 'reaction') {
+            if (typeof window.openMediaPicker === 'function') {
+                await window.openMediaPicker({ mode: 'composer', anchorEl: e.currentTarget });
+            } else if (typeof window.openEmojiPickerPanel === 'function') {
                 await window.openEmojiPickerPanel(picker);
             } else {
                 await renderEmojiPicker();
@@ -16314,6 +16582,31 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             window.closeEmojiPickerPanel?.(picker);
         }
     });
+
+    const dtrChangeBtn = document.getElementById('double-tap-reaction-change-btn');
+    if (dtrChangeBtn) {
+        dtrChangeBtn.onclick = async (e) => {
+            e.stopPropagation();
+            if (typeof window.openMediaPicker === 'function') {
+                await window.openMediaPicker({
+                    mode: 'reaction',
+                    anchorEl: dtrChangeBtn,
+                    onSelect: async (choice) => {
+                        await window.setDoubleTapReaction?.(choice);
+                        showNotification?.('Double-tap reaction updated!', 'success');
+                    }
+                });
+            }
+        };
+    }
+    const dtrResetBtn = document.getElementById('double-tap-reaction-reset-btn');
+    if (dtrResetBtn) {
+        dtrResetBtn.onclick = async (e) => {
+            e.stopPropagation();
+            await window.resetDoubleTapReaction?.();
+        };
+    }
+    window.syncDoubleTapReactionSettingsUI?.();
 
     const sidebarSettingsBtn = document.getElementById('beta-sidebar-settings-btn');
     if (sidebarSettingsBtn) {

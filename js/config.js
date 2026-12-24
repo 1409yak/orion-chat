@@ -42,6 +42,8 @@ export const orionState = {
   currentStickerPickerUrl: null,
   currentStickerRequest: null,
   activePickerTab: 'emojis',
+  mediaPickerMode: 'composer',
+  mediaPickerOnSelect: null,
   currentPackPreviewId: null,
   currentMuteTarget: null,
   currentMuteTargetName: null,
@@ -1673,7 +1675,7 @@ export async function fetchWorkerWithAuth(url, options = {}) {
     return response;
 }
 
-export const CURRENT_APP_VERSION = '2.0.110';
+export const CURRENT_APP_VERSION = '2.0.111';
 
 export const CURRENT_VERSION = CURRENT_APP_VERSION;
 

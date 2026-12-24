@@ -409,6 +409,7 @@
         rafId: null,
         width: 0,
         height: 0,
+        lowPower: false,
         tokens: new Map(), // uid -> { mesh, tokenId, color, curX, curY, curZ, targetX, targetY, targetZ, animStart, animDur, startX, startY, startZ, facing, targetFacing, isActive, inJail }
         lastRenderData: [],
         lastTime: 0
@@ -427,8 +428,9 @@
             boardState.canvas = canvas;
 
             try {
-                const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
+                const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: !boardState.lowPower, powerPreference: boardState.lowPower ? 'low-power' : 'high-performance' });
                 renderer.setClearColor(0x000000, 0);
+                if (renderer.shadowMap) renderer.shadowMap.enabled = false;
                 if (T.SRGBColorSpace) renderer.outputColorSpace = T.SRGBColorSpace;
                 if (T.ACESFilmicToneMapping) {
                     renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -453,7 +455,7 @@
         return true;
     }
 
-    function resizeBoardRenderer() {
+    function resizeBoardRenderer(force = false) {
         const boardEl = boardState.boardEl;
         const renderer = boardState.renderer;
         const camera = boardState.camera;
@@ -461,11 +463,11 @@
         const rect = boardEl.getBoundingClientRect();
         const w = Math.max(10, Math.round(rect.width));
         const h = Math.max(10, Math.round(rect.height));
-        if (w === boardState.width && h === boardState.height) return;
+        if (!force && w === boardState.width && h === boardState.height) return;
         boardState.width = w;
         boardState.height = h;
         const isMobile = window.innerWidth <= 768;
-        const dpr = Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
+        const dpr = boardState.lowPower ? 1.0 : Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2);
         renderer.setPixelRatio(dpr);
         renderer.setSize(w, h, false);
 
@@ -534,9 +536,12 @@
     }
 
     function syncBoard(boardEl, tokensData, opts = {}) {
+        const nextLowPower = Boolean(opts.lowPower);
+        const lowPowerChanged = nextLowPower !== boardState.lowPower;
+        boardState.lowPower = nextLowPower;
         if (!ensureBoardRenderer(boardEl)) return false;
         boardState.lastRenderData = tokensData || [];
-        resizeBoardRenderer();
+        resizeBoardRenderer(lowPowerChanged);
 
         // Group active tokens by tile index for neat 2x2/2x3 clustering
         const byTile = new Map();
@@ -637,11 +642,13 @@
 
         resizeBoardRenderer();
         const tSec = now * 0.001;
+        let anyAnimating = false;
 
         boardState.tokens.forEach((entry) => {
             let hopY = 0;
             let tiltX = 0;
             if (entry.animDur > 0 && entry.animStart > 0) {
+                anyAnimating = true;
                 const rawT = Math.min(1, (now - entry.animStart) / entry.animDur);
                 const ease = 1 - Math.pow(1 - rawT, 3);
                 entry.curX = entry.startX + (entry.targetX - entry.startX) * ease;
@@ -658,11 +665,15 @@
             } else {
                 entry.curX = entry.targetX;
                 entry.curZ = entry.targetZ;
-                entry.facing = lerpAngle(entry.facing, entry.targetFacing, 0.12);
+                if (boardState.lowPower) {
+                    entry.facing = entry.targetFacing;
+                } else {
+                    entry.facing = lerpAngle(entry.facing, entry.targetFacing, 0.12);
+                }
             }
 
-            // Gentle idle float for active-turn piece
-            const idleY = entry.isActive ? (Math.sin(tSec * 3.2) * 2.5 + 3.5) : 0;
+            // Gentle idle float for active-turn piece (skipped in Low-Power 3D mode)
+            const idleY = (!boardState.lowPower && entry.isActive) ? (Math.sin(tSec * 3.2) * 2.5 + 3.5) : 0;
             entry.curY = hopY + idleY;
 
             entry.mesh.position.set(entry.curX, entry.curY, entry.curZ);
@@ -670,16 +681,23 @@
             const body = entry.mesh.getObjectByName('modelBody');
             if (body) body.rotation.x = tiltX;
 
-            // Keep ground shadow pinned to board surface and scaled with jump height
+            // Keep ground shadow pinned to board surface and scaled with jump height (hidden in Low-Power 3D)
             const shadow = entry.mesh.getObjectByName('groundShadow');
             if (shadow) {
-                shadow.position.y = -(entry.curY / Math.max(1, entry.mesh.scale.y)) + 0.005;
-                const sFactor = Math.max(0.55, 1 - (entry.curY / 75));
-                shadow.scale.setScalar(sFactor);
+                shadow.visible = !boardState.lowPower;
+                if (!boardState.lowPower) {
+                    shadow.position.y = -(entry.curY / Math.max(1, entry.mesh.scale.y)) + 0.005;
+                    const sFactor = Math.max(0.55, 1 - (entry.curY / 75));
+                    shadow.scale.setScalar(sFactor);
+                }
             }
         });
 
         boardState.renderer.render(boardState.scene, boardState.camera);
+        if (boardState.lowPower && !anyAnimating) {
+            boardState.rafId = null;
+            return;
+        }
         boardState.rafId = requestAnimationFrame(stepBoardLoop);
     }
 
@@ -764,7 +782,8 @@
         previewState.rootEl = null;
     }
 
-    function renderLobbyPreviews(rootEl, tokenColorsMap) {
+    function renderLobbyPreviews(rootEl, tokenColorsMap, opts = {}) {
+        const lowPower = Boolean(opts && opts.lowPower);
         if (!rootEl || !ensurePreviewRenderer()) return false;
         stopLobbyPreviews();
         previewState.rootEl = rootEl;
@@ -790,17 +809,16 @@
             }
         });
 
-        const loop = (now) => {
+        const drawFrame = (angle) => {
             if (!previewState.rootEl || !document.body.contains(previewState.rootEl)) {
                 stopLobbyPreviews();
-                return;
+                return false;
             }
             const curSlots = previewState.rootEl.querySelectorAll('.mp-token-3d-slot[data-token-id]');
             if (!curSlots.length) {
                 stopLobbyPreviews();
-                return;
+                return false;
             }
-            const angle = now * 0.0012;
             const { renderer, scene, camera } = previewState;
             curSlots.forEach((slot, idx) => {
                 const tokenId = slot.dataset.tokenId;
@@ -814,16 +832,39 @@
                 scene.children.filter((c) => c.userData && c.userData.isPreviewToken).forEach((c) => scene.remove(c));
                 entry.mesh.userData.isPreviewToken = true;
                 entry.mesh.rotation.y = angle + idx * 0.4;
+                const sh = entry.mesh.getObjectByName('groundShadow');
+                if (sh) sh.visible = !lowPower;
                 scene.add(entry.mesh);
                 renderer.render(scene, camera);
 
                 ctx.clearRect(0, 0, cv.width, cv.height);
                 ctx.drawImage(renderer.domElement, 0, 0, cv.width, cv.height);
             });
+            return true;
+        };
+
+        if (lowPower) {
+            drawFrame(0.65);
+            return true;
+        }
+
+        const loop = (now) => {
+            if (!drawFrame(now * 0.0012)) return;
             previewState.rafId = requestAnimationFrame(loop);
         };
         previewState.rafId = requestAnimationFrame(loop);
         return true;
+    }
+
+    function disposePreviewRenderer() {
+        stopLobbyPreviews();
+        if (previewState.renderer) {
+            try { previewState.renderer.dispose(); } catch (_) {}
+            previewState.renderer = null;
+        }
+        previewState.scene = null;
+        previewState.camera = null;
+        previewState.models.clear();
     }
 
     const monopoly3D = {
@@ -831,7 +872,15 @@
         syncBoard,
         disposeBoard,
         renderLobbyPreviews,
-        stopLobbyPreviews
+        stopLobbyPreviews,
+        disposePreviewRenderer,
+        setLowPower: (val) => {
+            boardState.lowPower = Boolean(val);
+            if (boardState.renderer && boardState.boardEl) {
+                resizeBoardRenderer(true);
+                ensureBoardLoop();
+            }
+        }
     };
 
     if (typeof window !== 'undefined') {
