@@ -14819,6 +14819,294 @@ body.theme-christmas #theme-overlay::before {
     animation: orionWinterTopShimmer 14s ease-in-out infinite;
 }
 
+/* =====================================================================
+   UPCOMING SEASONAL HOLIDAY THEMES (Dark-First, Zero Heavy Mobile Blur)
+   ===================================================================== */
+#orion-holiday-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 0;
+}
+
+body.theme-newyear #theme-overlay,
+body.theme-valentine #theme-overlay,
+body.theme-stpatricks #theme-overlay,
+body.theme-easter #theme-overlay,
+body.theme-halloween #theme-overlay {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 0;
+}
+
+body.theme-newyear {
+    background:
+        radial-gradient(circle at 18% 12%, rgba(245, 196, 81, 0.14), transparent 50%),
+        radial-gradient(circle at 82% 88%, rgba(56, 97, 168, 0.18), transparent 52%),
+        #080c16;
+    --bg-primary: #080c16;
+    --text: #faf6eb;
+    --accent: #f5c451;
+    --accent-color: #f5c451;
+    --glass-accent: #f5c451;
+    --solid-bg: #080c16;
+    --solid-panel: #101728;
+    --glass: rgba(16, 23, 40, 0.86);
+    --glass-bright: rgba(245, 196, 81, 0.14);
+    --glass-border: rgba(245, 196, 81, 0.18);
+    --mention-active-text: #080c16;
+    --mention-menu-bg: rgba(16, 23, 40, 0.96);
+    --mention-bg: rgba(245, 196, 81, 0.14);
+    --mention-border: #f5c451;
+    --game-gold: #f5c451;
+    --o2-bg-rail: #070a12;
+    --o2-bg-sidebar: #0c1220;
+    --o2-bg-stage: #080c16;
+    --o2-accent: #f5c451;
+    --o2-border: rgba(245, 196, 81, 0.14);
+    --o2-text: #faf6eb;
+}
+
+body.theme-valentine {
+    background:
+        radial-gradient(circle at 16% 12%, rgba(244, 63, 94, 0.18), transparent 52%),
+        radial-gradient(circle at 84% 88%, rgba(251, 113, 133, 0.14), transparent 52%),
+        #140911;
+    --bg-primary: #140911;
+    --text: #fdf2f4;
+    --accent: #f43f5e;
+    --accent-color: #f43f5e;
+    --glass-accent: #fb7185;
+    --solid-bg: #140911;
+    --solid-panel: #1f0f1a;
+    --glass: rgba(31, 15, 26, 0.86);
+    --glass-bright: rgba(244, 63, 94, 0.16);
+    --glass-border: rgba(251, 113, 133, 0.18);
+    --mention-active-text: #ffffff;
+    --mention-menu-bg: rgba(31, 15, 26, 0.96);
+    --mention-bg: rgba(251, 113, 133, 0.15);
+    --mention-border: #fb7185;
+    --game-gold: #fda4af;
+    --o2-bg-rail: #0f070c;
+    --o2-bg-sidebar: #190c15;
+    --o2-bg-stage: #140911;
+    --o2-accent: #f43f5e;
+    --o2-border: rgba(251, 113, 133, 0.16);
+    --o2-text: #fdf2f4;
+}
+
+body.theme-stpatricks {
+    background:
+        radial-gradient(circle at 18% 12%, rgba(16, 185, 129, 0.18), transparent 52%),
+        radial-gradient(circle at 84% 88%, rgba(234, 179, 8, 0.12), transparent 52%),
+        #07140e;
+    --bg-primary: #07140e;
+    --text: #eefaf4;
+    --accent: #10b981;
+    --accent-color: #10b981;
+    --glass-accent: #eab308;
+    --solid-bg: #07140e;
+    --solid-panel: #0e2118;
+    --glass: rgba(14, 33, 24, 0.86);
+    --glass-bright: rgba(16, 185, 129, 0.16);
+    --glass-border: rgba(16, 185, 129, 0.2);
+    --mention-active-text: #07140e;
+    --mention-menu-bg: rgba(14, 33, 24, 0.96);
+    --mention-bg: rgba(234, 179, 8, 0.14);
+    --mention-border: #eab308;
+    --game-gold: #eab308;
+    --o2-bg-rail: #050f0a;
+    --o2-bg-sidebar: #0b1b13;
+    --o2-bg-stage: #07140e;
+    --o2-accent: #10b981;
+    --o2-border: rgba(16, 185, 129, 0.16);
+    --o2-text: #eefaf4;
+}
+
+body.theme-easter {
+    background:
+        radial-gradient(circle at 16% 14%, rgba(196, 181, 253, 0.16), transparent 50%),
+        radial-gradient(circle at 84% 84%, rgba(110, 231, 183, 0.13), transparent 50%),
+        radial-gradient(circle at 52% 48%, rgba(253, 230, 138, 0.06), transparent 55%),
+        #11101b;
+    --bg-primary: #11101b;
+    --text: #f5f3ff;
+    --accent: #c4b5fd;
+    --accent-color: #c4b5fd;
+    --glass-accent: #6ee7b7;
+    --solid-bg: #11101b;
+    --solid-panel: #1b1929;
+    --glass: rgba(27, 25, 41, 0.86);
+    --glass-bright: rgba(196, 181, 253, 0.15);
+    --glass-border: rgba(196, 181, 253, 0.2);
+    --mention-active-text: #11101b;
+    --mention-menu-bg: rgba(27, 25, 41, 0.96);
+    --mention-bg: rgba(110, 231, 183, 0.14);
+    --mention-border: #6ee7b7;
+    --game-gold: #fde68a;
+    --o2-bg-rail: #0d0c15;
+    --o2-bg-sidebar: #161423;
+    --o2-bg-stage: #11101b;
+    --o2-accent: #c4b5fd;
+    --o2-border: rgba(196, 181, 253, 0.16);
+    --o2-text: #f5f3ff;
+}
+
+body.theme-halloween {
+    background:
+        radial-gradient(circle at 18% 14%, rgba(249, 115, 22, 0.18), transparent 50%),
+        radial-gradient(circle at 82% 86%, rgba(168, 85, 247, 0.17), transparent 52%),
+        #0d0a10;
+    --bg-primary: #0d0a10;
+    --text: #faf5ff;
+    --accent: #f97316;
+    --accent-color: #f97316;
+    --glass-accent: #a855f7;
+    --solid-bg: #0d0a10;
+    --solid-panel: #18131e;
+    --glass: rgba(24, 19, 30, 0.86);
+    --glass-bright: rgba(249, 115, 22, 0.16);
+    --glass-border: rgba(249, 115, 22, 0.2);
+    --mention-active-text: #0d0a10;
+    --mention-menu-bg: rgba(24, 19, 30, 0.96);
+    --mention-bg: rgba(168, 85, 247, 0.16);
+    --mention-border: #a855f7;
+    --game-gold: #fb923c;
+    --o2-bg-rail: #09070c;
+    --o2-bg-sidebar: #130f18;
+    --o2-bg-stage: #0d0a10;
+    --o2-accent: #f97316;
+    --o2-border: rgba(168, 85, 247, 0.18);
+    --o2-text: #faf5ff;
+}
+
+body.theme-newyear #theme-overlay::before,
+body.theme-valentine #theme-overlay::before,
+body.theme-stpatricks #theme-overlay::before,
+body.theme-easter #theme-overlay::before,
+body.theme-halloween #theme-overlay::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    z-index: 9998;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent, var(--accent), var(--glass-accent), transparent);
+    opacity: 0.72;
+}
+
+/* Seasonal Holiday Preview Cards (Admin Beta & Today's Special) */
+.admin-holiday-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 10px;
+    width: 100%;
+    margin-top: 8px;
+}
+
+.admin-holiday-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: var(--text, #f4f4f8);
+    text-align: left;
+    cursor: pointer;
+    font-family: inherit;
+    transition: border-color 0.16s ease, background 0.16s ease, transform 0.12s ease;
+}
+
+.admin-holiday-card:hover {
+    background: rgba(255, 255, 255, 0.075);
+    border-color: rgba(255, 255, 255, 0.24);
+}
+
+.admin-holiday-card.active {
+    border-color: var(--accent, #7c5cff);
+    background: color-mix(in srgb, var(--accent, #7c5cff) 14%, rgba(255, 255, 255, 0.04));
+}
+
+.admin-holiday-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.admin-holiday-badges {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+
+.admin-holiday-date-pill,
+.seasonal-today-pill,
+.seasonal-beta-mini-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+}
+
+.admin-holiday-date-pill {
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: rgba(255, 255, 255, 0.86);
+}
+
+.seasonal-beta-mini-pill {
+    background: rgba(124, 92, 255, 0.22);
+    border: 1px solid rgba(167, 139, 250, 0.45);
+    color: #ddd6fe;
+    text-transform: uppercase;
+}
+
+.seasonal-today-pill {
+    background: color-mix(in srgb, var(--accent, #f5c451) 24%, transparent);
+    border: 1px solid color-mix(in srgb, var(--accent, #f5c451) 60%, transparent);
+    color: #fff;
+}
+
+.admin-holiday-swatch {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.admin-holiday-desc {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.4;
+    opacity: 0.76;
+}
+
+.admin-holiday-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0.88;
+}
+
 .orion-xmas-footer {
     overflow: visible !important;
     padding-top: 14px !important;

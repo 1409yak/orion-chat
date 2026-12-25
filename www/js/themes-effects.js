@@ -551,6 +551,9 @@ window.mountComposerChristmasSnow = function() {
     }
 
     function resumeLoopIfNeeded() {
+        if (window.Orion?._holidayCanvasController?.resume) {
+            window.Orion._holidayCanvasController.resume(isAmbientPaused() || isReducedMotion());
+        }
         if (!document.body?.classList?.contains('theme-christmas')) return;
         if (isAmbientPaused() || isReducedMotion()) return;
         if (snowRafId === null && snowCanvas && snowCtx) {
@@ -560,6 +563,7 @@ window.mountComposerChristmasSnow = function() {
     }
 
     window.Orion = window.Orion || {};
+    window.Orion._isAmbientEffectsPaused = isAmbientPaused;
     window.Orion.pauseAmbientEffects = function(reason = 'temp', autoResumeMs = 0) {
         const key = String(reason || 'temp');
         ambientPauseReasons.add(key);
@@ -571,6 +575,9 @@ window.mountComposerChristmasSnow = function() {
             cancelAnimationFrame(snowRafId);
             snowRafId = null;
             lastFrameTs = 0;
+        }
+        if (window.Orion?._holidayCanvasController?.pause) {
+            window.Orion._holidayCanvasController.pause();
         }
         if (autoResumeMs > 0) {
             const tid = setTimeout(() => {
@@ -1977,8 +1984,11 @@ function bindAppearanceCustomizationHandlers() {
 async function renderSeasonalCustomizationSection(containerEl, targetBodyEl) {
         if (!containerEl) return;
         const isXmas = window.isChristmasSeason();
+        const themesApi = window.Orion?.themes;
+        const isAdminBeta = Boolean(themesApi?.isAdminBetaEnabled?.());
+        const visibleHolidays = themesApi?.getVisibleHolidayThemes?.({ isAdminBeta }) || [];
 
-        if (!isXmas) {
+        if (!isXmas && visibleHolidays.length === 0) {
             containerEl.innerHTML = `
                 <div class="seasonal-section-header">
                     <h4 style="margin: 0;">Seasonal</h4>
@@ -2000,72 +2010,114 @@ async function renderSeasonalCustomizationSection(containerEl, targetBodyEl) {
             } catch (_) {}
         }
 
-        const isXmasThemeActive = currentTheme === 'christmas';
-        const isXmasPlateActive = currentPlate === 'seasonal-christmas';
-        const myName = (window.currentUsername || getDisplayName(window.currentUserData || {}) || 'You').substring(0, 15);
-        const myPfpRaw = window.currentUserData?.profilePic;
-        const myPfp = myPfpRaw ? window.toDisplayableDriveImageUrl(myPfpRaw) : '';
+        let html = '';
 
-        containerEl.innerHTML = `
-            <div class="seasonal-section-header">
-                <h4 style="margin: 0;">Seasonal</h4>
-                <span class="seasonal-limited-pill">Dec &amp; Jan · Holiday Event</span>
-            </div>
-            <div class="seasonal-event-card seasonal-christmas-card">
-                <div class="seasonal-card-top">
-                    <div>
-                        <h5 class="seasonal-card-title">
-                            <span class="orion-ui-icon">${window.getOrionSvg('snowflake', 17)}</span>
-                            <span>Winter / Christmas Event</span>
-                        </h5>
-                        <p class="seasonal-card-sub">Festive dark holiday palette, animated banner, and Santa hat avatar overlay.</p>
-                    </div>
+        if (isXmas) {
+            const isXmasThemeActive = currentTheme === 'christmas';
+            const isXmasPlateActive = currentPlate === 'seasonal-christmas';
+            const myName = (window.currentUsername || getDisplayName(window.currentUserData || {}) || 'You').substring(0, 15);
+            const myPfpRaw = window.currentUserData?.profilePic;
+            const myPfp = myPfpRaw ? window.toDisplayableDriveImageUrl(myPfpRaw) : '';
+
+            html += `
+                <div class="seasonal-section-header">
+                    <h4 style="margin: 0;">Seasonal</h4>
+                    <span class="seasonal-limited-pill">Dec &amp; Jan · Holiday Event</span>
                 </div>
-                <div class="seasonal-items-grid">
-                    <button type="button" id="seasonal-christmas-theme-btn" class="seasonal-item-card ${isXmasThemeActive ? 'active' : ''}">
+                <div class="seasonal-event-card seasonal-christmas-card">
+                    <div class="seasonal-card-top">
                         <div>
-                            <div class="seasonal-item-head">
-                                <strong>Christmas Theme</strong>
-                                <span class="seasonal-item-status">${isXmasThemeActive ? 'Active' : '1-Click Apply'}</span>
+                            <h5 class="seasonal-card-title">
+                                <span class="orion-ui-icon">${window.getOrionSvg('snowflake', 17)}</span>
+                                <span>Winter / Christmas Event</span>
+                            </h5>
+                            <p class="seasonal-card-sub">Festive dark holiday palette, animated banner, and Santa hat avatar overlay.</p>
+                        </div>
+                    </div>
+                    <div class="seasonal-items-grid">
+                        <button type="button" id="seasonal-christmas-theme-btn" class="seasonal-item-card ${isXmasThemeActive ? 'active' : ''}">
+                            <div>
+                                <div class="seasonal-item-head">
+                                    <strong>Christmas Theme</strong>
+                                    <span class="seasonal-item-status">${isXmasThemeActive ? 'Active' : '1-Click Apply'}</span>
+                                </div>
+                                <p style="margin: 6px 0 0; font-size: 12px; opacity: 0.76; line-height: 1.4;">Rich dark-pine surfaces, festive crimson &amp; warm gold accents, and gentle snowfall.</p>
                             </div>
-                            <p style="margin: 6px 0 0; font-size: 12px; opacity: 0.76; line-height: 1.4;">Rich dark-pine surfaces, festive crimson &amp; warm gold accents, and gentle snowfall.</p>
-                        </div>
-                        <div style="display:flex; align-items:center; gap:6px; font-size:11.5px; opacity:0.86;">
-                            <span style="width:14px;height:14px;border-radius:50%;background:linear-gradient(135deg,#11231f,#e03e4f,#f0c96b);display:inline-block;border:1px solid rgba(220,240,234,0.32);"></span>
-                            <span>${isXmasThemeActive ? 'Click to switch back to Default' : 'Winter snow & cozy Christmas atmosphere'}</span>
-                        </div>
-                    </button>
+                            <div style="display:flex; align-items:center; gap:6px; font-size:11.5px; opacity:0.86;">
+                                <span style="width:14px;height:14px;border-radius:50%;background:linear-gradient(135deg,#11231f,#e03e4f,#f0c96b);display:inline-block;border:1px solid rgba(220,240,234,0.32);"></span>
+                                <span>${isXmasThemeActive ? 'Click to switch back to Default' : 'Winter snow & cozy Christmas atmosphere'}</span>
+                            </div>
+                        </button>
 
-                    <button type="button" id="seasonal-christmas-nameplate-btn" class="seasonal-item-card ${isXmasPlateActive ? 'active' : ''}">
-                        <div>
-                            <div class="seasonal-item-head">
-                                <strong>Christmas Nameplate</strong>
-                                <span class="seasonal-item-badge">Includes Santa Hat on Avatar</span>
-                            </div>
-                            <div class="member-row has-nameplate nameplate-seasonal-christmas nameplate-live-preview" style="margin-top: 8px !important;">
-                                <span class="orion-nameplate-clip has-nameplate nameplate-seasonal-christmas" aria-hidden="true"></span>
-                                <div class="member-item-content">
-                                    <div class="member-avatar-container">
-                                        <div class="avatar-wrap">
-                                            ${myPfp ? `<img src="${escapeHTML(myPfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
-                                            ${window.getSantaHatSvgHtml()}
+                        <button type="button" id="seasonal-christmas-nameplate-btn" class="seasonal-item-card ${isXmasPlateActive ? 'active' : ''}">
+                            <div>
+                                <div class="seasonal-item-head">
+                                    <strong>Christmas Nameplate</strong>
+                                    <span class="seasonal-item-badge">Includes Santa Hat on Avatar</span>
+                                </div>
+                                <div class="member-row has-nameplate nameplate-seasonal-christmas nameplate-live-preview" style="margin-top: 8px !important;">
+                                    <span class="orion-nameplate-clip has-nameplate nameplate-seasonal-christmas" aria-hidden="true"></span>
+                                    <div class="member-item-content">
+                                        <div class="member-avatar-container">
+                                            <div class="avatar-wrap">
+                                                ${myPfp ? `<img src="${escapeHTML(myPfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)" class="member-avatar-img">` : `<div class="avatar-sm">${window.getOrionSvg('user', 16)}</div>`}
+                                                ${window.getSantaHatSvgHtml()}
+                                            </div>
+                                            <span class="status-dot online"></span>
                                         </div>
-                                        <span class="status-dot online"></span>
-                                    </div>
-                                    <div style="flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden;">
-                                        <span class="member-name" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(myName)}</span>
+                                        <div style="flex: 1; min-width: 0; display: flex; align-items: center; overflow: hidden;">
+                                            <span class="member-name" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHTML(myName)}</span>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
-                        </div>
-                        <span class="seasonal-item-status">${isXmasPlateActive ? 'Equipped · Click to Unequip' : 'Click to Equip'}</span>
-                    </button>
+                            <span class="seasonal-item-status">${isXmasPlateActive ? 'Equipped · Click to Unequip' : 'Click to Equip'}</span>
+                        </button>
+                    </div>
                 </div>
-            </div>
-        `;
+            `;
+        }
+
+        if (visibleHolidays.length > 0) {
+            const heading = isAdminBeta ? 'Seasonal Themes (Beta)' : "Today's Special";
+            const cardsHtml = visibleHolidays.map((h) => {
+                const isActive = currentTheme === h.id;
+                const dateLabel = themesApi.getNextHolidayDateLabel(h.id);
+                const badges = isAdminBeta
+                    ? `<span class="admin-holiday-date-pill">${escapeHTML(dateLabel)}</span><span class="seasonal-beta-mini-pill">Beta</span>`
+                    : `<span class="seasonal-today-pill">Today's Special</span>`;
+                return `
+                    <button type="button" class="admin-holiday-card ${isActive ? 'active' : ''}" data-holiday-theme-id="${escapeHTML(h.id)}">
+                        <div class="admin-holiday-card-top">
+                            <span style="display:inline-flex;align-items:center;gap:8px;min-width:0;">
+                                <span class="admin-holiday-swatch" style="background:${escapeHTML(h.swatch)};"></span>
+                                <strong style="font-size:13px;">${escapeHTML(h.name)}</strong>
+                            </span>
+                            <span class="admin-holiday-badges">${badges}</span>
+                        </div>
+                        <p class="admin-holiday-desc">${escapeHTML(h.desc)}</p>
+                        <div class="admin-holiday-foot">
+                            <span>${isActive ? 'Active · Click to revert' : (isAdminBeta ? 'Preview Theme' : '1-Click Apply')}</span>
+                            <span class="orion-ui-icon">${window.getOrionSvg(h.icon, 14)}</span>
+                        </div>
+                    </button>
+                `;
+            }).join('');
+
+            html += `
+                <div class="seasonal-section-header" style="${isXmas ? 'margin-top: 16px;' : ''}">
+                    <h4 style="margin: 0;">${heading}</h4>
+                    ${isAdminBeta ? '<span class="seasonal-beta-mini-pill">Admin Preview</span>' : '<span class="seasonal-today-pill">Limited Today</span>'}
+                </div>
+                <div class="admin-holiday-grid">${cardsHtml}</div>
+            `;
+        }
+
+        containerEl.innerHTML = html;
 
         const themeBtn = containerEl.querySelector('#seasonal-christmas-theme-btn');
         if (themeBtn) {
+            const isXmasThemeActive = currentTheme === 'christmas';
             themeBtn.onclick = async () => {
                 const nextTheme = isXmasThemeActive ? 'default' : 'christmas';
                 applyTheme(nextTheme);
@@ -2081,6 +2133,15 @@ async function renderSeasonalCustomizationSection(containerEl, targetBodyEl) {
                 }
             };
         }
+
+        containerEl.querySelectorAll('[data-holiday-theme-id]').forEach((btn) => {
+            btn.onclick = async () => {
+                const hid = btn.getAttribute('data-holiday-theme-id');
+                await themesApi?.selectHolidayTheme?.(hid);
+                renderSeasonalCustomizationSection(containerEl, targetBodyEl);
+                renderThemeOptions();
+            };
+        });
 
         const plateBtn = containerEl.querySelector('#seasonal-christmas-nameplate-btn');
         if (plateBtn) {
@@ -2561,6 +2622,11 @@ function syncNativeStatusBarToTheme(themeId) {
             space: '#060714',
             aurora: '#07141f',
             christmas: '#0d1a14',
+            newyear: '#080c16',
+            valentine: '#140911',
+            stpatricks: '#07140e',
+            easter: '#11101b',
+            halloween: '#0d0a10',
             winter: '#0c1824',
             forest: '#081710',
             ocean: '#061524',
@@ -2602,16 +2668,22 @@ export function applyTheme(themeId) {
         if (typeof window.syncChristmasSnowfall === 'function') {
             window.syncChristmasSnowfall(themeId === 'christmas');
         }
+        if (typeof window.Orion?.themes?.syncAmbient === 'function') {
+            window.Orion.themes.syncAmbient(themeId);
+        }
 
         // Map themes to specific animation types
         const particleThemes = ['winter', 'rainy-night', 'forest', 'autumn', 'spring', 'ocean', 'frutiger', 'desert', 'hacker'];
         const starThemes = ['default', 'space', 'aurora', 'sci-fi', 'synthwave', 'cyberpunk'];
+        const isHolidayCanvasTheme = Boolean(window.Orion?.themes?.HOLIDAY_THEMES?.[themeId]);
 
         const isLowRam = Boolean(window.Orion?._isLowRamDevice);
         if (themeId === 'christmas') {
             if (typeof window.triggerChristmasSnowCapEntrance === 'function') {
                 window.triggerChristmasSnowCapEntrance();
             }
+        } else if (isHolidayCanvasTheme) {
+            // Rendered by the single lightweight #orion-holiday-canvas loop
         } else if (particleThemes.includes(themeId)) {
             const baseCount = (themeId === 'forest' || themeId === 'hacker') ? 15 : 30;
             const count = isLowRam ? Math.max(6, Math.round(baseCount * 0.45)) : baseCount;
@@ -4029,4 +4101,470 @@ function createParticle(container, themeId, christmasDepth = null, isInitialSpaw
     Orion.playChristmasWordAnimation = playChristmasWordAnimation;
     Orion.play2027WordAnimation = play2027WordAnimation;
     window.Orion = Orion;
+})();
+
+/* =========================================================================
+ * UPCOMING SEASONAL HOLIDAY THEMES REGISTRY & LIGHTWEIGHT CANVAS ENGINE
+ * Exposed on window.Orion.themes (classic-safe globals; zero leaks on exit)
+ * ========================================================================= */
+(function initHolidayThemesAndEffects() {
+    const PREV_THEME_STORAGE_KEY = 'orion_prev_non_holiday_theme';
+    const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+    function getEasterSundayDate(year) {
+        const y = Number(year) || new Date().getFullYear();
+        const a = y % 19;
+        const b = Math.floor(y / 100);
+        const c = y % 100;
+        const d = Math.floor(b / 4);
+        const e = b % 4;
+        const f = Math.floor((b + 8) / 25);
+        const g = Math.floor((b - f + 1) / 3);
+        const h = (19 * a + b - d - g + 15) % 30;
+        const i = Math.floor(c / 4);
+        const k = c % 4;
+        const l = (32 + 2 * e + 2 * i - h - k) % 7;
+        const m = Math.floor((a + 11 * h + 22 * l) / 451);
+        const month = Math.floor((h + l - 7 * m + 114) / 31) - 1;
+        const day = ((h + l - 7 * m + 114) % 31) + 1;
+        return { year: y, month, day };
+    }
+
+    const HOLIDAY_THEMES = Object.freeze({
+        newyear: {
+            id: 'newyear',
+            name: "New Year's",
+            icon: 'sparkles',
+            statusColor: '#080c16',
+            accent: '#f5c451',
+            secondary: '#e2d9c0',
+            swatch: 'linear-gradient(135deg,#080c16,#101728,#f5c451)',
+            desc: 'Midnight navy obsidian surfaces, champagne gold accents, and gentle rising sparks.',
+            maxParticles: 26,
+            getDate: (y) => ({ year: y, month: 0, day: 1 }),
+            dynamicYear: false
+        },
+        valentine: {
+            id: 'valentine',
+            name: "Valentine's Day",
+            icon: 'sparkles',
+            statusColor: '#140911',
+            accent: '#f43f5e',
+            secondary: '#fb7185',
+            swatch: 'linear-gradient(135deg,#140911,#1f0f1a,#f43f5e)',
+            desc: 'Dark velvet plum surfaces, warm rose-crimson accents, and soft drifting petals.',
+            maxParticles: 20,
+            getDate: (y) => ({ year: y, month: 1, day: 14 }),
+            dynamicYear: false
+        },
+        stpatricks: {
+            id: 'stpatricks',
+            name: "St. Patrick's Day",
+            icon: 'leaf',
+            statusColor: '#07140e',
+            accent: '#10b981',
+            secondary: '#eab308',
+            swatch: 'linear-gradient(135deg,#07140e,#0e2118,#10b981)',
+            desc: 'Deep forest charcoal surfaces with emerald and antique gold accents.',
+            maxParticles: 20,
+            getDate: (y) => ({ year: y, month: 2, day: 17 }),
+            dynamicYear: false
+        },
+        easter: {
+            id: 'easter',
+            name: 'Easter',
+            icon: 'sun',
+            statusColor: '#11101b',
+            accent: '#c4b5fd',
+            secondary: '#6ee7b7',
+            swatch: 'linear-gradient(135deg,#11101b,#c4b5fd,#6ee7b7)',
+            desc: 'Twilight slate surfaces with soft lavender, mint, and buttercream accents.',
+            maxParticles: 22,
+            getDate: (y) => getEasterSundayDate(y),
+            dynamicYear: true
+        },
+        halloween: {
+            id: 'halloween',
+            name: 'Halloween',
+            icon: 'moon',
+            statusColor: '#0d0a10',
+            accent: '#f97316',
+            secondary: '#a855f7',
+            swatch: 'linear-gradient(135deg,#0d0a10,#18131e,#f97316)',
+            desc: 'Obsidian charcoal surfaces with vivid pumpkin orange and twilight violet accents.',
+            maxParticles: 22,
+            getDate: (y) => ({ year: y, month: 9, day: 31 }),
+            dynamicYear: false
+        }
+    });
+
+    function isAdminBetaEnabled() {
+        if (typeof window.isGlobalAdmin === 'function' && window.isGlobalAdmin()) return true;
+        const u = window.currentUserData;
+        return Boolean(u && (u.role === 'admin' || u.isAdmin === true || String(u.isAdmin).toLowerCase() === 'true'));
+    }
+
+    function isHolidayToday(themeId, refDate = new Date()) {
+        const cfg = HOLIDAY_THEMES[themeId];
+        if (!cfg) return false;
+        const d = cfg.getDate(refDate.getFullYear());
+        return refDate.getMonth() === d.month && refDate.getDate() === d.day;
+    }
+
+    function isHolidayThemeVisible(themeId, opts = {}) {
+        if (!HOLIDAY_THEMES[themeId]) return false;
+        const isAdminBeta = opts.isAdminBeta !== undefined ? Boolean(opts.isAdminBeta) : isAdminBetaEnabled();
+        return isAdminBeta || isHolidayToday(themeId, opts.refDate || new Date());
+    }
+
+    function getVisibleHolidayThemes(opts = {}) {
+        return Object.values(HOLIDAY_THEMES).filter((h) => isHolidayThemeVisible(h.id, opts));
+    }
+
+    function getNextHolidayDateLabel(themeId, refDate = new Date()) {
+        const cfg = HOLIDAY_THEMES[themeId];
+        if (!cfg) return '';
+        let y = refDate.getFullYear();
+        let d = cfg.getDate(y);
+        if (cfg.dynamicYear) {
+            const candidate = new Date(d.year, d.month, d.day, 23, 59, 59);
+            if (candidate < refDate) {
+                y += 1;
+                d = cfg.getDate(y);
+            }
+            return `${MONTH_SHORT[d.month]} ${d.day}, ${d.year}`;
+        }
+        return `${MONTH_SHORT[d.month]} ${d.day}`;
+    }
+
+    function resolveEffectiveTheme(savedThemeId, { isPremium = false, isAdminBeta = false } = {}) {
+        const raw = String(savedThemeId || 'default');
+        if (HOLIDAY_THEMES[raw]) {
+            if (isHolidayThemeVisible(raw, { isAdminBeta })) {
+                return raw;
+            }
+            // Post-holiday auto-restore so non-admins never stay stuck on a hidden theme
+            let fallback = 'default';
+            try {
+                const prev = localStorage.getItem(PREV_THEME_STORAGE_KEY);
+                if (prev && !HOLIDAY_THEMES[prev] && (isPremium || prev === 'default' || (prev === 'christmas' && window.isChristmasSeason?.()))) {
+                    fallback = prev;
+                }
+            } catch (_) {}
+            return fallback;
+        }
+        if (raw === 'christmas' && window.isChristmasSeason?.()) return 'christmas';
+        return (isPremium || raw === 'default') ? raw : 'default';
+    }
+
+    async function selectHolidayTheme(themeId) {
+        if (!HOLIDAY_THEMES[themeId]) return;
+        const activeMatch = document.body.className.match(/\btheme-(\S+)/);
+        const curTheme = activeMatch ? activeMatch[1] : 'default';
+        let nextTheme;
+
+        if (curTheme === themeId) {
+            let prev = 'default';
+            try { prev = localStorage.getItem(PREV_THEME_STORAGE_KEY) || 'default'; } catch (_) {}
+            if (HOLIDAY_THEMES[prev]) prev = 'default';
+            nextTheme = prev;
+        } else {
+            if (!HOLIDAY_THEMES[curTheme]) {
+                try { localStorage.setItem(PREV_THEME_STORAGE_KEY, curTheme); } catch (_) {}
+            }
+            nextTheme = themeId;
+        }
+
+        applyTheme(nextTheme);
+        if (auth.currentUser) {
+            try {
+                await update(ref(db, `users/${auth.currentUser.uid}`), { theme: nextTheme });
+            } catch (_) {}
+        }
+        if (typeof window.renderAdminHolidayThemesBeta === 'function') {
+            window.renderAdminHolidayThemesBeta();
+        }
+        if (typeof showNotification === 'function') {
+            const label = HOLIDAY_THEMES[nextTheme]?.name || 'Previous';
+            showNotification(
+                nextTheme === themeId ? `${HOLIDAY_THEMES[themeId].name} theme preview active!` : `Restored ${label} theme.`,
+                'success'
+            );
+        }
+    }
+
+    // ---- Single Lightweight Scroll-Pausing Ambient Canvas Engine ----
+    let hCanvas = null;
+    let hCtx = null;
+    let hRaf = null;
+    let hThemeId = null;
+    let hParticles = [];
+    let hW = 0;
+    let hH = 0;
+    let hDpr = 1;
+    let hLastTs = 0;
+    let hResizeHandler = null;
+    let hVisHandler = null;
+
+    function isHolidayPaused() {
+        return Boolean(
+            document.hidden ||
+            document.body?.classList?.contains('orion-perf-lite') ||
+            (window.isChristmasReducedMotion && window.isChristmasReducedMotion()) ||
+            (typeof window.Orion?._isAmbientEffectsPaused === 'function' && window.Orion._isAmbientEffectsPaused())
+        );
+    }
+
+    function sizeHolidayCanvas() {
+        if (!hCanvas || !hCtx) return;
+        hDpr = Math.min(window.devicePixelRatio || 1, window.innerWidth <= 768 ? 1.5 : 2);
+        hW = window.innerWidth || 360;
+        hH = Math.max(window.innerHeight || 640, document.documentElement?.clientHeight || 640);
+        hCanvas.width = Math.max(1, Math.round(hW * hDpr));
+        hCanvas.height = Math.max(1, Math.round(hH * hDpr));
+        hCtx.setTransform(hDpr, 0, 0, hDpr, 0, 0);
+    }
+
+    function spawnParticle(id, randomY = true) {
+        const x = Math.random() * (hW || 400);
+        const y = randomY ? Math.random() * (hH || 700) : (id === 'newyear' || id === 'halloween' ? (hH || 700) + 12 : -14);
+        if (id === 'newyear') {
+            return { x, y, vx: (Math.random() - 0.5) * 14, vy: -(18 + Math.random() * 28), r: 1.2 + Math.random() * 2.1, a: 0.25 + Math.random() * 0.55, phase: Math.random() * Math.PI * 2, gold: Math.random() > 0.25 };
+        }
+        if (id === 'valentine') {
+            return { x, y, vx: (Math.random() - 0.5) * 16, vy: 12 + Math.random() * 16, r: 3.2 + Math.random() * 3.8, a: 0.16 + Math.random() * 0.28, rot: Math.random() * Math.PI * 2, spin: (Math.random() - 0.5) * 0.8, isHeart: Math.random() > 0.55 };
+        }
+        if (id === 'stpatricks') {
+            return { x, y, vx: (Math.random() - 0.5) * 14, vy: 10 + Math.random() * 16, r: 2.5 + Math.random() * 3.5, a: 0.16 + Math.random() * 0.3, rot: Math.random() * Math.PI * 2, spin: (Math.random() - 0.5) * 0.7, isGold: Math.random() > 0.62 };
+        }
+        if (id === 'easter') {
+            const colors = ['#c4b5fd', '#6ee7b7', '#fde68a'];
+            return { x, y, vx: (Math.random() - 0.5) * 18, vy: 11 + Math.random() * 15, r: 3 + Math.random() * 3.6, a: 0.18 + Math.random() * 0.28, rot: Math.random() * Math.PI * 2, spin: (Math.random() - 0.5) * 0.9, color: colors[Math.floor(Math.random() * colors.length)] };
+        }
+        // halloween
+        return { x, y, vx: (Math.random() - 0.5) * 16, vy: -(16 + Math.random() * 24), r: 1.8 + Math.random() * 2.8, a: 0.2 + Math.random() * 0.45, phase: Math.random() * Math.PI * 2, isViolet: Math.random() > 0.68 };
+    }
+
+    function drawHolidayParticle(p, id, tSec) {
+        hCtx.save();
+        if (id === 'newyear') {
+            const pulse = 0.6 + 0.4 * Math.sin(tSec * 3.2 + p.phase);
+            hCtx.globalAlpha = p.a * pulse;
+            hCtx.fillStyle = p.gold ? '#f5c451' : '#faf6eb';
+            hCtx.beginPath();
+            hCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            hCtx.fill();
+            if (p.r > 2.6 && pulse > 0.85) {
+                hCtx.strokeStyle = 'rgba(250, 246, 235, 0.55)';
+                hCtx.lineWidth = 0.8;
+                hCtx.beginPath();
+                hCtx.moveTo(p.x - 5, p.y); hCtx.lineTo(p.x + 5, p.y);
+                hCtx.moveTo(p.x, p.y - 5); hCtx.lineTo(p.x, p.y + 5);
+                hCtx.stroke();
+            }
+        } else if (id === 'valentine') {
+            hCtx.translate(p.x, p.y);
+            hCtx.rotate(p.rot);
+            hCtx.globalAlpha = p.a;
+            hCtx.fillStyle = p.isHeart ? '#fb7185' : '#f43f5e';
+            if (p.isHeart) {
+                const s = p.r * 0.7;
+                hCtx.beginPath();
+                hCtx.moveTo(0, s * 0.5);
+                hCtx.bezierCurveTo(-s, -s * 0.4, -s * 1.4, s * 0.8, 0, s * 1.8);
+                hCtx.bezierCurveTo(s * 1.4, s * 0.8, s, -s * 0.4, 0, s * 0.5);
+                hCtx.fill();
+            } else {
+                hCtx.beginPath();
+                hCtx.ellipse(0, 0, p.r, p.r * 0.55, 0, 0, Math.PI * 2);
+                hCtx.fill();
+            }
+        } else if (id === 'stpatricks') {
+            hCtx.translate(p.x, p.y);
+            hCtx.rotate(p.rot);
+            hCtx.globalAlpha = p.a;
+            if (p.isGold) {
+                hCtx.fillStyle = '#eab308';
+                hCtx.beginPath();
+                hCtx.arc(0, 0, Math.max(1.4, p.r * 0.48), 0, Math.PI * 2);
+                hCtx.fill();
+            } else {
+                hCtx.fillStyle = '#10b981';
+                const lr = p.r * 0.58;
+                hCtx.beginPath();
+                hCtx.arc(0, -lr * 0.75, lr * 0.72, 0, Math.PI * 2);
+                hCtx.arc(-lr * 0.72, lr * 0.35, lr * 0.72, 0, Math.PI * 2);
+                hCtx.arc(lr * 0.72, lr * 0.35, lr * 0.72, 0, Math.PI * 2);
+                hCtx.fill();
+            }
+        } else if (id === 'easter') {
+            hCtx.translate(p.x, p.y);
+            hCtx.rotate(p.rot);
+            hCtx.globalAlpha = p.a;
+            hCtx.fillStyle = p.color;
+            hCtx.beginPath();
+            hCtx.ellipse(0, 0, p.r, p.r * 0.58, 0, 0, Math.PI * 2);
+            hCtx.fill();
+        } else {
+            // halloween
+            const pulse = 0.65 + 0.35 * Math.sin(tSec * 2.4 + p.phase);
+            hCtx.globalAlpha = p.a * pulse;
+            hCtx.fillStyle = p.isViolet ? '#a855f7' : '#f97316';
+            hCtx.beginPath();
+            hCtx.arc(p.x, p.y, p.isViolet ? p.r * 1.45 : p.r, 0, Math.PI * 2);
+            hCtx.fill();
+        }
+        hCtx.restore();
+    }
+
+    function tickHoliday(ts) {
+        if (!hThemeId || !hCanvas || !hCtx || isHolidayPaused()) {
+            hRaf = null;
+            hLastTs = 0;
+            return;
+        }
+        if (!hLastTs) hLastTs = ts;
+        const dt = Math.min(0.05, (ts - hLastTs) / 1000);
+        hLastTs = ts;
+        const tSec = ts / 1000;
+
+        hCtx.clearRect(0, 0, hW, hH);
+        for (let i = 0; i < hParticles.length; i++) {
+            const p = hParticles[i];
+            p.x += p.vx * dt + Math.sin(tSec * 0.9 + i) * 6 * dt;
+            p.y += p.vy * dt;
+            if (p.rot !== undefined) p.rot += p.spin * dt;
+            const rising = hThemeId === 'newyear' || hThemeId === 'halloween';
+            if ((rising && p.y < -18) || (!rising && p.y > hH + 18) || p.x < -20 || p.x > hW + 20) {
+                hParticles[i] = spawnParticle(hThemeId, false);
+            }
+            drawHolidayParticle(hParticles[i], hThemeId, tSec);
+        }
+        hRaf = requestAnimationFrame(tickHoliday);
+    }
+
+    function pauseHoliday() {
+        if (hRaf !== null) {
+            cancelAnimationFrame(hRaf);
+            hRaf = null;
+            hLastTs = 0;
+        }
+    }
+
+    function resumeHoliday(externalPaused = false) {
+        if (!hThemeId || !hCanvas || !hCtx || externalPaused || isHolidayPaused()) return;
+        if (hRaf === null) {
+            hLastTs = 0;
+            hRaf = requestAnimationFrame(tickHoliday);
+        }
+    }
+
+    function stopHolidayAmbient() {
+        pauseHoliday();
+        hThemeId = null;
+        hParticles = [];
+        if (hResizeHandler) {
+            window.removeEventListener('resize', hResizeHandler);
+            hResizeHandler = null;
+        }
+        if (hVisHandler) {
+            document.removeEventListener('visibilitychange', hVisHandler);
+            hVisHandler = null;
+        }
+        if (hCanvas) {
+            try { hCtx?.clearRect(0, 0, hW, hH); } catch (_) {}
+            hCanvas.remove();
+            hCanvas = null;
+            hCtx = null;
+        }
+        const stale = document.getElementById('orion-holiday-canvas');
+        if (stale) stale.remove();
+    }
+
+    function syncAmbient(themeId) {
+        const cfg = HOLIDAY_THEMES[themeId];
+        if (!cfg || document.body?.classList?.contains('orion-perf-lite')) {
+            stopHolidayAmbient();
+            return;
+        }
+        if (hThemeId === themeId && hCanvas && hCanvas.isConnected) {
+            resumeHoliday(false);
+            return;
+        }
+        stopHolidayAmbient();
+        hThemeId = themeId;
+
+        const overlay = document.getElementById('theme-overlay') || document.body;
+        hCanvas = document.createElement('canvas');
+        hCanvas.id = 'orion-holiday-canvas';
+        hCanvas.setAttribute('aria-hidden', 'true');
+        overlay.appendChild(hCanvas);
+        hCtx = hCanvas.getContext('2d');
+        if (!hCtx) { stopHolidayAmbient(); return; }
+        sizeHolidayCanvas();
+
+        const isLowRam = Boolean(window.Orion?._isLowRamDevice);
+        const count = isLowRam ? Math.max(8, Math.round(cfg.maxParticles * 0.5)) : cfg.maxParticles;
+        hParticles = Array.from({ length: count }, () => spawnParticle(themeId, true));
+
+        hResizeHandler = () => sizeHolidayCanvas();
+        hVisHandler = () => { if (document.hidden) pauseHoliday(); else resumeHoliday(false); };
+        window.addEventListener('resize', hResizeHandler, { passive: true });
+        document.addEventListener('visibilitychange', hVisHandler);
+
+        if (!isHolidayPaused()) {
+            hLastTs = 0;
+            hRaf = requestAnimationFrame(tickHoliday);
+        }
+    }
+
+    function renderAdminHolidayThemesBeta() {
+        const grid = document.getElementById('admin-holiday-themes-grid');
+        if (!grid || !isAdminBetaEnabled()) return;
+        const activeMatch = document.body.className.match(/\btheme-(\S+)/);
+        const currentTheme = activeMatch ? activeMatch[1] : 'default';
+        grid.innerHTML = Object.values(HOLIDAY_THEMES).map((h) => {
+            const isActive = currentTheme === h.id;
+            const dateLabel = getNextHolidayDateLabel(h.id);
+            return `
+                <button type="button" class="admin-holiday-card ${isActive ? 'active' : ''}" data-admin-holiday-id="${escapeHTML(h.id)}">
+                    <div class="admin-holiday-card-top">
+                        <span style="display:inline-flex;align-items:center;gap:8px;min-width:0;">
+                            <span class="admin-holiday-swatch" style="background:${escapeHTML(h.swatch)};"></span>
+                            <strong style="font-size:13px;">${escapeHTML(h.name)}</strong>
+                        </span>
+                        <span class="admin-holiday-badges">
+                            <span class="admin-holiday-date-pill">${escapeHTML(dateLabel)}</span>
+                            <span class="seasonal-beta-mini-pill">Beta</span>
+                        </span>
+                    </div>
+                    <p class="admin-holiday-desc">${escapeHTML(h.desc)}</p>
+                    <div class="admin-holiday-foot">
+                        <span>${isActive ? 'Active · Click to revert' : 'Preview Theme'}</span>
+                        <span class="orion-ui-icon">${window.getOrionSvg(h.icon, 14)}</span>
+                    </div>
+                </button>
+            `;
+        }).join('');
+        grid.querySelectorAll('[data-admin-holiday-id]').forEach((btn) => {
+            btn.onclick = () => selectHolidayTheme(btn.getAttribute('data-admin-holiday-id'));
+        });
+    }
+
+    window.Orion = window.Orion || {};
+    window.Orion._holidayCanvasController = { pause: pauseHoliday, resume: resumeHoliday, stop: stopHolidayAmbient };
+    window.Orion.themes = {
+        HOLIDAY_THEMES,
+        getEasterSundayDate,
+        isAdminBetaEnabled,
+        isHolidayToday,
+        isHolidayThemeVisible,
+        getVisibleHolidayThemes,
+        getNextHolidayDateLabel,
+        resolveEffectiveTheme,
+        selectHolidayTheme,
+        syncAmbient,
+        stopAmbient: stopHolidayAmbient
+    };
+    window.renderAdminHolidayThemesBeta = renderAdminHolidayThemesBeta;
 })();

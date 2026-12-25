@@ -24,6 +24,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Upcoming Seasonal Holiday Themes (OTA):* Added 5 dark-first holiday themes (New Year's, Valentine's Day, St. Patrick's Day, dynamically calculated Easter, and Halloween) with lightweight scroll-pausing ambient effects and status-bar sync; gated strictly to Admin Beta for testing and auto-unlocked for regular users only on the exact day of each holiday with post-holiday theme restore.
+
 - *Persistent Workspace Rules (`GEMINI.md`) & Picker State Memory (OTA):* Added root `GEMINI.md` locking in Orion's core architecture and UX invariants across future Antigravity sessions, and fixed `#emoji-picker` to save/restore its last active tab, sticker pack, and exact `scrollTop` before closing (without reaction mode clobbering composer state).
 
 - *Auto-Scroll Fix on New Messages (OTA):* Added centralized `isPinnedToBottom` sticky-bottom state and pre-append `shouldAutoScroll` check (always scrolling for own messages and whenever within 160px of bottom before insertion), exempted the newest 6 `.message-item` nodes from `content-visibility: auto` so `scrollHeight` is exact on append, preserved bottom pinning across keyboard/`--composer-clearance` resizes and `chatViewPool` restores, and re-pinned on newly appended image/poster load.

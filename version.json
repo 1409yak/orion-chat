@@ -1,9 +1,9 @@
 {
-  "version": "2.0.127",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.127/bundle.zip",
-  "checksum": "5a4e9fc75ce1556c291b1e3b9fda748aefb019f71e2f91b423ac23e5cc4b5b87",
+  "version": "2.0.128",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.128/bundle.zip",
+  "checksum": "71f3c60414d6786059b5419a4c133fa9eb226387e0f6b63f216f2a3471f23fcd",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.127 (OTA): Added permanent root GEMINI.md workspace rules locking in Orion's architecture and UX invariants, and fixed #emoji-picker to remember and restore its exact last active tab, sticker pack, and scrollTop (using .picker-stickers-scroll for Stickers) without reaction mode clobbering composer state.",
+  "notes": "Orion Chat v2.0.128 (OTA): Added 5 dark-first upcoming seasonal holiday themes (New Year's, Valentine's Day, St. Patrick's Day, dynamically computed Easter, and Halloween) with lightweight scroll-pausing ambient canvas effects and status-bar sync; strictly gated to Admin Beta for previewing and auto-unlocked for regular users only on each exact holiday date with post-holiday theme restore.",
   "apkVersion": "2.0.125",
   "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.125/Orion-v2.0.125.apk",
   "androidApk": {

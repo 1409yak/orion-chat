@@ -5842,13 +5842,11 @@ function fetchMyProfile(uid) {
             }
         }
 
-        // Monetization gating: only apply premium visual personalizations if user has active premium status
-        const isSeasonalChristmasTheme = data.theme === 'christmas' && window.isChristmasSeason();
-        if (data.theme) {
-            applyTheme((isPremium || isSeasonalChristmasTheme) ? data.theme : 'default');
-        } else {
-            applyTheme('default');
-        }
+        // Monetization & seasonal gating: only apply premium/active seasonal themes; auto-revert expired holiday themes
+        const resolvedTheme = (window.Orion?.themes?.resolveEffectiveTheme)
+            ? window.Orion.themes.resolveEffectiveTheme(data.theme || 'default', { isPremium, isAdminBeta: isAdmin })
+            : ((isPremium || (data.theme === 'christmas' && window.isChristmasSeason())) ? (data.theme || 'default') : 'default');
+        applyTheme(resolvedTheme);
         if (typeof window.applyChatWallpaper === 'function') {
             window.applyChatWallpaper(data.wallpaper || localStorage.getItem('orion_wallpaper') || 'default');
         }
@@ -15501,6 +15499,7 @@ async function openAdminPanelModal() {
         const adminBetaNavItem = document.getElementById('admin-nav-beta-item');
         const adminBetaTestersNavItem = document.getElementById('admin-nav-beta-testers-item');
         const adminNyBetaCard = document.getElementById('admin-ny2027-beta-card');
+        const adminHolidayThemesCard = document.getElementById('admin-holiday-themes-beta-card');
         if (adminBetaNavItem) {
             adminBetaNavItem.style.display = isGlobalAdmin ? 'block' : 'none';
         }
@@ -15510,8 +15509,14 @@ async function openAdminPanelModal() {
         if (adminNyBetaCard) {
             adminNyBetaCard.style.display = isGlobalAdmin ? 'flex' : 'none';
         }
+        if (adminHolidayThemesCard) {
+            adminHolidayThemesCard.style.display = isGlobalAdmin ? 'flex' : 'none';
+        }
         if (isGlobalAdmin && typeof window.bindNewYear2027AdminButtons === 'function') {
             window.bindNewYear2027AdminButtons();
+        }
+        if (isGlobalAdmin && typeof window.renderAdminHolidayThemesBeta === 'function') {
+            window.renderAdminHolidayThemesBeta();
         }
         if (isGlobalAdmin) {
             detachAdminRequestsListener();
