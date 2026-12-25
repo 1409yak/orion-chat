@@ -33,18 +33,51 @@ const MAX_BUG_REPORT_CHARS = 1500;
 const BUG_REPORT_COOLDOWN_SECONDS = 60;
 const RESUMABLE_SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 
+const ALLOWED_CORS_ORIGINS = new Set([
+  "https://orion.gaim.workers.dev",
+  "https://orion-web.pages.dev",
+  "https://localhost",
+  "http://localhost",
+  "capacitor://localhost",
+  "http://127.0.0.1",
+]);
+
+function getAllowedOrigin(request) {
+  const origin = String(request?.headers?.get?.("Origin") || "").trim();
+  if (!origin) return "https://orion.gaim.workers.dev";
+  if (ALLOWED_CORS_ORIGINS.has(origin)) return origin;
+  if (/^https:\/\/[a-z0-9-]+\.orion-web\.pages\.dev$/i.test(origin)) return origin;
+  if (/^https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(origin)) return origin;
+  return "";
+}
+
+function buildCorsHeaders(request) {
+  const allowedOrigin = getAllowedOrigin(request);
+  const headers = {
+    "Access-Control-Allow-Methods": "GET, POST, PUT, HEAD, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Upload-Content-Length, Content-Range, Cache-Control, Pragma",
+    "Access-Control-Expose-Headers": "Content-Disposition, Content-Length, Content-Type, Range, Retry-After",
+    "Vary": "Origin",
+  };
+  if (allowedOrigin) {
+    headers["Access-Control-Allow-Origin"] = allowedOrigin;
+  }
+  return headers;
+}
+
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Origin": "https://orion.gaim.workers.dev",
   "Access-Control-Allow-Methods": "GET, POST, PUT, HEAD, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Upload-Content-Length, Content-Range, Cache-Control, Pragma",
   "Access-Control-Expose-Headers": "Content-Disposition, Content-Length, Content-Type, Range, Retry-After",
 };
 
-function jsonResponse(bodyObj, status = 200, extraHeaders = {}) {
+function jsonResponse(bodyObj, status = 200, extraHeaders = {}, request = null) {
+  const ch = request ? buildCorsHeaders(request) : corsHeaders;
   return new Response(JSON.stringify(bodyObj), {
     status,
     headers: {
-      ...corsHeaders,
+      ...ch,
       "Content-Type": "application/json",
       ...extraHeaders,
     },
@@ -353,13 +386,16 @@ async function getVerifiedUserTier(uid, idToken, env) {
 }
 
 function getResumableHmacSecret(env) {
-  return String(
+  const secret = String(
     env.RESUMABLE_SESSION_SECRET ||
       env.BUG_REPORT_SECRET ||
       env.FIREBASE_PRIVATE_KEY ||
-      env.ORION_DRIVE_API_KEY ||
-      "orion-worker-fallback-hmac"
-  );
+      ""
+  ).trim();
+  if (!secret) {
+    throw new Error("Server secret missing for resumable upload session signing");
+  }
+  return secret;
 }
 
 async function signResumableSession(payloadObj, env) {
@@ -1043,21 +1079,40 @@ async function handleLinkPreviewRequest(request, url, env) {
   const timeoutId = setTimeout(() => controller.abort(), LINK_PREVIEW_TIMEOUT_MS);
 
   try {
-    const upstream = await fetch(targetUrl, {
-      method: "GET",
-      redirect: "follow",
-      signal: controller.signal,
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 OrionLinkPreview/1.0",
-        Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.9",
-      },
-    });
+    let currentUrl = targetUrl;
+    let upstream = null;
+    for (let hop = 0; hop <= 3; hop++) {
+      upstream = await fetch(currentUrl, {
+        method: "GET",
+        redirect: "manual",
+        signal: controller.signal,
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 OrionLinkPreview/1.0",
+          Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+          "Accept-Language": "en-US,en;q=0.9",
+        },
+      });
+      if (upstream.status >= 300 && upstream.status < 400) {
+        const loc = upstream.headers.get("Location") || upstream.headers.get("location");
+        if (!loc || hop === 3) {
+          return jsonResponse({ error: "Too many or invalid redirects" }, 400, {}, request);
+        }
+        let nextAbs;
+        try { nextAbs = new URL(loc, currentUrl).toString(); } catch (_) { nextAbs = ""; }
+        const safeNext = validateExternalPreviewUrl(nextAbs);
+        if (!safeNext) {
+          return jsonResponse({ error: "Redirect target blocked" }, 400, {}, request);
+        }
+        currentUrl = safeNext;
+        continue;
+      }
+      break;
+    }
 
-    const finalUrl = validateExternalPreviewUrl(upstream.url || targetUrl);
+    const finalUrl = validateExternalPreviewUrl(currentUrl);
     if (!finalUrl) {
-      return jsonResponse({ error: "Redirect target blocked" }, 400);
+      return jsonResponse({ error: "Redirect target blocked" }, 400, {}, request);
     }
 
     if (!upstream.ok) {
@@ -1339,23 +1394,37 @@ function maskSpoilersForPush(text) {
 
 async function sendFcmMessage(projectId, accessToken, recipientToken, title, body, dataPayload = {}) {
   const url = `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
+  const resolvedTitle = title || "New Message";
+  const resolvedBody = body || "";
   const fcmPayload = {
     message: {
       token: recipientToken,
       notification: {
-        title: title || "New Message",
-        body: body || "",
+        title: resolvedTitle,
+        body: resolvedBody,
       },
       data: {
         ...dataPayload,
-        title: title || "New Message",
-        body: body || "",
+        title: resolvedTitle,
+        body: resolvedBody,
       },
       android: {
         priority: "high",
+        collapse_key: "orion_inbox",
         notification: {
+          tag: "orion_inbox",
           sound: "default",
           channel_id: "default",
+        },
+      },
+      webpush: {
+        headers: {
+          Topic: "orion_inbox",
+        },
+        notification: {
+          tag: "orion_inbox",
+          renotify: true,
+          icon: "/orion-favicon.png",
         },
       },
     },
@@ -1393,7 +1462,7 @@ export default {
     if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
-        headers: corsHeaders,
+        headers: buildCorsHeaders(request),
       });
     }
 
@@ -1611,6 +1680,9 @@ export default {
     }
 
     try {
+      const authResult = await verifyFirebaseIdToken(request, env);
+      if (!authResult.ok) return authResult.response;
+
       const projectId = env.FIREBASE_PROJECT_ID;
       const clientEmail = env.FIREBASE_CLIENT_EMAIL;
       const privateKey = env.FIREBASE_PRIVATE_KEY;
@@ -1620,18 +1692,25 @@ export default {
           {
             error: "Server configuration missing: FIREBASE_PROJECT_ID, FIREBASE_CLIENT_EMAIL, or FIREBASE_PRIVATE_KEY",
           },
-          500
+          500,
+          {},
+          request
         );
       }
 
       const body = await request.json();
       const rawTokens = body.recipientFcmToken || body.token || body.tokens;
-      const title = body.senderName || body.title || "New Message";
+      const senderName = String(body.senderName || body.title || "New Message").trim() || "New Message";
+      const chatTitle = String(body.chatTitle || body.groupName || "").trim();
       const messageText = maskSpoilersForPush(body.messageText || body.body || body.text || "");
       const rawMessageText = body.rawText || body.messageText || body.body || body.text || "";
       const chatId = body.chatId ? String(body.chatId) : "";
       const recipientUid = body.recipientUid ? String(body.recipientUid).trim() : "";
       const replyToSenderId = body.replyToSenderId ? String(body.replyToSenderId).trim() : "";
+      const isDm =
+        body.isDm === true ||
+        body.isDm === "true" ||
+        (body.isDm !== false && body.isDm !== "false" && !chatTitle && chatId.includes("_") && !/^group_|^channel_/i.test(chatId));
 
       if (!rawTokens) {
         return jsonResponse({ error: "Missing recipientFcmToken or tokens" }, 400);
@@ -1644,13 +1723,21 @@ export default {
         return jsonResponse({ error: "No valid tokens provided" }, 400);
       }
 
+      const rtdbBase = String(env.FIREBASE_RTDB_URL || DEFAULT_FIREBASE_RTDB_URL)
+        .trim()
+        .replace(/\/+$/, "");
+      let cachedRtdbToken = "";
+      const getRtdbToken = async () => {
+        if (!cachedRtdbToken) {
+          cachedRtdbToken = await getGoogleRtdbAccessToken(clientEmail, privateKey);
+        }
+        return cachedRtdbToken;
+      };
+
       // Check recipient per-chat notification preference when recipientUid + chatId are provided
       if (recipientUid && chatId) {
         try {
-          const rtdbBase = String(env.FIREBASE_RTDB_URL || DEFAULT_FIREBASE_RTDB_URL)
-            .trim()
-            .replace(/\/+$/, "");
-          const rtdbToken = await getGoogleRtdbAccessToken(clientEmail, privateKey);
+          const rtdbToken = await getRtdbToken();
           const prefUrl = `${rtdbBase}/userSettings/${encodeURIComponent(recipientUid)}/chatNotifications/${encodeURIComponent(chatId)}.json?access_token=${encodeURIComponent(rtdbToken)}`;
           const prefRes = await fetch(prefUrl, { method: "GET", headers: { Accept: "application/json" } });
           if (prefRes.ok) {
@@ -1694,15 +1781,87 @@ export default {
         }
       }
 
+      // Collapse multiple unread pushes per recipient into 1 unified inbox notification
+      const cleanPreview = String(messageText || "").trim() || "New message";
+      let notifTitle = (!isDm && chatTitle) ? `${senderName} \u00B7 ${chatTitle}` : senderName;
+      let notifBody = cleanPreview;
+      let unreadCount = 1;
+
+      if (recipientUid) {
+        try {
+          const rtdbToken = await getRtdbToken();
+          const unreadUrl = `${rtdbBase}/userUnreadNotifs/${encodeURIComponent(recipientUid)}.json?access_token=${encodeURIComponent(rtdbToken)}`;
+          let prevCount = 0;
+          let prevItems = [];
+          const unreadRes = await fetch(unreadUrl, { method: "GET", headers: { Accept: "application/json" } });
+          if (unreadRes.ok) {
+            const existing = await unreadRes.json();
+            if (existing && typeof existing === "object") {
+              const updatedAt = Number(existing.updatedAt || 0);
+              const isFresh = updatedAt === 0 || (Date.now() - updatedAt < 7 * 24 * 60 * 60 * 1000);
+              if (isFresh) {
+                prevCount = Math.max(0, Number(existing.count || 0) || 0);
+                if (Array.isArray(existing.items)) {
+                  prevItems = existing.items.filter((item) => item && typeof item === "object");
+                }
+              }
+            }
+          }
+
+          unreadCount = prevCount + 1;
+          const nextItems = [
+            ...prevItems,
+            {
+              sender: senderName.slice(0, 40),
+              text: cleanPreview.slice(0, 120),
+              chatName: chatTitle.slice(0, 50),
+              isDm: Boolean(isDm),
+              chatId: chatId.slice(0, 80),
+              ts: Date.now(),
+            },
+          ].slice(-5);
+
+          await fetch(unreadUrl, {
+            method: "PUT",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${rtdbToken}`,
+            },
+            body: JSON.stringify({
+              count: unreadCount,
+              updatedAt: Date.now(),
+              items: nextItems,
+            }),
+          });
+
+          if (unreadCount === 1) {
+            notifTitle = (!isDm && chatTitle) ? `${senderName} \u00B7 ${chatTitle}` : senderName;
+            notifBody = cleanPreview;
+          } else {
+            notifTitle = `Orion \u00B7 ${unreadCount} new messages`;
+            notifBody = nextItems
+              .slice(-5)
+              .map((item) => `${item.sender || "Message"}: ${item.text || ""}`)
+              .join("\n");
+          }
+        } catch (unreadErr) {
+          console.warn("[FCM Worker] Failed updating unread notification buffer:", unreadErr?.message || unreadErr);
+        }
+      }
+
       // Get Google OAuth2 access token
       const accessToken = await getGoogleAccessToken(clientEmail, privateKey);
 
       // Dispatch to tokens
       const results = await Promise.all(
         validTokens.map((t) =>
-          sendFcmMessage(projectId, accessToken, t, title, messageText, {
+          sendFcmMessage(projectId, accessToken, t, notifTitle, notifBody, {
             chatId: chatId,
             senderId: body.senderId ? String(body.senderId) : "",
+            senderName: senderName,
+            chatTitle: chatTitle,
+            isDm: isDm ? "true" : "false",
+            unreadCount: String(unreadCount),
           })
         )
       );
@@ -1718,9 +1877,10 @@ export default {
       return jsonResponse(
         {
           error: err.message || "Internal server error",
-          stack: err.stack,
         },
-        500
+        500,
+        {},
+        request
       );
     }
   },

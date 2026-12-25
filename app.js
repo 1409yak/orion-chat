@@ -3246,11 +3246,14 @@ async function sendPushNotification(recipientFcmToken, senderName, messageText, 
             ? extraData.isDm
             : (chatObj ? !(chatObj.isGroup || chatObj.isChannel || chatObj.type === 'channel' || isSystemChannelId(resolvedChatId)) : (!resolvedChatTitle && resolvedChatId.includes('_') && !/^group_|^channel_/i.test(resolvedChatId)));
         console.log(`[FCM Worker] Dispatching push notification to token via ${CLOUDFLARE_FCM_WORKER_URL}...`);
+        const fcmHeaders = { 'Content-Type': 'application/json' };
+        try {
+            const idToken = await auth.currentUser?.getIdToken?.();
+            if (idToken) fcmHeaders['Authorization'] = `Bearer ${idToken}`;
+        } catch (_) {}
         const response = await fetch(CLOUDFLARE_FCM_WORKER_URL, {
             method: 'POST',
-            headers: {
-                'Content-Type': 'application/json'
-            },
+            headers: fcmHeaders,
             body: JSON.stringify({
                 recipientFcmToken: recipientFcmToken,
                 recipientUid: extraData.recipientUid || '',
@@ -11679,8 +11682,15 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
             let fellBackToPreview = false;
             videoEl.onerror = () => {
                 if (fellBackToPreview || !previewIframeUrl) return;
+                if (!/^https:\/\//i.test(String(previewIframeUrl).trim())) return;
                 fellBackToPreview = true;
-                facade.innerHTML = `<iframe src="${previewIframeUrl}" referrerpolicy="no-referrer" allowfullscreen style="width:100%;height:100%;border:0;"></iframe>`;
+                const iframe = document.createElement('iframe');
+                iframe.src = previewIframeUrl;
+                iframe.setAttribute('referrerpolicy', 'no-referrer');
+                iframe.setAttribute('allowfullscreen', '');
+                iframe.style.cssText = 'width:100%;height:100%;border:0;';
+                facade.innerHTML = '';
+                facade.appendChild(iframe);
             };
 
             facade.innerHTML = '';
