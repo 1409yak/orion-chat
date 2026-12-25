@@ -1924,6 +1924,50 @@
         }
     };
 
+    /* ========================================================================
+     * 30. Unified Runtime Permissions (@capawesome/capacitor-permissions)
+     * ====================================================================== */
+    const permissions = {
+        isAvailable() { return isNative() && hasPlugin('Permissions'); },
+        async check(list) {
+            const requested = Array.isArray(list) ? list : (list ? [String(list)] : []);
+            if (!this.isAvailable() || !requested.length) {
+                return { statuses: requested.map((p) => ({ permission: p, state: 'granted' })) };
+            }
+            try {
+                const res = await getPlugin('Permissions').check({ permissions: requested });
+                return res && Array.isArray(res.statuses) ? res : { statuses: [] };
+            } catch (_) {
+                return { statuses: requested.map((p) => ({ permission: p, state: 'unavailable' })) };
+            }
+        },
+        async request(list) {
+            const requested = Array.isArray(list) ? list : (list ? [String(list)] : []);
+            if (!this.isAvailable() || !requested.length) {
+                return { statuses: requested.map((p) => ({ permission: p, state: 'granted' })) };
+            }
+            try {
+                suppressNextLock();
+                const res = await getPlugin('Permissions').request({ permissions: requested });
+                return res && Array.isArray(res.statuses) ? res : { statuses: [] };
+            } catch (_) {
+                return { statuses: requested.map((p) => ({ permission: p, state: 'denied' })) };
+            }
+        },
+        async checkBluetooth() {
+            if (!this.isAvailable()) return 'unavailable';
+            const res = await this.check(['BLUETOOTH']);
+            const entry = (res.statuses || []).find((s) => s && s.permission === 'BLUETOOTH');
+            return entry?.state || 'unavailable';
+        },
+        async requestBluetooth() {
+            if (!this.isAvailable()) return 'unavailable';
+            const res = await this.request(['BLUETOOTH']);
+            const entry = (res.statuses || []).find((s) => s && s.permission === 'BLUETOOTH');
+            return entry?.state || 'denied';
+        }
+    };
+
     bindAppStateTracking();
 
     window.Orion.native = {
@@ -1972,7 +2016,8 @@
         translation,
         textRecognition,
         geolocation,
-        torch
+        torch,
+        permissions
     };
 
     // Strict 5000ms safety timeout so a JS error can never trap the splash screen

@@ -1,15 +1,15 @@
 {
-  "version": "2.0.124",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.124/bundle.zip",
-  "checksum": "951bd03f0463588b204d0ad893e27ec3763776ef067b0413877c64ed820e0f4e",
+  "version": "2.0.125",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.125/bundle.zip",
+  "checksum": "e94df991cc54426335194e821fcedcd36dbc15927f4977086c93039e38abecc6",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.124 (OTA): Relocated the mobile primary navigation bar into a pinned bottom dock inside the left sidebar drawer footer above the profile card, added an unread indicator dot on the mobile drawer toggle button, removed legacy 56px bottom-nav spacing from the chat stage so the composer sits flush above the gesture bar/keyboard, and synced --composer-clearance, #emoji-picker, typing indicator, Jump to Present pill, and Bugs & Suggestions bar offsets.",
-  "apkVersion": "2.0.118",
-  "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.118/Orion-v2.0.118.apk",
+  "notes": "Orion Chat v2.0.125 (Base APK + Synced OTA): Added @capawesome/capacitor-permissions@0.1.2 (41 native Android plugins total), pre-declared remaining long-term Android permissions (Bluetooth Android 12+ with neverForLocation, RECEIVE_BOOT_COMPLETED, USE_FULL_SCREEN_INTENT, dormant READ_MEDIA_*/READ_EXTERNAL_STORAGE, dormant FOREGROUND_SERVICE_CAMERA/MEDIA_PROJECTION), added camera|mediaProjection to AndroidForegroundService (safe explicit serviceType bitmasks already used), expanded window.Orion.native.permissions, and wired silent Bluetooth headset permission & route awareness strictly inside Voice Calls.",
+  "apkVersion": "2.0.125",
+  "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.125/Orion-v2.0.125.apk",
   "androidApk": {
-    "version": "2.0.118",
-    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.118/Orion-v2.0.118.apk",
-    "size": "144.1 MB",
-    "note": "Final Long-Term Base APK — 40 native Android plugins + @capacitor/motion (41 total), ML Kit Barcode/OCR/Translation, File Picker, Screen Brightness, Torch, Voice Recorder, TTS, Geolocation, Biometrics, App Icon aliases, deep links & Foreground Service"
+    "version": "2.0.125",
+    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.125/Orion-v2.0.125.apk",
+    "size": "144.2 MB",
+    "note": "Long-Term Base APK — 41 native Android plugins (@capawesome/capacitor-permissions added) + pre-declared Bluetooth/Media/FGS permissions + Bluetooth headset routing in Voice Calls"
   }
 }

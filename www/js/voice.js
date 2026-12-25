@@ -1316,14 +1316,20 @@ function renderVoiceConnectedBars() {
                     controls.appendChild(routeBtn);
                 }
             }
-            const curRoute = voiceState.audioRoute || 'speaker';
+            const curRoute = voiceState.externalAudioActive ? 'external' : (voiceState.audioRoute || 'speaker');
             routeBtn.style.display = '';
             routeBtn.classList.toggle('is-earpiece', curRoute === 'earpiece');
-            routeBtn.title = curRoute === 'earpiece' ? 'Earpiece' : 'Speaker';
-            routeBtn.setAttribute('aria-label', curRoute === 'earpiece' ? 'Earpiece' : 'Speaker');
-            routeBtn.innerHTML = curRoute === 'earpiece'
-                ? window.getOrionSvg('phoneCall', 15)
-                : window.getOrionSvg('volume2', 15);
+            routeBtn.classList.toggle('is-bluetooth', curRoute === 'external');
+            const label = curRoute === 'external'
+                ? 'Bluetooth / Headset'
+                : (curRoute === 'earpiece' ? 'Earpiece' : 'Speaker');
+            routeBtn.title = label;
+            routeBtn.setAttribute('aria-label', label);
+            routeBtn.innerHTML = curRoute === 'external'
+                ? window.getOrionSvg('headphones', 15)
+                : (curRoute === 'earpiece'
+                    ? window.getOrionSvg('phoneCall', 15)
+                    : window.getOrionSvg('volume2', 15));
             routeBtn.onclick = (e) => {
                 e.stopPropagation();
                 toggleVoiceAudioRoute();
@@ -2616,8 +2622,29 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
             }
         }, 60000);
         playVoiceChime('join');
-        // Configure native call audio focus, default route (speaker for group/WT, earpiece for 1-on-1 DM), and ongoing notification
+        // Configure native Bluetooth permission (for Android 12+ headset routing), call audio focus, default route, and ongoing notification
+        const perms = window.Orion?.native?.permissions;
+        if (perms?.isAvailable?.()) {
+            try {
+                let btDismissed = false;
+                try { btDismissed = localStorage.getItem('orion_bt_perm_dismissed') === '1'; } catch (_) {}
+                const btState = await perms.checkBluetooth();
+                if (btState !== 'granted' && btState !== 'unavailable' && btState !== 'denied' && !btDismissed) {
+                    const reqState = await perms.requestBluetooth();
+                    if (reqState !== 'granted') {
+                        try { localStorage.setItem('orion_bt_perm_dismissed', '1'); } catch (_) {}
+                    }
+                }
+            } catch (_) {
+                // Gracefully continue call on speakerphone/earpiece
+            }
+        }
         const naJoin = window.Orion?.native?.nativeAudio;
+        voiceState.externalAudioActive = false;
+        if (voiceState.audioRouteListenerHandle?.remove) {
+            try { await voiceState.audioRouteListenerHandle.remove(); } catch (_) {}
+            voiceState.audioRouteListenerHandle = null;
+        }
         if (naJoin?.isAvailable?.()) {
             let savedRoute = null;
             try { savedRoute = localStorage.getItem('orion_call_audio_route'); } catch (_) {}
@@ -2625,7 +2652,30 @@ export async function joinVoiceRoom(roomId, chatData = null, options = {}) {
                 ? savedRoute
                 : (voiceState.activeRoomIsDm ? 'earpiece' : 'speaker');
             voiceState.audioRoute = defaultRoute;
-            naJoin.setFocusMode('call').then(() => naJoin.setAudioRoute(defaultRoute)).catch(() => {});
+            naJoin.setFocusMode('call').then(async () => {
+                try {
+                    const cur = await naJoin.getAudioRoute();
+                    if (cur?.route === 'external') {
+                        voiceState.externalAudioActive = true;
+                        renderVoiceConnectedBars();
+                        return;
+                    }
+                } catch (_) {}
+                return naJoin.setAudioRoute(defaultRoute);
+            }).catch(() => {});
+            naJoin.onAudioRouteChange((ev) => {
+                const isExt = ev?.route === 'external';
+                if (voiceState.externalAudioActive !== isExt) {
+                    voiceState.externalAudioActive = isExt;
+                    renderVoiceConnectedBars();
+                }
+            }).then((handle) => {
+                if (voiceState.activeRoomId) {
+                    voiceState.audioRouteListenerHandle = handle || null;
+                } else {
+                    handle?.remove?.().catch?.(() => {});
+                }
+            }).catch(() => {});
         } else {
             voiceState.audioRoute = 'speaker';
         }
@@ -2698,6 +2748,11 @@ export async function leaveVoiceRoom(options = {}) {
     voiceState.deafened = false;
     voiceState.wasMutedBeforeDeafen = false;
     voiceState.audioRoute = 'speaker';
+    voiceState.externalAudioActive = false;
+    if (voiceState.audioRouteListenerHandle?.remove) {
+        try { voiceState.audioRouteListenerHandle.remove(); } catch (_) {}
+        voiceState.audioRouteListenerHandle = null;
+    }
     window.Orion?.native?.keepAwake?.allowSleep?.('voice-call');
     window.Orion?.native?.nativeAudio?.setAudioRoute?.('default')?.catch?.(() => {});
     window.Orion?.native?.ongoingSession?.update?.({
@@ -2813,11 +2868,21 @@ export function toggleVoiceMute() {
 }
 
 export function toggleVoiceAudioRoute() {
+    const na = window.Orion?.native?.nativeAudio;
     const next = voiceState.audioRoute === 'earpiece' ? 'speaker' : 'earpiece';
     voiceState.audioRoute = next;
     try { localStorage.setItem('orion_call_audio_route', next); } catch (_) {}
     window.Orion?.native?.haptics?.impact?.('LIGHT');
-    window.Orion?.native?.nativeAudio?.setAudioRoute?.(next)?.catch?.(() => {});
+    // If Bluetooth/headset is active, avoid overriding route unexpectedly when only inspecting
+    if (na?.setAudioRoute) {
+        na.setAudioRoute(next).then(async () => {
+            try {
+                const cur = await na.getAudioRoute?.();
+                voiceState.externalAudioActive = cur?.route === 'external';
+                renderVoiceConnectedBars();
+            } catch (_) {}
+        }).catch(() => {});
+    }
     renderVoiceConnectedBars();
     return next;
 }
