@@ -1,12 +1,28 @@
-# Orion Chat - Workspace Instructions
+# Orion Chat — Permanent Workspace Rules (`GEMINI.md`)
 
-Before executing any deployment, release, or update publication, always refer to and execute the standard operating procedure defined in `AI_UPDATE_SOP.md`.
+Before executing any deployment, release, or update publication, always follow `AI_UPDATE_SOP.md`.
 
-### Updates Channel Policy
-- **User-Facing Only (`postToUpdates`):** NEVER post backend changes, file sorting/modularization, CSS merges, Worker/Firebase security hardening, or internal refactors to the user-facing Updates channel (`channel_orion_updates`). Only post updates that directly change what users see or can do in Orion, and require `"postToUpdates": true` in `version.json` before announcing.
+## Updates Channel Policy
+- **User-Facing Only (`postToUpdates`):** NEVER post backend changes, file sorting/modularization, CSS merges, Worker/Firebase security hardening, or internal refactors to `channel_orion_updates`. Only post updates that directly change what users see or can do in Orion, gated via `"postToUpdates": true` in `version.json`.
 
-### Deployment Trigger Handling
-Whenever the user requests to "deploy", "release", or "publish an update", automatically follow the three phases in order:
-- **Phase 1: Web Version Deployment (Cloudflare Pages)**: Sync assets to `OrionWeb` and push to GitHub `orion-web`.
-- **Phase 2: Mobile OTA Deployment (Capgo & GitHub Releases)**: Package `bundle.zip`, compute SHA-256 hash, release on `orion-chat`, update `version.json` with worker URL (`"postToUpdates": true` only for user-facing releases, otherwise `false`), and push to `main`.
-- **Phase 3: In-App Announcement (Orion Updates Channel)**: ONLY if `"postToUpdates": true` (user-facing changes), post announcement message in `channel_orion_updates`; silently skip for backend/internal/refactor releases.
+## Deployment Trigger Handling
+Whenever asked to "deploy", "release", or "publish an update", execute all three phases in order:
+1. **Web (`orion-web`):** Sync assets to `OrionWeb` and push to `main`.
+2. **Mobile OTA (`orion-chat`):** Package `bundle.zip` (POSIX `/`, zero `.apk`), compute SHA-256, create GitHub Release on `1409yak/orion-chat`, update `version.json` with Worker URL (`"postToUpdates": true` only for user-facing changes, else `false`), push to `main`, and verify live Worker proxy SHA-256 parity.
+3. **In-App Announcement:** ONLY if `"postToUpdates": true`, post to `channel_orion_updates`; silently skip otherwise.
+
+## Script & Build Invariants
+- Every file in `OrionWeb/js/` loaded via a non-module `<script>` tag in `OrionWeb/index.html` MUST be a classic IIFE with ZERO ES-module `import`/`export` syntax.
+- Before every deploy, run `node --check` AND `new vm.Script(...)` parse validation on `OrionWeb/app.js` and every script in `OrionWeb/js/`.
+- Package `bundle.zip` via `OrionTests/scripts/package-bundle.js` with strict POSIX forward slashes (`/`), zero `./` or `\`, and ZERO `.apk` files inside `bundle.zip`.
+- Keep `"postToUpdates": false` in `version.json` unless explicitly requested. Never bump `apkVersion` / `apkUrl` on web-only OTAs.
+- Never run `npm audit fix --force` on Capacitor packages.
+- Never commit private keys, keystores, `.env*`, or `FIREBASE_PRIVATE_KEY` to Git; use `wrangler secret put` and keep `.gitignore` hardened.
+
+## Locked-In UI & Mobile UX Invariants (DO NOT REGRESS)
+- **Sticker / Emoji / GIF Picker (`#emoji-picker`):** Preserve and restore the last active tab (`Emojis`, `Stickers`, `GIFs`), last active sticker pack, and exact `scrollTop` of each tab (using `.picker-stickers-scroll` for Stickers) across open/close and tab-switch cycles in composer mode via `orion_picker_state_v1`. Always capture live `scrollTop` BEFORE applying `display: none`. In reaction mode, hide the `GIFs` tab without overwriting saved composer state. On mobile (`<= 768px`), anchor strictly above the composer input pill via live `getBoundingClientRect()`. `Escape` closes only `#emoji-picker` when opened over Settings.
+- **Auto-Scroll:** Always evaluate `shouldAutoScroll` BEFORE appending new messages (`isOwnMessage || isPinnedToBottom || getDistanceFromBottom(cont) <= 160`); keep `#messages-container > .msg-wrapper:nth-last-child(-n+6), #messages-container > .message-item:nth-last-child(-n+6)` at `content-visibility: visible`; preserve `isPinnedToBottom` across keyboard resizes, `--composer-clearance` updates, 2-chunk hydration, and `chatViewPool` restores; re-pin newly appended images/posters on `load`.
+- **Mobile Layout & Navigation:** Primary navigation (`#o2-rail`) stays docked in the bottom footer stack (`#sidebar-footer-stack`) of the left sidebar on `<= 768px` (NEVER under the message composer). Keep the S24 Ultra keyboard open on `#send-btn` tap. Show unread badge dot on the mobile top-left drawer toggle (`#hamburger-unread-dot`). Mobile toasts float below the top header. Android Back (`window.Orion.handleBackNavigation()`) closes topmost overlays/drawers first.
+- **Chat Media & Caching:** Keep local-first IndexedDB + `chatViewPool` + `CacheStorage` intact; render videos and YouTube links as cached facade cards (zero passive `<video>`/`<iframe>` mounts in chat); keep the compact dark frosted (non-yellow) `Save` pill on unsaved GIFs.
+- **User-Facing Copy & Games:** Keep all Settings copy clean and device-agnostic (never mention specific phone/watch models or internal Android jargon). Never add forced auto-pass timeouts to Monopoly turns or property purchases; always sync remaining game timers to Firebase `/.info/serverTimeOffset`.
+- **Bug Ledger Discipline:** After fixing any bug or locking in a permanent behavior, append a 1-line invariant to `GEMINI.md` (keep strictly under `8,000` bytes) and log the change in `BUG_LEDGER.md`.

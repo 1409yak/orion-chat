@@ -17417,6 +17417,129 @@ function renderRecentEmojisSection(emojisTabContent) {
     if (window.twemoji) twemoji.parse(wrap);
 }
 
+const PICKER_STATE_STORAGE_KEY = 'orion_picker_state_v1';
+let _pickerStateSaveTimer = null;
+
+function loadPersistedPickerState() {
+    const defaults = {
+        activeTab: 'emojis',
+        activeStickerPackId: null,
+        scrollTopByTab: { emojis: 0, stickers: 0, gifs: 0 }
+    };
+    try {
+        const raw = localStorage.getItem(PICKER_STATE_STORAGE_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') {
+                const tab = (parsed.activeTab === 'emojis' || parsed.activeTab === 'stickers' || parsed.activeTab === 'gifs')
+                    ? parsed.activeTab
+                    : 'emojis';
+                const packId = typeof parsed.activeStickerPackId === 'string' && parsed.activeStickerPackId
+                    ? parsed.activeStickerPackId
+                    : null;
+                const stb = parsed.scrollTopByTab && typeof parsed.scrollTopByTab === 'object' ? parsed.scrollTopByTab : {};
+                return {
+                    activeTab: tab,
+                    activeStickerPackId: packId,
+                    scrollTopByTab: {
+                        emojis: Math.max(0, Number(stb.emojis || 0) || 0),
+                        stickers: Math.max(0, Number(stb.stickers || 0) || 0),
+                        gifs: Math.max(0, Number(stb.gifs || 0) || 0)
+                    }
+                };
+            }
+        }
+    } catch (_) {}
+    try {
+        const legacyTab = localStorage.getItem(PICKER_LAST_TAB_STORAGE_KEY);
+        if (legacyTab === 'emojis' || legacyTab === 'stickers' || legacyTab === 'gifs') {
+            defaults.activeTab = legacyTab;
+        }
+    } catch (_) {}
+    return defaults;
+}
+
+const _orionPickerState = loadPersistedPickerState();
+window._emojiPickerScrollByTab = _orionPickerState.scrollTopByTab;
+window._emojiPickerStickersRendered = false;
+window._emojiPickerStickersSig = '';
+
+function persistPickerState(immediate = false) {
+    const write = () => {
+        _pickerStateSaveTimer = null;
+        try {
+            localStorage.setItem(PICKER_STATE_STORAGE_KEY, JSON.stringify({
+                activeTab: _orionPickerState.activeTab,
+                activeStickerPackId: _orionPickerState.activeStickerPackId,
+                scrollTopByTab: _orionPickerState.scrollTopByTab
+            }));
+            localStorage.setItem(PICKER_LAST_TAB_STORAGE_KEY, _orionPickerState.activeTab);
+        } catch (_) {}
+    };
+    if (immediate) {
+        if (_pickerStateSaveTimer) clearTimeout(_pickerStateSaveTimer);
+        write();
+        return;
+    }
+    if (_pickerStateSaveTimer) return;
+    _pickerStateSaveTimer = setTimeout(write, 160);
+}
+
+function getPickerScrollElement(tab) {
+    if (tab === 'stickers') {
+        const inner = document.querySelector('#picker-tab-content-stickers .picker-stickers-scroll');
+        if (inner) return inner;
+    }
+    return document.getElementById(`picker-tab-content-${tab}`);
+}
+
+function capturePickerScrollState(tab = orionState.activePickerTab, immediate = false) {
+    if (orionState.mediaPickerMode === 'reaction') return;
+    const t = (tab === 'emojis' || tab === 'stickers' || tab === 'gifs') ? tab : 'emojis';
+    const scrollEl = getPickerScrollElement(t);
+    if (!scrollEl) return;
+    const parentTabEl = document.getElementById(`picker-tab-content-${t}`);
+    if (parentTabEl && window.getComputedStyle(parentTabEl).display === 'none') return;
+    const top = Math.max(0, Math.round(scrollEl.scrollTop || 0));
+    _orionPickerState.scrollTopByTab[t] = top;
+    if (window._emojiPickerScrollByTab && window._emojiPickerScrollByTab !== _orionPickerState.scrollTopByTab) {
+        window._emojiPickerScrollByTab[t] = top;
+    }
+    persistPickerState(immediate);
+}
+
+function highlightActiveStickerPackPill(packId) {
+    const container = document.getElementById('picker-tab-content-stickers');
+    const navBar = container?.querySelector('.picker-pack-nav');
+    if (!navBar) return;
+    const btns = Array.from(navBar.querySelectorAll('.picker-pack-thumb-btn[data-pack-id]'));
+    if (!btns.length) return;
+    let target = packId ? btns.find(b => b.dataset.packId === packId) : null;
+    if (!target) target = btns[0];
+    btns.forEach(b => b.classList.toggle('active', b === target));
+    if (target && typeof target.scrollIntoView === 'function') {
+        try { target.scrollIntoView({ inline: 'nearest', block: 'nearest' }); } catch (_) {}
+    }
+}
+
+function restorePickerScrollState(tab = orionState.activePickerTab) {
+    const t = (tab === 'emojis' || tab === 'stickers' || tab === 'gifs') ? tab : 'emojis';
+    const savedScroll = Math.max(0, Number(_orionPickerState.scrollTopByTab?.[t] || 0));
+    const apply = () => {
+        const scrollEl = getPickerScrollElement(t);
+        if (scrollEl && savedScroll > 0) {
+            scrollEl.scrollTop = savedScroll;
+        }
+        if (t === 'stickers') {
+            highlightActiveStickerPackPill(_orionPickerState.activeStickerPackId);
+        }
+    };
+    requestAnimationFrame(() => {
+        apply();
+        requestAnimationFrame(apply);
+    });
+}
+
 async function renderEmojiPicker() {
     if (!emojiPicker) return;
 
@@ -17438,11 +17561,18 @@ async function renderEmojiPicker() {
     if (isReactionMode && gifsTabContent) gifsTabContent.style.display = 'none';
 
     const switchTab = (tab, persist = true) => {
+        const prevTab = orionState.activePickerTab;
+        if (prevTab && prevTab !== tab && !isReactionMode) {
+            // Capture previous tab's live scrollTop BEFORE display: none zeroes it
+            capturePickerScrollState(prevTab, false);
+        }
+
         const allowGifs = !isReactionMode && Boolean(gifsBtn && gifsTabContent);
         const nextTab = (tab === 'gifs' && allowGifs) ? 'gifs' : (tab === 'stickers' ? 'stickers' : 'emojis');
         orionState.activePickerTab = nextTab;
         if (persist && !isReactionMode) {
-            try { localStorage.setItem(PICKER_LAST_TAB_STORAGE_KEY, nextTab); } catch (_) {}
+            _orionPickerState.activeTab = nextTab;
+            persistPickerState(true);
         }
         emojisBtn.classList.toggle('active', nextTab === 'emojis');
         stickersBtn.classList.toggle('active', nextTab === 'stickers');
@@ -17469,6 +17599,9 @@ async function renderEmojiPicker() {
         } else if (nextTab === 'gifs' && gifsTabContent && typeof window.renderPickerGifs === 'function') {
             window.renderPickerGifs();
         }
+        if (!isReactionMode) {
+            restorePickerScrollState(nextTab);
+        }
     };
 
     emojisBtn.onclick = (e) => { e.stopPropagation(); switchTab('emojis'); };
@@ -17493,15 +17626,8 @@ async function renderEmojiPicker() {
         if (window.twemoji) twemoji.parse(emojisTabContent);
     }
 
-    let targetTab = orionState.activePickerTab || 'emojis';
-    if (!isReactionMode) {
-        try {
-            const savedTab = localStorage.getItem(PICKER_LAST_TAB_STORAGE_KEY);
-            if (savedTab === 'emojis' || savedTab === 'stickers' || savedTab === 'gifs') {
-                targetTab = savedTab;
-            }
-        } catch (_) {}
-    } else if (targetTab === 'gifs') {
+    let targetTab = _orionPickerState.activeTab || orionState.activePickerTab || 'emojis';
+    if (isReactionMode && targetTab === 'gifs') {
         targetTab = 'emojis';
     }
     switchTab(targetTab, false);
@@ -17597,6 +17723,17 @@ async function renderPickerStickers() {
         .filter(p => window.myStickerPackIds.has(p.id) && getPackStickersList(p).length > 0)
         .sort((a, b) => (b.usageCount - a.usageCount) || (b.createdAt - a.createdAt));
 
+    const sig = `${recentStickers.map(r => r.id || r.url).join(',')}|${libraryPacks.map(p => `${p.id}:${getPackStickersList(p).length}`).join(',')}`;
+    const existingScrollArea = container.querySelector('.picker-stickers-scroll');
+    if (window._emojiPickerStickersRendered && existingScrollArea && window._emojiPickerStickersSig === sig) {
+        if (orionState.mediaPickerMode !== 'reaction') {
+            restorePickerScrollState('stickers');
+        }
+        return;
+    }
+    window._emojiPickerStickersSig = sig;
+    window._emojiPickerStickersRendered = true;
+
     container.innerHTML = '';
 
     // Pinned sticky pack switcher bar at top of Stickers tab
@@ -17606,9 +17743,15 @@ async function renderPickerStickers() {
     const scrollArea = document.createElement('div');
     scrollArea.className = 'picker-stickers-scroll';
 
-    const activateNavBtn = (targetBtn) => {
+    const activateNavBtn = (targetBtn, persistPack = true) => {
         navBar.querySelectorAll('.picker-pack-thumb-btn').forEach(b => b.classList.remove('active'));
-        if (targetBtn) targetBtn.classList.add('active');
+        if (targetBtn) {
+            targetBtn.classList.add('active');
+            if (persistPack && orionState.mediaPickerMode !== 'reaction' && targetBtn.dataset.packId) {
+                _orionPickerState.activeStickerPackId = targetBtn.dataset.packId;
+                persistPickerState(true);
+            }
+        }
     };
 
     const scrollToSection = (packId) => {
@@ -17618,6 +17761,26 @@ async function renderPickerStickers() {
             scrollArea.scrollTo({ top, behavior: 'smooth' });
         }
     };
+
+    scrollArea.addEventListener('scroll', () => {
+        if (orionState.mediaPickerMode === 'reaction') return;
+        const top = Math.max(0, Math.round(scrollArea.scrollTop || 0));
+        _orionPickerState.scrollTopByTab.stickers = top;
+        const sections = scrollArea.querySelectorAll('[data-picker-pack-id]');
+        let activeId = _orionPickerState.activeStickerPackId;
+        for (const sec of sections) {
+            if (sec.offsetTop - 24 <= top) {
+                activeId = sec.getAttribute('data-picker-pack-id');
+            }
+        }
+        if (activeId && activeId !== _orionPickerState.activeStickerPackId) {
+            _orionPickerState.activeStickerPackId = activeId;
+            navBar.querySelectorAll('.picker-pack-thumb-btn[data-pack-id]').forEach(b => {
+                b.classList.toggle('active', b.dataset.packId === activeId);
+            });
+        }
+        persistPickerState(false);
+    }, { passive: true });
 
     // 1. Recent stickers pill (always first in sticky header)
     const recentBtn = document.createElement('button');
@@ -17745,6 +17908,9 @@ async function renderPickerStickers() {
 
     if (window.twemoji) twemoji.parse(container);
     hydrateLazyStickerImages(scrollArea);
+    if (orionState.mediaPickerMode !== 'reaction') {
+        restorePickerScrollState('stickers');
+    }
 }
 
 const EMOJI_PICKER_POS_STORAGE_KEY = 'orion_emoji_sticker_picker_pos';
@@ -17839,10 +18005,11 @@ function applySavedEmojiPickerPosition(pickerEl = document.getElementById('emoji
 
 window.closeEmojiPickerPanel = function(pickerEl = document.getElementById('emoji-picker')) {
     if (!pickerEl) return;
-    const activeTab = orionState.activePickerTab || 'emojis';
-    const activeContent = document.getElementById(`picker-tab-content-${activeTab}`);
-    if (activeContent && window._emojiPickerScrollByTab) {
-        window._emojiPickerScrollByTab[activeTab] = activeContent.scrollTop;
+    // Capture exact scrollTop BEFORE display: none zeroes it (never clobber composer state from reaction mode)
+    if (orionState.mediaPickerMode !== 'reaction') {
+        const activeTab = orionState.activePickerTab || _orionPickerState.activeTab || 'emojis';
+        _orionPickerState.activeTab = activeTab;
+        capturePickerScrollState(activeTab, true);
     }
     pickerEl.classList.remove('is-open', 'is-reaction-mode');
     pickerEl.style.display = 'none';
@@ -17881,8 +18048,7 @@ window.positionMobileMediaPickerAboveComposer = function(pickerEl = document.get
     }
 };
 
-window._emojiPickerScrollByTab = window._emojiPickerScrollByTab || { emojis: 0, stickers: 0, gifs: 0 };
-window._emojiPickerStickersRendered = false;
+// Picker scroll state is initialized inside _orionPickerState above
 
 window.positionEmojiPickerAboveTrigger = function(pickerEl = document.getElementById('emoji-picker'), anchorOverride = null) {
     if (!pickerEl || window.innerWidth <= 768) return;
@@ -17959,13 +18125,15 @@ window.openEmojiPickerPanel = async function(pickerEl = document.getElementById(
         window.Orion?.closeAllMobileOverlays?.('emoji-picker');
     }
 
-    // Bind passive scroll memory once per tab content element
-    ['emojis', 'stickers', 'gifs'].forEach((tKey) => {
+    // Bind passive scroll memory once per non-stickers tab content element (stickers binds inner .picker-stickers-scroll)
+    ['emojis', 'gifs'].forEach((tKey) => {
         const el = document.getElementById(`picker-tab-content-${tKey}`);
         if (el && el.dataset.scrollMemoBound !== '1') {
             el.dataset.scrollMemoBound = '1';
             el.addEventListener('scroll', () => {
-                window._emojiPickerScrollByTab[tKey] = el.scrollTop;
+                if (orionState.mediaPickerMode === 'reaction') return;
+                _orionPickerState.scrollTopByTab[tKey] = Math.max(0, Math.round(el.scrollTop || 0));
+                persistPickerState(false);
             }, { passive: true });
         }
     });
@@ -18013,12 +18181,9 @@ window.openEmojiPickerPanel = async function(pickerEl = document.getElementById(
             window.positionEmojiPickerAboveTrigger(pickerEl, anchorEl);
         }
     }
-    requestAnimationFrame(() => {
-        const curTab = orionState.activePickerTab || 'emojis';
-        const tabEl = document.getElementById(`picker-tab-content-${curTab}`);
-        const savedScroll = Number(window._emojiPickerScrollByTab?.[curTab] || 0);
-        if (tabEl && savedScroll > 0 && curTab !== 'stickers') tabEl.scrollTop = savedScroll;
-    });
+    if (orionState.mediaPickerMode !== 'reaction') {
+        restorePickerScrollState(_orionPickerState.activeTab || orionState.activePickerTab || 'emojis');
+    }
 };
 
 if (emojiBtn && emojiPicker) {

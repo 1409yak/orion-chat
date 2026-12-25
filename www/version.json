@@ -1,9 +1,9 @@
 {
-  "version": "2.0.126",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.126/bundle.zip",
-  "checksum": "fa2bd9aad64e95b57aae166a18ed67fafa88c551d4bbbc507659ea3b1439f53c",
+  "version": "2.0.127",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.127/bundle.zip",
+  "checksum": "5a4e9fc75ce1556c291b1e3b9fda748aefb019f71e2f91b423ac23e5cc4b5b87",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.126 (OTA): Auto-Scroll Fix on New Messages — centralized isPinnedToBottom sticky-bottom state & scrollMessagesToBottom(), pre-append shouldAutoScroll check (160px threshold + own messages always scroll), newest 6 messages exempted from content-visibility: auto, bottom pinning preserved across keyboard/--composer-clearance resizes and chatViewPool/2-chunk restores, and image/poster load re-pinning.",
+  "notes": "Orion Chat v2.0.127 (OTA): Added permanent root GEMINI.md workspace rules locking in Orion's architecture and UX invariants, and fixed #emoji-picker to remember and restore its exact last active tab, sticker pack, and scrollTop (using .picker-stickers-scroll for Stickers) without reaction mode clobbering composer state.",
   "apkVersion": "2.0.125",
   "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.125/Orion-v2.0.125.apk",
   "androidApk": {
