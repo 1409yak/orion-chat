@@ -3988,7 +3988,13 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
             thumbWrap.className = 'orion-link-preview-thumb-wrap';
             const img = document.createElement('img');
             img.className = 'orion-link-preview-thumb';
-            img.src = meta.image;
+            const syncImg = window.Orion?.mediaCache?.image?.getSync?.(meta.image);
+            img.src = syncImg || meta.image;
+            if (!syncImg && window.Orion?.mediaCache?.image?.getOrFetch && /^https?:/i.test(meta.image)) {
+                window.Orion.mediaCache.image.getOrFetch(meta.image).then((bUrl) => {
+                    if (bUrl && img.isConnected) img.src = bUrl;
+                }).catch(() => {});
+            }
             img.alt = meta.title ? `${meta.title} preview` : 'Link preview image';
             img.loading = 'lazy';
             img.decoding = 'async';
@@ -4011,24 +4017,41 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
         const targets = previewUrls.filter((u) => !isSkippablePreviewUrl(u)).slice(0, 2);
         if (targets.length === 0) return;
 
+        const mountCard = (rawUrl, meta) => {
+            if (!meta || !msgContent.isConnected) return;
+            if (!meta.title && !meta.description && !meta.image && !meta.thumbnailUrl) return;
+            const normMeta = meta.image ? meta : { ...meta, image: meta.thumbnailUrl || '' };
+            const already = Array.from(msgContent.querySelectorAll('.orion-link-preview'))
+                .some((el) => el.dataset.previewUrl === rawUrl);
+            if (already) return;
+            const card = buildLinkPreviewCardElement(normMeta, rawUrl);
+            const reactionsOrBefore = msgContent.querySelector('.yt-embed-wrapper, .yt-facade-card, .tt-embed-wrapper, .ig-embed-wrapper, .join-card-embed');
+            msgContent.insertBefore(card, reactionsOrBefore || null);
+            const parentWrap = msgContent.closest('.msg-wrapper');
+            if (parentWrap) parentWrap.classList.add('has-media');
+            const feed = document.getElementById('messages-container');
+            if (feed && window.isOrionInitialPinActive?.()) {
+                feed.scrollTop = feed.scrollHeight;
+            }
+        };
+
         targets.forEach((rawUrl) => {
+            // Instant 0ms synchronous cache hit from RAM/IndexedDB linkPreviews store
+            const cached = window.Orion?.store?.getLinkPreview?.(rawUrl);
+            if (cached && (cached.title || cached.description || cached.thumbnailUrl)) {
+                mountCard(rawUrl, cached);
+                return;
+            }
             fetchOrionLinkPreview(rawUrl).then((meta) => {
-                if (!meta || !msgContent.isConnected) return;
-                if (!meta.title && !meta.description && !meta.image) return;
-                const already = Array.from(msgContent.querySelectorAll('.orion-link-preview'))
-                    .some((el) => el.dataset.previewUrl === rawUrl);
-                if (already) return;
-
-                const card = buildLinkPreviewCardElement(meta, rawUrl);
-                const reactionsOrBefore = msgContent.querySelector('.yt-embed-wrapper, .tt-embed-wrapper, .ig-embed-wrapper, .join-card-embed');
-                msgContent.insertBefore(card, reactionsOrBefore || null);
-                const parentWrap = msgContent.closest('.msg-wrapper');
-                if (parentWrap) parentWrap.classList.add('has-media');
-
-                const feed = document.getElementById('messages-container');
-                if (feed && window.isOrionInitialPinActive?.()) {
-                    feed.scrollTop = feed.scrollHeight;
-                }
+                if (!meta) return;
+                window.Orion?.store?.setLinkPreview?.(rawUrl, {
+                    title: meta.title || '',
+                    author: meta.author || '',
+                    siteName: meta.siteName || '',
+                    description: meta.description || '',
+                    thumbnailUrl: meta.image || ''
+                });
+                mountCard(rawUrl, meta);
             }).catch(() => {});
         });
     };

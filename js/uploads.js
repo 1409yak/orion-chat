@@ -1387,6 +1387,9 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = ori
         const cleanCaption = String(captionText || '').trim();
         let mediaWidth = 0;
         let mediaHeight = 0;
+        let videoDuration = 0;
+        let posterDataUrl = null;
+        let capturedPosterBlob = null;
         if ((isImage || isVideo) && stagedItem?.previewUrl) {
             try {
                 if (isImage) {
@@ -1399,15 +1402,100 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = ori
                     mediaWidth = dims.w;
                     mediaHeight = dims.h;
                 } else if (isVideo) {
-                    const dims = await new Promise((resolve) => {
+                    const meta = await new Promise((resolve) => {
+                        let done = false;
                         const v = document.createElement('video');
+                        v.muted = true;
+                        v.playsInline = true;
                         v.preload = 'metadata';
-                        v.onloadedmetadata = () => resolve({ w: v.videoWidth || 0, h: v.videoHeight || 0 });
-                        v.onerror = () => resolve({ w: 0, h: 0 });
+                        const cleanup = () => {
+                            try { v.pause(); v.removeAttribute('src'); v.load(); } catch (_) {}
+                        };
+                        const tid = setTimeout(() => {
+                            if (done) return;
+                            done = true;
+                            const w = v.videoWidth || 0;
+                            const h = v.videoHeight || 0;
+                            const d = Number.isFinite(v.duration) ? v.duration : 0;
+                            cleanup();
+                            resolve({ w, h, d, dataUrl: null, blob: null });
+                        }, 5000);
+                        const captureFrame = () => {
+                            if (done) return;
+                            done = true;
+                            clearTimeout(tid);
+                            const w = v.videoWidth || 0;
+                            const h = v.videoHeight || 0;
+                            const d = Number.isFinite(v.duration) ? v.duration : 0;
+                            if (w <= 0 || h <= 0) {
+                                cleanup();
+                                resolve({ w, h, d, dataUrl: null, blob: null });
+                                return;
+                            }
+                            try {
+                                const exportAt = (maxW, q) => {
+                                    const scale = Math.min(1, maxW / w);
+                                    const cw = Math.max(1, Math.round(w * scale));
+                                    const ch = Math.max(1, Math.round(h * scale));
+                                    const canvas = document.createElement('canvas');
+                                    canvas.width = cw;
+                                    canvas.height = ch;
+                                    const ctx = canvas.getContext('2d');
+                                    ctx.drawImage(v, 0, 0, cw, ch);
+                                    let url = canvas.toDataURL('image/webp', q);
+                                    if (!url || !url.startsWith('data:image/webp')) {
+                                        url = canvas.toDataURL('image/jpeg', q);
+                                    }
+                                    return { canvas, url };
+                                };
+                                let { canvas, url } = exportAt(480, 0.72);
+                                // Keep inline RTDB posterDataUrl strictly under ~22KB (~29500 base64 chars)
+                                if (url && url.length > 29500) {
+                                    ({ canvas, url } = exportAt(360, 0.60));
+                                }
+                                if (url && url.length > 29500) {
+                                    ({ canvas, url } = exportAt(280, 0.50));
+                                }
+                                const safeUrl = (url && url.length <= 29500) ? url : null;
+                                cleanup();
+                                if (canvas.toBlob) {
+                                    canvas.toBlob((b) => resolve({ w, h, d, dataUrl: safeUrl, blob: b || null }), 'image/webp', 0.72);
+                                } else {
+                                    resolve({ w, h, d, dataUrl: safeUrl, blob: null });
+                                }
+                            } catch (_) {
+                                cleanup();
+                                resolve({ w, h, d, dataUrl: null, blob: null });
+                            }
+                        };
+                        v.onloadeddata = () => {
+                            try {
+                                const dur = Number(v.duration || 0);
+                                const seekTo = (Number.isFinite(dur) && dur > 0.25) ? 0.15 : 0;
+                                if (seekTo > 0) {
+                                    v.onseeked = captureFrame;
+                                    v.currentTime = seekTo;
+                                } else {
+                                    captureFrame();
+                                }
+                            } catch (_) {
+                                captureFrame();
+                            }
+                        };
+                        v.onerror = () => {
+                            if (done) return;
+                            done = true;
+                            clearTimeout(tid);
+                            cleanup();
+                            resolve({ w: 0, h: 0, d: 0, dataUrl: null, blob: null });
+                        };
                         v.src = stagedItem.previewUrl;
                     });
-                    mediaWidth = dims.w;
-                    mediaHeight = dims.h;
+                    mediaWidth = meta.w;
+                    mediaHeight = meta.h;
+                    videoDuration = Math.round(Number(meta.d || 0) * 10) / 10;
+                    posterDataUrl = meta.dataUrl || null;
+                    capturedPosterBlob = meta.blob || null;
                 }
             } catch (_) {}
         }
@@ -1424,6 +1512,18 @@ export async function sendStagedAttachmentMessage(stagedItem, { destChatId = ori
         if (mediaWidth > 0 && mediaHeight > 0) {
             msgPayload.mediaWidth = mediaWidth;
             msgPayload.mediaHeight = mediaHeight;
+        }
+        if (isVideo && videoDuration > 0) {
+            msgPayload.videoDuration = videoDuration;
+        }
+        if (isVideo && posterDataUrl) {
+            msgPayload.posterDataUrl = posterDataUrl;
+        }
+        if (isVideo && capturedPosterBlob && window.Orion?.mediaCache?.poster?.putBlob) {
+            try {
+                const directVidKey = window.toDirectDriveVideoUrl(driveUrl);
+                window.Orion.mediaCache.poster.putBlob(directVidKey, capturedPosterBlob);
+            } catch (_) {}
         }
 
         if (replyToPayload) {

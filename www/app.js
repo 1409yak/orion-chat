@@ -8023,6 +8023,7 @@ async function openChat(chatId, title) {
         window._skeletonTimer = null;
     }
     const prevChatId = orionState.currentChatId;
+    window.Orion?.pauseAmbientEffects?.('chat-switch', 250);
     if (prevChatId && prevChatId !== chatId) {
         const prevInput = document.getElementById('message-input');
         if (prevInput && !prevInput.disabled && !orionState.currentEditingMessage) {
@@ -8034,6 +8035,9 @@ async function openChat(chatId, title) {
         if (latestPrevTs > 0) saveChatLastReadTimestamp(prevChatId, latestPrevTs);
         clearUnreadMessagesDivider(false);
         saveChatScrollToCache(prevChatId);
+        if (prevCont && typeof window.Orion?.saveChatViewToPool === 'function') {
+            window.Orion.saveChatViewToPool(prevChatId, prevCont, prevCache);
+        }
     }
     exitEditMode();
     exitReplyMode();
@@ -8057,8 +8061,22 @@ async function openChat(chatId, title) {
     );
     const prevLastReadTs = getChatLastReadTimestamp(chatId);
     const existingCache = window.chatMessageCache.get(chatId);
-    const isCacheHit = Boolean(existingCache && existingCache.messages instanceof Map);
+    let isCacheHit = Boolean(existingCache && existingCache.messages instanceof Map);
     const cacheEntry = getOrCreateChatCacheEntry(chatId);
+    // Cold-boot hydration from RAM/IndexedDB local-store if chatMessageCache missed
+    if (!isCacheHit && window.Orion?.store?.getMessages) {
+        const storeMsgs = window.Orion.store.getMessages(chatId);
+        if (Array.isArray(storeMsgs) && storeMsgs.length > 0) {
+            storeMsgs.forEach((m) => {
+                const mk = m?.id || m?._key;
+                if (mk) cacheEntry.messages.set(mk, m);
+            });
+            isCacheHit = cacheEntry.messages.size > 0;
+        }
+    }
+    const pooledView = (typeof window.Orion?.takeChatViewFromPool === 'function')
+        ? window.Orion.takeChatViewFromPool(chatId)
+        : null;
 
     orionState.currentChatId = chatId;
     if (typeof window.hideComposerFormattingToolbar === 'function') {
@@ -8272,15 +8290,37 @@ async function openChat(chatId, title) {
 
     window.Orion?.syncBlockedComposerState?.(chatId);
     if (cont) {
-        if (isCacheHit) {
+        if (pooledView && pooledView.frag) {
+            // Instant <4ms Hot DOM Pool swap — zero re-parsing, zero image re-decode!
+            cont.replaceChildren(pooledView.frag);
+            lastSenderId = pooledView.lastSenderId || null;
+            oldestLoadedKey = pooledView.oldestLoadedKey || oldestLoadedKey;
+            oldestLoadedTimestamp = Number(pooledView.oldestLoadedTimestamp || oldestLoadedTimestamp || 0);
+            hasMoreMessages = Boolean(pooledView.hasMoreMessages);
+            const pooledLoadBtn = cont.querySelector('#load-older-messages-btn');
+            if (pooledLoadBtn) {
+                pooledLoadBtn.onclick = loadOlderMessages;
+                pooledLoadBtn.style.display = hasMoreMessages ? 'inline-flex' : 'none';
+            }
+            if (pooledView.wasAtBottom) {
+                if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
+                else orionState.userPinnedToBottom = true;
+                cont.scrollTop = cont.scrollHeight;
+            } else {
+                cont.scrollTop = Math.max(0, Number(pooledView.scrollTop || 0));
+                if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(window.isUserNearBottom());
+                else orionState.userPinnedToBottom = window.isUserNearBottom();
+            }
+            updateJumpToBottomButton(window.isOrionStickToBottom ? window.isOrionStickToBottom() : orionState.userPinnedToBottom);
+        } else if (isCacheHit) {
             const cachedList = Array.from(cacheEntry.messages.entries())
                 .map(([id, data]) => ({ id, data }))
                 .filter(({ data }) => !window.Orion?.isMessageClearedForUser?.(chatId, data))
                 .sort(window.compareMessages);
-            const frag = document.createDocumentFragment();
-            frag.appendChild(loadOlderBtn);
             if (cachedList.length === 0) {
-                cont.replaceChildren(frag);
+                const emptyFrag = document.createDocumentFragment();
+                emptyFrag.appendChild(loadOlderBtn);
+                cont.replaceChildren(emptyFrag);
                 showChatEmptyState(cont);
             } else {
                 if (!oldestLoadedKey) {
@@ -8291,19 +8331,24 @@ async function openChat(chatId, title) {
                     oldestLoadedTimestamp = Number(cachedList[0].data?.timestamp || 0);
                     cacheEntry.oldestLoadedTimestamp = oldestLoadedTimestamp;
                 }
-                let prevSender = null;
-                for (let i = 0; i < cachedList.length; i++) {
-                    const { id: mId, data: mData } = cachedList[i];
+                // 2-Chunk rAF Hydration: paint bottom 16 messages immediately, prepend older messages next frame with locked scrollTop
+                const CHUNK1_SIZE = 16;
+                const splitIdx = Math.max(0, cachedList.length - CHUNK1_SIZE);
+                const bottomSlice = cachedList.slice(splitIdx);
+                const topSlice = splitIdx > 0 ? cachedList.slice(0, splitIdx) : [];
+
+                const frag = document.createDocumentFragment();
+                if (topSlice.length === 0) frag.appendChild(loadOlderBtn);
+                let prevSender = topSlice.length > 0 ? (topSlice[topSlice.length - 1].data?.sender_id || topSlice[topSlice.length - 1].data?.sender || null) : null;
+                for (let i = 0; i < bottomSlice.length; i++) {
+                    const { id: mId, data: mData } = bottomSlice[i];
                     if (!mData) continue;
                     const sUid = mData.sender_id || mData.sender;
-                    const isRecentEager = i >= cachedList.length - 8;
+                    const isRecentEager = i >= bottomSlice.length - 8;
                     const el = buildMessageElement(mId, mData, Boolean(prevSender && prevSender === sUid), { eagerMedia: isRecentEager });
                     prevSender = sUid;
                     lastSenderId = sUid;
                     frag.appendChild(el);
-                    if (i < cachedList.length - CHAT_PAGE_SIZE && (mData.type === 'poll' || mData.poll)) {
-                        window.watchPollLive(chatId, mId);
-                    }
                 }
                 cont.replaceChildren(frag);
                 cont.querySelectorAll('.msg-wrapper[data-msg-id]').forEach(el => window.updateMessageGrouping(el));
@@ -8327,6 +8372,36 @@ async function openChat(chatId, title) {
                     cont.scrollTop = cont.scrollHeight;
                     const latestTs = getLatestLoadedMessageTimestamp(cacheEntry, cont);
                     if (latestTs > 0) saveChatLastReadTimestamp(chatId, latestTs);
+                }
+                if (topSlice.length > 0) {
+                    requestAnimationFrame(() => {
+                        if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken || !cont.isConnected) return;
+                        const prevH = cont.scrollHeight;
+                        const prevTop = cont.scrollTop;
+                        const wasBottom = (prevH - prevTop - cont.clientHeight) <= 24;
+                        const olderFrag = document.createDocumentFragment();
+                        olderFrag.appendChild(loadOlderBtn);
+                        let pS = null;
+                        for (let i = 0; i < topSlice.length; i++) {
+                            const { id: mId, data: mData } = topSlice[i];
+                            if (!mData || cont.querySelector(`[data-msg-id="${mId}"]`)) continue;
+                            const sUid = mData.sender_id || mData.sender;
+                            const el = buildMessageElement(mId, mData, Boolean(pS && pS === sUid), { eagerMedia: false });
+                            pS = sUid;
+                            olderFrag.appendChild(el);
+                            if (i < cachedList.length - CHAT_PAGE_SIZE && (mData.type === 'poll' || mData.poll)) {
+                                window.watchPollLive(chatId, mId);
+                            }
+                        }
+                        cont.insertBefore(olderFrag, cont.firstChild);
+                        cont.querySelectorAll('.msg-wrapper[data-msg-id]').forEach(el => window.updateMessageGrouping(el));
+                        window.syncDateDividers(cont);
+                        if (wasBottom) {
+                            cont.scrollTop = cont.scrollHeight;
+                        } else {
+                            cont.scrollTop = prevTop + (cont.scrollHeight - prevH);
+                        }
+                    });
                 }
             }
             if (!cont.querySelector('.chat-unread-divider')) {
@@ -8940,7 +9015,7 @@ async function openChat(chatId, title) {
     }
 
     if (!cont) return;
-    let initialLoadDone = isCacheHit;
+    let initialLoadDone = isCacheHit || Boolean(pooledView);
 
     // Fetch previous 50 messages on demand via orderByKey().endBefore() cursor
     async function loadOlderMessages() {
@@ -9337,6 +9412,7 @@ async function openChat(chatId, title) {
     // Smart auto-scroll, top pagination auto-load & Jump-to-bottom listener
     const onChatScroll = () => {
         if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
+        window.Orion?.pauseAmbientEffects?.('scroll', 180);
         const currentScrollTop = cont.scrollTop;
         const curClientHeight = cont.clientHeight;
         const containerShrank = curClientHeight < lastContainerHeight - 4;
@@ -9647,7 +9723,7 @@ async function openChat(chatId, title) {
         };
     };
 
-    if (isCacheHit) {
+    if (isCacheHit || pooledView) {
         // Attach listeners strictly AFTER cache-hit DOM swap & scroll restoration
         attachLiveMessageListeners();
         try {
@@ -11067,7 +11143,13 @@ function createMessageAvatarNode(senderUid, isSystem = false, senderRole = null)
     const pfp = rawPfp ? window.toDisplayableDriveImageUrl(rawPfp) : '';
     if (pfp) {
         const img = document.createElement('img');
-        img.src = pfp;
+        const syncAvatar = window.Orion?.mediaCache?.image?.getSync?.(pfp);
+        img.src = syncAvatar || pfp;
+        if (!syncAvatar && window.Orion?.mediaCache?.image?.getOrFetch && /^https?:/i.test(pfp)) {
+            window.Orion.mediaCache.image.getOrFetch(pfp).then((bUrl) => {
+                if (bUrl && img.isConnected) img.src = bUrl;
+            }).catch(() => {});
+        }
         img.loading = 'lazy';
         img.decoding = 'async';
         img.referrerPolicy = 'no-referrer';
@@ -11509,81 +11591,123 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         const directVideoUrl = window.toDirectDriveVideoUrl(msg.videoUrl);
         const previewIframeUrl = vidId ? `https://drive.google.com/file/d/${vidId}/preview` : null;
 
-        const videoWrap = document.createElement('div');
-        videoWrap.className = 'chat-video-wrapper';
-
-        const videoEl = document.createElement('video');
-        videoEl.className = 'chat-video-player';
-        const cachedSyncUrl = window.Orion?.mediaCache?.getSync?.(directVideoUrl);
-        videoEl.src = cachedSyncUrl || directVideoUrl;
-        videoEl.dataset.rawVideoUrl = directVideoUrl;
-        videoEl.controls = true;
-        videoEl.playsInline = true;
-        videoEl.setAttribute('playsinline', '');
-        videoEl.preload = 'metadata';
-
-        const hydrateVideoFromCache = () => {
-            if (videoEl.dataset.cacheHydrated === '1' || !window.Orion?.mediaCache?.getOrFetch) return;
-            videoEl.dataset.cacheHydrated = '1';
-            if (window.Orion.mediaCache.getSync?.(directVideoUrl)) return;
-            window.Orion.mediaCache.getOrFetch(directVideoUrl).then((resolvedUrl) => {
-                if (!resolvedUrl || resolvedUrl === directVideoUrl || resolvedUrl === videoEl.src) return;
-                if (!videoEl.isConnected) return;
-                const wasPaused = videoEl.paused;
-                const savedTime = videoEl.currentTime || 0;
-                if (wasPaused && savedTime === 0) {
-                    videoEl.src = resolvedUrl;
-                }
-            }).catch(() => {});
-        };
-        videoEl.addEventListener('play', hydrateVideoFromCache, { once: true });
-        if (typeof window.observeOrionVideoForCache === 'function') {
-            window.observeOrionVideoForCache(videoEl, hydrateVideoFromCache);
+        // Zero-Decoder Video Facade Card: NEVER mount <video> in chat until user taps Play!
+        const facade = document.createElement('div');
+        facade.className = 'chat-video-facade';
+        facade.dataset.rawVideoUrl = directVideoUrl;
+        if (Number(msg.mediaWidth) > 0 && Number(msg.mediaHeight) > 0) {
+            facade.style.aspectRatio = `${Number(msg.mediaWidth)} / ${Number(msg.mediaHeight)}`;
+        } else {
+            facade.style.aspectRatio = '16 / 9';
         }
 
-        const handleVideoMediaInteract = (e) => {
+        const posterImg = document.createElement('img');
+        posterImg.className = 'chat-video-facade-poster';
+        posterImg.alt = 'Video preview';
+        posterImg.loading = shouldEagerMedia ? 'eager' : 'lazy';
+        posterImg.decoding = 'async';
+        posterImg.referrerPolicy = 'no-referrer';
+
+        const inlinePoster = msg.posterDataUrl || '';
+        const remotePosterUrl = msg.posterUrl || '';
+        const syncPoster = inlinePoster
+            || (remotePosterUrl && window.Orion?.mediaCache?.poster?.getSync?.(remotePosterUrl))
+            || window.Orion?.mediaCache?.poster?.getSync?.(directVideoUrl)
+            || '';
+        if (syncPoster) {
+            posterImg.src = syncPoster;
+        } else if (remotePosterUrl) {
+            posterImg.src = remotePosterUrl;
+            window.Orion?.mediaCache?.poster?.getOrFetch?.(remotePosterUrl).then((bUrl) => {
+                if (bUrl && posterImg.isConnected) posterImg.src = bUrl;
+            }).catch(() => {});
+        } else if (typeof window.observeOrionVideoForCache === 'function' && window.Orion?.mediaCache?.poster?.extractLegacyPosterQueued) {
+            // Lazy 1-at-a-time front-frame poster extraction when scrolled near viewport
+            window.observeOrionVideoForCache(facade, () => {
+                if (facade.classList.contains('is-playing')) return;
+                window.Orion.mediaCache.poster.extractLegacyPosterQueued(directVideoUrl).then((bUrl) => {
+                    if (bUrl && posterImg.isConnected && !facade.classList.contains('is-playing')) {
+                        posterImg.src = bUrl;
+                    }
+                }).catch(() => {});
+            });
+        }
+
+        const playBtn = document.createElement('div');
+        playBtn.className = 'chat-video-facade-play';
+        playBtn.setAttribute('aria-label', 'Play video');
+        playBtn.textContent = '▶';
+
+        facade.appendChild(posterImg);
+        facade.appendChild(playBtn);
+
+        const rawDur = Number(msg.videoDuration || 0);
+        if (rawDur > 0 && Number.isFinite(rawDur)) {
+            const totalS = Math.round(rawDur);
+            const durPill = document.createElement('span');
+            durPill.className = 'chat-video-facade-dur';
+            durPill.textContent = `${Math.floor(totalS / 60)}:${String(totalS % 60).padStart(2, '0')}`;
+            facade.appendChild(durPill);
+        }
+
+        const activateVideoPlayer = (e) => {
             e.stopPropagation();
-            if (typeof window.blurActiveInputForMedia === 'function') {
-                window.blurActiveInputForMedia();
-            } else {
-                const msgInput = document.getElementById('message-input');
-                if (msgInput && typeof msgInput.blur === 'function') msgInput.blur();
-                if (document.activeElement && document.activeElement !== document.body && document.activeElement.tagName !== 'VIDEO' && typeof document.activeElement.blur === 'function') {
-                    try { document.activeElement.blur(); } catch (_) {}
-                }
+            if (facade.classList.contains('is-playing')) return;
+            if (typeof window.blurActiveInputForMedia === 'function') window.blurActiveInputForMedia();
+            // Guarantee at most ONE active hardware video decoder at once
+            if (typeof window.Orion?.collapseActiveVideoFacades === 'function') {
+                window.Orion.collapseActiveVideoFacades(facade);
             }
-        };
-        videoEl.addEventListener('pointerdown', handleVideoMediaInteract);
-        videoEl.addEventListener('touchstart', handleVideoMediaInteract, { passive: true });
-        videoEl.addEventListener('click', handleVideoMediaInteract);
-        videoWrap.addEventListener('pointerdown', handleVideoMediaInteract);
-        videoWrap.addEventListener('touchstart', handleVideoMediaInteract, { passive: true });
-        videoWrap.addEventListener('click', handleVideoMediaInteract);
+            facade.classList.add('is-playing');
+            const cachedSyncUrl = window.Orion?.mediaCache?.getSync?.(directVideoUrl);
+            const videoEl = document.createElement('video');
+            videoEl.className = 'chat-video-player';
+            videoEl.style.width = '100%';
+            videoEl.style.height = '100%';
+            videoEl.src = cachedSyncUrl || directVideoUrl;
+            videoEl.controls = true;
+            videoEl.autoplay = true;
+            videoEl.playsInline = true;
+            videoEl.setAttribute('playsinline', '');
+            videoEl.preload = 'auto';
 
-        let fellBackToPreview = false;
-        const onVideoReadySnap = () => {
-            videoWrap.classList.add('is-loaded');
-            const liveCont = document.getElementById('messages-container') || cont;
-            if (liveCont && window.isOrionInitialPinActive?.()) {
-                liveCont.scrollTop = liveCont.scrollHeight;
+            if (!cachedSyncUrl && window.Orion?.mediaCache?.getOrFetch) {
+                window.Orion.mediaCache.getOrFetch(directVideoUrl).catch(() => {});
             }
-        };
-        videoEl.addEventListener('loadedmetadata', onVideoReadySnap, { once: true });
-        videoEl.addEventListener('loadeddata', onVideoReadySnap, { once: true });
-        videoEl.onerror = () => {
-            if (fellBackToPreview || !previewIframeUrl) return;
-            fellBackToPreview = true;
-            videoWrap.className = 'drive-video-wrapper is-loaded';
-            videoWrap.innerHTML = `<iframe src="${previewIframeUrl}" referrerpolicy="no-referrer" allowfullscreen></iframe>`;
-            const liveCont = document.getElementById('messages-container') || cont;
-            if (liveCont && window.isOrionInitialPinActive?.()) {
-                liveCont.scrollTop = liveCont.scrollHeight;
-            }
+
+            let fellBackToPreview = false;
+            videoEl.onerror = () => {
+                if (fellBackToPreview || !previewIframeUrl) return;
+                fellBackToPreview = true;
+                facade.innerHTML = `<iframe src="${previewIframeUrl}" referrerpolicy="no-referrer" allowfullscreen style="width:100%;height:100%;border:0;"></iframe>`;
+            };
+
+            facade.innerHTML = '';
+            facade.appendChild(videoEl);
+            videoEl.play().catch(() => {});
         };
 
-        videoWrap.appendChild(videoEl);
+        facade._restorePoster = () => {
+            if (!facade.classList.contains('is-playing')) return;
+            const oldVid = facade.querySelector('video');
+            if (oldVid) {
+                try { oldVid.pause(); oldVid.removeAttribute('src'); oldVid.load(); } catch (_) {}
+            }
+            facade.classList.remove('is-playing');
+            facade.innerHTML = '';
+            facade.appendChild(posterImg);
+            facade.appendChild(playBtn);
+            if (rawDur > 0 && Number.isFinite(rawDur)) {
+                const totalS = Math.round(rawDur);
+                const durPill = document.createElement('span');
+                durPill.className = 'chat-video-facade-dur';
+                durPill.textContent = `${Math.floor(totalS / 60)}:${String(totalS % 60).padStart(2, '0')}`;
+                facade.appendChild(durPill);
+            }
+        };
 
-        msgContent.appendChild(videoWrap);
+        facade.addEventListener('click', activateVideoPlayer);
+        msgContent.appendChild(facade);
     }
 
     if (msg.type === 'location' && Number.isFinite(Number(msg.lat)) && Number.isFinite(Number(msg.lng))) {
@@ -11695,17 +11819,81 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
     }
 
     if (formatted.youtubeId) {
-        const ytWrap = document.createElement('div');
-        ytWrap.className = formatted.youtubeIsShort ? 'yt-embed-wrapper is-youtube-short' : 'yt-embed-wrapper';
-        ytWrap.innerHTML = `
-            <iframe
-                src="https://www.youtube.com/embed/${formatted.youtubeId}"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                referrerpolicy="strict-origin-when-cross-origin"
-                allowfullscreen>
-            </iframe>
-        `;
-        msgContent.appendChild(ytWrap);
+        const ytId = formatted.youtubeId;
+        const ytCacheKey = `yt:${ytId}`;
+        const thumbUrl = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+        const ytCard = document.createElement('div');
+        ytCard.className = `yt-facade-card${formatted.youtubeIsShort ? ' is-youtube-short' : ''}`;
+        ytCard.dataset.ytId = ytId;
+
+        const thumb = document.createElement('img');
+        thumb.className = 'yt-facade-thumb';
+        thumb.alt = 'YouTube video thumbnail';
+        thumb.loading = shouldEagerMedia ? 'eager' : 'lazy';
+        thumb.decoding = 'async';
+        thumb.referrerPolicy = 'no-referrer';
+        const syncThumb = window.Orion?.mediaCache?.image?.getSync?.(thumbUrl);
+        thumb.src = syncThumb || thumbUrl;
+        if (!syncThumb && window.Orion?.mediaCache?.image?.getOrFetch) {
+            window.Orion.mediaCache.image.getOrFetch(thumbUrl).then((bUrl) => {
+                if (bUrl && thumb.isConnected) thumb.src = bUrl;
+            }).catch(() => {});
+        }
+
+        const scrim = document.createElement('div');
+        scrim.className = 'yt-facade-scrim';
+        const playBtn = document.createElement('div');
+        playBtn.className = 'yt-facade-play-btn';
+        playBtn.setAttribute('aria-label', 'Play YouTube video');
+        playBtn.innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>`;
+
+        const metaBox = document.createElement('div');
+        metaBox.className = 'yt-facade-meta';
+        const titleEl = document.createElement('div');
+        titleEl.className = 'yt-facade-title';
+        const authorEl = document.createElement('div');
+        authorEl.className = 'yt-facade-author';
+
+        const cachedYt = window.Orion?.store?.getLinkPreview?.(ytCacheKey);
+        if (cachedYt && cachedYt.title) {
+            titleEl.textContent = cachedYt.title;
+            authorEl.textContent = cachedYt.author || 'YouTube';
+        } else {
+            titleEl.textContent = formatted.youtubeIsShort ? 'YouTube Short' : 'YouTube Video';
+            authorEl.textContent = 'Tap to play';
+            fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${ytId}`)}&format=json`)
+                .then((r) => (r.ok ? r.json() : null))
+                .then((info) => {
+                    if (!info) return;
+                    const meta = {
+                        title: String(info.title || ''),
+                        author: String(info.author_name || 'YouTube'),
+                        siteName: 'YouTube',
+                        thumbnailUrl: thumbUrl,
+                        videoId: ytId
+                    };
+                    window.Orion?.store?.setLinkPreview?.(ytCacheKey, meta);
+                    if (titleEl.isConnected && meta.title) {
+                        titleEl.textContent = meta.title;
+                        authorEl.textContent = meta.author;
+                    }
+                })
+                .catch(() => {});
+        }
+        metaBox.appendChild(titleEl);
+        metaBox.appendChild(authorEl);
+        ytCard.appendChild(thumb);
+        ytCard.appendChild(scrim);
+        ytCard.appendChild(playBtn);
+        ytCard.appendChild(metaBox);
+
+        ytCard.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (ytCard.dataset.iframeMounted === '1') return;
+            ytCard.dataset.iframeMounted = '1';
+            ytCard.innerHTML = `<iframe src="https://www.youtube.com/embed/${ytId}?autoplay=1" style="width:100%;height:100%;border:0;" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
+        });
+        msgContent.appendChild(ytCard);
     }
 
     if (formatted.tiktokId) {
@@ -19517,10 +19705,12 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         const el = document.getElementById('local-cache-summary');
         if (!el || !window.Orion?.store?.getStats) return;
         const st = window.Orion.store.getStats();
-        el.textContent = `${st.chatsCached} chat${st.chatsCached === 1 ? '' : 's'} · ${st.usersCached} profile${st.usersCached === 1 ? '' : 's'} · ${st.mediaCached} media`;
+        const previews = Number(st.linkPreviewsCached || 0);
+        el.textContent = `${st.chatsCached} chat${st.chatsCached === 1 ? '' : 's'} · ${st.usersCached} profile${st.usersCached === 1 ? '' : 's'} · ${previews} preview${previews === 1 ? '' : 's'} · ${st.mediaCached} media`;
     }
     setTimeout(refreshLocalCacheSummary, 1500);
     document.getElementById('btn-clear-local-cache')?.addEventListener('click', async () => {
+        window.Orion?.clearChatViewPool?.();
         await window.Orion?.store?.clearAll?.();
         if (window.chatMessageCache?.clear) window.chatMessageCache.clear();
         refreshLocalCacheSummary();
@@ -20028,6 +20218,9 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
                 });
             }
 
+            // Drop pooled DOM subtree for this DM so cleared messages never reappear on switch
+            window.Orion?.dropChatViewFromPool?.(dmId);
+
             // Refresh open feed if this DM is active
             if (orionState.currentChatId === dmId) {
                 const feed = document.getElementById('messages-container');
@@ -20111,6 +20304,7 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         if (typeof _dmStateUnsub === 'function') { try { _dmStateUnsub(); } catch (_) {} _dmStateUnsub = null; }
         blockedUsers.clear();
         dmClearedAt.clear();
+        window.Orion?.clearChatViewPool?.();
         closeDmContextMenu();
     }
 
@@ -20349,5 +20543,158 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         cleanupBlockedAndDmState,
         openDmContextMenu,
         closeDmContextMenu
+    });
+})();
+
+// ============================================================================
+// HOT CHAT DOM POOL (LRU), VIDEO FACADE COORDINATOR & PERFORMANCE MODE UI
+// ============================================================================
+(function initHotChatPoolAndPerfMode() {
+    window.Orion = window.Orion || {};
+    const chatViewPool = new Map(); // chatId -> { frag, scrollTop, wasAtBottom, lastSenderId, oldestLoadedKey, oldestLoadedTimestamp, hasMoreMessages, lastUsed }
+
+    function getPoolCap() {
+        return Number(window.Orion?.perf?.getCaps?.().domPool || 4);
+    }
+
+    function collapseActiveVideoFacades(exceptEl = null) {
+        document.querySelectorAll('.chat-video-facade.is-playing').forEach((fac) => {
+            if (exceptEl && fac === exceptEl) return;
+            if (typeof fac._restorePoster === 'function') fac._restorePoster();
+        });
+    }
+
+    function pauseAllMediaInContainer(cont) {
+        if (!cont) return;
+        cont.querySelectorAll('video, audio').forEach((el) => {
+            try { el.pause(); } catch (_) {}
+        });
+        cont.querySelectorAll('.chat-video-facade.is-playing').forEach((fac) => {
+            if (typeof fac._restorePoster === 'function') fac._restorePoster();
+        });
+    }
+
+    function trimChatViewPool() {
+        const cap = getPoolCap();
+        while (chatViewPool.size > cap) {
+            let oldestKey = null;
+            let oldestTs = Infinity;
+            chatViewPool.forEach((v, k) => {
+                if (v.lastUsed < oldestTs) {
+                    oldestTs = v.lastUsed;
+                    oldestKey = k;
+                }
+            });
+            if (!oldestKey) break;
+            chatViewPool.delete(oldestKey);
+        }
+    }
+
+    function saveChatViewToPool(chatId, cont, cacheEntry = null) {
+        if (!chatId || !cont) return;
+        pauseAllMediaInContainer(cont);
+        if (!cont.querySelector('[data-msg-id]')) {
+            chatViewPool.delete(chatId);
+            return;
+        }
+        const distFromBottom = cont.scrollHeight - cont.scrollTop - cont.clientHeight;
+        const wasAtBottom = Boolean(distFromBottom <= 48 || window.isOrionAtBottom?.());
+        const scrollTop = cont.scrollTop;
+        const msgNodes = cont.querySelectorAll('[data-msg-id]');
+        const lastNode = msgNodes.length ? msgNodes[msgNodes.length - 1] : null;
+        const lastSenderId = lastNode?.dataset?.senderId || null;
+        const frag = document.createDocumentFragment();
+        while (cont.firstChild) frag.appendChild(cont.firstChild);
+
+        chatViewPool.set(chatId, {
+            frag,
+            scrollTop,
+            wasAtBottom,
+            lastSenderId,
+            oldestLoadedKey: cacheEntry?.oldestLoadedKey || null,
+            oldestLoadedTimestamp: Number(cacheEntry?.oldestLoadedTimestamp || 0),
+            hasMoreMessages: Boolean(cacheEntry?.hasMoreMessages ?? cacheEntry?.hasMore),
+            lastUsed: Date.now()
+        });
+        trimChatViewPool();
+    }
+
+    function takeChatViewFromPool(chatId) {
+        if (!chatId || !chatViewPool.has(chatId)) return null;
+        const entry = chatViewPool.get(chatId);
+        chatViewPool.delete(chatId);
+        entry.lastUsed = Date.now();
+        return entry;
+    }
+
+    function clearChatViewPool() {
+        chatViewPool.clear();
+    }
+
+    function dropChatViewFromPool(chatId) {
+        if (chatId) chatViewPool.delete(chatId);
+    }
+
+    // Performance Mode Segmented Toggle (Settings -> App & System)
+    function syncPerfModeUi() {
+        const mode = window.Orion?.perf?.getMode?.() || 'auto';
+        const tier = window.Orion?.perf?.getTier?.() || 'mid';
+        const caps = window.Orion?.perf?.getCaps?.() || {};
+        document.querySelectorAll('#orion-perf-mode-toggle .orion-perf-btn').forEach((btn) => {
+            const active = btn.dataset.perfMode === mode;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-checked', active ? 'true' : 'false');
+        });
+        const hint = document.getElementById('orion-perf-mode-hint');
+        if (hint) {
+            const tierLabel = tier === 'low' ? 'Lite (<=4GB)' : (tier === 'high' ? 'High (Flagship)' : 'Balanced (Mid)');
+            hint.textContent = `Active tier: ${tierLabel} · Hot pool: ${caps.domPool || 4} chats · RAM cap: ${Math.round((caps.ramBytes || 0) / (1024 * 1024))}MB.`;
+        }
+    }
+
+    function bindPerfModeControls() {
+        const group = document.getElementById('orion-perf-mode-toggle');
+        if (!group || group.dataset.bound === '1') return;
+        group.dataset.bound = '1';
+        group.querySelectorAll('.orion-perf-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const nextMode = btn.dataset.perfMode || 'auto';
+                window.Orion?.perf?.setMode?.(nextMode);
+                syncPerfModeUi();
+                showNotification?.(`Performance Mode: ${nextMode.charAt(0).toUpperCase() + nextMode.slice(1)}`, 'info');
+            });
+        });
+        syncPerfModeUi();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindPerfModeControls, { once: true });
+    } else {
+        bindPerfModeControls();
+    }
+
+    // Refresh perf hint & cache stats when opening Settings
+    document.addEventListener('click', (e) => {
+        if (e.target?.closest?.('[data-tab="account"], #open-settings-btn, #o2-rail-settings-btn')) {
+            setTimeout(() => {
+                syncPerfModeUi();
+                const el = document.getElementById('local-cache-summary');
+                if (el && window.Orion?.store?.getStats) {
+                    const st = window.Orion.store.getStats();
+                    const previews = Number(st.linkPreviewsCached || 0);
+                    el.textContent = `${st.chatsCached} chat${st.chatsCached === 1 ? '' : 's'} · ${st.usersCached} profile${st.usersCached === 1 ? '' : 's'} · ${previews} preview${previews === 1 ? '' : 's'} · ${st.mediaCached} media`;
+                }
+            }, 90);
+        }
+    });
+
+    Object.assign(window.Orion, {
+        collapseActiveVideoFacades,
+        saveChatViewToPool,
+        takeChatViewFromPool,
+        trimChatViewPool,
+        clearChatViewPool,
+        dropChatViewFromPool,
+        syncPerfModeUi
     });
 })();

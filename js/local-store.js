@@ -1,24 +1,32 @@
-/* OrionWeb/js/local-store.js — Per-Account Local-First IndexedDB Persistence Engine (Classic IIFE, ZERO import/export) */
+/* OrionWeb/js/local-store.js — RAM-First, Idle-Batched Per-Account IndexedDB Engine (Classic IIFE, ZERO import/export) */
 (function () {
     'use strict';
 
     window.Orion = window.Orion || {};
 
     const DB_NAME = 'orion_local_db_v1';
-    const DB_VERSION = 1;
+    const DB_VERSION = 2;
     const MAX_MESSAGES_PER_CHAT = 60;
     const MAX_CACHED_CHATS = 35;
+    const MAX_LINK_PREVIEWS = 300;
     const LAST_UID_KEY = 'orion_local_last_uid';
+    const FLUSH_IDLE_DELAY_MS = 450;
 
     let _db = null;
     let _dbPromise = null;
     let _activeUid = null;
+    let _flushTimer = null;
+    let _flushIdleId = null;
 
-    // Synchronous in-memory mirrors for 0ms reads on channel switch & boot
-    const _memMeta = new Map();       // `${uid}::${key}` -> value
-    const _memUsers = new Map();      // `${uid}::${userId}` -> profile
-    const _memMessages = new Map();   // `${uid}::${chatKey}` -> { items: Array, updatedAt: number }
-    const _memChatState = new Map();  // `${uid}::${chatKey}` -> stateObj
+    // Synchronous in-memory mirrors for <0.1ms reads on channel switch & boot
+    const _memMeta = new Map();          // `${uid}::${key}` -> value
+    const _memUsers = new Map();         // `${uid}::${userId}` -> profile
+    const _memMessages = new Map();      // `${uid}::${chatKey}` -> { items: Array, updatedAt: number }
+    const _memChatState = new Map();     // `${uid}::${chatKey}` -> stateObj
+    const _memLinkPreviews = new Map();  // `${uid}::${key}` -> { meta, updatedAt }
+
+    // Dirty write queue flushed in a single relaxed-durability batched transaction on idle
+    const _dirtyQueue = new Map();       // `${storeName}::${id}` -> { storeName, op, record|id }
 
     function scopedKey(uid, key) {
         return `${uid || _activeUid || 'anon'}::${String(key || '')}`;
@@ -37,6 +45,7 @@
                     if (!db.objectStoreNames.contains('users')) db.createObjectStore('users', { keyPath: 'id' });
                     if (!db.objectStoreNames.contains('messages')) db.createObjectStore('messages', { keyPath: 'id' });
                     if (!db.objectStoreNames.contains('chatState')) db.createObjectStore('chatState', { keyPath: 'id' });
+                    if (!db.objectStoreNames.contains('linkPreviews')) db.createObjectStore('linkPreviews', { keyPath: 'id' });
                 };
                 req.onsuccess = (ev) => {
                     _db = ev.target.result;
@@ -50,24 +59,92 @@
         return _dbPromise;
     }
 
-    function idbPut(storeName, record) {
-        openDb().then((db) => {
-            if (!db) return;
-            try {
-                const tx = db.transaction(storeName, 'readwrite');
-                tx.objectStore(storeName).put(record);
-            } catch (_) {}
+    function cancelScheduledFlush() {
+        if (_flushTimer) {
+            clearTimeout(_flushTimer);
+            _flushTimer = null;
+        }
+        if (_flushIdleId !== null && typeof cancelIdleCallback === 'function') {
+            try { cancelIdleCallback(_flushIdleId); } catch (_) {}
+            _flushIdleId = null;
+        }
+    }
+
+    function flushNow() {
+        cancelScheduledFlush();
+        if (_dirtyQueue.size === 0) return Promise.resolve(true);
+        const batch = Array.from(_dirtyQueue.values());
+        _dirtyQueue.clear();
+        const storeSet = new Set();
+        for (let i = 0; i < batch.length; i++) storeSet.add(batch[i].storeName);
+        const storeNames = Array.from(storeSet);
+        if (!storeNames.length) return Promise.resolve(true);
+
+        return openDb().then((db) => {
+            if (!db) return false;
+            return new Promise((resolve) => {
+                let tx = null;
+                try {
+                    const validStores = storeNames.filter((s) => db.objectStoreNames.contains(s));
+                    if (!validStores.length) { resolve(true); return; }
+                    try {
+                        tx = db.transaction(validStores, 'readwrite', { durability: 'relaxed' });
+                    } catch (_) {
+                        tx = db.transaction(validStores, 'readwrite');
+                    }
+                    const stores = {};
+                    validStores.forEach((s) => { stores[s] = tx.objectStore(s); });
+                    for (let i = 0; i < batch.length; i++) {
+                        const item = batch[i];
+                        const st = stores[item.storeName];
+                        if (!st) continue;
+                        if (item.op === 'delete') st.delete(item.id);
+                        else st.put(item.record);
+                    }
+                    tx.oncomplete = () => resolve(true);
+                    tx.onerror = () => resolve(false);
+                } catch (_) {
+                    resolve(false);
+                }
+            });
         });
     }
 
-    function idbDelete(storeName, id) {
-        openDb().then((db) => {
-            if (!db) return;
-            try {
-                const tx = db.transaction(storeName, 'readwrite');
-                tx.objectStore(storeName).delete(id);
-            } catch (_) {}
+    function scheduleFlush() {
+        if (_flushTimer || _flushIdleId !== null) return;
+        _flushTimer = setTimeout(() => {
+            _flushTimer = null;
+            if (typeof requestIdleCallback === 'function') {
+                _flushIdleId = requestIdleCallback(() => {
+                    _flushIdleId = null;
+                    flushNow();
+                }, { timeout: 1200 });
+            } else {
+                flushNow();
+            }
+        }, FLUSH_IDLE_DELAY_MS);
+    }
+
+    function queuePut(storeName, record) {
+        if (!storeName || !record || !record.id) return;
+        _dirtyQueue.set(`${storeName}::${record.id}`, { storeName, op: 'put', record });
+        scheduleFlush();
+    }
+
+    function queueDelete(storeName, id) {
+        if (!storeName || !id) return;
+        _dirtyQueue.set(`${storeName}::${id}`, { storeName, op: 'delete', id });
+        scheduleFlush();
+    }
+
+    // Ensure dirty records flush reliably before backgrounding or closing
+    if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') flushNow();
         });
+    }
+    if (typeof window !== 'undefined') {
+        window.addEventListener('pagehide', () => { flushNow(); });
     }
 
     function setActiveUser(uid) {
@@ -91,8 +168,11 @@
             if (!db) return false;
             return new Promise((resolve) => {
                 try {
-                    const tx = db.transaction(['meta', 'users', 'messages', 'chatState'], 'readonly');
+                    const names = ['meta', 'users', 'messages', 'chatState', 'linkPreviews']
+                        .filter((n) => db.objectStoreNames.contains(n));
+                    const tx = db.transaction(names, 'readonly');
                     const loadAll = (storeName, map, mapper) => {
+                        if (!names.includes(storeName)) return;
                         const req = tx.objectStore(storeName).getAll();
                         req.onsuccess = () => {
                             const rows = Array.isArray(req.result) ? req.result : [];
@@ -107,6 +187,7 @@
                     loadAll('users', _memUsers, (r) => r.profile);
                     loadAll('messages', _memMessages, (r) => ({ items: Array.isArray(r.items) ? r.items : [], updatedAt: Number(r.updatedAt || 0) }));
                     loadAll('chatState', _memChatState, (r) => r.state || {});
+                    loadAll('linkPreviews', _memLinkPreviews, (r) => ({ meta: r.meta || null, updatedAt: Number(r.updatedAt || 0) }));
                     tx.oncomplete = () => resolve(true);
                     tx.onerror = () => resolve(false);
                 } catch (_) {
@@ -120,7 +201,7 @@
         if (!_activeUid || !key) return;
         const id = scopedKey(_activeUid, key);
         _memMeta.set(id, value);
-        idbPut('meta', { id, uid: _activeUid, value, updatedAt: Date.now() });
+        queuePut('meta', { id, uid: _activeUid, value, updatedAt: Date.now() });
     }
 
     function getMeta(key) {
@@ -149,7 +230,7 @@
         };
         const id = scopedKey(_activeUid, userId);
         _memUsers.set(id, cleanProfile);
-        idbPut('users', { id, uid: _activeUid, profile: cleanProfile });
+        queuePut('users', { id, uid: _activeUid, profile: cleanProfile });
     }
 
     function getUser(userId) {
@@ -168,7 +249,7 @@
         const toRemove = entries.slice(0, entries.length - MAX_CACHED_CHATS);
         toRemove.forEach((e) => {
             _memMessages.delete(e.key);
-            idbDelete('messages', e.key);
+            queueDelete('messages', e.key);
         });
     }
 
@@ -182,7 +263,7 @@
         const id = scopedKey(_activeUid, chatKey);
         const updatedAt = Date.now();
         _memMessages.set(id, { items: sorted, updatedAt });
-        idbPut('messages', { id, uid: _activeUid, chatKey: String(chatKey), items: sorted, updatedAt });
+        queuePut('messages', { id, uid: _activeUid, chatKey: String(chatKey), items: sorted, updatedAt });
         evictOldChatsIfNeeded(_activeUid);
     }
 
@@ -202,7 +283,7 @@
         const id = scopedKey(_activeUid, chatKey);
         const next = Object.assign({}, _memChatState.get(id) || {}, partial, { updatedAt: Date.now() });
         _memChatState.set(id, next);
-        idbPut('chatState', { id, uid: _activeUid, chatKey: String(chatKey), state: next });
+        queuePut('chatState', { id, uid: _activeUid, chatKey: String(chatKey), state: next });
     }
 
     function pruneClearedMessages(chatKey, clearedAt) {
@@ -221,9 +302,54 @@
         if (kept.length !== before) {
             const updatedAt = Date.now();
             _memMessages.set(id, { items: kept, updatedAt });
-            idbPut('messages', { id, uid: _activeUid, chatKey: String(chatKey), items: kept, updatedAt });
+            queuePut('messages', { id, uid: _activeUid, chatKey: String(chatKey), items: kept, updatedAt });
         }
         return before - kept.length;
+    }
+
+    // Persistent YouTube & URL Link Previews LRU Store (max 300 entries, RAM-first sync reads)
+    function evictOldLinkPreviewsIfNeeded(uid) {
+        const prefix = `${uid}::`;
+        const entries = [];
+        _memLinkPreviews.forEach((val, key) => {
+            if (key.indexOf(prefix) === 0) entries.push({ key, updatedAt: Number(val?.updatedAt || 0) });
+        });
+        if (entries.length <= MAX_LINK_PREVIEWS) return;
+        entries.sort((a, b) => a.updatedAt - b.updatedAt);
+        const toRemove = entries.slice(0, entries.length - MAX_LINK_PREVIEWS);
+        toRemove.forEach((e) => {
+            _memLinkPreviews.delete(e.key);
+            queueDelete('linkPreviews', e.key);
+        });
+    }
+
+    function setLinkPreview(urlOrKey, meta) {
+        if (!_activeUid || !urlOrKey || !meta || typeof meta !== 'object') return;
+        const normKey = String(urlOrKey).trim();
+        if (!normKey) return;
+        const cleanMeta = {
+            title: String(meta.title || ''),
+            author: String(meta.author || meta.author_name || ''),
+            siteName: String(meta.siteName || meta.provider_name || ''),
+            description: String(meta.description || ''),
+            thumbnailUrl: String(meta.thumbnailUrl || meta.thumbnail_url || meta.image || ''),
+            videoId: String(meta.videoId || ''),
+            cachedAt: Date.now()
+        };
+        const id = scopedKey(_activeUid, normKey);
+        const updatedAt = Date.now();
+        _memLinkPreviews.set(id, { meta: cleanMeta, updatedAt });
+        queuePut('linkPreviews', { id, uid: _activeUid, key: normKey, meta: cleanMeta, updatedAt });
+        evictOldLinkPreviewsIfNeeded(_activeUid);
+    }
+
+    function getLinkPreview(urlOrKey) {
+        if (!_activeUid || !urlOrKey) return null;
+        const id = scopedKey(_activeUid, String(urlOrKey).trim());
+        const hit = _memLinkPreviews.get(id);
+        if (!hit || !hit.meta) return null;
+        hit.updatedAt = Date.now();
+        return hit.meta;
     }
 
     function setBlockedUsers(uids) {
@@ -258,28 +384,36 @@
         const prefix = `${_activeUid || ''}::`;
         let chats = 0;
         let users = 0;
+        let previews = 0;
         _memMessages.forEach((_, k) => { if (!_activeUid || k.indexOf(prefix) === 0) chats++; });
         _memUsers.forEach((_, k) => { if (!_activeUid || k.indexOf(prefix) === 0) users++; });
+        _memLinkPreviews.forEach((_, k) => { if (!_activeUid || k.indexOf(prefix) === 0) previews++; });
         const mcStats = window.Orion?.mediaCache?.getStats?.() || {};
         return {
             chatsCached: chats,
             usersCached: users,
-            mediaCached: Number(mcStats.diskCount || 0) + Number(mcStats.imageDiskCount || 0)
+            linkPreviewsCached: previews,
+            mediaCached: Number(mcStats.diskCount || 0) + Number(mcStats.imageDiskCount || 0) + Number(mcStats.posterDiskCount || 0)
         };
     }
 
     function clearAll() {
+        cancelScheduledFlush();
+        _dirtyQueue.clear();
         _memMeta.clear();
         _memUsers.clear();
         _memMessages.clear();
         _memChatState.clear();
+        _memLinkPreviews.clear();
         const tasks = [];
         tasks.push(openDb().then((db) => {
             if (!db) return true;
             return new Promise((resolve) => {
                 try {
-                    const tx = db.transaction(['meta', 'users', 'messages', 'chatState'], 'readwrite');
-                    ['meta', 'users', 'messages', 'chatState'].forEach((s) => tx.objectStore(s).clear());
+                    const names = ['meta', 'users', 'messages', 'chatState', 'linkPreviews']
+                        .filter((s) => db.objectStoreNames.contains(s));
+                    const tx = db.transaction(names, 'readwrite');
+                    names.forEach((s) => tx.objectStore(s).clear());
                     tx.oncomplete = () => resolve(true);
                     tx.onerror = () => resolve(false);
                 } catch (_) {
@@ -326,8 +460,11 @@
         getChatState,
         updateChatState,
         pruneClearedMessages,
+        setLinkPreview,
+        getLinkPreview,
         setBlockedUsers,
         getBlockedUsers,
+        flushNow,
         hasDraft,
         getRecentChatKeys,
         getStats,

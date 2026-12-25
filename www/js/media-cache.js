@@ -1,52 +1,199 @@
 // ============================================================================
-// Orion Chat — Two-Tier Video & Media Cache (Classic Browser Script)
-// Tier 1: In-Memory blob: URL LRU Map (max 18 items or 180 MB)
-// Tier 2: Persistent CacheStorage ('orion-video-cache-v1', max 25 items)
-// Graceful CORS / CacheStorage fallback returns original URL with zero errors.
+// Orion Chat — Unified Cache-First Asset Engine & Performance Tier Manager
+// (Classic IIFE Browser Script, ZERO import/export)
+// Buckets:
+//   1. orion-image-cache-v1  (photos, avatars, stickers, GIFs, link thumbnails)
+//   2. orion-poster-cache-v1 (video front-frame WebP poster images)
+//   3. orion-video-cache-v1  (played chat videos)
+// Paired with RAM blob: URL LRU maps that always revokeObjectURL on eviction.
+// Includes strict 1-at-a-time serial legacy video poster extractor.
 // ============================================================================
 (function () {
     'use strict';
 
-    var CACHE_NAME = 'orion-video-cache-v1';
-    var INDEX_KEY = 'orion_video_cache_index_v1';
-    var MAX_RAM_ITEMS = 18;
-    var MAX_RAM_BYTES = 180 * 1024 * 1024;
-    var MAX_DISK_ITEMS = 25;
+    window.Orion = window.Orion || {};
 
-    var memoryCache = new Map(); // url -> { blobUrl, size, lastUsed }
-    var memoryBytes = 0;
-    var inFlight = new Map(); // url -> Promise<string>
+    var PERF_MODE_KEY = 'orion_perf_mode';
+    var VIDEO_CACHE_NAME = 'orion-video-cache-v1';
+    var IMG_CACHE_NAME = 'orion-image-cache-v1';
+    var POSTER_CACHE_NAME = 'orion-poster-cache-v1';
+
+    var VIDEO_INDEX_KEY = 'orion_video_cache_index_v1';
+    var IMG_INDEX_KEY = 'orion_image_cache_index_v1';
+    var POSTER_INDEX_KEY = 'orion_poster_cache_index_v1';
+
     var hasCacheApi = (typeof window !== 'undefined' && 'caches' in window && typeof window.caches.open === 'function');
 
-    function readDiskIndex() {
-        try {
-            var raw = localStorage.getItem(INDEX_KEY);
-            if (!raw) return [];
-            var parsed = JSON.parse(raw);
-            return Array.isArray(parsed) ? parsed : [];
-        } catch (_) {
-            return [];
-        }
-    }
+    // ---------------- Device Tier & Performance Mode ----------------
+    var _detectedRamGb = Number((typeof navigator !== 'undefined' && navigator.deviceMemory) || 0);
+    var _deviceRamResolved = false;
 
-    function writeDiskIndex(list) {
+    function readPerfMode() {
         try {
-            localStorage.setItem(INDEX_KEY, JSON.stringify(list));
+            var v = String(localStorage.getItem(PERF_MODE_KEY) || 'auto').toLowerCase();
+            if (v === 'high' || v === 'lite' || v === 'auto') return v;
         } catch (_) {}
+        return 'auto';
     }
 
-    function touchDiskIndex(url, size) {
-        var now = Date.now();
-        var list = readDiskIndex().filter(function (e) { return e && e.url && e.url !== url; });
-        list.push({ url: url, size: Number(size || 0), lastUsed: now });
-        var evicted = [];
-        while (list.length > MAX_DISK_ITEMS) {
-            list.sort(function (a, b) { return (a.lastUsed || 0) - (b.lastUsed || 0); });
-            evicted.push(list.shift());
+    var _perfMode = readPerfMode();
+
+    function computeHardwareTier() {
+        var ram = _detectedRamGb;
+        if (ram > 0 && ram <= 4) return 'low';
+        if (ram > 4 && ram <= 6) return 'mid';
+        if (ram >= 8) return 'high';
+        // Fallback if navigator.deviceMemory is unavailable
+        if (window.Orion && window.Orion._isLowRamDevice === true) return 'low';
+        return 'mid';
+    }
+
+    function getEffectiveTier() {
+        if (_perfMode === 'lite') return 'low';
+        if (_perfMode === 'high') return 'high';
+        return computeHardwareTier();
+    }
+
+    var TIER_CAPS = {
+        low: {
+            domPool: 3,
+            ramImages: 80,
+            ramPosters: 60,
+            ramVideos: 6,
+            ramBytes: 45 * 1024 * 1024,
+            diskImages: 150,
+            diskPosters: 120,
+            diskVideos: 12
+        },
+        mid: {
+            domPool: 4,
+            ramImages: 140,
+            ramPosters: 100,
+            ramVideos: 10,
+            ramBytes: 80 * 1024 * 1024,
+            diskImages: 250,
+            diskPosters: 200,
+            diskVideos: 20
+        },
+        high: {
+            domPool: 7,
+            ramImages: 220,
+            ramPosters: 160,
+            ramVideos: 16,
+            ramBytes: 140 * 1024 * 1024,
+            diskImages: 400,
+            diskPosters: 320,
+            diskVideos: 30
         }
-        writeDiskIndex(list);
+    };
+
+    function getCaps() {
+        return TIER_CAPS[getEffectiveTier()] || TIER_CAPS.mid;
+    }
+
+    function applyPerfBodyClasses() {
+        if (typeof document === 'undefined' || !document.body) return;
+        var tier = getEffectiveTier();
+        var isLite = (tier === 'low');
+        document.body.classList.toggle('orion-perf-lite', isLite);
+        document.body.classList.toggle('orion-perf-high', tier === 'high');
+        if (window.Orion) window.Orion._isLowRamDevice = isLite;
+        if (isLite && typeof window.Orion?.pauseAmbientEffects === 'function') {
+            window.Orion.pauseAmbientEffects('perf-lite', 0);
+        } else if (!isLite && typeof window.Orion?.resumeAmbientEffects === 'function') {
+            window.Orion.resumeAmbientEffects('perf-lite');
+        }
+    }
+
+    function setPerfMode(mode) {
+        var clean = String(mode || 'auto').toLowerCase();
+        if (clean !== 'auto' && clean !== 'high' && clean !== 'lite') clean = 'auto';
+        _perfMode = clean;
+        try { localStorage.setItem(PERF_MODE_KEY, clean); } catch (_) {}
+        applyPerfBodyClasses();
+        if (getEffectiveTier() === 'low') {
+            try {
+                if (localStorage.getItem('orion_monopoly_perf') === null) {
+                    localStorage.setItem('orion_monopoly_perf', JSON.stringify({
+                        use2DTokens: true,
+                        fastAnimations: false,
+                        lowPower3D: true
+                    }));
+                }
+            } catch (_) {}
+        }
+        // Trim caches immediately to match new caps
+        evictRamBucket(imgMemory, function () { return getCaps().ramImages; });
+        evictRamBucket(posterMemory, function () { return getCaps().ramPosters; });
+        evictVideoRamIfNeeded();
+        if (typeof window.Orion?.trimChatViewPool === 'function') {
+            window.Orion.trimChatViewPool();
+        }
+        return clean;
+    }
+
+    // Refine RAM detection asynchronously via @capacitor/device if present
+    (function probeDeviceRam() {
+        if (_deviceRamResolved) return;
+        _deviceRamResolved = true;
+        try {
+            var devPlugin = window.Orion?.native?.device || window.Capacitor?.Plugins?.Device;
+            if (devPlugin && typeof devPlugin.getInfo === 'function') {
+                Promise.resolve(devPlugin.getInfo()).then(function (info) {
+                    var totalMem = Number((info && (info.memTotal || info.realDiskTotal)) || 0);
+                    if (totalMem > 0 && !_detectedRamGb) {
+                        var gb = totalMem / (1024 * 1024 * 1024);
+                        if (gb > 0 && gb < 64) _detectedRamGb = gb;
+                    }
+                    applyPerfBodyClasses();
+                }).catch(function () {});
+            }
+        } catch (_) {}
+        if (typeof document !== 'undefined') {
+            if (document.body) applyPerfBodyClasses();
+            else document.addEventListener('DOMContentLoaded', applyPerfBodyClasses, { once: true });
+        }
+    })();
+
+    // ---------------- Shared Disk Index Helpers (RAM-cached + Debounced Write) ----------------
+    var _diskIndices = {};
+    var _diskFlushTimers = {};
+
+    function getDiskIndex(indexKey) {
+        if (_diskIndices[indexKey]) return _diskIndices[indexKey];
+        try {
+            var raw = localStorage.getItem(indexKey);
+            var parsed = raw ? JSON.parse(raw) : [];
+            _diskIndices[indexKey] = Array.isArray(parsed) ? parsed : [];
+        } catch (_) {
+            _diskIndices[indexKey] = [];
+        }
+        return _diskIndices[indexKey];
+    }
+
+    function scheduleDiskIndexWrite(indexKey) {
+        if (_diskFlushTimers[indexKey]) return;
+        _diskFlushTimers[indexKey] = setTimeout(function () {
+            _diskFlushTimers[indexKey] = null;
+            try {
+                localStorage.setItem(indexKey, JSON.stringify(_diskIndices[indexKey] || []));
+            } catch (_) {}
+        }, 800);
+    }
+
+    function touchDiskIndex(cacheName, indexKey, url, size, getMaxFn) {
+        var list = getDiskIndex(indexKey).filter(function (e) { return e && e.url && e.url !== url; });
+        list.push({ url: url, size: Number(size || 0), lastUsed: Date.now() });
+        var maxItems = getMaxFn();
+        var evicted = [];
+        if (list.length > maxItems) {
+            list.sort(function (a, b) { return (a.lastUsed || 0) - (b.lastUsed || 0); });
+            while (list.length > maxItems) evicted.push(list.shift());
+        }
+        _diskIndices[indexKey] = list;
+        scheduleDiskIndexWrite(indexKey);
         if (evicted.length > 0 && hasCacheApi) {
-            window.caches.open(CACHE_NAME).then(function (cache) {
+            window.caches.open(cacheName).then(function (cache) {
                 evicted.forEach(function (item) {
                     if (item && item.url) cache.delete(item.url).catch(function () {});
                 });
@@ -54,29 +201,55 @@
         }
     }
 
-    function evictMemoryIfNeeded() {
-        while (memoryCache.size > MAX_RAM_ITEMS || memoryBytes > MAX_RAM_BYTES) {
+    function evictRamBucket(map, getMaxFn) {
+        var maxItems = getMaxFn();
+        while (map.size > maxItems) {
             var oldestKey = null;
             var oldestTime = Infinity;
-            memoryCache.forEach(function (entry, key) {
+            map.forEach(function (entry, key) {
                 if (entry.lastUsed < oldestTime) {
                     oldestTime = entry.lastUsed;
                     oldestKey = key;
                 }
             });
             if (!oldestKey) break;
-            var victim = memoryCache.get(oldestKey);
-            memoryCache.delete(oldestKey);
-            if (victim) {
-                memoryBytes = Math.max(0, memoryBytes - Number(victim.size || 0));
+            var victim = map.get(oldestKey);
+            map.delete(oldestKey);
+            if (victim && victim.blobUrl) {
                 try { URL.revokeObjectURL(victim.blobUrl); } catch (_) {}
             }
         }
     }
 
-    function putMemory(url, blob) {
+    // ---------------- Tier 1/2 Video Cache ('orion-video-cache-v1') ----------------
+    var videoMemory = new Map(); // url -> { blobUrl, size, lastUsed }
+    var videoMemoryBytes = 0;
+    var videoInFlight = new Map();
+
+    function evictVideoRamIfNeeded() {
+        var caps = getCaps();
+        while (videoMemory.size > caps.ramVideos || videoMemoryBytes > caps.ramBytes) {
+            var oldestKey = null;
+            var oldestTime = Infinity;
+            videoMemory.forEach(function (entry, key) {
+                if (entry.lastUsed < oldestTime) {
+                    oldestTime = entry.lastUsed;
+                    oldestKey = key;
+                }
+            });
+            if (!oldestKey) break;
+            var victim = videoMemory.get(oldestKey);
+            videoMemory.delete(oldestKey);
+            if (victim) {
+                videoMemoryBytes = Math.max(0, videoMemoryBytes - Number(victim.size || 0));
+                try { URL.revokeObjectURL(victim.blobUrl); } catch (_) {}
+            }
+        }
+    }
+
+    function putVideoMemory(url, blob) {
         if (!url || !blob) return url;
-        var existing = memoryCache.get(url);
+        var existing = videoMemory.get(url);
         if (existing) {
             existing.lastUsed = Date.now();
             return existing.blobUrl;
@@ -84,9 +257,9 @@
         try {
             var blobUrl = URL.createObjectURL(blob);
             var size = Number(blob.size || 0);
-            memoryCache.set(url, { blobUrl: blobUrl, size: size, lastUsed: Date.now() });
-            memoryBytes += size;
-            evictMemoryIfNeeded();
+            videoMemory.set(url, { blobUrl: blobUrl, size: size, lastUsed: Date.now() });
+            videoMemoryBytes += size;
+            evictVideoRamIfNeeded();
             return blobUrl;
         } catch (_) {
             return url;
@@ -96,7 +269,7 @@
     function getSync(url) {
         if (!url || typeof url !== 'string') return null;
         if (url.indexOf('blob:') === 0 || url.indexOf('data:') === 0) return url;
-        var entry = memoryCache.get(url);
+        var entry = videoMemory.get(url);
         if (!entry) return null;
         entry.lastUsed = Date.now();
         return entry.blobUrl;
@@ -108,122 +281,83 @@
 
         var syncHit = getSync(url);
         if (syncHit) return Promise.resolve(syncHit);
+        if (videoInFlight.has(url)) return videoInFlight.get(url);
 
-        if (inFlight.has(url)) return inFlight.get(url);
-
-        var p = (function () {
-            // Tier 2: Persistent CacheStorage check
-            var diskCheck = hasCacheApi
-                ? window.caches.open(CACHE_NAME).then(function (cache) {
-                    return cache.match(url);
-                }).catch(function () { return null; })
-                : Promise.resolve(null);
-
-            return diskCheck.then(function (cachedRes) {
-                if (cachedRes) {
-                    return cachedRes.blob().then(function (blob) {
-                        if (blob && blob.size > 0) {
-                            touchDiskIndex(url, blob.size);
-                            return putMemory(url, blob);
-                        }
-                        return url;
-                    });
-                }
-
-                // Cache miss: fetch once with CORS
-                return fetch(url, { mode: 'cors' }).then(function (res) {
-                    if (!res || !res.ok) return url;
-                    var cloneForDisk = null;
-                    try { cloneForDisk = res.clone(); } catch (_) {}
-                    return res.blob().then(function (blob) {
-                        if (!blob || blob.size === 0) return url;
-                        var blobUrl = putMemory(url, blob);
-                        if (cloneForDisk && hasCacheApi) {
-                            window.caches.open(CACHE_NAME).then(function (cache) {
-                                return cache.put(url, cloneForDisk).then(function () {
-                                    touchDiskIndex(url, blob.size);
-                                });
-                            }).catch(function () {});
-                        }
-                        return blobUrl;
-                    });
-                }).catch(function () {
-                    // Graceful CORS / offline fallback
+        var p = (hasCacheApi
+            ? window.caches.open(VIDEO_CACHE_NAME).then(function (cache) { return cache.match(url); }).catch(function () { return null; })
+            : Promise.resolve(null)
+        ).then(function (cachedRes) {
+            if (cachedRes) {
+                return cachedRes.blob().then(function (blob) {
+                    if (blob && blob.size > 0) {
+                        touchDiskIndex(VIDEO_CACHE_NAME, VIDEO_INDEX_KEY, url, blob.size, function () { return getCaps().diskVideos; });
+                        return putVideoMemory(url, blob);
+                    }
                     return url;
                 });
-            });
-        })().finally(function () {
-            inFlight.delete(url);
+            }
+            return fetch(url, { mode: 'cors' }).then(function (res) {
+                if (!res || !res.ok) return url;
+                var cloneForDisk = null;
+                try { cloneForDisk = res.clone(); } catch (_) {}
+                return res.blob().then(function (blob) {
+                    if (!blob || blob.size === 0) return url;
+                    var blobUrl = putVideoMemory(url, blob);
+                    if (cloneForDisk && hasCacheApi) {
+                        window.caches.open(VIDEO_CACHE_NAME).then(function (cache) {
+                            return cache.put(url, cloneForDisk).then(function () {
+                                touchDiskIndex(VIDEO_CACHE_NAME, VIDEO_INDEX_KEY, url, blob.size, function () { return getCaps().diskVideos; });
+                            });
+                        }).catch(function () {});
+                    }
+                    return blobUrl;
+                });
+            }).catch(function () { return url; });
+        }).finally(function () {
+            videoInFlight.delete(url);
         });
 
-        inFlight.set(url, p);
+        videoInFlight.set(url, p);
         return p;
     }
 
-    function clear() {
-        memoryCache.forEach(function (entry) {
-            try { URL.revokeObjectURL(entry.blobUrl); } catch (_) {}
-        });
-        memoryCache.clear();
-        memoryBytes = 0;
-        writeDiskIndex([]);
-        imgMemoryCache.forEach(function (bUrl) {
-            try { URL.revokeObjectURL(bUrl); } catch (_) {}
-        });
-        imgMemoryCache.clear();
-        writeImgIndex([]);
-        if (!hasCacheApi) return Promise.resolve(true);
-        return Promise.all([
-            window.caches.delete(CACHE_NAME).catch(function () {}),
-            window.caches.delete(IMG_CACHE_NAME).catch(function () {})
-        ]).then(function () { return true; });
-    }
-
-    // Persistent Image/Avatar/Sticker Thumbnail Cache (max 120 images, 'orion-image-cache-v1')
-    var IMG_CACHE_NAME = 'orion-image-cache-v1';
-    var IMG_INDEX_KEY = 'orion_image_cache_index_v1';
-    var MAX_IMG_DISK_ITEMS = 120;
-    var imgMemoryCache = new Map();
+    // ---------------- Image / Avatar / Sticker / Thumbnail Cache ('orion-image-cache-v1') ----------------
+    var imgMemory = new Map(); // url -> { blobUrl, size, lastUsed }
     var imgInFlight = new Map();
 
-    function readImgIndex() {
+    function putGenericRam(map, url, blob, getMaxFn) {
+        if (!url || !blob) return url;
+        var existing = map.get(url);
+        if (existing) {
+            existing.lastUsed = Date.now();
+            return existing.blobUrl;
+        }
         try {
-            var raw = localStorage.getItem(IMG_INDEX_KEY);
-            var parsed = raw ? JSON.parse(raw) : [];
-            return Array.isArray(parsed) ? parsed : [];
-        } catch (_) { return []; }
-    }
-    function writeImgIndex(list) {
-        try { localStorage.setItem(IMG_INDEX_KEY, JSON.stringify(list)); } catch (_) {}
-    }
-    function touchImgIndex(url) {
-        var list = readImgIndex().filter(function (e) { return e && e.url && e.url !== url; });
-        list.push({ url: url, lastUsed: Date.now() });
-        var evicted = [];
-        while (list.length > MAX_IMG_DISK_ITEMS) {
-            list.sort(function (a, b) { return (a.lastUsed || 0) - (b.lastUsed || 0); });
-            evicted.push(list.shift());
-        }
-        writeImgIndex(list);
-        if (evicted.length && hasCacheApi) {
-            window.caches.open(IMG_CACHE_NAME).then(function (cache) {
-                evicted.forEach(function (item) {
-                    if (item && item.url) cache.delete(item.url).catch(function () {});
-                });
-            }).catch(function () {});
+            var bUrl = URL.createObjectURL(blob);
+            map.set(url, { blobUrl: bUrl, size: Number(blob.size || 0), lastUsed: Date.now() });
+            evictRamBucket(map, getMaxFn);
+            return bUrl;
+        } catch (_) {
+            return url;
         }
     }
+
     function getImgSync(url) {
         if (!url || typeof url !== 'string') return null;
         if (url.indexOf('blob:') === 0 || url.indexOf('data:') === 0) return url;
-        return imgMemoryCache.get(url) || null;
+        var entry = imgMemory.get(url);
+        if (!entry) return null;
+        entry.lastUsed = Date.now();
+        return entry.blobUrl;
     }
+
     function getOrFetchImage(url) {
         if (!url || typeof url !== 'string') return Promise.resolve(url);
         if (url.indexOf('blob:') === 0 || url.indexOf('data:') === 0) return Promise.resolve(url);
         var hit = getImgSync(url);
         if (hit) return Promise.resolve(hit);
         if (imgInFlight.has(url)) return imgInFlight.get(url);
+
         var p = (hasCacheApi
             ? window.caches.open(IMG_CACHE_NAME).then(function (cache) { return cache.match(url); }).catch(function () { return null; })
             : Promise.resolve(null)
@@ -231,10 +365,8 @@
             if (res) {
                 return res.blob().then(function (blob) {
                     if (blob && blob.size > 0) {
-                        var bUrl = URL.createObjectURL(blob);
-                        imgMemoryCache.set(url, bUrl);
-                        touchImgIndex(url);
-                        return bUrl;
+                        touchDiskIndex(IMG_CACHE_NAME, IMG_INDEX_KEY, url, blob.size, function () { return getCaps().diskImages; });
+                        return putGenericRam(imgMemory, url, blob, function () { return getCaps().ramImages; });
                     }
                     return url;
                 });
@@ -245,40 +377,311 @@
                 try { clone = netRes.clone(); } catch (_) {}
                 return netRes.blob().then(function (blob) {
                     if (!blob || blob.size === 0) return url;
-                    var bUrl = URL.createObjectURL(blob);
-                    imgMemoryCache.set(url, bUrl);
+                    var bUrl = putGenericRam(imgMemory, url, blob, function () { return getCaps().ramImages; });
                     if (clone && hasCacheApi) {
                         window.caches.open(IMG_CACHE_NAME).then(function (c) {
-                            return c.put(url, clone).then(function () { touchImgIndex(url); });
+                            return c.put(url, clone).then(function () {
+                                touchDiskIndex(IMG_CACHE_NAME, IMG_INDEX_KEY, url, blob.size, function () { return getCaps().diskImages; });
+                            });
                         }).catch(function () {});
                     }
                     return bUrl;
                 });
             }).catch(function () { return url; });
         }).finally(function () { imgInFlight.delete(url); });
+
         imgInFlight.set(url, p);
         return p;
     }
 
+    // ---------------- Dedicated Video Poster Cache ('orion-poster-cache-v1') ----------------
+    var posterMemory = new Map(); // keyUrl -> { blobUrl, size, lastUsed }
+    var posterInFlight = new Map();
+
+    function posterCacheKey(key) {
+        if (!key) return '';
+        // Ensure valid URL key for CacheStorage
+        if (/^https?:\/\//i.test(key)) return key + (key.indexOf('#') === -1 ? '#orion-poster' : '');
+        return 'https://orion.local/poster/' + encodeURIComponent(key);
+    }
+
+    function getPosterSync(key) {
+        if (!key || typeof key !== 'string') return null;
+        if (key.indexOf('blob:') === 0 || key.indexOf('data:') === 0) return key;
+        var entry = posterMemory.get(key);
+        if (!entry) return null;
+        entry.lastUsed = Date.now();
+        return entry.blobUrl;
+    }
+
+    function putPosterBlob(key, blob) {
+        if (!key || !blob || blob.size === 0) return Promise.resolve(null);
+        var bUrl = putGenericRam(posterMemory, key, blob, function () { return getCaps().ramPosters; });
+        if (hasCacheApi) {
+            var cKey = posterCacheKey(key);
+            var headers = { 'Content-Type': blob.type || 'image/webp' };
+            var resp = new Response(blob, { headers: headers });
+            window.caches.open(POSTER_CACHE_NAME).then(function (c) {
+                return c.put(cKey, resp).then(function () {
+                    touchDiskIndex(POSTER_CACHE_NAME, POSTER_INDEX_KEY, cKey, blob.size, function () { return getCaps().diskPosters; });
+                });
+            }).catch(function () {});
+        }
+        return Promise.resolve(bUrl);
+    }
+
+    function getOrFetchPoster(posterUrl) {
+        if (!posterUrl || typeof posterUrl !== 'string') return Promise.resolve(null);
+        if (posterUrl.indexOf('blob:') === 0 || posterUrl.indexOf('data:') === 0) return Promise.resolve(posterUrl);
+        var hit = getPosterSync(posterUrl);
+        if (hit) return Promise.resolve(hit);
+        if (posterInFlight.has(posterUrl)) return posterInFlight.get(posterUrl);
+
+        var cKey = posterCacheKey(posterUrl);
+        var p = (hasCacheApi
+            ? window.caches.open(POSTER_CACHE_NAME).then(function (cache) { return cache.match(cKey); }).catch(function () { return null; })
+            : Promise.resolve(null)
+        ).then(function (res) {
+            if (res) {
+                return res.blob().then(function (blob) {
+                    if (blob && blob.size > 0) {
+                        touchDiskIndex(POSTER_CACHE_NAME, POSTER_INDEX_KEY, cKey, blob.size, function () { return getCaps().diskPosters; });
+                        return putGenericRam(posterMemory, posterUrl, blob, function () { return getCaps().ramPosters; });
+                    }
+                    return null;
+                });
+            }
+            return fetch(posterUrl, { mode: 'cors' }).then(function (netRes) {
+                if (!netRes || !netRes.ok) return null;
+                return netRes.blob().then(function (blob) {
+                    if (!blob || blob.size === 0) return null;
+                    return putPosterBlob(posterUrl, blob);
+                });
+            }).catch(function () { return null; });
+        }).finally(function () { posterInFlight.delete(posterUrl); });
+
+        posterInFlight.set(posterUrl, p);
+        return p;
+    }
+
+    // Strict 1-at-a-time serial queue for extracting front-frame posters of older videos
+    var _legacyQueue = [];
+    var _legacyRunning = false;
+    var _legacyFailed = new Set();
+
+    function processLegacyPosterQueue() {
+        if (_legacyRunning || _legacyQueue.length === 0) return;
+        _legacyRunning = true;
+        var job = _legacyQueue.shift();
+        var videoUrl = job.videoUrl;
+        var resolve = job.resolve;
+
+        var finish = function (result) {
+            _legacyRunning = false;
+            resolve(result);
+            setTimeout(processLegacyPosterQueue, 60);
+        };
+
+        var syncHit = getPosterSync(videoUrl);
+        if (syncHit) { finish(syncHit); return; }
+
+        var cKey = posterCacheKey(videoUrl);
+        var checkDisk = hasCacheApi
+            ? window.caches.open(POSTER_CACHE_NAME).then(function (c) { return c.match(cKey); }).catch(function () { return null; })
+            : Promise.resolve(null);
+
+        checkDisk.then(function (cachedRes) {
+            if (cachedRes) {
+                return cachedRes.blob().then(function (blob) {
+                    if (blob && blob.size > 0) {
+                        var bUrl = putGenericRam(posterMemory, videoUrl, blob, function () { return getCaps().ramPosters; });
+                        finish(bUrl);
+                        return;
+                    }
+                    extractFrameFromVideo();
+                });
+            }
+            extractFrameFromVideo();
+        }).catch(function () { extractFrameFromVideo(); });
+
+        function extractFrameFromVideo() {
+            if (_legacyFailed.has(videoUrl)) { finish(null); return; }
+            var done = false;
+            var v = document.createElement('video');
+            v.muted = true;
+            v.playsInline = true;
+            v.crossOrigin = 'anonymous';
+            v.preload = 'metadata';
+
+            var cleanup = function () {
+                try { v.pause(); } catch (_) {}
+                try { v.removeAttribute('src'); v.load(); } catch (_) {}
+            };
+
+            var timeoutId = setTimeout(function () {
+                if (done) return;
+                done = true;
+                _legacyFailed.add(videoUrl);
+                cleanup();
+                finish(null);
+            }, 9000);
+
+            var captureNow = function () {
+                if (done) return;
+                done = true;
+                clearTimeout(timeoutId);
+                try {
+                    var vw = v.videoWidth || 0;
+                    var vh = v.videoHeight || 0;
+                    if (vw <= 0 || vh <= 0) {
+                        _legacyFailed.add(videoUrl);
+                        cleanup();
+                        finish(null);
+                        return;
+                    }
+                    var scale = Math.min(1, 480 / vw);
+                    var cw = Math.max(1, Math.round(vw * scale));
+                    var ch = Math.max(1, Math.round(vh * scale));
+                    var canvas = document.createElement('canvas');
+                    canvas.width = cw;
+                    canvas.height = ch;
+                    var ctx = canvas.getContext('2d');
+                    ctx.drawImage(v, 0, 0, cw, ch);
+                    cleanup();
+                    var onBlob = function (blob) {
+                        if (!blob || blob.size === 0) {
+                            _legacyFailed.add(videoUrl);
+                            finish(null);
+                            return;
+                        }
+                        putPosterBlob(videoUrl, blob).then(finish);
+                    };
+                    if (canvas.toBlob) {
+                        canvas.toBlob(function (b) {
+                            if (b) onBlob(b);
+                            else canvas.toBlob(onBlob, 'image/jpeg', 0.72);
+                        }, 'image/webp', 0.72);
+                    } else {
+                        _legacyFailed.add(videoUrl);
+                        finish(null);
+                    }
+                } catch (_) {
+                    _legacyFailed.add(videoUrl);
+                    cleanup();
+                    finish(null);
+                }
+            };
+
+            v.onloadeddata = function () {
+                try {
+                    var dur = Number(v.duration || 0);
+                    var seekTo = (Number.isFinite(dur) && dur > 0.25) ? 0.15 : 0;
+                    if (seekTo > 0) {
+                        v.onseeked = captureNow;
+                        v.currentTime = seekTo;
+                    } else {
+                        captureNow();
+                    }
+                } catch (_) {
+                    captureNow();
+                }
+            };
+            v.onerror = function () {
+                if (done) return;
+                done = true;
+                clearTimeout(timeoutId);
+                _legacyFailed.add(videoUrl);
+                cleanup();
+                finish(null);
+            };
+            v.src = videoUrl;
+        }
+    }
+
+    function extractLegacyPosterQueued(videoUrl) {
+        if (!videoUrl || typeof videoUrl !== 'string') return Promise.resolve(null);
+        var syncHit = getPosterSync(videoUrl);
+        if (syncHit) return Promise.resolve(syncHit);
+        if (_legacyFailed.has(videoUrl)) return Promise.resolve(null);
+        return new Promise(function (resolve) {
+            _legacyQueue.push({ videoUrl: videoUrl, resolve: resolve });
+            processLegacyPosterQueue();
+        });
+    }
+
+    function clear() {
+        videoMemory.forEach(function (entry) { try { URL.revokeObjectURL(entry.blobUrl); } catch (_) {} });
+        videoMemory.clear();
+        videoMemoryBytes = 0;
+
+        imgMemory.forEach(function (entry) { try { URL.revokeObjectURL(entry.blobUrl); } catch (_) {} });
+        imgMemory.clear();
+
+        posterMemory.forEach(function (entry) { try { URL.revokeObjectURL(entry.blobUrl); } catch (_) {} });
+        posterMemory.clear();
+
+        _legacyQueue.length = 0;
+        _legacyFailed.clear();
+
+        _diskIndices[VIDEO_INDEX_KEY] = [];
+        _diskIndices[IMG_INDEX_KEY] = [];
+        _diskIndices[POSTER_INDEX_KEY] = [];
+        try {
+            localStorage.setItem(VIDEO_INDEX_KEY, '[]');
+            localStorage.setItem(IMG_INDEX_KEY, '[]');
+            localStorage.setItem(POSTER_INDEX_KEY, '[]');
+        } catch (_) {}
+
+        if (typeof window.Orion?.clearChatViewPool === 'function') {
+            window.Orion.clearChatViewPool();
+        }
+        if (!hasCacheApi) return Promise.resolve(true);
+        return Promise.all([
+            window.caches.delete(VIDEO_CACHE_NAME).catch(function () {}),
+            window.caches.delete(IMG_CACHE_NAME).catch(function () {}),
+            window.caches.delete(POSTER_CACHE_NAME).catch(function () {})
+        ]).then(function () { return true; });
+    }
+
     function getStats() {
-        var diskItems = readDiskIndex();
-        var totalDiskBytes = diskItems.reduce(function (acc, item) {
+        var videoDisk = getDiskIndex(VIDEO_INDEX_KEY);
+        var imgDisk = getDiskIndex(IMG_INDEX_KEY);
+        var posterDisk = getDiskIndex(POSTER_INDEX_KEY);
+        var totalDiskBytes = videoDisk.reduce(function (acc, item) {
             return acc + Number((item && item.size) || 0);
         }, 0);
         return {
-            memoryCount: memoryCache.size,
-            memoryBytes: memoryBytes,
-            diskCount: diskItems.length,
+            memoryCount: videoMemory.size,
+            memoryBytes: videoMemoryBytes,
+            diskCount: videoDisk.length,
             diskBytes: totalDiskBytes,
-            imageDiskCount: readImgIndex().length
+            imageDiskCount: imgDisk.length,
+            posterDiskCount: posterDisk.length
         };
     }
 
-    window.Orion = window.Orion || {};
+    window.Orion.perf = {
+        getMode: function () { return _perfMode; },
+        setMode: setPerfMode,
+        getTier: getEffectiveTier,
+        getCaps: getCaps,
+        isLite: function () { return getEffectiveTier() === 'low'; },
+        applyBodyClasses: applyPerfBodyClasses
+    };
+
     window.Orion.mediaCache = {
         getSync: getSync,
         getOrFetch: getOrFetch,
-        image: { getSync: getImgSync, getOrFetch: getOrFetchImage },
+        image: {
+            getSync: getImgSync,
+            getOrFetch: getOrFetchImage
+        },
+        poster: {
+            getSync: getPosterSync,
+            getOrFetch: getOrFetchPoster,
+            putBlob: putPosterBlob,
+            extractLegacyPosterQueued: extractLegacyPosterQueued
+        },
         clear: clear,
         getStats: getStats
     };

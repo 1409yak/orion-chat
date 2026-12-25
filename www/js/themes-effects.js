@@ -535,9 +535,61 @@ window.mountComposerChristmasSnow = function() {
     let pageShowHandler = null;
     let capAppStateHandle = null;
     let isBackgroundPaused = Boolean(typeof document !== 'undefined' && document.hidden);
+    const ambientPauseReasons = new Set();
+    const ambientPauseTimers = new Map();
     let lastCanvasWidth = 0;
     let motionMql = null;
     let motionListener = null;
+
+    function isAmbientPaused() {
+        return Boolean(
+            document.hidden ||
+            isBackgroundPaused ||
+            ambientPauseReasons.size > 0 ||
+            document.body?.classList?.contains('orion-perf-lite')
+        );
+    }
+
+    function resumeLoopIfNeeded() {
+        if (!document.body?.classList?.contains('theme-christmas')) return;
+        if (isAmbientPaused() || isReducedMotion()) return;
+        if (snowRafId === null && snowCanvas && snowCtx) {
+            lastFrameTs = 0;
+            snowRafId = requestAnimationFrame(tick);
+        }
+    }
+
+    window.Orion = window.Orion || {};
+    window.Orion.pauseAmbientEffects = function(reason = 'temp', autoResumeMs = 0) {
+        const key = String(reason || 'temp');
+        ambientPauseReasons.add(key);
+        if (ambientPauseTimers.has(key)) {
+            clearTimeout(ambientPauseTimers.get(key));
+            ambientPauseTimers.delete(key);
+        }
+        if (snowRafId !== null) {
+            cancelAnimationFrame(snowRafId);
+            snowRafId = null;
+            lastFrameTs = 0;
+        }
+        if (autoResumeMs > 0) {
+            const tid = setTimeout(() => {
+                ambientPauseTimers.delete(key);
+                ambientPauseReasons.delete(key);
+                resumeLoopIfNeeded();
+            }, autoResumeMs);
+            ambientPauseTimers.set(key, tid);
+        }
+    };
+    window.Orion.resumeAmbientEffects = function(reason = 'temp') {
+        const key = String(reason || 'temp');
+        if (ambientPauseTimers.has(key)) {
+            clearTimeout(ambientPauseTimers.get(key));
+            ambientPauseTimers.delete(key);
+        }
+        ambientPauseReasons.delete(key);
+        resumeLoopIfNeeded();
+    };
 
     function buildCrystalSprite(variant) {
         const size = 64;
@@ -918,7 +970,7 @@ window.mountComposerChristmasSnow = function() {
             drawSnowFrame(0, 0, true);
             return;
         }
-        if (document.hidden || isBackgroundPaused) {
+        if (isAmbientPaused()) {
             snowRafId = null;
             lastFrameTs = 0;
             return;

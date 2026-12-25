@@ -1535,10 +1535,28 @@
                             </div>
                         </div>
                         <div class="settings-section-label">App &amp; System</div>
+                        <div class="setting-card" id="settings-perf-mode-card">
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; flex-wrap: wrap;">
+                                <h5 style="margin: 0;">Performance Mode</h5>
+                                <div class="orion-perf-segmented" id="orion-perf-mode-toggle" role="radiogroup" aria-label="Performance Mode">
+                                    <button type="button" class="orion-perf-btn" data-perf-mode="auto" role="radio" aria-checked="true">Auto</button>
+                                    <button type="button" class="orion-perf-btn" data-perf-mode="high" role="radio" aria-checked="false">High</button>
+                                    <button type="button" class="orion-perf-btn" data-perf-mode="lite" role="radio" aria-checked="false">Lite</button>
+                                </div>
+                            </div>
+                            <small id="orion-perf-mode-hint" style="display: block; opacity: 0.72;">Auto-scales chat cache, animations, and ambient effects to match your device RAM.</small>
+                        </div>
+                        <div class="setting-card" id="settings-local-cache-card">
+                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px;">
+                                <h5 style="margin: 0;">Local Cache</h5>
+                                <button type="button" id="btn-clear-local-cache" class="glass-btn-secondary" style="font-size: 12px; padding: 5px 12px;">Clear Cache</button>
+                            </div>
+                            <small id="local-cache-summary" style="display: block; opacity: 0.72;">Calculating cached assets...</small>
+                        </div>
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.122</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.123</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
