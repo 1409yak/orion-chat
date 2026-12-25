@@ -2222,6 +2222,7 @@ window.openCustomizationHub = function(subTab = 'appearance') {
         document.body.classList.add('o2-view-customization');
         if (typeof window.setO2RailActive === 'function') window.setO2RailActive('customization');
         renderCustomizationHub(document.getElementById('o2-customization-body'), orionState.activeCustomizationSubTab);
+        window.Orion?.pushMobileNavState?.('o2-view-customization');
     };
 
 document.querySelectorAll('[data-custom-tab]').forEach(btn => {

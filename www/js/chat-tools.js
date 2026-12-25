@@ -423,13 +423,25 @@ window.positionReplyPreview = function() {
         window.syncComposerChristmasTreeVisibility();
     }
 
+    const typingIndicator = document.getElementById('typing-indicator');
+    if (typingIndicator) {
+        if (hasPreview) {
+            typingIndicator.style.setProperty('bottom', `calc(100% + ${activePreviewHeight + 10}px)`, 'important');
+        } else {
+            typingIndicator.style.removeProperty('bottom');
+        }
+    }
+
     const jumpBtn = document.getElementById('jump-to-bottom-btn');
     if (jumpBtn) {
-        const inputAreaHeight = inputArea ? Math.ceil(inputArea.getBoundingClientRect().height) : 68;
+        const inputAreaHeight = inputArea ? Math.ceil(inputArea.getBoundingClientRect().height) : 64;
         const replyOffset = hasPreview ? (activePreviewHeight + 10) : 0;
         jumpBtn.style.left = 'auto';
         jumpBtn.style.right = '18px';
-        jumpBtn.style.bottom = `${Math.max(76, inputAreaHeight + replyOffset + 10)}px`;
+        jumpBtn.style.bottom = `${Math.max(58, inputAreaHeight + replyOffset + 10)}px`;
+    }
+    if (typeof window.measureComposerClearance === 'function') {
+        window.measureComposerClearance(false);
     }
 };
 

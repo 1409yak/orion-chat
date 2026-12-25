@@ -422,24 +422,31 @@
             <div class="o2-rail-top">
                 <button type="button" id="o2-rail-chats" class="o2-rail-btn active" data-rail="chats" title="Chats" aria-label="Chats">
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+                    <span class="o2-rail-label">Chats</span>
+                    <span id="o2-rail-chats-dot" class="o2-rail-unread-dot" aria-hidden="true"></span>
                 </button>
                 <button type="button" id="o2-rail-friends" class="o2-rail-btn" data-rail="friends" title="Friends" aria-label="Friends">
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+                    <span class="o2-rail-label">Friends</span>
                     <span id="o2-rail-friends-badge" class="o2-rail-badge" style="display: none;">0</span>
                 </button>
                 <button type="button" id="o2-rail-stickers-btn" class="o2-rail-btn" data-rail="stickers" title="Stickers" aria-label="Open Stickers">
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"></path><path d="M14 3v4a2 2 0 0 0 2 2h4"></path><path d="M8 13h.01"></path><path d="M16 13h.01"></path><path d="M10 16s.8 1 2 1c1.3 0 2-1 2-1"></path></svg>
+                    <span class="o2-rail-label">Stickers</span>
                 </button>
                 <button type="button" id="o2-rail-customization-btn" class="o2-rail-btn" data-rail="customization" title="Customization" aria-label="Customization">
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5"></circle><circle cx="17.5" cy="10.5" r=".5"></circle><circle cx="8.5" cy="7.5" r=".5"></circle><circle cx="6.5" cy="12.5" r=".5"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg>
+                    <span class="o2-rail-label">Themes</span>
                 </button>
                 <button type="button" id="o2-rail-search" class="o2-rail-btn" data-rail="search" title="Quick Switcher (Ctrl+K)" aria-label="Quick Switcher">
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                    <span class="o2-rail-label">Search</span>
                 </button>
             </div>
             <div class="o2-rail-bottom">
                 <button type="button" id="o2-rail-admin" class="o2-rail-btn" data-rail="admin" title="Admin Panel" aria-label="Admin Panel" style="display: none;">
                     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+                    <span class="o2-rail-label">Admin</span>
                 </button>
             </div>
         </nav>
@@ -479,33 +486,35 @@
                     <button type="button" class="voice-bar-icon-btn voice-bar-leave-btn is-leave" aria-label="Disconnect from voice" title="Disconnect"></button>
                 </div>
             </div>
-            <div class="sidebar-top-bar">
-                <div class="user-profile-btn" id="open-profile-modal">
-                    <div class="profile-brief">
-                        <div class="avatar-wrap my-dock-avatar-wrap" id="my-dock-avatar-wrap">
-                            <div class="avatar-sm"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg></div>
-                            <span id="my-status-dot" class="status-dot my-avatar-presence-dot" aria-label="Presence status"></span>
-                        </div>
-                        <div class="profile-meta-col">
-                            <div class="profile-name-row">
-                                <span id="current-user-name">Loading...</span>
-                                <span id="my-profile-badge" class="custom-user-badge" style="display: none;"></span>
+            <div class="sidebar-footer-stack" id="sidebar-footer-stack">
+                <div class="sidebar-top-bar">
+                    <div class="user-profile-btn" id="open-profile-modal">
+                        <div class="profile-brief">
+                            <div class="avatar-wrap my-dock-avatar-wrap" id="my-dock-avatar-wrap">
+                                <div class="avatar-sm"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg></div>
+                                <span id="my-status-dot" class="status-dot my-avatar-presence-dot" aria-label="Presence status"></span>
                             </div>
-                            <button type="button" id="my-sidebar-status-btn" class="orion-sidebar-status-link" title="Set custom status" aria-label="Set custom status">
-                                <span id="my-sidebar-status-label">Set status</span>
+                            <div class="profile-meta-col">
+                                <div class="profile-name-row">
+                                    <span id="current-user-name">Loading...</span>
+                                    <span id="my-profile-badge" class="custom-user-badge" style="display: none;"></span>
+                                </div>
+                                <button type="button" id="my-sidebar-status-btn" class="orion-sidebar-status-link" title="Set custom status" aria-label="Set custom status">
+                                    <span id="my-sidebar-status-label">Set status</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="profile-dock-actions">
+                            <button type="button" id="btn-scan-qr-code" class="orion-switch-acct-btn" title="Scan QR Code" aria-label="Scan QR Code" style="display: none;">
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect><path d="M14 14h3v3h-3z"></path><path d="M17 17h4v4h-4z"></path><path d="M14 20h1"></path><path d="M20 14h1"></path></svg>
+                            </button>
+                            <button type="button" id="switch-account-btn" class="orion-switch-acct-btn" title="Switch Account" aria-label="Switch Account">
+                                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5"></path><path d="M21 3l-7 7"></path><path d="M8 21H3v-5"></path><path d="M3 21l7-7"></path></svg>
+                            </button>
+                            <button type="button" id="beta-sidebar-settings-btn" class="o2-settings-gear-btn" title="Settings" aria-label="Open Settings">
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
                             </button>
                         </div>
-                    </div>
-                    <div class="profile-dock-actions">
-                        <button type="button" id="btn-scan-qr-code" class="orion-switch-acct-btn" title="Scan QR Code" aria-label="Scan QR Code" style="display: none;">
-                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect><path d="M14 14h3v3h-3z"></path><path d="M17 17h4v4h-4z"></path><path d="M14 20h1"></path><path d="M20 14h1"></path></svg>
-                        </button>
-                        <button type="button" id="switch-account-btn" class="orion-switch-acct-btn" title="Switch Account" aria-label="Switch Account">
-                            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5"></path><path d="M21 3l-7 7"></path><path d="M8 21H3v-5"></path><path d="M3 21l7-7"></path></svg>
-                        </button>
-                        <button type="button" id="beta-sidebar-settings-btn" class="o2-settings-gear-btn" title="Settings" aria-label="Open Settings">
-                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
-                        </button>
                     </div>
                 </div>
             </div>
@@ -602,6 +611,7 @@
                     <span class="hamburger-bar"></span>
                     <span class="hamburger-bar"></span>
                     <span class="hamburger-bar"></span>
+                    <span id="hamburger-unread-dot" class="hamburger-unread-dot" aria-hidden="true"></span>
                 </button>
                 <div id="chat-header-info" class="chat-header-info" title="View details">
                     <div id="chat-header-avatar" class="avatar-sm" style="display: none; margin-right: 10px; width: 34px; height: 34px; flex-shrink: 0;"></div>
@@ -1556,7 +1566,7 @@
                         <div class="setting-card">
                             <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
                                 <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.123</span></span>
+                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.124</span></span>
                             </div>
                             <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
                             <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">

@@ -3335,6 +3335,7 @@ async function setupNotifications(uid) {
 
 function openSidebarDrawer() {
     window.Orion?.closeAllMobileOverlays?.('glass-sidebar');
+    if (typeof window.syncMobileRailPlacement === 'function') window.syncMobileRailPlacement();
     dismissKeyboard();
     document.body.classList.add('sidebar-open');
     const sidebar = document.getElementById('glass-sidebar');
@@ -15218,6 +15219,7 @@ window.openStickersHub = function(tab = 'library', editPackId = null) {
         if (typeof window.setO2RailActive === 'function') window.setO2RailActive('stickers');
         const o2Root = document.getElementById('o2-stickers-root');
         if (o2Root) renderStickerCollectionsUI(o2Root);
+        window.Orion?.pushMobileNavState?.('o2-view-stickers');
     };
 
 window.openStickerCollectionsModal = function(tab = 'explore', editPackId = null) {
@@ -17773,6 +17775,9 @@ function applySavedEmojiPickerPosition(pickerEl = document.getElementById('emoji
     if (!pickerEl) return;
     if (window.innerWidth <= 768) {
         resetEmojiPickerInlinePosition(pickerEl);
+        if (typeof window.positionMobileMediaPickerAboveComposer === 'function') {
+            window.positionMobileMediaPickerAboveComposer(pickerEl);
+        }
         return;
     }
     let saved = null;
@@ -17824,8 +17829,8 @@ window.positionMobileMediaPickerAboveComposer = function(pickerEl = document.get
     const cRect = composerEl ? composerEl.getBoundingClientRect() : null;
     const headerEl = document.querySelector('.chat-header-glass, .chat-header');
     const headerBottom = headerEl ? headerEl.getBoundingClientRect().bottom : 56;
-    if (cRect && cRect.height > 0 && cRect.top > 120) {
-        const bottomPx = Math.max(76, Math.round(window.innerHeight - cRect.top + 8));
+    if (cRect && cRect.height > 0 && cRect.top > 80) {
+        const bottomPx = Math.max(12, Math.round(window.innerHeight - cRect.top + 8));
         const maxH = Math.min(380, Math.max(180, Math.round(cRect.top - headerBottom - 16)));
         pickerEl.style.setProperty('bottom', `${bottomPx}px`, 'important');
         pickerEl.style.setProperty('max-height', `${maxH}px`, 'important');
@@ -18351,10 +18356,35 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
         setO2RailActive('friends');
         setO2FriendsTab(initialTab);
         if (typeof closeSidebarDrawer === 'function') closeSidebarDrawer();
+        window.Orion?.pushMobileNavState?.('o2-view-friends');
+    }
+
+    function syncMobileRailPlacement() {
+        const rail = document.getElementById('o2-rail');
+        const appContainer = document.getElementById('app-container');
+        const sidebar = document.getElementById('glass-sidebar');
+        const footerStack = document.getElementById('sidebar-footer-stack');
+        if (!rail || !appContainer || !sidebar || !footerStack) return;
+        const isMobile = window.innerWidth <= 768;
+        if (isMobile) {
+            if (rail.parentElement !== footerStack) {
+                footerStack.insertBefore(rail, footerStack.firstElementChild);
+            }
+        } else {
+            if (rail.parentElement !== appContainer || rail.nextElementSibling !== sidebar) {
+                appContainer.insertBefore(rail, sidebar);
+            }
+        }
+    }
+    window.syncMobileRailPlacement = syncMobileRailPlacement;
+    if (!window._orionRailResizeBound) {
+        window._orionRailResizeBound = true;
+        window.addEventListener('resize', syncMobileRailPlacement, { passive: true });
     }
 
     function initMainUiLayout() {
         document.body.classList.add('orion-beta');
+        syncMobileRailPlacement();
         const collapsed = localStorage.getItem('orion_beta_members_collapsed') === '1';
         document.body.classList.toggle('orion-beta-members-collapsed', collapsed);
         const railKey = document.body.classList.contains('o2-view-stickers')
@@ -18389,9 +18419,7 @@ window.o2FriendsStore = window.o2FriendsStore || new Map();
             if ((wasFriends || wasCustom || wasStickers) && typeof window.markCurrentChatAsReadIfActive === 'function') {
                 window.markCurrentChatAsReadIfActive();
             }
-            if (!wasFriends && !wasCustom && !wasStickers && window.innerWidth <= 768 && typeof toggleSidebarDrawer === 'function') {
-                toggleSidebarDrawer();
-            }
+            // On mobile, the primary nav sits inside the left sidebar drawer footer — keep it smoothly open
         };
     }
     const railFriends = document.getElementById('o2-rail-friends');
@@ -19608,13 +19636,24 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         const feed = document.getElementById('messages-container');
         if (!stage || !composer) return;
         const rect = composer.getBoundingClientRect();
-        const rawH = rect.height || 0;
-        const clearance = Math.max(82, Math.ceil(rawH) + 18);
+        let rawH = rect.height || 0;
+        let previewExtra = 0;
+        ['reply-preview-bar', 'edit-preview-bar'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el && window.getComputedStyle(el).display !== 'none') {
+                previewExtra = Math.max(previewExtra, Math.ceil(el.getBoundingClientRect().height || 0) + 6);
+            }
+        });
+        const clearance = Math.max(64, Math.ceil(rawH + previewExtra) + 14);
         if (clearance !== lastClearancePx || forceSnap) {
             lastClearancePx = clearance;
             stage.style.setProperty('--composer-clearance', `${clearance}px`);
             if (feed && !orionState.userScrolledUp) {
                 feed.scrollTop = feed.scrollHeight;
+            }
+            const jumpBtn = document.getElementById('jump-to-bottom-btn');
+            if (jumpBtn) {
+                jumpBtn.style.bottom = `${Math.max(58, Math.ceil(rawH + previewExtra) + 10)}px`;
             }
         }
     }
@@ -19631,8 +19670,10 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         if (!composer || typeof ResizeObserver === 'undefined') return;
         const ro = new ResizeObserver(() => scheduleMeasure(false));
         ro.observe(composer);
-        const bugBar = document.getElementById('bugs-suggestions-composer-bar');
-        if (bugBar) ro.observe(bugBar);
+        ['bugs-suggestions-composer-bar', 'composer-attachment-tray', 'reply-preview-bar', 'edit-preview-bar', 'group-muted-banner'].forEach((id) => {
+            const el = document.getElementById(id);
+            if (el) ro.observe(el);
+        });
         scheduleMeasure(true);
     }
 

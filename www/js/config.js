@@ -589,8 +589,11 @@ export function updateCategoryBadges(allChats) {
     let unreadDMs = 0;
     let unreadGroups = 0;
     let unreadChannels = 0;
+    let otherUnreadCount = 0;
 
     const myUid = (typeof auth !== 'undefined' && auth?.currentUser?.uid) || null;
+    const activeChatId = (typeof orionState !== 'undefined' && orionState.currentChatId) || null;
+    const isMobileChatOpen = (typeof window !== 'undefined' && window.innerWidth <= 768 && typeof document !== 'undefined' && document.body?.classList?.contains('chat-open'));
 
     for (const chat of chatsArray) {
         if (!chat) continue;
@@ -638,6 +641,9 @@ export function updateCategoryBadges(allChats) {
         } else {
             unreadDMs++;
         }
+        if (!(isMobileChatOpen && activeChatId && chatId === activeChatId)) {
+            otherUnreadCount++;
+        }
     }
 
     const updateBadge = (elements, count) => {
@@ -658,6 +664,18 @@ export function updateCategoryBadges(allChats) {
     updateBadge(document.querySelectorAll('#badge-groups'), unreadGroups);
     updateBadge(document.querySelectorAll('#badge-channels'), unreadChannels);
     const totalUnread = unreadDMs + unreadGroups + unreadChannels;
+    const hamburgerDot = document.getElementById('hamburger-unread-dot');
+    const hamburgerBtn = document.getElementById('hamburger-btn');
+    if (hamburgerDot) {
+        hamburgerDot.classList.toggle('is-visible', otherUnreadCount > 0);
+    }
+    if (hamburgerBtn) {
+        hamburgerBtn.setAttribute('aria-label', otherUnreadCount > 0 ? 'Open sidebar menu (unread messages)' : 'Open sidebar menu');
+    }
+    const railChatsDot = document.getElementById('o2-rail-chats-dot');
+    if (railChatsDot) {
+        railChatsDot.classList.toggle('is-visible', totalUnread > 0);
+    }
     if (window.Orion?.native?.badge?.set) {
         window.Orion.native.badge.set(totalUnread).catch?.(() => {});
     }
@@ -1697,7 +1715,7 @@ export async function fetchWorkerWithAuth(url, options = {}) {
     return response;
 }
 
-export const CURRENT_APP_VERSION = '2.0.123';
+export const CURRENT_APP_VERSION = '2.0.124';
 
 export const CURRENT_VERSION = CURRENT_APP_VERSION;
 

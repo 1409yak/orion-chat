@@ -1,9 +1,9 @@
 {
-  "version": "2.0.123",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.123/bundle.zip",
-  "checksum": "51b566df65254c80ad7b1abc6a06bc36ed5b6c7d896c390d93185491c7448c2e",
+  "version": "2.0.124",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.124/bundle.zip",
+  "checksum": "951bd03f0463588b204d0ad893e27ec3763776ef067b0413877c64ed820e0f4e",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.123 (OTA): Mobile Speed & Full-Asset Caching Overhaul — device-tiered Hot DOM Chat Pool (<4ms switches) + 2-chunk rAF hydration, zero-decoder WebP video poster facade cards (capture on upload + lazy legacy extraction), unified 3-bucket CacheStorage + RAM blob engine (photos, avatars, stickers, GIFs, video posters, YouTube/link previews), zero-iframe YouTube facade cards, RAM-first idle-batched relaxed-durability IndexedDB writes, content-visibility: auto, mobile blur reduction, scroll-aware particle pausing, and Auto/High/Lite Performance Mode.",
+  "notes": "Orion Chat v2.0.124 (OTA): Relocated the mobile primary navigation bar into a pinned bottom dock inside the left sidebar drawer footer above the profile card, added an unread indicator dot on the mobile drawer toggle button, removed legacy 56px bottom-nav spacing from the chat stage so the composer sits flush above the gesture bar/keyboard, and synced --composer-clearance, #emoji-picker, typing indicator, Jump to Present pill, and Bugs & Suggestions bar offsets.",
   "apkVersion": "2.0.118",
   "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.118/Orion-v2.0.118.apk",
   "androidApk": {
