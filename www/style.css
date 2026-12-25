@@ -33378,6 +33378,10 @@ body.theme-retro .dm-blocked-unblock-btn {
     contain-intrinsic-size: auto 74px;
     contain: layout style;
 }
+#messages-container > .msg-wrapper:nth-last-child(-n+6),
+#messages-container > .message-item:nth-last-child(-n+6) {
+    content-visibility: visible;
+}
 #chats-list .chat-link {
     content-visibility: auto;
     contain-intrinsic-size: auto 58px;

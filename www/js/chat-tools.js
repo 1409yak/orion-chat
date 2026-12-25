@@ -309,7 +309,10 @@ export function clearChatEmptyState(container) {
 window.isUserNearBottom = () => {
     const feed = document.getElementById('messages-container');
     if (!feed) return true;
-    return (feed.scrollHeight - feed.scrollTop - feed.clientHeight) <= 30;
+    if (typeof window.getDistanceFromBottom === 'function') {
+        return window.getDistanceFromBottom(feed) <= 160;
+    }
+    return Math.max(0, feed.scrollHeight - feed.scrollTop - feed.clientHeight) <= 160;
 };
 
 export function updateJumpToBottomButton(forceHide = false) {
@@ -362,14 +365,21 @@ const jumpToBottomBtnEl = document.getElementById('jump-to-bottom-btn');
 
 if (jumpToBottomBtnEl) {
     jumpToBottomBtnEl.onclick = () => {
-        const feed = document.getElementById('messages-container');
-        if (feed) {
-            feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
-        }
         orionState.unreadBelowCount = 0;
-        orionState.userScrolledUp = false;
-        if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
-        else orionState.userPinnedToBottom = true;
+        if (typeof window.scrollMessagesToBottom === 'function') {
+            window.scrollMessagesToBottom({ force: true, smooth: true });
+        } else {
+            const feed = document.getElementById('messages-container');
+            if (feed) {
+                orionState.isProgrammaticScroll = true;
+                feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
+                setTimeout(() => { orionState.isProgrammaticScroll = false; }, 350);
+            }
+            orionState.userScrolledUp = false;
+            orionState.isPinnedToBottom = true;
+            if (typeof window.setOrionStickToBottom === 'function') window.setOrionStickToBottom(true);
+            else orionState.userPinnedToBottom = true;
+        }
         const badge = document.getElementById('jump-to-bottom-badge');
         if (badge) badge.style.display = 'none';
         jumpToBottomBtnEl.style.display = 'none';
@@ -411,10 +421,18 @@ window.positionReplyPreview = function() {
         chatContainer.classList.toggle('o2-has-docked-preview', hasPreview);
         // Auto-anchor scroll to bottom when reply/edit bar hovers above composer
         if (!hadPreview && hasPreview && feed) {
-            const distFromBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
-            if (window.isOrionAtBottom?.() || distFromBottom <= 30) {
+            const distFromBottom = Math.max(0, feed.scrollHeight - feed.scrollTop - feed.clientHeight);
+            if (orionState.isPinnedToBottom !== false || window.isOrionAtBottom?.() || distFromBottom <= 160) {
                 requestAnimationFrame(() => {
-                    if (window.isOrionAtBottom?.()) feed.scrollTop = feed.scrollHeight;
+                    if (orionState.isPinnedToBottom !== false || window.isOrionAtBottom?.()) {
+                        if (typeof window.scrollMessagesToBottom === 'function') {
+                            window.scrollMessagesToBottom({ force: true, smooth: false });
+                        } else {
+                            orionState.isProgrammaticScroll = true;
+                            feed.scrollTop = feed.scrollHeight;
+                            setTimeout(() => { orionState.isProgrammaticScroll = false; }, 60);
+                        }
+                    }
                 });
             }
         }
