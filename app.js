@@ -11554,9 +11554,13 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
             const syncHit = window.Orion.mediaCache.image.getSync?.(displayUrl);
             if (syncHit) {
                 img.src = syncHit;
+                window.Orion.mediaCache.decodeImage?.(img);
             } else {
                 window.Orion.mediaCache.image.getOrFetch(displayUrl).then((bUrl) => {
-                    if (bUrl && img.isConnected) img.src = bUrl;
+                    if (bUrl && img.isConnected) {
+                        img.src = bUrl;
+                        window.Orion.mediaCache.decodeImage?.(img);
+                    }
                 }).catch(() => {});
             }
         }
@@ -11659,10 +11663,14 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
             || '';
         if (syncPoster) {
             posterImg.src = syncPoster;
+            window.Orion?.mediaCache?.decodeImage?.(posterImg);
         } else if (remotePosterUrl) {
             posterImg.src = remotePosterUrl;
             window.Orion?.mediaCache?.poster?.getOrFetch?.(remotePosterUrl).then((bUrl) => {
-                if (bUrl && posterImg.isConnected) posterImg.src = bUrl;
+                if (bUrl && posterImg.isConnected) {
+                    posterImg.src = bUrl;
+                    window.Orion?.mediaCache?.decodeImage?.(posterImg);
+                }
             }).catch(() => {});
         } else if (typeof window.observeOrionVideoForCache === 'function' && window.Orion?.mediaCache?.poster?.extractLegacyPosterQueued) {
             // Lazy 1-at-a-time front-frame poster extraction when scrolled near viewport
@@ -11671,6 +11679,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
                 window.Orion.mediaCache.poster.extractLegacyPosterQueued(directVideoUrl).then((bUrl) => {
                     if (bUrl && posterImg.isConnected && !facade.classList.contains('is-playing')) {
                         posterImg.src = bUrl;
+                        window.Orion?.mediaCache?.decodeImage?.(posterImg);
                     }
                 }).catch(() => {});
             });
@@ -11884,9 +11893,14 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         thumb.referrerPolicy = 'no-referrer';
         const syncThumb = window.Orion?.mediaCache?.image?.getSync?.(thumbUrl);
         thumb.src = syncThumb || thumbUrl;
-        if (!syncThumb && window.Orion?.mediaCache?.image?.getOrFetch) {
+        if (syncThumb) {
+            window.Orion?.mediaCache?.decodeImage?.(thumb);
+        } else if (window.Orion?.mediaCache?.image?.getOrFetch) {
             window.Orion.mediaCache.image.getOrFetch(thumbUrl).then((bUrl) => {
-                if (bUrl && thumb.isConnected) thumb.src = bUrl;
+                if (bUrl && thumb.isConnected) {
+                    thumb.src = bUrl;
+                    window.Orion?.mediaCache?.decodeImage?.(thumb);
+                }
             }).catch(() => {});
         }
 
@@ -19844,6 +19858,7 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         const composer = document.querySelector('.glass-input-area');
         const feed = document.getElementById('messages-container');
         if (!stage || !composer) return;
+        // Batch all DOM reads strictly BEFORE DOM writes to eliminate forced reflows
         const rect = composer.getBoundingClientRect();
         let rawH = rect.height || 0;
         let previewExtra = 0;
@@ -19853,11 +19868,16 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
                 previewExtra = Math.max(previewExtra, Math.ceil(el.getBoundingClientRect().height || 0) + 6);
             }
         });
+        const jumpBtn = document.getElementById('jump-to-bottom-btn');
         const clearance = Math.max(64, Math.ceil(rawH + previewExtra) + 14);
+        const jumpBottom = Math.max(58, Math.ceil(rawH + previewExtra) + 10);
         if (clearance !== lastClearancePx || forceSnap) {
             const wasPinned = orionState.isPinnedToBottom !== false;
             lastClearancePx = clearance;
             stage.style.setProperty('--composer-clearance', `${clearance}px`);
+            if (jumpBtn) {
+                jumpBtn.style.bottom = `${jumpBottom}px`;
+            }
             if (feed && wasPinned) {
                 requestAnimationFrame(() => {
                     if (typeof window.scrollMessagesToBottom === 'function') {
@@ -19868,10 +19888,6 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
                         setTimeout(() => { orionState.isProgrammaticScroll = false; }, 60);
                     }
                 });
-            }
-            const jumpBtn = document.getElementById('jump-to-bottom-btn');
-            if (jumpBtn) {
-                jumpBtn.style.bottom = `${Math.max(58, Math.ceil(rawH + previewExtra) + 10)}px`;
             }
         }
     }
@@ -20026,20 +20042,71 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         refreshLocalCacheSummary();
     }, 8000);
 
+    function warmMessageMediaBatch(messages, maxCount = 16) {
+        if (!Array.isArray(messages) || messages.length === 0) return;
+        const imgCache = window.Orion?.mediaCache?.image;
+        const posterCache = window.Orion?.mediaCache?.poster;
+        if (!imgCache && !posterCache) return;
+        const slice = messages.slice(-maxCount);
+        for (let i = 0; i < slice.length; i++) {
+            const m = slice[i];
+            if (!m) continue;
+            if (imgCache && m.imageUrl && /^https?:/i.test(m.imageUrl)) {
+                const displayUrl = typeof window.toDisplayableDriveImageUrl === 'function'
+                    ? window.toDisplayableDriveImageUrl(m.imageUrl)
+                    : m.imageUrl;
+                if (displayUrl && !imgCache.getSync?.(displayUrl)) {
+                    imgCache.getOrFetch?.(displayUrl).catch(() => {});
+                }
+            }
+            if (posterCache && m.posterUrl && /^https?:/i.test(m.posterUrl)) {
+                if (!posterCache.getSync?.(m.posterUrl)) {
+                    posterCache.getOrFetch?.(m.posterUrl).catch(() => {});
+                }
+            }
+            if (imgCache && typeof m.text === 'string' && /youtu(?:be\.com\/(?:watch\?v=|shorts\/|embed\/)|\.be\/)([A-Za-z0-9_-]{11})/i.test(m.text)) {
+                const ytMatch = m.text.match(/youtu(?:be\.com\/(?:watch\?v=|shorts\/|embed\/)|\.be\/)([A-Za-z0-9_-]{11})/i);
+                if (ytMatch && ytMatch[1]) {
+                    const thumbUrl = `https://i.ytimg.com/vi/${ytMatch[1]}/hqdefault.jpg`;
+                    if (!imgCache.getSync?.(thumbUrl)) {
+                        imgCache.getOrFetch?.(thumbUrl).catch(() => {});
+                    }
+                }
+            }
+        }
+    }
+
     setTimeout(() => {
         const runPrewarm = async () => {
             if (!auth?.currentUser || !window.Orion?.store || !allChatsStore) return;
-            const recentKeys = Array.from(allChatsStore.keys()).slice(0, 4);
-            for (const cid of recentKeys) {
+            const caps = window.Orion?.perf?.getCaps?.() || {};
+            const prewarmLimit = Number(caps.prewarmChats || 4);
+            const msgLimit = Number(caps.maxMessagesPerChat || 60);
+            const sortedChats = Array.from(allChatsStore.entries())
+                .sort((a, b) => Number(b[1]?.timestamp || b[1]?.lastMessageTime || 0) - Number(a[1]?.timestamp || a[1]?.lastMessageTime || 0))
+                .slice(0, prewarmLimit);
+            for (const [cid, meta] of sortedChats) {
                 try {
-                    const basePath = getChatMessagesBasePath(cid, auth.currentUser.uid);
-                    if (!basePath) continue;
-                    if (window.Orion.store.getMessages(cid).length > 0) continue;
-                    const snap = await get(query(ref(db, basePath), limitToLast(50)));
-                    if (snap.exists()) {
-                        const arr = [];
-                        snap.forEach((child) => { arr.push(Object.assign({ id: child.key }, child.val())); });
-                        window.Orion.store.setMessages(cid, arr);
+                    const avatarUrl = meta?.profilePic || meta?.avatar || meta?.chatPic || '';
+                    if (avatarUrl && /^https?:/i.test(avatarUrl) && window.Orion?.mediaCache?.image?.getOrFetch) {
+                        if (!window.Orion.mediaCache.image.getSync?.(avatarUrl)) {
+                            window.Orion.mediaCache.image.getOrFetch(avatarUrl).catch(() => {});
+                        }
+                    }
+                    let cachedMsgs = window.Orion.store.getMessages(cid);
+                    if (!cachedMsgs || cachedMsgs.length === 0) {
+                        const basePath = getChatMessagesBasePath(cid, auth.currentUser.uid);
+                        if (!basePath) continue;
+                        const snap = await get(query(ref(db, basePath), limitToLast(msgLimit)));
+                        if (snap.exists()) {
+                            const arr = [];
+                            snap.forEach((child) => { arr.push(Object.assign({ id: child.key }, child.val())); });
+                            window.Orion.store.setMessages(cid, arr);
+                            cachedMsgs = arr;
+                        }
+                    }
+                    if (cachedMsgs && cachedMsgs.length > 0) {
+                        warmMessageMediaBatch(cachedMsgs, 12);
                     }
                 } catch (_) {}
             }
@@ -20049,7 +20116,44 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         } else {
             runPrewarm().catch(() => {});
         }
-    }, 2000);
+    }, 1500);
+
+    // Speculative pointerdown pre-hydration on sidebar DM/channel rows (cancels cleanly on drag/scroll)
+    (function bindPointerDownSpeculativePrewarm() {
+        const listEl = document.getElementById('chats-list');
+        if (!listEl || listEl.dataset.specPrewarmBound === '1') return;
+        listEl.dataset.specPrewarmBound = '1';
+        let startX = 0;
+        let startY = 0;
+        let timerId = 0;
+        const cancel = () => {
+            if (timerId) {
+                clearTimeout(timerId);
+                timerId = 0;
+            }
+        };
+        listEl.addEventListener('pointerdown', (e) => {
+            const row = e.target?.closest?.('.chat-link');
+            if (!row) return;
+            const chatId = row.dataset.chatId || (row.id ? row.id.replace(/^link-/, '') : '');
+            if (!chatId || chatId === orionState.currentChatId) return;
+            cancel();
+            startX = e.clientX || 0;
+            startY = e.clientY || 0;
+            timerId = setTimeout(() => {
+                timerId = 0;
+                const msgs = window.Orion?.store?.warmChatSync?.(chatId) || window.Orion?.store?.getMessages?.(chatId) || [];
+                if (msgs.length > 0) warmMessageMediaBatch(msgs, 16);
+            }, 16);
+        }, { passive: true });
+        listEl.addEventListener('pointermove', (e) => {
+            if (!timerId) return;
+            if (Math.abs((e.clientX || 0) - startX) > 10 || Math.abs((e.clientY || 0) - startY) > 10) {
+                cancel();
+            }
+        }, { passive: true });
+        listEl.addEventListener('pointercancel', cancel, { passive: true });
+    })();
 
     // 5. Unified Discord-Style Channel Details Sheet (Members / Pinned / Media / Files & Links)
     const sheet = document.getElementById('orion-channel-details-sheet');

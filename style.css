@@ -14831,7 +14831,6 @@ body.theme-christmas #theme-overlay::before {
     z-index: 0;
 }
 
-body.theme-newyear #theme-overlay,
 body.theme-valentine #theme-overlay,
 body.theme-stpatricks #theme-overlay,
 body.theme-easter #theme-overlay,
@@ -14842,34 +14841,6 @@ body.theme-halloween #theme-overlay {
     height: 100%;
     pointer-events: none;
     z-index: 0;
-}
-
-body.theme-newyear {
-    background:
-        radial-gradient(circle at 18% 12%, rgba(245, 196, 81, 0.14), transparent 50%),
-        radial-gradient(circle at 82% 88%, rgba(56, 97, 168, 0.18), transparent 52%),
-        #080c16;
-    --bg-primary: #080c16;
-    --text: #faf6eb;
-    --accent: #f5c451;
-    --accent-color: #f5c451;
-    --glass-accent: #f5c451;
-    --solid-bg: #080c16;
-    --solid-panel: #101728;
-    --glass: rgba(16, 23, 40, 0.86);
-    --glass-bright: rgba(245, 196, 81, 0.14);
-    --glass-border: rgba(245, 196, 81, 0.18);
-    --mention-active-text: #080c16;
-    --mention-menu-bg: rgba(16, 23, 40, 0.96);
-    --mention-bg: rgba(245, 196, 81, 0.14);
-    --mention-border: #f5c451;
-    --game-gold: #f5c451;
-    --o2-bg-rail: #070a12;
-    --o2-bg-sidebar: #0c1220;
-    --o2-bg-stage: #080c16;
-    --o2-accent: #f5c451;
-    --o2-border: rgba(245, 196, 81, 0.14);
-    --o2-text: #faf6eb;
 }
 
 body.theme-valentine {
@@ -14985,7 +14956,6 @@ body.theme-halloween {
     --o2-text: #faf5ff;
 }
 
-body.theme-newyear #theme-overlay::before,
 body.theme-valentine #theme-overlay::before,
 body.theme-stpatricks #theme-overlay::before,
 body.theme-easter #theme-overlay::before,
@@ -15025,6 +14995,7 @@ body.theme-halloween #theme-overlay::before {
     cursor: pointer;
     font-family: inherit;
     transition: border-color 0.16s ease, background 0.16s ease, transform 0.12s ease;
+    contain: layout style paint;
 }
 
 .admin-holiday-card:hover {
@@ -33264,6 +33235,7 @@ button:active:not(:disabled),
     font-size: 12.5px;
     font-weight: 600;
     cursor: pointer;
+    contain: layout style paint;
 }
 .orion-cd-tab.active {
     color: #fff;
@@ -33673,7 +33645,7 @@ body.theme-retro .dm-blocked-unblock-btn {
 #chats-list .chat-link {
     content-visibility: auto;
     contain-intrinsic-size: auto 58px;
-    contain: layout style;
+    contain: layout style paint;
 }
 
 /* Zero-Decoder Video Facade Cards */

@@ -24,6 +24,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Flagship RAM Scaling, 120Hz Optimizations & New Year Theme Removal (OTA):* Removed New Year's theme while keeping Christmas/Valentine's/St. Patrick's/Easter/Halloween; expanded flagship (`>=8GB` / High mode) RAM pools (14-chat Hot DOM Pool, 100 cached messages/chat, 450 RAM image/poster blobs, 8-chat idle pre-warm) while keeping <=4GB devices lean; added `pointerdown` speculative chat pre-hydration, off-main-thread `img.decode()`, max-1920px WebP photo compression on normal image uploads, deferred non-critical boot work, and batched DOM read/write anti-reflow guards.
+
 - *Upcoming Seasonal Holiday Themes (OTA):* Added 5 dark-first holiday themes (New Year's, Valentine's Day, St. Patrick's Day, dynamically calculated Easter, and Halloween) with lightweight scroll-pausing ambient effects and status-bar sync; gated strictly to Admin Beta for testing and auto-unlocked for regular users only on the exact day of each holiday with post-holiday theme restore.
 
 - *Persistent Workspace Rules (`GEMINI.md`) & Picker State Memory (OTA):* Added root `GEMINI.md` locking in Orion's core architecture and UX invariants across future Antigravity sessions, and fixed `#emoji-picker` to save/restore its last active tab, sticker pack, and exact `scrollTop` before closing (without reaction mode clobbering composer state).

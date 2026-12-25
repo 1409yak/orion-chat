@@ -6,11 +6,21 @@
 
     const DB_NAME = 'orion_local_db_v1';
     const DB_VERSION = 2;
-    const MAX_MESSAGES_PER_CHAT = 60;
-    const MAX_CACHED_CHATS = 35;
+    const DEFAULT_MAX_MESSAGES_PER_CHAT = 60;
+    const DEFAULT_MAX_CACHED_CHATS = 35;
     const MAX_LINK_PREVIEWS = 300;
     const LAST_UID_KEY = 'orion_local_last_uid';
     const FLUSH_IDLE_DELAY_MS = 450;
+
+    function getMaxMessagesPerChat() {
+        const cap = Number(window.Orion?.perf?.getCaps?.().maxMessagesPerChat || 0);
+        return cap > 0 ? cap : DEFAULT_MAX_MESSAGES_PER_CHAT;
+    }
+
+    function getMaxCachedChats() {
+        const cap = Number(window.Orion?.perf?.getCaps?.().maxCachedChats || 0);
+        return cap > 0 ? cap : DEFAULT_MAX_CACHED_CHATS;
+    }
 
     let _db = null;
     let _dbPromise = null;
@@ -244,9 +254,10 @@
         _memMessages.forEach((val, key) => {
             if (key.indexOf(prefix) === 0) entries.push({ key, updatedAt: Number(val?.updatedAt || 0) });
         });
-        if (entries.length <= MAX_CACHED_CHATS) return;
+        const maxChats = getMaxCachedChats();
+        if (entries.length <= maxChats) return;
         entries.sort((a, b) => a.updatedAt - b.updatedAt);
-        const toRemove = entries.slice(0, entries.length - MAX_CACHED_CHATS);
+        const toRemove = entries.slice(0, entries.length - maxChats);
         toRemove.forEach((e) => {
             _memMessages.delete(e.key);
             queueDelete('messages', e.key);
@@ -255,11 +266,12 @@
 
     function setMessages(chatKey, rawMessages) {
         if (!_activeUid || !chatKey || !Array.isArray(rawMessages)) return;
+        const maxMsgs = getMaxMessagesPerChat();
         const sorted = rawMessages
             .filter((m) => m && (m.id || m._key))
             .map((m) => Object.assign({}, m))
             .sort((a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0))
-            .slice(-MAX_MESSAGES_PER_CHAT);
+            .slice(-maxMsgs);
         const id = scopedKey(_activeUid, chatKey);
         const updatedAt = Date.now();
         _memMessages.set(id, { items: sorted, updatedAt });
@@ -271,6 +283,15 @@
         if (!_activeUid || !chatKey) return [];
         const hit = _memMessages.get(scopedKey(_activeUid, chatKey));
         return hit && Array.isArray(hit.items) ? hit.items : [];
+    }
+
+    function warmChatSync(chatKey) {
+        if (!_activeUid || !chatKey) return [];
+        const id = scopedKey(_activeUid, chatKey);
+        const hit = _memMessages.get(id);
+        if (!hit || !Array.isArray(hit.items)) return [];
+        hit.updatedAt = Date.now();
+        return hit.items;
     }
 
     function getChatState(chatKey) {
@@ -457,6 +478,7 @@
         getUser,
         setMessages,
         getMessages,
+        warmChatSync,
         getChatState,
         updateChatState,
         pruneClearedMessages,

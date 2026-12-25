@@ -2622,7 +2622,6 @@ function syncNativeStatusBarToTheme(themeId) {
             space: '#060714',
             aurora: '#07141f',
             christmas: '#0d1a14',
-            newyear: '#080c16',
             valentine: '#140911',
             stpatricks: '#07140e',
             easter: '#11101b',
@@ -2658,6 +2657,14 @@ function syncNativeStatusBarToTheme(themeId) {
     }
 
 export function applyTheme(themeId) {
+        if (themeId === 'newyear') {
+            let fallback = 'default';
+            try {
+                const prev = localStorage.getItem('orion_prev_non_holiday_theme');
+                if (prev && prev !== 'newyear') fallback = prev;
+            } catch (_) {}
+            themeId = fallback;
+        }
         document.body.className = document.body.className.replace(/\btheme-\S+/g, '');
         if (themeId !== 'default') document.body.classList.add(`theme-${themeId}`);
         syncNativeStatusBarToTheme(themeId);
@@ -4131,19 +4138,6 @@ function createParticle(container, themeId, christmasDepth = null, isInitialSpaw
     }
 
     const HOLIDAY_THEMES = Object.freeze({
-        newyear: {
-            id: 'newyear',
-            name: "New Year's",
-            icon: 'sparkles',
-            statusColor: '#080c16',
-            accent: '#f5c451',
-            secondary: '#e2d9c0',
-            swatch: 'linear-gradient(135deg,#080c16,#101728,#f5c451)',
-            desc: 'Midnight navy obsidian surfaces, champagne gold accents, and gentle rising sparks.',
-            maxParticles: 26,
-            getDate: (y) => ({ year: y, month: 0, day: 1 }),
-            dynamicYear: false
-        },
         valentine: {
             id: 'valentine',
             name: "Valentine's Day",
@@ -4239,6 +4233,16 @@ function createParticle(container, themeId, christmasDepth = null, isInitialSpaw
 
     function resolveEffectiveTheme(savedThemeId, { isPremium = false, isAdminBeta = false } = {}) {
         const raw = String(savedThemeId || 'default');
+        if (raw === 'newyear') {
+            let fallback = 'default';
+            try {
+                const prev = localStorage.getItem(PREV_THEME_STORAGE_KEY);
+                if (prev && prev !== 'newyear' && !HOLIDAY_THEMES[prev] && (isPremium || prev === 'default' || (prev === 'christmas' && window.isChristmasSeason?.()))) {
+                    fallback = prev;
+                }
+            } catch (_) {}
+            return fallback;
+        }
         if (HOLIDAY_THEMES[raw]) {
             if (isHolidayThemeVisible(raw, { isAdminBeta })) {
                 return raw;
@@ -4327,10 +4331,7 @@ function createParticle(container, themeId, christmasDepth = null, isInitialSpaw
 
     function spawnParticle(id, randomY = true) {
         const x = Math.random() * (hW || 400);
-        const y = randomY ? Math.random() * (hH || 700) : (id === 'newyear' || id === 'halloween' ? (hH || 700) + 12 : -14);
-        if (id === 'newyear') {
-            return { x, y, vx: (Math.random() - 0.5) * 14, vy: -(18 + Math.random() * 28), r: 1.2 + Math.random() * 2.1, a: 0.25 + Math.random() * 0.55, phase: Math.random() * Math.PI * 2, gold: Math.random() > 0.25 };
-        }
+        const y = randomY ? Math.random() * (hH || 700) : (id === 'halloween' ? (hH || 700) + 12 : -14);
         if (id === 'valentine') {
             return { x, y, vx: (Math.random() - 0.5) * 16, vy: 12 + Math.random() * 16, r: 3.2 + Math.random() * 3.8, a: 0.16 + Math.random() * 0.28, rot: Math.random() * Math.PI * 2, spin: (Math.random() - 0.5) * 0.8, isHeart: Math.random() > 0.55 };
         }
@@ -4347,22 +4348,7 @@ function createParticle(container, themeId, christmasDepth = null, isInitialSpaw
 
     function drawHolidayParticle(p, id, tSec) {
         hCtx.save();
-        if (id === 'newyear') {
-            const pulse = 0.6 + 0.4 * Math.sin(tSec * 3.2 + p.phase);
-            hCtx.globalAlpha = p.a * pulse;
-            hCtx.fillStyle = p.gold ? '#f5c451' : '#faf6eb';
-            hCtx.beginPath();
-            hCtx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-            hCtx.fill();
-            if (p.r > 2.6 && pulse > 0.85) {
-                hCtx.strokeStyle = 'rgba(250, 246, 235, 0.55)';
-                hCtx.lineWidth = 0.8;
-                hCtx.beginPath();
-                hCtx.moveTo(p.x - 5, p.y); hCtx.lineTo(p.x + 5, p.y);
-                hCtx.moveTo(p.x, p.y - 5); hCtx.lineTo(p.x, p.y + 5);
-                hCtx.stroke();
-            }
-        } else if (id === 'valentine') {
+        if (id === 'valentine') {
             hCtx.translate(p.x, p.y);
             hCtx.rotate(p.rot);
             hCtx.globalAlpha = p.a;
@@ -4434,7 +4420,7 @@ function createParticle(container, themeId, christmasDepth = null, isInitialSpaw
             p.x += p.vx * dt + Math.sin(tSec * 0.9 + i) * 6 * dt;
             p.y += p.vy * dt;
             if (p.rot !== undefined) p.rot += p.spin * dt;
-            const rising = hThemeId === 'newyear' || hThemeId === 'halloween';
+            const rising = hThemeId === 'halloween';
             if ((rising && p.y < -18) || (!rising && p.y > hH + 18) || p.x < -20 || p.x > hW + 20) {
                 hParticles[i] = spawnParticle(hThemeId, false);
             }

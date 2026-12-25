@@ -26,6 +26,7 @@
 
     // ---------------- Device Tier & Performance Mode ----------------
     var _detectedRamGb = Number((typeof navigator !== 'undefined' && navigator.deviceMemory) || 0);
+    var _detectedCores = Number((typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 0);
     var _deviceRamResolved = false;
 
     function readPerfMode() {
@@ -41,8 +42,9 @@
     function computeHardwareTier() {
         var ram = _detectedRamGb;
         if (ram > 0 && ram <= 4) return 'low';
-        if (ram > 4 && ram <= 6) return 'mid';
-        if (ram >= 8) return 'high';
+        // Chromium caps navigator.deviceMemory at 8 even on 12GB-16GB flagship devices
+        if (ram >= 8 && (_detectedCores === 0 || _detectedCores >= 8)) return 'high';
+        if (ram > 4) return 'mid';
         // Fallback if navigator.deviceMemory is unavailable
         if (window.Orion && window.Orion._isLowRamDevice === true) return 'low';
         return 'mid';
@@ -57,33 +59,42 @@
     var TIER_CAPS = {
         low: {
             domPool: 3,
-            ramImages: 80,
-            ramPosters: 60,
-            ramVideos: 6,
+            maxMessagesPerChat: 45,
+            maxCachedChats: 20,
+            prewarmChats: 2,
+            ramImages: 75,
+            ramPosters: 50,
+            ramVideos: 5,
             ramBytes: 45 * 1024 * 1024,
             diskImages: 150,
             diskPosters: 120,
             diskVideos: 12
         },
         mid: {
-            domPool: 4,
-            ramImages: 140,
+            domPool: 5,
+            maxMessagesPerChat: 60,
+            maxCachedChats: 35,
+            prewarmChats: 4,
+            ramImages: 160,
             ramPosters: 100,
             ramVideos: 10,
-            ramBytes: 80 * 1024 * 1024,
-            diskImages: 250,
+            ramBytes: 96 * 1024 * 1024,
+            diskImages: 320,
             diskPosters: 200,
-            diskVideos: 20
+            diskVideos: 22
         },
         high: {
-            domPool: 7,
-            ramImages: 220,
-            ramPosters: 160,
-            ramVideos: 16,
-            ramBytes: 140 * 1024 * 1024,
-            diskImages: 400,
+            domPool: 14,
+            maxMessagesPerChat: 100,
+            maxCachedChats: 60,
+            prewarmChats: 8,
+            ramImages: 450,
+            ramPosters: 180,
+            ramVideos: 28,
+            ramBytes: 260 * 1024 * 1024,
+            diskImages: 750,
             diskPosters: 320,
-            diskVideos: 30
+            diskVideos: 50
         }
     };
 
@@ -669,9 +680,18 @@
         applyBodyClasses: applyPerfBodyClasses
     };
 
+    function decodeImageOffMainThread(imgEl) {
+        if (!imgEl || typeof imgEl.decode !== 'function') return;
+        try {
+            imgEl.decoding = 'async';
+            imgEl.decode().catch(function () {});
+        } catch (_) {}
+    }
+
     window.Orion.mediaCache = {
         getSync: getSync,
         getOrFetch: getOrFetch,
+        decodeImage: decodeImageOffMainThread,
         image: {
             getSync: getImgSync,
             getOrFetch: getOrFetchImage

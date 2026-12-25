@@ -38,14 +38,35 @@ export function downscaleImageDimensions(base64Str, maxWidth = 800, maxHeight = 
     });
 }
 
-async function compressImageAsync(file, maxWidth = 1920, quality = 0.82) {
+async function isAnimatedWebP(file) {
+    try {
+        if (!file || typeof file.slice !== 'function') return false;
+        const lowerName = String(file.name || '').toLowerCase();
+        const lowerType = String(file.type || '').toLowerCase();
+        if (lowerType !== 'image/webp' && !lowerName.endsWith('.webp')) return false;
+        const buf = await file.slice(0, 64).arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        // Check RIFF....WEBP header and VP8X animation flag (bit 1 of byte 20) or ANIM chunk
+        if (bytes.length < 21) return false;
+        const ascii = (start, len) => String.fromCharCode(...bytes.slice(start, start + len));
+        if (ascii(0, 4) !== 'RIFF' || ascii(8, 4) !== 'WEBP') return false;
+        if (ascii(12, 4) === 'VP8X' && (bytes[20] & 0x02) !== 0) return true;
+        const text = ascii(12, Math.min(52, bytes.length - 12));
+        return text.includes('ANIM') || text.includes('ANMF');
+    } catch (_) {
+        return false;
+    }
+}
+
+async function compressImageAsync(file, maxWidth = 1920, quality = 0.84) {
     let sourceFile = file;
     const lowerName = String(file?.name || '').toLowerCase();
     const lowerType = String(file?.type || '').toLowerCase();
     const isAnimatedGif = lowerName.endsWith('.gif') || lowerType === 'image/gif';
 
-    // Never flatten animated GIFs
+    // Never flatten animated GIFs or animated WebPs
     if (isAnimatedGif) return file;
+    if (await isAnimatedWebP(file)) return file;
 
     // 1. Native on-device compression via @capgo/capacitor-file-compressor (WebP, 1920px, q=0.82, strips EXIF)
     const fc = window.Orion?.native?.fileCompressor;
@@ -130,7 +151,8 @@ async function compressImageAsync(file, maxWidth = 1920, quality = 0.82) {
                     const canvas = document.createElement('canvas');
                     let width = img.width;
                     let height = img.height;
-                    
+                    const needsResize = width > maxWidth || height > maxWidth;
+
                     if (width > maxWidth) {
                         height = Math.round((height * maxWidth) / width);
                         width = maxWidth;
@@ -139,25 +161,42 @@ async function compressImageAsync(file, maxWidth = 1920, quality = 0.82) {
                         width = Math.round((width * maxWidth) / height);
                         height = maxWidth;
                     }
-                    
+
+                    // Keep already-compact WebP files untouched to avoid needless re-encoding
+                    if (!needsResize && sourceFile.type === 'image/webp' && sourceFile.size <= 350 * 1024) {
+                        resolve(sourceFile);
+                        return;
+                    }
+
                     canvas.width = width;
                     canvas.height = height;
                     const ctx = canvas.getContext('2d');
                     ctx.drawImage(img, 0, 0, width, height);
-                    
-                    canvas.toBlob(blob => {
-                        if (blob) {
-                            const outputName = sourceFile.name.replace(/\.(heic|heif)$/i, '.jpg');
+
+                    const finishBlob = (blob, mime, ext) => {
+                        if (blob && blob.size > 0) {
+                            const outputName = sourceFile.name.replace(/\.[^.]+$/, '') + ext;
                             const compressedFile = new File([blob], outputName, {
-                                type: sourceFile.type || 'image/jpeg',
+                                type: mime,
                                 lastModified: Date.now(),
                             });
-                            console.log(`[UPLOAD] Compressed to: ${(compressedFile.size / 1024).toFixed(2)} KB`);
+                            console.log(`[UPLOAD] Compressed to ${mime}: ${(compressedFile.size / 1024).toFixed(2)} KB`);
                             resolve(compressedFile);
-                        } else {
-                            reject(new Error('Canvas toBlob failed'));
+                            return true;
                         }
-                    }, sourceFile.type || 'image/jpeg', quality);
+                        return false;
+                    };
+
+                    canvas.toBlob(webpBlob => {
+                        if (webpBlob && webpBlob.type === 'image/webp' && finishBlob(webpBlob, 'image/webp', '.webp')) {
+                            return;
+                        }
+                        canvas.toBlob(jpgBlob => {
+                            if (!finishBlob(jpgBlob, 'image/jpeg', '.jpg')) {
+                                reject(new Error('Canvas toBlob failed'));
+                            }
+                        }, 'image/jpeg', quality);
+                    }, 'image/webp', quality);
                 }, 0);
             };
             img.src = event.target.result;
