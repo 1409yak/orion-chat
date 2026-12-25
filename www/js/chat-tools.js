@@ -2181,11 +2181,33 @@ window.addEventListener('click', (e) => {
             return true;
         } catch (err) {
             console.error('[OfflineQueue] Failed to deliver message:', err);
-            const isPermissionDenied = Boolean(err?.message?.includes('permission_denied'));
+            const errStr = String(err?.code || '') + ' ' + String(err?.message || '');
+            const isPermissionDenied = /permission_denied/i.test(errStr);
             const isOfflineNow = !window.isOrionOnline() || err?.code === 'timeout';
             if (isPermissionDenied) {
                 removePendingEntry(entry.msgId);
                 const failedEl = document.querySelector(`[data-msg-id="${entry.msgId}"]`) || targetEl;
+                const isDmDest = Boolean(
+                    entry.chatId &&
+                    !isSystemChannelId(entry.chatId) &&
+                    !isSavedMessagesChatId(entry.chatId) &&
+                    !(allChatsStore.get(entry.chatId)?.isGroup || allChatsStore.get(entry.chatId)?.isChannel || allChatsStore.get(entry.chatId)?.groupId)
+                );
+                if (isDmDest) {
+                    if (failedEl) {
+                        const parentFeed = failedEl.parentElement;
+                        failedEl.remove();
+                        if (parentFeed) {
+                            parentFeed.querySelectorAll('.msg-wrapper[data-msg-id]').forEach(el => window.updateMessageGrouping?.(el));
+                            window.syncDateDividers?.(parentFeed);
+                            if (!parentFeed.querySelector('[data-msg-id]') && typeof window.showChatEmptyState === 'function') {
+                                window.showChatEmptyState(parentFeed);
+                            }
+                        }
+                    }
+                    showNotification("You can't send messages to this user.", 'error');
+                    return false;
+                }
                 if (failedEl) {
                     failedEl.classList.remove('msg-pending');
                     failedEl.classList.add('msg-failed');
@@ -4234,6 +4256,9 @@ window.addEventListener('beforeunload', flushAllPendingChatDrafts);
 
     window.shouldPlaySoundForIncomingMessage = function(chatId, msgData) {
         if (!chatId) return true;
+        const senderUid = msgData?.sender_id || msgData?.sender || msgData?.senderId || '';
+        if (senderUid && window.Orion?.isUserBlocked?.(senderUid)) return false;
+        if (typeof window.Orion?.isDmPartnerBlocked === 'function' && window.Orion.isDmPartnerBlocked(chatId)) return false;
         const pref = getEffectiveChatNotificationPref(chatId);
         if (pref.mode === 'muted') return false;
         if (pref.mode === 'mentions') {
@@ -4476,17 +4501,96 @@ if (typeof window.openMiniProfilePopover === 'function' && typeof window.openUse
         }
     }
 
+    let gifPickerFilterQuery = '';
+
     function renderPickerGifs() {
         const container = document.getElementById('picker-tab-content-gifs');
         if (!container) return;
-        container.innerHTML = '';
 
-        const items = Array.from(savedGifsMap.values()).sort((a, b) => Number(b.addedAt || 0) - Number(a.addedAt || 0));
+        let toolbar = container.querySelector('.saved-gifs-toolbar');
+        let gridHost = container.querySelector('.saved-gifs-grid-host');
+        if (!toolbar || !gridHost) {
+            container.innerHTML = '';
+            toolbar = document.createElement('div');
+            toolbar.className = 'saved-gifs-toolbar';
+            toolbar.innerHTML = `
+                <input type="text" class="saved-gifs-filter-input" placeholder="Filter saved GIFs or paste a GIF URL to save..." autocomplete="off" value="${escapeHTML(gifPickerFilterQuery)}" />
+                <button type="button" class="saved-gifs-save-url-btn" style="display: none;">Save</button>
+            `;
+            gridHost = document.createElement('div');
+            gridHost.className = 'saved-gifs-grid-host';
+            container.appendChild(toolbar);
+            container.appendChild(gridHost);
+
+            const filterInput = toolbar.querySelector('.saved-gifs-filter-input');
+            const saveUrlBtn = toolbar.querySelector('.saved-gifs-save-url-btn');
+            const syncSaveBtn = () => {
+                const v = String(filterInput?.value || '').trim();
+                const isUrl = /^https?:\/\//i.test(v) && isGifUrl(v);
+                if (saveUrlBtn) saveUrlBtn.style.display = isUrl ? 'inline-flex' : 'none';
+            };
+            filterInput?.addEventListener('click', (e) => e.stopPropagation());
+            filterInput?.addEventListener('input', () => {
+                gifPickerFilterQuery = filterInput.value || '';
+                syncSaveBtn();
+                renderSavedGifGrid(gridHost);
+            });
+            filterInput?.addEventListener('keydown', async (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const v = String(filterInput.value || '').trim();
+                    if (/^https?:\/\//i.test(v) && isGifUrl(v)) {
+                        const ok = await saveOrionGif(v);
+                        if (ok) {
+                            gifPickerFilterQuery = '';
+                            filterInput.value = '';
+                            syncSaveBtn();
+                            renderSavedGifGrid(gridHost);
+                        }
+                    }
+                }
+            });
+            saveUrlBtn?.addEventListener('click', async (e) => {
+                e.stopPropagation();
+                const v = String(filterInput?.value || '').trim();
+                if (!v) return;
+                const ok = await saveOrionGif(v);
+                if (ok) {
+                    gifPickerFilterQuery = '';
+                    if (filterInput) filterInput.value = '';
+                    syncSaveBtn();
+                    renderSavedGifGrid(gridHost);
+                }
+            });
+            syncSaveBtn();
+        }
+        renderSavedGifGrid(gridHost);
+    }
+
+    function renderSavedGifGrid(gridHost) {
+        if (!gridHost) return;
+        gridHost.innerHTML = '';
+
+        const q = String(gifPickerFilterQuery || '').trim().toLowerCase();
+        const allItems = Array.from(savedGifsMap.values()).sort((a, b) => Number(b.addedAt || 0) - Number(a.addedAt || 0));
+        const items = q ? allItems.filter((it) => String(it.url || '').toLowerCase().includes(q)) : allItems;
+
+        if (allItems.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'saved-gifs-empty';
+            empty.innerHTML = `<strong>No saved GIFs yet</strong><span>Paste a GIF URL above or tap <b>Save</b> on any GIF in chat to keep it here across Web &amp; Android.</span>`;
+            gridHost.appendChild(empty);
+            return;
+        }
         if (items.length === 0) {
             const empty = document.createElement('div');
             empty.className = 'saved-gifs-empty';
-            empty.innerHTML = `<strong>No saved GIFs yet</strong><span>Hover or tap any GIF in chat and press <b>Save GIF</b> to keep it here across Web &amp; Android.</span>`;
-            container.appendChild(empty);
+            const isUrl = /^https?:\/\//i.test(q) && isGifUrl(q);
+            empty.innerHTML = isUrl
+                ? `<strong>New GIF URL detected</strong><span>Tap <b>Save</b> above (or press Enter) to add this GIF to your collection.</span>`
+                : `<strong>No matching saved GIFs</strong><span>Try clearing the filter or paste a full GIF link to save it.</span>`;
+            gridHost.appendChild(empty);
             return;
         }
 
@@ -4510,7 +4614,7 @@ if (typeof window.openMiniProfilePopover === 'function' && typeof window.openUse
                     removeSavedGif(item.id);
                 };
             }
-            container.appendChild(tile);
+            gridHost.appendChild(tile);
         });
     }
 
@@ -5315,9 +5419,13 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         }
     }
 
-    document.getElementById('close-orion-qr-modal')?.addEventListener('click', () => {
+    const closeQrModal = () => {
         closeAnimatedModal(document.getElementById('orion-qr-modal'));
         window.Orion?.native?.screenBrightness?.resetBrightness?.()?.catch?.(() => {});
+    };
+    document.getElementById('close-orion-qr-modal')?.addEventListener('click', closeQrModal);
+    document.getElementById('orion-qr-modal')?.addEventListener('click', (e) => {
+        if (e.target === e.currentTarget) closeQrModal();
     });
 
     document.getElementById('orion-qr-copy-btn')?.addEventListener('click', async () => {
@@ -6216,14 +6324,28 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         ` : '';
 
         // Streamlined Quick DM + 2-button Primary Row
+        const isTargetBlocked = Boolean(!isSelf && window.Orion?.isUserBlocked?.(targetUid));
+        const dmPairId = (!isSelf && myUid && targetUid)
+            ? (myUid < targetUid ? `${myUid}_${targetUid}` : `${targetUid}_${myUid}`)
+            : null;
         const quickDmHtml = !isSelf ? `
-            <form class="orion-pop-quick-dm-form" autocomplete="off">
-                <input type="text" class="orion-pop-quick-dm-input" placeholder="Message @${escapeHTML(displayName)}..." maxlength="500" aria-label="Message ${escapeHTML(displayName)}">
-                <button type="submit" class="orion-pop-quick-dm-send" aria-label="Send message" title="Send">➤</button>
-            </form>
+            ${isTargetBlocked ? `
+                <div class="dm-blocked-bar" style="margin-bottom:8px;padding:7px 10px;font-size:12px;">
+                    <span>You blocked ${escapeHTML(displayName)}.</span>
+                </div>
+            ` : `
+                <form class="orion-pop-quick-dm-form" autocomplete="off">
+                    <input type="text" class="orion-pop-quick-dm-input" placeholder="Message @${escapeHTML(displayName)}..." maxlength="500" aria-label="Message ${escapeHTML(displayName)}">
+                    <button type="submit" class="orion-pop-quick-dm-send" aria-label="Send message" title="Send">➤</button>
+                </form>
+            `}
             <div class="orion-pop-cta-row">
                 <button type="button" class="orion-pop-btn is-primary" data-pop-action="open-dm">${window.getOrionSvg?.('message', 14) || ''}<span>Open DM</span></button>
                 <button type="button" class="orion-pop-btn" data-pop-action="full-profile">${window.getOrionSvg?.('user', 14) || ''}<span>Full Profile</span></button>
+            </div>
+            <div class="orion-pop-dm-actions-row">
+                ${dmPairId ? `<button type="button" class="orion-pop-btn" data-pop-action="clear-dm" data-dm-id="${escapeHTML(dmPairId)}"><span>Clear Chat</span></button>` : ''}
+                <button type="button" class="orion-pop-btn${isTargetBlocked ? '' : ' is-danger'}" data-pop-action="toggle-block">${window.getOrionSvg?.('ban', 13) || ''}<span>${isTargetBlocked ? 'Unblock' : 'Block'}</span></button>
             </div>
         ` : `
             <div class="orion-pop-cta-row is-single">
@@ -6298,6 +6420,21 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
         popoverEl.querySelector('[data-pop-action="full-profile"]')?.addEventListener('click', () => {
             closePopover();
             showUserProfile(targetUid, chatId, resolvedCreatorId);
+        });
+        popoverEl.querySelector('[data-pop-action="clear-dm"]')?.addEventListener('click', () => {
+            const dId = dmPairId;
+            closePopover();
+            if (dId && typeof window.Orion?.clearDmChat === 'function') {
+                window.Orion.clearDmChat(dId, displayName);
+            }
+        });
+        popoverEl.querySelector('[data-pop-action="toggle-block"]')?.addEventListener('click', () => {
+            closePopover();
+            if (window.Orion?.isUserBlocked?.(targetUid)) {
+                window.Orion.unblockUser?.(targetUid, displayName);
+            } else {
+                window.Orion.blockUser?.(targetUid, displayName);
+            }
         });
 
         // Quick DM (stays in place & shows toast)

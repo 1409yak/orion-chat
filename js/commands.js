@@ -1169,7 +1169,7 @@ function startLocalGameUI(gameData, gameId = orionState.activeGameId, chatId = o
     refillFlagDeck(); // Fisher-Yates shuffle for session
     nextFlagRound();
 
-    let activeEndTime = (gameData && gameData.endTime) ? gameData.endTime : (Date.now() + 300000);
+    let activeEndTime = (gameData && gameData.endTime) ? gameData.endTime : (window.getServerTime() + 300000);
     let latestScoreVal = 0;
 
     window.Orion?.setActiveGameSession?.({
@@ -1198,7 +1198,7 @@ function startLocalGameUI(gameData, gameId = orionState.activeGameId, chatId = o
     });
 
     const updateTimerDisplay = async () => {
-        const timeLeft = Math.max(0, Math.floor((activeEndTime - Date.now()) / 1000));
+        const timeLeft = Math.max(0, Math.floor((activeEndTime - window.getServerTime()) / 1000));
         const timerEl = document.getElementById('flags-timer');
         if (timerEl) timerEl.innerText = `${timeLeft}s`;
         window.Orion?.updateActiveGameStatus?.({

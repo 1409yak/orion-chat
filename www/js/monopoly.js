@@ -35,8 +35,29 @@ const MONOPOLY_NODE = 'monopolyGames';
 const MAX_GAME_LOG = 80;
 const MAX_GAME_CHAT = 80;
 const TRADE_TIMEOUT_MS = 45000;
-const BUY_TIMEOUT_MS = 60000;
 const JAIL_INDEX = 10;
+
+let _mpServerTimeOffset = 0;
+let _mpOffsetUnsub = null;
+function ensureMpServerTimeOffset() {
+    if (_mpOffsetUnsub || typeof window.getServerTime === 'function') return;
+    try {
+        const d = getDb();
+        if (d && typeof onValue === 'function' && typeof ref === 'function') {
+            _mpOffsetUnsub = onValue(ref(d, '.info/serverTimeOffset'), (snap) => {
+                const v = Number(snap.val());
+                if (Number.isFinite(v)) _mpServerTimeOffset = v;
+            });
+        }
+    } catch (_) {}
+}
+function serverNow() {
+    if (typeof window.getServerTime === 'function') {
+        const t = Number(window.getServerTime());
+        if (Number.isFinite(t) && t > 0) return t;
+    }
+    return Date.now() + Number(window.serverTimeOffset || _mpServerTimeOffset || 0);
+}
 const GO_TO_JAIL_INDEX = 30;
 const FREE_PARKING_INDEX = 20;
 const GO_SALARY = 200;
@@ -216,6 +237,8 @@ const ui = {
     revealSettled: false,
     revealDismissedMoveId: null,
     revealAutoTimer: null,
+    actionTimers: new Set(),
+    buyInFlight: false,
     cardContinueResolver: null,
     cashPopups: {},
     diceRolling: false,
@@ -453,7 +476,24 @@ function sleepMs(ms) {
 function clearRevealAutoTimer() {
     if (ui.revealAutoTimer) {
         clearTimeout(ui.revealAutoTimer);
+        ui.actionTimers?.delete?.(ui.revealAutoTimer);
         ui.revealAutoTimer = null;
+    }
+}
+
+function registerActionTimer(handle) {
+    if (!ui.actionTimers) ui.actionTimers = new Set();
+    ui.actionTimers.add(handle);
+    return handle;
+}
+
+function clearAllActionTimers() {
+    clearRevealAutoTimer();
+    if (ui.actionTimers) {
+        ui.actionTimers.forEach((h) => {
+            try { clearTimeout(h); clearInterval(h); } catch (_) {}
+        });
+        ui.actionTimers.clear();
     }
 }
 
@@ -730,13 +770,19 @@ async function runMoveAnimationSequence(move) {
             const isMyBuy = secondType === 'buy_prompt' && uid === getMyUid();
             const isMyDebt = secondType === 'rent' && uid === getMyUid() && destMove.causedDebt;
             if (!isMyBuy && !isMyDebt && uid !== getMyUid()) {
-                ui.revealAutoTimer = setTimeout(() => {
-                    if (ui.activeRevealMove?.moveId === move.moveId) {
-                        ui.revealDismissedMoveId = move.moveId;
-                        ui.activeRevealMove = null;
-                        render();
-                    }
-                }, 4200);
+                const stampedMoveId = move.moveId;
+                const stampedPhase = ui.match?.phase || '';
+                const stampedTurnCount = Number(ui.match?.turnCount || 0);
+                const stampedTradeId = ui.match?.activeTrade?.id || null;
+                clearRevealAutoTimer();
+                ui.revealAutoTimer = registerActionTimer(setTimeout(() => {
+                    const live = ui.match;
+                    if (!live || ui.activeRevealMove?.moveId !== stampedMoveId) return;
+                    if ((live.phase || '') !== stampedPhase || Number(live.turnCount || 0) !== stampedTurnCount || (live.activeTrade?.id || null) !== stampedTradeId) return;
+                    ui.revealDismissedMoveId = stampedMoveId;
+                    ui.activeRevealMove = null;
+                    render();
+                }, 4200));
             }
         } else {
             ui.isAnimatingMove = false;
@@ -778,13 +824,19 @@ async function runMoveAnimationSequence(move) {
         const isMyBuyPrompt = move.eventType === 'buy_prompt' && move.actorUid === getMyUid();
         const isMyDebtRent = move.eventType === 'rent' && move.actorUid === getMyUid() && move.causedDebt;
         if (!isMyBuyPrompt && !isMyDebtRent && move.actorUid !== getMyUid()) {
-            ui.revealAutoTimer = setTimeout(() => {
-                if (ui.activeRevealMove?.moveId === move.moveId) {
-                    ui.revealDismissedMoveId = move.moveId;
-                    ui.activeRevealMove = null;
-                    render();
-                }
-            }, 4200);
+            const stampedMoveId = move.moveId;
+            const stampedPhase = ui.match?.phase || '';
+            const stampedTurnCount = Number(ui.match?.turnCount || 0);
+            const stampedTradeId = ui.match?.activeTrade?.id || null;
+            clearRevealAutoTimer();
+            ui.revealAutoTimer = registerActionTimer(setTimeout(() => {
+                const live = ui.match;
+                if (!live || ui.activeRevealMove?.moveId !== stampedMoveId) return;
+                if ((live.phase || '') !== stampedPhase || Number(live.turnCount || 0) !== stampedTurnCount || (live.activeTrade?.id || null) !== stampedTradeId) return;
+                ui.revealDismissedMoveId = stampedMoveId;
+                ui.activeRevealMove = null;
+                render();
+            }, 4200));
         }
     } else {
         ui.isAnimatingMove = false;
@@ -1219,7 +1271,7 @@ function resolveLanding(match, uid, diceTotal, options = {}) {
         const ps = getPropState(match, sp.idx);
         if (!ps.owner) {
             match.pendingBuySpace = sp.idx;
-            match.pendingBuyExpiresAt = Date.now() + BUY_TIMEOUT_MS;
+            match.pendingBuyExpiresAt = null;
             match.phase = 'awaiting_buy';
             recordLandingEvent('buy_prompt');
             pushLog(match, `🏷️ ${p.name} landed on unowned ${sp.name} (${fmtMoney(sp.price)}).`);
@@ -1642,6 +1694,7 @@ function detachListener() {
         clearInterval(ui.countdownTickTimer);
         ui.countdownTickTimer = null;
     }
+    clearAllActionTimers();
     if (ui.tradeResultTimer) {
         clearTimeout(ui.tradeResultTimer);
         ui.tradeResultTimer = null;
@@ -1893,8 +1946,14 @@ async function openLobby(chatId, gameId) {
         }
         const startedAnim = handleIncomingEffects(val);
         const prevTurnUid = ui.match ? getCurrentTurnUid(ui.match) : null;
+        const prevPhase = ui.match?.phase || null;
+        const prevTurnCount = Number(ui.match?.turnCount || 0);
         const prevTradeId = ui.match?.activeTrade?.id || null;
         const wasInitialized = Boolean(ui.match);
+        const nextTurnUid = getCurrentTurnUid(val);
+        if (wasInitialized && (val.phase !== prevPhase || Number(val.turnCount || 0) !== prevTurnCount || nextTurnUid !== prevTurnUid || (val.activeTrade?.id || null) !== prevTradeId)) {
+            clearAllActionTimers();
+        }
         if (val.activeTrade?.id && val.activeTrade.id !== prevTradeId) {
             ui.incomingTradeMinimized = false;
             ui.spectatorTradeCollapsed = false;
@@ -1932,7 +1991,7 @@ async function openLobby(chatId, gameId) {
                     }
                 }
                 const tr = val.activeTrade;
-                if (tr?.id && tr.id !== prevTradeId && tr.toUid === myUidNotif) {
+                if (tr?.id && tr.id !== prevTradeId && tr.toUid === myUidNotif && !window.Orion?.isUserBlocked?.(tr.fromUid)) {
                     const dk = `mono_trade_${gameId}_${tr.id}`;
                     if (!ln.markAndCheckDuplicate(dk)) {
                         const fromName = val.players?.[tr.fromUid]?.name || 'A player';
@@ -1954,12 +2013,14 @@ async function openLobby(chatId, gameId) {
         if (!startedAnim) render();
     });
 
+    ensureMpServerTimeOffset();
     attachChatListener(chatId, gameId);
     ensureCountdownTicker();
 }
 
 function showTradeResultFlash(result) {
     if (!result) return;
+    clearAllActionTimers();
     if (ui.tradeResultTimer) {
         clearTimeout(ui.tradeResultTimer);
         ui.tradeResultTimer = null;
@@ -2080,79 +2141,46 @@ function ensureCountdownTicker() {
     ui.countdownTickTimer = setInterval(() => {
         const m = ui.match;
         if (!m || m.status !== 'playing') return;
-        const now = Date.now();
+        const now = serverNow();
 
-        // Update live countdown labels & progress bars without full re-render
+        // Update live trade offer countdown labels & progress bars (buy prompts NEVER auto-pass)
         const modal = document.getElementById('orion-monopoly-modal');
-        if (modal) {
-            if (m.activeTrade?.expiresAt) {
-                const remMs = Math.max(0, Number(m.activeTrade.expiresAt) - now);
-                const remSec = Math.ceil(remMs / 1000);
-                const pct = Math.max(0, Math.min(100, (remMs / TRADE_TIMEOUT_MS) * 100));
-                const urgency = remSec <= 7 ? 'is-danger' : (remSec <= 15 ? 'is-warn' : '');
-                modal.querySelectorAll('[data-mp-trade-timer-text]').forEach((el) => {
-                    el.textContent = `${remSec}s`;
-                    el.classList.remove('is-warn', 'is-danger');
-                    if (urgency) el.classList.add(urgency);
-                });
-                modal.querySelectorAll('[data-mp-trade-timer-bar]').forEach((el) => {
-                    el.style.width = `${pct}%`;
-                    el.classList.remove('is-warn', 'is-danger');
-                    if (urgency) el.classList.add(urgency);
-                });
-            }
-            if (m.phase === 'awaiting_buy' && m.pendingBuyExpiresAt) {
-                const remMs = Math.max(0, Number(m.pendingBuyExpiresAt) - now);
-                const remSec = Math.ceil(remMs / 1000);
-                const pct = Math.max(0, Math.min(100, (remMs / BUY_TIMEOUT_MS) * 100));
-                const urgency = remSec <= 10 ? 'is-danger' : (remSec <= 20 ? 'is-warn' : '');
-                modal.querySelectorAll('[data-mp-buy-timer-text]').forEach((el) => {
-                    el.textContent = `${remSec}s`;
-                    el.classList.remove('is-warn', 'is-danger');
-                    if (urgency) el.classList.add(urgency);
-                });
-                modal.querySelectorAll('[data-mp-buy-timer-bar]').forEach((el) => {
-                    el.style.width = `${pct}%`;
-                    el.classList.remove('is-warn', 'is-danger');
-                    if (urgency) el.classList.add(urgency);
-                });
-            }
-        }
-
-        // Auto-pass expired trade idempotently via RTDB transaction
-        if (m.activeTrade && (m.activeTrade.status || 'pending') === 'pending' && Number(m.activeTrade.expiresAt) > 0 && now >= Number(m.activeTrade.expiresAt)) {
-            const expiredId = m.activeTrade.id;
-            runAtomicUpdate((next) => {
-                const tr = next.activeTrade;
-                if (!tr || tr.id !== expiredId) return false;
-                if ((tr.status || 'pending') !== 'pending') return false;
-                if (Date.now() < Number(tr.expiresAt)) return false;
-                pushLog(next, `⏱️ Trade offer between ${tr.fromName} and ${tr.toName} timed out — automatically passed.`);
-                next.lastTradeResult = {
-                    id: `tr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                    status: 'expired',
-                    label: 'Auto-Passed ⏱️',
-                    summary: `Trade between ${tr.fromName} and ${tr.toName} timed out.`,
-                    ts: Date.now()
-                };
-                next.activeTrade = null;
-                return true;
+        if (modal && m.activeTrade?.expiresAt) {
+            const remMs = Math.max(0, Number(m.activeTrade.expiresAt) - now);
+            const remSec = Math.ceil(remMs / 1000);
+            const pct = Math.max(0, Math.min(100, (remMs / TRADE_TIMEOUT_MS) * 100));
+            const urgency = remSec <= 7 ? 'is-danger' : (remSec <= 15 ? 'is-warn' : '');
+            modal.querySelectorAll('[data-mp-trade-timer-text]').forEach((el) => {
+                el.textContent = `${remSec}s`;
+                el.classList.remove('is-warn', 'is-danger');
+                if (urgency) el.classList.add(urgency);
+            });
+            modal.querySelectorAll('[data-mp-trade-timer-bar]').forEach((el) => {
+                el.style.width = `${pct}%`;
+                el.classList.remove('is-warn', 'is-danger');
+                if (urgency) el.classList.add(urgency);
             });
         }
 
-        // Auto-pass expired Buy prompt idempotently
-        if (m.phase === 'awaiting_buy' && m.pendingBuySpace !== null && m.pendingBuySpace !== undefined && Number(m.pendingBuyExpiresAt) > 0 && now >= Number(m.pendingBuyExpiresAt)) {
-            const expSpace = Number(m.pendingBuySpace);
-            const expTs = Number(m.pendingBuyExpiresAt);
+        // Auto-pass expired trade idempotently via RTDB transaction using serverNow()
+        if (m.activeTrade && (m.activeTrade.status || 'pending') === 'pending' && Number(m.activeTrade.expiresAt) > 0 && now >= Number(m.activeTrade.expiresAt)) {
+            const expiredId = m.activeTrade.id;
+            const stampedTurnCount = Number(m.turnCount || 0);
             runAtomicUpdate((next) => {
-                if (next.phase !== 'awaiting_buy' || Number(next.pendingBuySpace) !== expSpace) return false;
-                if (Number(next.pendingBuyExpiresAt) !== expTs || Date.now() < expTs) return false;
-                const turnUid = getCurrentTurnUid(next);
-                const sp = BOARD[expSpace];
-                if (sp) pushLog(next, `⏱️ ${next.players?.[turnUid]?.name || 'Player'} timed out on ${sp.name} — automatically passed.`);
-                next.pendingBuySpace = null;
-                next.pendingBuyExpiresAt = null;
-                next.phase = 'post_roll';
+                if (Number(next.turnCount || 0) !== stampedTurnCount) return false;
+                const tr = next.activeTrade;
+                if (!tr || tr.id !== expiredId) return false;
+                if ((tr.status || 'pending') !== 'pending') return false;
+                if (serverNow() < Number(tr.expiresAt)) return false;
+                pushLog(next, `⏱️ Trade offer between ${tr.fromName} and ${tr.toName} timed out — automatically passed.`);
+                next.lastTradeResult = {
+                    id: `tr_${serverNow()}_${Math.random().toString(36).slice(2, 6)}`,
+                    status: 'expired',
+                    label: 'Auto-Passed ⏱️',
+                    summary: `Trade between ${tr.fromName} and ${tr.toName} timed out.`,
+                    ts: serverNow()
+                };
+                next.activeTrade = null;
                 return true;
             });
         }
@@ -2577,42 +2605,79 @@ async function useJailCardAction() {
 }
 
 async function buyPropertyAction(spaceIdx) {
+    if (ui.buyInFlight) return;
+    ui.buyInFlight = true;
+    clearAllActionTimers();
+    const modal = document.getElementById('orion-monopoly-modal');
+    const actionBtns = modal ? Array.from(modal.querySelectorAll('[data-mp-act="buy"], [data-mp-act="skip-buy"]')) : [];
+    actionBtns.forEach((b) => { b.disabled = true; });
     const myUid = getMyUid();
-    await runAtomicUpdate((next, abort) => {
-        if (next.status !== 'playing' || getCurrentTurnUid(next) !== myUid) return false;
-        if (next.phase !== 'awaiting_buy' || Number(next.pendingBuySpace) !== Number(spaceIdx)) return false;
-        const sp = BOARD[spaceIdx];
-        const p = next.players[myUid];
-        if (!isOwnableSpace(sp) || getPropState(next, spaceIdx).owner) return false;
-        if (p.cash < sp.price) { abort(`Not enough cash for ${sp.name}.`); return false; }
-        p.cash -= sp.price;
-        setPropState(next, spaceIdx, { owner: myUid, houses: 0, mortgaged: false });
-        const sb = ensureStatsBucket(next, myUid);
-        sb.propertiesBought = (Number(sb.propertiesBought) || 0) + 1;
-        next.pendingBuySpace = null;
-        next.pendingBuyExpiresAt = null;
-        next.phase = 'post_roll';
-        pushLog(next, `🏡 ${p.name} bought ${sp.name} for ${fmtMoney(sp.price)}!`);
-        return true;
-    });
-    ui.selectedSpaceIdx = null;
-    ui.buyModalMinimized = false;
+    const sp = BOARD[spaceIdx];
+    try {
+        const tx = await runAtomicUpdate((next, abort) => {
+            if (next.status !== 'playing' || getCurrentTurnUid(next) !== myUid) {
+                abort('It is no longer your turn.');
+                return false;
+            }
+            if (next.phase !== 'awaiting_buy' || Number(next.pendingBuySpace) !== Number(spaceIdx)) {
+                abort('This property is no longer available to buy.');
+                return false;
+            }
+            const p = next.players?.[myUid];
+            if (!p || !isOwnableSpace(sp) || getPropState(next, spaceIdx).owner) {
+                abort('This property is already owned.');
+                return false;
+            }
+            if (Number(p.cash) < Number(sp.price)) {
+                abort(`Not enough cash for ${sp.name}.`);
+                return false;
+            }
+            p.cash -= sp.price;
+            setPropState(next, spaceIdx, { owner: myUid, houses: 0, mortgaged: false });
+            const sb = ensureStatsBucket(next, myUid);
+            sb.propertiesBought = (Number(sb.propertiesBought) || 0) + 1;
+            next.pendingBuySpace = null;
+            next.pendingBuyExpiresAt = null;
+            next.phase = 'post_roll';
+            pushLog(next, `🏡 ${p.name} bought ${sp.name} for ${fmtMoney(sp.price)}!`);
+            return true;
+        });
+        if (tx?.committed) {
+            ui.selectedSpaceIdx = null;
+            ui.buyModalMinimized = false;
+            if (sp) showNotification(`Bought ${sp.name} for ${fmtMoney(sp.price)}!`, 'success');
+        } else {
+            actionBtns.forEach((b) => { if (b.isConnected) b.disabled = false; });
+        }
+    } finally {
+        ui.buyInFlight = false;
+    }
 }
 
 async function skipBuyAction() {
+    if (ui.buyInFlight) return;
+    ui.buyInFlight = true;
+    clearAllActionTimers();
+    const modal = document.getElementById('orion-monopoly-modal');
+    const actionBtns = modal ? Array.from(modal.querySelectorAll('[data-mp-act="buy"], [data-mp-act="skip-buy"]')) : [];
+    actionBtns.forEach((b) => { b.disabled = true; });
     const myUid = getMyUid();
-    await runAtomicUpdate((next) => {
-        if (next.status !== 'playing' || getCurrentTurnUid(next) !== myUid) return false;
-        if (next.phase !== 'awaiting_buy') return false;
-        const sp = BOARD[next.pendingBuySpace];
-        if (sp) pushLog(next, `⏭️ ${next.players[myUid]?.name || 'Player'} passed on ${sp.name}.`);
-        next.pendingBuySpace = null;
-        next.pendingBuyExpiresAt = null;
-        next.phase = 'post_roll';
-        return true;
-    });
-    ui.selectedSpaceIdx = null;
-    ui.buyModalMinimized = false;
+    try {
+        await runAtomicUpdate((next) => {
+            if (next.status !== 'playing' || getCurrentTurnUid(next) !== myUid) return false;
+            if (next.phase !== 'awaiting_buy') return false;
+            const sp = BOARD[next.pendingBuySpace];
+            if (sp) pushLog(next, `⏭️ ${next.players[myUid]?.name || 'Player'} passed on ${sp.name}.`);
+            next.pendingBuySpace = null;
+            next.pendingBuyExpiresAt = null;
+            next.phase = 'post_roll';
+            return true;
+        });
+        ui.selectedSpaceIdx = null;
+        ui.buyModalMinimized = false;
+    } finally {
+        ui.buyInFlight = false;
+    }
 }
 
 async function buildHouseAction(spaceIdx) {
@@ -2678,6 +2743,7 @@ async function unmortgageAction(spaceIdx) {
 }
 
 async function endTurn() {
+    clearAllActionTimers();
     if (ui.isAnimatingMove) return;
     const myUid = getMyUid();
     const cur = ui.match;
@@ -2878,8 +2944,8 @@ async function sendTradeOffer() {
             requestCash: reqCash,
             offerJailCards: offerJail,
             requestJailCards: reqJail,
-            ts: Date.now(),
-            expiresAt: Date.now() + TRADE_TIMEOUT_MS
+            ts: serverNow(),
+            expiresAt: serverNow() + TRADE_TIMEOUT_MS
         };
         if (isCounter) {
             next.lastTradeResult = {
@@ -2903,6 +2969,7 @@ async function sendTradeOffer() {
 }
 
 async function respondToTrade(decision) {
+    clearAllActionTimers();
     const myUid = getMyUid();
     const t = ui.match?.activeTrade;
     if (!t) return;
@@ -3080,7 +3147,7 @@ function navigateDeedRelative(delta) {
 }
 
 function getTradeCountdownMeta(expiresAt, totalMs) {
-    const remMs = Math.max(0, (Number(expiresAt) || 0) - Date.now());
+    const remMs = Math.max(0, (Number(expiresAt) || 0) - serverNow());
     const remSec = Math.ceil(remMs / 1000);
     const pct = Math.max(0, Math.min(100, (remMs / totalMs) * 100));
     const warnThreshold = totalMs <= 50000 ? 15 : 20;
@@ -3273,7 +3340,7 @@ function handleModalClick(e) {
         case 'start': startMatch(); break;
         case 'opt-cash': updateLobbyOption('startingCash', Number(btn.dataset.val)); break;
         case 'opt-jackpot': updateLobbyOption('freeParkingJackpotEnabled', btn.dataset.val === '1'); break;
-        case 'roll': rollDiceAction(); break;
+        case 'roll': clearAllActionTimers(); rollDiceAction(); break;
         case 'pay-bail': payJailFineAction(); break;
         case 'use-jail-card': useJailCardAction(); break;
         case 'end-turn': endTurn(); break;
@@ -3950,15 +4017,7 @@ function renderDeedOverlay(m) {
         actionsHtml = `<button type="button" class="mp-btn-ghost" data-mp-act="close-deed">Close</button>`;
     }
 
-    const buyTimerHtml = isBuyingThis && m.pendingBuyExpiresAt ? (() => {
-        const cd = getTradeCountdownMeta(m.pendingBuyExpiresAt, BUY_TIMEOUT_MS);
-        return `
-            <div class="mp-deal-timer">
-                <div class="mp-deal-timer-track"><div class="mp-deal-timer-fill ${cd.urgency}" data-mp-buy-timer-bar style="width:${cd.pct}%"></div></div>
-                <span class="mp-deal-timer-sec ${cd.urgency}" data-mp-buy-timer-text>${cd.remSec}s</span>
-            </div>
-        `;
-    })() : '';
+    const buyTimerHtml = '';
 
     return `
         <div class="mp-overlay-backdrop" data-close-backdrop="deed">
@@ -4072,15 +4131,7 @@ function renderRevealCardOverlay(m) {
         } else {
             rentRows = `<div class="mp-rent-row"><span>1 / 2 Utilities</span><span>4× / 10× Dice Roll</span></div>`;
         }
-        const buyTimerHtml = (isActor && m.pendingBuyExpiresAt) ? (() => {
-            const cd = getTradeCountdownMeta(m.pendingBuyExpiresAt, BUY_TIMEOUT_MS);
-            return `
-                <div class="mp-deal-timer">
-                    <div class="mp-deal-timer-track"><div class="mp-deal-timer-fill ${cd.urgency}" data-mp-buy-timer-bar style="width:${cd.pct}%"></div></div>
-                    <span class="mp-deal-timer-sec ${cd.urgency}" data-mp-buy-timer-text>${cd.remSec}s</span>
-                </div>
-            `;
-        })() : '';
+        const buyTimerHtml = '';
         return `
             <div class="mp-overlay-backdrop" data-close-backdrop="reveal">
                 <div class="mp-deed-card mp-flip-card">
@@ -4416,11 +4467,9 @@ function renderMinimizedDealPills(m) {
     if (ui.buyModalMinimized && getCurrentTurnUid(m) === myUid && m.phase === 'awaiting_buy' && m.pendingBuySpace !== null && m.pendingBuySpace !== undefined) {
         const sp = BOARD[Number(m.pendingBuySpace)];
         if (sp) {
-            const cd = m.pendingBuyExpiresAt ? getTradeCountdownMeta(m.pendingBuyExpiresAt, BUY_TIMEOUT_MS) : null;
             pills.push(`
                 <button type="button" class="mp-resume-pill is-buy" data-mp-act="resume-buy">
                     <span>🏠 Resume Buy: <strong>${escapeHTML(sp.name)}</strong> (${fmtMoney(sp.price)})</span>
-                    ${cd ? `<span class="mp-pill-timer ${cd.urgency}" data-mp-buy-timer-text>${cd.remSec}s</span>` : ''}
                 </button>
             `);
         }

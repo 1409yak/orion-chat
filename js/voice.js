@@ -2902,6 +2902,11 @@ function dismissIncomingCallBanner(removeFromDb = false) {
 
 function showIncomingCallBanner(call) {
     if (!call || !call.roomId || !isVoiceBetaAllowed()) return;
+    if (call.callerUid && window.Orion?.isUserBlocked?.(call.callerUid)) {
+        const myUid = getMyUid();
+        if (myUid && call.callId) remove(ref(db, `voiceCalls/${myUid}/${call.callId}`)).catch(() => {});
+        return;
+    }
     if (voiceState.activeRoomId === call.roomId) {
         const myUid = getMyUid();
         if (myUid && call.callId) remove(ref(db, `voiceCalls/${myUid}/${call.callId}`)).catch(() => {});

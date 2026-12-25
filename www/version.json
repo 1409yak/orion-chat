@@ -1,13 +1,15 @@
 {
-  "version": "2.0.72",
-  "notes": "Mobile header coordination, unified full-screen panel close buttons, and Bugs & Suggestions composer overlap fixes (silent).",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.72/bundle.zip?v=2.0.72",
-  "checksum": "c3cd3e10ce58202f18d3174276d4bc97dd6d92c32f9e59bd79c29e91ddbb8278",
+  "version": "2.0.122",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.122/bundle.zip",
+  "checksum": "d26e5e84a5f831354dc0324f10af8cafa5e2b74bfcf1c0287b5553762b115e33",
   "postToUpdates": false,
+  "notes": "Orion Chat v2.0.122 (OTA): Added DM sidebar context menu (right-click + mobile long-press) with View Profile, Mute/Unmute, per-user Clear Chat (preserving pinned messages), and Block/Unblock; enforced user blocking across Firebase RTDB rules, DM composer, notifications, calls, group message collapsing, and Settings -> Account; removed forced auto-pass timeouts on Monopoly property purchases/turns, synchronized remaining game timers to Firebase /.info/serverTimeOffset, cleared stale timer races, and made property purchases atomic via RTDB transactions.",
+  "apkVersion": "2.0.118",
+  "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.118/Orion-v2.0.118.apk",
   "androidApk": {
-    "version": "2.0.11",
-    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.55/Orion.apk",
-    "size": "8.2 MB",
-    "note": "Includes native microphone support for Mobile Voice Calls"
+    "version": "2.0.118",
+    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.118/Orion-v2.0.118.apk",
+    "size": "144.1 MB",
+    "note": "Final Long-Term Base APK — 40 native Android plugins + @capacitor/motion (41 total), ML Kit Barcode/OCR/Translation, File Picker, Screen Brightness, Torch, Voice Recorder, TTS, Geolocation, Biometrics, App Icon aliases, deep links & Foreground Service"
   }
 }

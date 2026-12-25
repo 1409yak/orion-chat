@@ -1689,8 +1689,10 @@ function dispatchUnifiedWebNotification({ chatId, senderTitle, previewBody, chat
     }
 }
 
-export function notifyIncomingMessage({ chatId, title, body, fallbackText, isMention = false, isReplyToMe = false }) {
+export function notifyIncomingMessage({ chatId, title, body, fallbackText, isMention = false, isReplyToMe = false, senderId = null }) {
     const incomingChatId = chatId || null;
+    if (senderId && window.Orion?.isUserBlocked?.(senderId)) return;
+    if (incomingChatId && typeof window.Orion?.isDmPartnerBlocked === 'function' && window.Orion.isDmPartnerBlocked(incomingChatId)) return;
 
     if (incomingChatId && window.isActivelyReadingChat(incomingChatId)) {
         // User is actively looking at this chat: do not show a toast or play sound

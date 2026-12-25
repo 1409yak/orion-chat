@@ -205,6 +205,37 @@
         idbPut('chatState', { id, uid: _activeUid, chatKey: String(chatKey), state: next });
     }
 
+    function pruneClearedMessages(chatKey, clearedAt) {
+        if (!_activeUid || !chatKey) return 0;
+        const cutoff = Number(clearedAt || 0);
+        if (!Number.isFinite(cutoff) || cutoff <= 0) return 0;
+        const id = scopedKey(_activeUid, chatKey);
+        const hit = _memMessages.get(id);
+        if (!hit || !Array.isArray(hit.items)) return 0;
+        const before = hit.items.length;
+        const kept = hit.items.filter((m) => {
+            if (!m) return false;
+            if (m.pinned === true) return true;
+            return Number(m.timestamp || 0) > cutoff;
+        });
+        if (kept.length !== before) {
+            const updatedAt = Date.now();
+            _memMessages.set(id, { items: kept, updatedAt });
+            idbPut('messages', { id, uid: _activeUid, chatKey: String(chatKey), items: kept, updatedAt });
+        }
+        return before - kept.length;
+    }
+
+    function setBlockedUsers(uids) {
+        const clean = Array.isArray(uids) ? Array.from(new Set(uids.map((u) => String(u || '').trim()).filter(Boolean))) : [];
+        setMeta('blockedUsers', clean);
+    }
+
+    function getBlockedUsers() {
+        const raw = getMeta('blockedUsers');
+        return Array.isArray(raw) ? raw.filter((u) => typeof u === 'string' && u) : [];
+    }
+
     function hasDraft(chatKey) {
         const st = getChatState(chatKey);
         return Boolean(st && typeof st.draftText === 'string' && st.draftText.trim().length > 0);
@@ -294,6 +325,9 @@
         getMessages,
         getChatState,
         updateChatState,
+        pruneClearedMessages,
+        setBlockedUsers,
+        getBlockedUsers,
         hasDraft,
         getRecentChatKeys,
         getStats,
