@@ -2363,7 +2363,7 @@ if (closeViewerBtn) {
 const downloadViewerBtn = document.getElementById('download-viewer-btn');
 
 if (downloadViewerBtn) {
-    downloadViewerBtn.onclick = function(e) {
+    downloadViewerBtn.onclick = async function(e) {
         if (e) {
             e.preventDefault();
             e.stopPropagation();
@@ -2375,40 +2375,47 @@ if (downloadViewerBtn) {
             || (modalVideo && modalVideo.style.display !== 'none' && (modalVideo.dataset.videoUrl || modalVideo.src))
         );
 
-        if (isVideoView) {
-            const videoUrl = window.currentViewingVideoUrl
-                || downloadViewerBtn.dataset.videoUrl
-                || modalVideo?.dataset?.videoUrl
-                || modal?.dataset?.videoUrl
-                || window.currentViewingImage
-                || modalVideo?.src;
-            if (!videoUrl) return;
-            const driveId = window.extractDriveFileId(videoUrl);
-            const suggestedName = driveId
-                ? `orion-video-${driveId.slice(0, 10)}.mp4`
-                : `orion-video-${Date.now()}.mp4`;
-            if (window.Orion?.native?.downloadMedia) {
-                window.Orion.native.downloadMedia({
-                    url: videoUrl,
-                    filename: suggestedName,
-                    mimeType: 'video/mp4',
-                    buttonEl: downloadViewerBtn
-                });
-            } else if (typeof window.downloadOrionFile === 'function') {
-                window.downloadOrionFile(driveId || videoUrl, suggestedName);
+        try {
+            if (isVideoView) {
+                const videoUrl = window.currentViewingVideoUrl
+                    || downloadViewerBtn.dataset.videoUrl
+                    || modalVideo?.dataset?.videoUrl
+                    || modal?.dataset?.videoUrl
+                    || window.currentViewingImage
+                    || modalVideo?.src;
+                if (!videoUrl) return;
+                const driveId = window.extractDriveFileId(videoUrl);
+                const suggestedName = driveId
+                    ? `orion-video-${driveId.slice(0, 10)}.mp4`
+                    : `orion-video-${Date.now()}.mp4`;
+                if (window.Orion?.native?.downloadMedia) {
+                    const res = await window.Orion.native.downloadMedia({
+                        url: videoUrl,
+                        filename: suggestedName,
+                        mimeType: 'video/mp4',
+                        buttonEl: downloadViewerBtn
+                    });
+                    if (res && res.ok === false && res.error) {
+                        console.warn('[LIGHTBOX] downloadMedia reported failure:', res.error);
+                    }
+                } else if (typeof window.downloadOrionFile === 'function') {
+                    await window.downloadOrionFile(driveId || videoUrl, suggestedName);
+                }
+                return;
             }
-            return;
+
+            const currentImageUrl = window.currentViewingImage || document.getElementById('viewer-main-img')?.src;
+            if (!currentImageUrl) return;
+
+            const driveId = window.extractDriveFileId(currentImageUrl);
+            const suggestedName = driveId
+                ? `orion-photo-${driveId.slice(0, 10)}.jpg`
+                : `orion-photo-${Date.now()}.jpg`;
+
+            await window.downloadOrionFile(driveId || currentImageUrl, suggestedName);
+        } catch (err) {
+            console.warn('[LIGHTBOX] download handler failed:', err);
         }
-
-        const currentImageUrl = window.currentViewingImage || document.getElementById('viewer-main-img')?.src;
-        if (!currentImageUrl) return;
-
-        const driveId = window.extractDriveFileId(currentImageUrl);
-        const suggestedName = driveId
-            ? `orion-photo-${driveId.slice(0, 10)}.jpg`
-            : `orion-photo-${Date.now()}.jpg`;
-
-        window.downloadOrionFile(driveId || currentImageUrl, suggestedName);
     };
 }
 

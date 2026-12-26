@@ -1785,16 +1785,98 @@
         } catch (_) {}
     }
 
+    function extractGoogleDriveFileId(rawUrl) {
+        const s = String(rawUrl || '').trim();
+        if (!s) return null;
+        // 1. googleapis.com/drive/v3/files/<ID>
+        let m = s.match(/googleapis\.com\/drive\/v\d+\/files\/([a-zA-Z0-9_-]{10,})/i);
+        if (m) return m[1];
+        // 2. drive.google.com/file/d/<ID>/...
+        m = s.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]{10,})/i);
+        if (m) return m[1];
+        // 3. drive.google.com/uc?...id=<ID> or drive.usercontent.google.com/download?...id=<ID>
+        if (/drive\.(?:usercontent\.)?google\.com/i.test(s)) {
+            m = s.match(/[?&]id=([a-zA-Z0-9_-]{10,})/i);
+            if (m) return m[1];
+        }
+        // 4. lh*.googleusercontent.com/d/<ID>
+        m = s.match(/lh\d+\.googleusercontent\.com\/d\/([a-zA-Z0-9_-]{10,})/i);
+        if (m) return m[1];
+        // 5. Orion Worker /download-file/<ID>
+        m = s.match(/\/download-file\/([a-zA-Z0-9_-]{10,})/i);
+        if (m) return m[1];
+        // 6. Delegate to window.extractDriveFileId if available
+        if (typeof window.extractDriveFileId === 'function') {
+            try {
+                const extId = window.extractDriveFileId(s);
+                if (extId) return extId;
+            } catch (_) {}
+        }
+        return null;
+    }
+
+    function normalizeDriveDownloadUrl(rawUrl) {
+        const s = String(rawUrl || '').trim();
+        if (!s || /^blob:|^data:/i.test(s)) return s;
+        const fileId = extractGoogleDriveFileId(s);
+        if (fileId) {
+            return 'https://drive.usercontent.google.com/download?id=' + encodeURIComponent(fileId) + '&export=download&confirm=t';
+        }
+        return s;
+    }
+
+    function isGoogleDriveUrl(rawUrl) {
+        const s = String(rawUrl || '').trim();
+        if (!s) return false;
+        return Boolean(
+            extractGoogleDriveFileId(s)
+            || /drive\.usercontent\.google\.com|drive\.google\.com|googleapis\.com\/drive|lh\d+\.googleusercontent\.com/i.test(s)
+        );
+    }
+
+    function _triggerDirectAnchorDownload(url) {
+        try {
+            const a = document.createElement('a');
+            a.href = url;
+            a.target = '_blank';
+            a.rel = 'noopener noreferrer';
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            return true;
+        } catch (_) {
+            try {
+                window.open(url, '_blank', 'noopener,noreferrer');
+                return true;
+            } catch (__) {
+                return false;
+            }
+        }
+    }
+
+    async function _openNativeDownloadFallback(url) {
+        try { suppressNextLock(15000); } catch (_) {}
+        if (browser.isAvailable()) {
+            try {
+                const opened = await browser.open(url);
+                if (opened) return true;
+            } catch (_) {}
+        }
+        try {
+            window.open(url, '_system');
+            return true;
+        } catch (_) {}
+        return _triggerDirectAnchorDownload(url);
+    }
+
     function _resolveRemoteUrl(rawUrl, fallbackRemoteUrl) {
         const u = String(rawUrl || '').trim();
         const fb = String(fallbackRemoteUrl || '').trim();
         const chosen = (u && !/^blob:/i.test(u)) ? u : (fb && !/^blob:/i.test(fb) ? fb : u);
         if (!chosen) return '';
         if (/^blob:|^data:/i.test(chosen)) return chosen;
-        if (typeof window.toDirectDriveVideoUrl === 'function') {
-            return window.toDirectDriveVideoUrl(chosen);
-        }
-        return chosen;
+        return normalizeDriveDownloadUrl(chosen);
     }
 
     async function _trySaveToGalleryAlbum(localUri, safeFilename, isVideo) {
@@ -1839,12 +1921,13 @@
         const resolvedUrl = _resolveRemoteUrl(rawUrl, opts.remoteUrl);
         if (!resolvedUrl) {
             _showDownloadToast("Couldn't download video. Please try again.", 'error');
-            return false;
+            return { ok: false, error: 'Missing media URL' };
         }
 
         const isVideoHint = String(opts.mimeType || '').toLowerCase().indexOf('video/') === 0
             || !opts.mimeType
-            || /\.(mp4|mov|webm|mkv|m4v|avi|3gp)(?:[?#]|$)/i.test(resolvedUrl);
+            || /\.(mp4|mov|webm|mkv|m4v|avi|3gp)(?:[?#]|$)/i.test(resolvedUrl)
+            || /\.(mp4|mov|webm|mkv|m4v|avi|3gp)(?:[?#]|$)/i.test(String(opts.filename || ''));
         const safeFilename = _buildSafeMediaFilename(opts.filename, resolvedUrl, opts.mimeType || (isVideoHint ? 'video/mp4' : ''));
         const resolvedMime = _inferMimeType(safeFilename, opts.mimeType, isVideoHint);
         const isVideo = resolvedMime.indexOf('video/') === 0;
@@ -1852,7 +1935,7 @@
         const buttonEl = opts.buttonEl || null;
 
         if (_activeMediaDownloads.has(lockKey)) {
-            return false;
+            return { ok: true, method: 'in_progress', url: resolvedUrl };
         }
         _activeMediaDownloads.add(lockKey);
         _setDownloadButtonBusy(buttonEl, true);
@@ -1866,38 +1949,64 @@
                 const destPath = 'Orion/' + safeFilename;
                 let savedUri = '';
 
-                if (/^https?:\/\//i.test(resolvedUrl)) {
-                    const dlRes = await fsPlugin.downloadFile({
-                        url: resolvedUrl,
-                        path: destPath,
-                        directory: 'DOCUMENTS',
-                        recursive: true
-                    });
-                    savedUri = (dlRes && dlRes.path) ? String(dlRes.path) : '';
-                } else if (/^(?:blob|data):/i.test(resolvedUrl)) {
-                    const resp = await fetch(resolvedUrl);
-                    if (!resp.ok) throw new Error('Local blob read failed: HTTP ' + resp.status);
-                    const blob = await resp.blob();
-                    const b64 = await _blobToBase64(blob);
-                    const wrRes = await fsPlugin.writeFile({
-                        path: destPath,
-                        data: b64,
-                        directory: 'DOCUMENTS',
-                        recursive: true
-                    });
-                    savedUri = (wrRes && wrRes.uri) ? String(wrRes.uri) : '';
-                } else {
-                    throw new Error('Unsupported media URL scheme');
-                }
+                try {
+                    if (/^https?:\/\//i.test(resolvedUrl)) {
+                        const dlRes = await fsPlugin.downloadFile({
+                            url: resolvedUrl,
+                            path: destPath,
+                            directory: 'DOCUMENTS',
+                            recursive: true
+                        });
+                        savedUri = (dlRes && dlRes.path) ? String(dlRes.path) : '';
 
-                if (!savedUri && typeof fsPlugin.getUri === 'function') {
-                    try {
-                        const uriRes = await fsPlugin.getUri({ path: destPath, directory: 'DOCUMENTS' });
-                        if (uriRes && uriRes.uri) savedUri = String(uriRes.uri);
-                    } catch (_) {}
-                }
-                if (!savedUri) {
-                    throw new Error('Download completed without a file path');
+                        // Validate downloaded video isn't a tiny HTML error/redirect page
+                        if (isVideo && typeof fsPlugin.stat === 'function') {
+                            try {
+                                const st = await fsPlugin.stat({ path: destPath, directory: 'DOCUMENTS' });
+                                if (st && typeof st.size === 'number' && st.size < 4096) {
+                                    throw new Error('Downloaded video file too small (' + st.size + ' bytes)');
+                                }
+                            } catch (statErr) {
+                                if (statErr && String(statErr.message || '').indexOf('too small') !== -1) {
+                                    try { await fsPlugin.deleteFile({ path: destPath, directory: 'DOCUMENTS' }); } catch (_) {}
+                                    throw statErr;
+                                }
+                            }
+                        }
+                    } else if (/^(?:blob|data):/i.test(resolvedUrl)) {
+                        const resp = await fetch(resolvedUrl);
+                        if (!resp.ok) throw new Error('Local blob read failed: HTTP ' + resp.status);
+                        const blob = await resp.blob();
+                        const b64 = await _blobToBase64(blob);
+                        const wrRes = await fsPlugin.writeFile({
+                            path: destPath,
+                            data: b64,
+                            directory: 'DOCUMENTS',
+                            recursive: true
+                        });
+                        savedUri = (wrRes && wrRes.uri) ? String(wrRes.uri) : '';
+                    } else {
+                        throw new Error('Unsupported media URL scheme');
+                    }
+
+                    if (!savedUri && typeof fsPlugin.getUri === 'function') {
+                        try {
+                            const uriRes = await fsPlugin.getUri({ path: destPath, directory: 'DOCUMENTS' });
+                            if (uriRes && uriRes.uri) savedUri = String(uriRes.uri);
+                        } catch (_) {}
+                    }
+                    if (!savedUri) {
+                        throw new Error('Download completed without a file path');
+                    }
+                } catch (nativeDlErr) {
+                    console.warn('[Orion.native] Native downloadFile failed, falling back to system browser/download manager:', nativeDlErr);
+                    if (/^https?:\/\//i.test(resolvedUrl)) {
+                        await _openNativeDownloadFallback(resolvedUrl);
+                        progressToast.dismiss();
+                        _showDownloadToast('Opening ' + labelWord + ' download in browser', 'info');
+                        return { ok: true, method: 'fallback', url: resolvedUrl };
+                    }
+                    throw nativeDlErr;
                 }
 
                 // Best-effort save to Gallery/Movies album via @capacitor-community/media
@@ -1955,10 +2064,10 @@
                     actions,
                     8000
                 );
-                return true;
+                return { ok: true, method: 'native', path: savedUri, url: resolvedUrl };
             }
 
-            // Desktop / Web flow: fetch -> Blob -> <a download> (fallback to new tab if CORS blocks fetch)
+            // Desktop / Mobile Web flow
             if (/^(?:blob|data):/i.test(resolvedUrl)) {
                 const a = document.createElement('a');
                 a.href = resolvedUrl;
@@ -1969,7 +2078,15 @@
                 document.body.removeChild(a);
                 progressToast.dismiss();
                 _showDownloadToast('Download started', 'success');
-                return true;
+                return { ok: true, method: 'direct', url: resolvedUrl };
+            }
+
+            // Skip fetch() completely for cross-origin Google Drive URLs (prevents CORS TypeError in console)
+            if (isGoogleDriveUrl(resolvedUrl) || isGoogleDriveUrl(rawUrl)) {
+                _triggerDirectAnchorDownload(resolvedUrl);
+                progressToast.dismiss();
+                _showDownloadToast('Download started', 'success');
+                return { ok: true, method: 'direct', url: resolvedUrl };
             }
 
             try {
@@ -1987,19 +2104,25 @@
                 setTimeout(() => { try { URL.revokeObjectURL(objUrl); } catch (_) {} }, 5000);
                 progressToast.dismiss();
                 _showDownloadToast('Download started', 'success');
-                return true;
+                return { ok: true, method: 'fetch', url: resolvedUrl };
             } catch (webErr) {
-                console.warn('[Orion.native] Web fetch download blocked/failed, opening tab:', webErr);
-                window.open(resolvedUrl, '_blank', 'noopener,noreferrer');
+                console.warn('[Orion.native] Web fetch download blocked/failed, using direct fallback:', webErr);
+                _triggerDirectAnchorDownload(resolvedUrl);
                 progressToast.dismiss();
-                _showDownloadToast('Opened ' + labelWord + ' in a new tab', 'info');
-                return true;
+                _showDownloadToast('Download started', 'info');
+                return { ok: true, method: 'fallback', url: resolvedUrl };
             }
         } catch (err) {
             progressToast.dismiss();
             console.warn('[Orion.native] downloadMedia failed:', err);
+            if (/^https?:\/\//i.test(resolvedUrl)) {
+                if (isNative()) await _openNativeDownloadFallback(resolvedUrl);
+                else _triggerDirectAnchorDownload(resolvedUrl);
+                _showDownloadToast('Download started', 'info');
+                return { ok: true, method: 'fallback', url: resolvedUrl };
+            }
             _showDownloadToast("Couldn't download " + labelWord + '. Please try again.', 'error');
-            return false;
+            return { ok: false, error: (err && err.message) ? err.message : String(err) };
         } finally {
             _activeMediaDownloads.delete(lockKey);
             _setDownloadButtonBusy(buttonEl, false);
@@ -2398,6 +2521,8 @@
         deepLinks,
         splashScreen,
         filesystem,
+        extractGoogleDriveFileId,
+        normalizeDriveDownloadUrl,
         downloadMedia,
         filePicker,
         voiceRecorder,

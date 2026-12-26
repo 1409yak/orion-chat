@@ -1,9 +1,9 @@
 {
-  "version": "2.0.130",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.130/bundle.zip",
-  "checksum": "662c14216552ba9667987871973525394378709a989c632280289f4d6a650334",
+  "version": "2.0.131",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.131/bundle.zip",
+  "checksum": "741b6060a1aa92a70a5f22765c5c8f307d6c2c2f5d639212d1ebdc65b9bddc98",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.130 (OTA): Replaced WebView <a download> video downloads on Android with native Filesystem.downloadFile streaming to Documents/Orion (with optional Gallery save, Open/Share toast actions, and Biometric lock suppression), fixed facade-card tap propagation, added video tiles/download buttons in Channel Details -> Media and Shared Media drawer, and ensured real remote URLs are always resolved instead of blob: cache URLs.",
+  "notes": "Orion Chat v2.0.131 (OTA): Normalized Google Drive drive/v3/files URLs to keyless drive.usercontent.google.com/download in native-bridge.js downloadMedia, skipped CORS-blocked fetch() for Drive URLs on web, added <4KB video stat validation and native Android browser/Download Manager fallback if Filesystem.downloadFile fails, and eliminated unhandled promise rejections and false 'Failed to download' toasts.",
   "apkVersion": "2.0.125",
   "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.125/Orion-v2.0.125.apk",
   "androidApk": {

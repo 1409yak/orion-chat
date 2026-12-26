@@ -24,6 +24,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Google Drive Video Download 403/CORS Fix (OTA):* Normalized Google Drive `drive/v3/files` URLs to keyless `drive.usercontent.google.com/download` in `native-bridge.js` `downloadMedia`, skipped CORS-blocked `fetch()` for Drive URLs on web, added native Android Download Manager/browser fallback if `Filesystem.downloadFile` fails, and eliminated unhandled promise rejections and false 'Failed to download' toasts.
+
 - *Mobile Video Download Fix (OTA):* Replaced WebView `<a download>` video downloads on Android with native `Filesystem.downloadFile` streaming to `Documents/Orion` (with optional Gallery save if supported, plus Open/Share toast actions and Biometric lock suppression), fixed facade-card tap propagation, and ensured real remote URLs are always resolved instead of `blob:` cache URLs.
 
 - *Flagship RAM Scaling, 120Hz Optimizations & New Year Theme Removal (OTA):* Removed New Year's theme while keeping Christmas/Valentine's/St. Patrick's/Easter/Halloween; expanded flagship (`>=8GB` / High mode) RAM pools (14-chat Hot DOM Pool, 100 cached messages/chat, 450 RAM image/poster blobs, 8-chat idle pre-warm) while keeping <=4GB devices lean; added `pointerdown` speculative chat pre-hydration, off-main-thread `img.decode()`, max-1920px WebP photo compression on normal image uploads, deferred non-critical boot work, and batched DOM read/write anti-reflow guards.

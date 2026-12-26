@@ -3032,19 +3032,26 @@ window.addEventListener('click', (e) => {
                         </button>
                     `;
                     const vidDlBtn = vidTile.querySelector('.chat-media-video-dl-btn');
-                    vidDlBtn?.addEventListener('click', (e) => {
+                    vidDlBtn?.addEventListener('click', async (e) => {
                         e.preventDefault();
                         e.stopPropagation();
-                        if (window.Orion?.native?.downloadMedia) {
-                            window.Orion.native.downloadMedia({
-                                url: directVid,
-                                remoteUrl: item.url,
-                                filename: vidFilename,
-                                mimeType: 'video/mp4',
-                                buttonEl: vidDlBtn
-                            });
-                        } else if (typeof window.downloadOrionFile === 'function') {
-                            window.downloadOrionFile(driveIdVid || directVid, vidFilename);
+                        try {
+                            if (window.Orion?.native?.downloadMedia) {
+                                const res = await window.Orion.native.downloadMedia({
+                                    url: directVid,
+                                    remoteUrl: item.url,
+                                    filename: vidFilename,
+                                    mimeType: 'video/mp4',
+                                    buttonEl: vidDlBtn
+                                });
+                                if (res && res.ok === false && res.error) {
+                                    console.warn('[SHARED MEDIA] downloadMedia reported failure:', res.error);
+                                }
+                            } else if (typeof window.downloadOrionFile === 'function') {
+                                await window.downloadOrionFile(driveIdVid || directVid, vidFilename);
+                            }
+                        } catch (err) {
+                            console.warn('[SHARED MEDIA] video download failed:', err);
                         }
                     });
                     vidTile.onclick = (e) => {

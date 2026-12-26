@@ -1637,18 +1637,26 @@ if (typeof window.Orion?.native?.localNotifications?.addActionListener === 'func
         const isVideo = Boolean(options.isVideo);
         const rawUrl = String(mediaUrl).trim();
         if (isVideo && typeof n.downloadMedia === 'function') {
-            const driveIdVid = typeof window.extractDriveFileId === 'function' ? window.extractDriveFileId(rawUrl) : null;
-            const resolvedVidUrl = (typeof window.toDirectDriveVideoUrl === 'function')
-                ? window.toDirectDriveVideoUrl(rawUrl)
+            const driveIdVid = typeof n.extractGoogleDriveFileId === 'function'
+                ? n.extractGoogleDriveFileId(rawUrl)
+                : (typeof window.extractDriveFileId === 'function' ? window.extractDriveFileId(rawUrl) : null);
+            const normalizedVidUrl = typeof n.normalizeDriveDownloadUrl === 'function'
+                ? n.normalizeDriveDownloadUrl(rawUrl)
                 : rawUrl;
             const vidName = options.filename || (driveIdVid ? `orion-video-${driveIdVid.slice(0, 10)}.mp4` : `orion-video-${Date.now()}.mp4`);
-            return n.downloadMedia({
-                url: resolvedVidUrl,
-                remoteUrl: rawUrl,
-                filename: vidName,
-                mimeType: options.mimeType || 'video/mp4',
-                buttonEl: options.buttonEl || null
-            });
+            try {
+                const res = await n.downloadMedia({
+                    url: normalizedVidUrl,
+                    remoteUrl: rawUrl,
+                    filename: vidName,
+                    mimeType: options.mimeType || 'video/mp4',
+                    buttonEl: options.buttonEl || null
+                });
+                return Boolean(res && res.ok !== false);
+            } catch (err) {
+                console.warn('[MEDIA] downloadMedia error:', err);
+                return false;
+            }
         }
         const displayUrl = (typeof window.toDisplayableDriveImageUrl === 'function' && !isVideo)
             ? window.toDisplayableDriveImageUrl(rawUrl)
@@ -11716,20 +11724,27 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         dlBtn.title = 'Download video';
         dlBtn.setAttribute('aria-label', 'Download video');
         dlBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
-        dlBtn.addEventListener('click', (e) => {
+        dlBtn.addEventListener('click', async (e) => {
             e.preventDefault();
             e.stopPropagation();
             const remoteUrl = facade.dataset.videoUrl || facade.dataset.rawVideoUrl || directVideoUrl;
-            if (window.Orion?.native?.downloadMedia) {
-                window.Orion.native.downloadMedia({
-                    url: remoteUrl,
-                    remoteUrl: msg.videoUrl,
-                    filename: facade.dataset.videoName || videoFilename,
-                    mimeType: facade.dataset.videoMime || videoMime,
-                    buttonEl: dlBtn
-                });
-            } else if (typeof window.downloadOrionFile === 'function') {
-                window.downloadOrionFile(vidId || remoteUrl, videoFilename);
+            try {
+                if (window.Orion?.native?.downloadMedia) {
+                    const res = await window.Orion.native.downloadMedia({
+                        url: remoteUrl,
+                        remoteUrl: msg.videoUrl,
+                        filename: facade.dataset.videoName || videoFilename,
+                        mimeType: facade.dataset.videoMime || videoMime,
+                        buttonEl: dlBtn
+                    });
+                    if (res && res.ok === false && res.error) {
+                        console.warn('[VIDEO] downloadMedia reported failure:', res.error);
+                    }
+                } else if (typeof window.downloadOrionFile === 'function') {
+                    await window.downloadOrionFile(vidId || remoteUrl, videoFilename);
+                }
+            } catch (err) {
+                console.warn('[VIDEO] download button handler failed:', err);
             }
         });
 
@@ -20332,7 +20347,7 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
                 });
             });
             bodyEl.querySelectorAll('[data-cd-vid-dl]').forEach((btn) => {
-                btn.addEventListener('click', (e) => {
+                btn.addEventListener('click', async (e) => {
                     e.preventDefault();
                     e.stopPropagation();
                     const idx = Number(btn.dataset.cdVidDl);
@@ -20341,10 +20356,17 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
                     const vName = targetFac?.dataset?.videoName || `orion-video-${Date.now()}.mp4`;
                     const vMime = targetFac?.dataset?.videoMime || 'video/mp4';
                     if (!vUrl) return;
-                    if (window.Orion?.native?.downloadMedia) {
-                        window.Orion.native.downloadMedia({ url: vUrl, filename: vName, mimeType: vMime, buttonEl: btn });
-                    } else if (typeof window.downloadOrionFile === 'function') {
-                        window.downloadOrionFile(vUrl, vName);
+                    try {
+                        if (window.Orion?.native?.downloadMedia) {
+                            const res = await window.Orion.native.downloadMedia({ url: vUrl, filename: vName, mimeType: vMime, buttonEl: btn });
+                            if (res && res.ok === false && res.error) {
+                                console.warn('[CHANNEL DETAILS] downloadMedia reported failure:', res.error);
+                            }
+                        } else if (typeof window.downloadOrionFile === 'function') {
+                            await window.downloadOrionFile(vUrl, vName);
+                        }
+                    } catch (err) {
+                        console.warn('[CHANNEL DETAILS] video download failed:', err);
                     }
                 });
             });
