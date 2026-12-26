@@ -4290,16 +4290,14 @@ body.theme-retro #active-lobby-text {
 
 .chat-video-wrapper {
     position: relative;
-    display: inline-block;
+    display: block;
     width: fit-content;
-    min-width: min(260px, 100%);
-    min-height: 180px;
-    max-width: min(480px, 100%);
+    max-width: min(460px, 100%);
     margin-top: 6px;
     border-radius: 12px;
     overflow: hidden;
-    background: #000;
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .chat-video-wrapper.is-loaded {
@@ -4312,16 +4310,10 @@ body.theme-retro #active-lobby-text {
     width: auto;
     height: auto;
     max-width: 100%;
-    max-height: 420px;
+    max-height: 440px;
     border-radius: 12px;
-    background: #0b0c10;
+    background: transparent;
     outline: none;
-}
-
-.chat-video-wrapper:not(.is-loaded) .chat-video-player {
-    min-width: min(260px, 100%);
-    min-height: 180px;
-    aspect-ratio: 16 / 9;
 }
 
 .drive-video-wrapper iframe {
@@ -8926,10 +8918,12 @@ body.orion-beta .channel-update-card {
 
 body.orion-beta .msg-wrapper video.chat-video-player {
     display: block !important;
+    width: auto !important;
+    height: auto !important;
     max-width: 100% !important;
-    max-height: 420px !important;
+    max-height: 440px !important;
     border-radius: 12px !important;
-    background: #0b0c10 !important;
+    background: transparent !important;
     border: none !important;
 }
 
@@ -33314,7 +33308,6 @@ button:active:not(:disabled),
 }
 .orion-cd-video-dl-btn.is-downloading,
 .chat-media-video-dl-btn.is-downloading,
-.chat-video-download-btn.is-downloading,
 .viewer-btn.is-downloading {
     opacity: 0.55;
     pointer-events: none;
@@ -33768,34 +33761,6 @@ body.theme-retro .dm-blocked-unblock-btn {
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.02em;
     pointer-events: none;
-}
-.chat-video-download-btn {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    z-index: 6;
-    width: 32px;
-    height: 32px;
-    border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.24);
-    background: rgba(10, 14, 22, 0.78);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    color: #f8fafc;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    cursor: pointer;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36);
-    -webkit-tap-highlight-color: transparent;
-    transition: transform 0.12s ease, background-color 0.15s ease, opacity 0.15s ease;
-}
-.chat-video-download-btn:hover {
-    background: rgba(18, 24, 38, 0.92);
-}
-.chat-video-download-btn:active {
-    transform: scale(0.92);
 }
 .orion-download-toast {
     display: flex;

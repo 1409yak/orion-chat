@@ -358,7 +358,19 @@ window.openVideoLightbox = function(videoUrl, senderName = 'Video') {
         };
     }
     modalVideo.style.display = 'block';
-    const cachedSyncUrl = window.Orion?.mediaCache?.getSync?.(directUrl);
+    const keylessFallbackUrl = (typeof window.Orion?.native?.normalizeDriveDownloadUrl === 'function'
+        ? window.Orion.native.normalizeDriveDownloadUrl(directUrl)
+        : directUrl);
+    let retriedLbKeyless = false;
+    modalVideo.onerror = () => {
+        if (retriedLbKeyless) return;
+        if (!keylessFallbackUrl || modalVideo.src === keylessFallbackUrl || modalVideo.currentSrc === keylessFallbackUrl) return;
+        retriedLbKeyless = true;
+        modalVideo.src = keylessFallbackUrl;
+        try { modalVideo.load(); } catch (_) {}
+    };
+    const cachedSyncUrl = window.Orion?.mediaCache?.getSync?.(directUrl)
+        || window.Orion?.mediaCache?.getSync?.(keylessFallbackUrl);
     modalVideo.src = cachedSyncUrl || directUrl;
     modal.classList.remove('hidden');
     modalVideo.play().catch(() => {});

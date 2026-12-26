@@ -1198,7 +1198,7 @@ window.openMobileMessageContextSheet = function(wrap) {
             </button>
             ${(msg.imageUrl || msg.videoUrl || canSaveGif) ? `<button type="button" class="orion-ctx-sheet-row" data-ctx-action="save-gallery">
                 ${svg('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>')}
-                <span>Save to Gallery</span>
+                <span>${msg.videoUrl ? 'Download Video' : 'Save to Gallery'}</span>
             </button>` : ''}
             ${(msg.imageUrl && window.Orion?.native?.textRecognition?.isAvailable?.()) ? `<button type="button" class="orion-ctx-sheet-row" data-ctx-action="extract-text">
                 ${svg('<path d="M4 7V4h3"/><path d="M20 7V4h-3"/><path d="M4 17v3h3"/><path d="M20 17v3h-3"/><line x1="7" y1="12" x2="17" y2="12"/>')}
@@ -7327,7 +7327,7 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
 
     const INTERACTIVE_GUARD_SELECTOR = [
         'a', 'button', 'input', 'select', 'textarea', 'video', 'audio', 'iframe',
-        '.chat-video-wrapper', '.chat-video-player', '.chat-video-facade', '.chat-video-download-btn', '.drive-video-wrapper',
+        '.chat-video-wrapper', '.chat-video-player', '.chat-video-facade', '.drive-video-wrapper',
         '.msg-avatar', '.msg-avatar-img', '.msg-avatar-fallback', '.msg-avatar-col', '.msg-author',
         '.game-card', '.game-invite-bubble', '.orion-embed-card',
         '.reaction-tag', '.reaction-pill', '.reaction-chip', '.msg-reactions-container',

@@ -11653,185 +11653,103 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
     });
 
     if (msg.videoUrl) {
-        const vidId = window.extractDriveFileId(msg.videoUrl) || (() => {
-            const m = msg.videoUrl.match(/[?&]id=([^&]+)/) || msg.videoUrl.match(/\/d\/([a-zA-Z0-9_-]+)/);
-            return m ? m[1] : null;
-        })();
-        const directVideoUrl = window.toDirectDriveVideoUrl(msg.videoUrl);
-        const previewIframeUrl = vidId ? `https://drive.google.com/file/d/${vidId}/preview` : null;
-
-        // Zero-Decoder Video Facade Card: NEVER mount <video> in chat until user taps Play!
+        const vidId = (typeof window.Orion?.native?.extractGoogleDriveFileId === 'function'
+            ? window.Orion.native.extractGoogleDriveFileId(msg.videoUrl)
+            : null)
+            || window.extractDriveFileId(msg.videoUrl)
+            || (() => {
+                const m = msg.videoUrl.match(/[?&]id=([^&]+)/) || msg.videoUrl.match(/\/d\/([a-zA-Z0-9_-]+)/);
+                return m ? m[1] : null;
+            })();
+        const primaryVideoUrl = window.toDirectDriveVideoUrl(msg.videoUrl);
+        const keylessVideoUrl = (typeof window.Orion?.native?.normalizeDriveDownloadUrl === 'function'
+            ? window.Orion.native.normalizeDriveDownloadUrl(msg.videoUrl)
+            : (vidId ? `https://drive.usercontent.google.com/download?id=${encodeURIComponent(vidId)}&export=download&confirm=t` : msg.videoUrl));
         const videoFilename = msg.fileName || (vidId ? `orion-video-${vidId.slice(0, 10)}.mp4` : `orion-video-${msg.timestamp || Date.now()}.mp4`);
         const videoMime = msg.mimeType || 'video/mp4';
-        const facade = document.createElement('div');
-        facade.className = 'chat-video-facade';
-        facade.dataset.rawVideoUrl = directVideoUrl;
-        facade.dataset.videoUrl = directVideoUrl;
-        facade.dataset.videoName = videoFilename;
-        facade.dataset.videoMime = videoMime;
-        if (Number(msg.mediaWidth) > 0 && Number(msg.mediaHeight) > 0) {
-            facade.style.aspectRatio = `${Number(msg.mediaWidth)} / ${Number(msg.mediaHeight)}`;
-        } else {
-            facade.style.aspectRatio = '16 / 9';
-        }
 
-        const posterImg = document.createElement('img');
-        posterImg.className = 'chat-video-facade-poster';
-        posterImg.alt = 'Video preview';
-        posterImg.loading = shouldEagerMedia ? 'eager' : 'lazy';
-        posterImg.decoding = 'async';
-        posterImg.referrerPolicy = 'no-referrer';
+        // Classic HTML5 <video controls playsinline> — NEVER fall back to Google Drive /preview iframe,
+        // and NEVER overlay floating download buttons over the video frame.
+        const wrapper = document.createElement('div');
+        wrapper.className = 'chat-video-wrapper';
+        wrapper.dataset.rawVideoUrl = msg.videoUrl;
+        wrapper.dataset.videoUrl = keylessVideoUrl;
+        wrapper.dataset.videoName = videoFilename;
+        wrapper.dataset.videoMime = videoMime;
+
+        const videoEl = document.createElement('video');
+        videoEl.className = 'chat-video-player';
+        videoEl.controls = true;
+        videoEl.playsInline = true;
+        videoEl.setAttribute('playsinline', '');
+        videoEl.preload = 'metadata';
+        videoEl.dataset.rawVideoUrl = msg.videoUrl;
+        videoEl.dataset.videoUrl = keylessVideoUrl;
+        videoEl.dataset.videoName = videoFilename;
+        videoEl.dataset.videoMime = videoMime;
 
         const inlinePoster = msg.posterDataUrl || '';
         const remotePosterUrl = msg.posterUrl || '';
         const syncPoster = inlinePoster
             || (remotePosterUrl && window.Orion?.mediaCache?.poster?.getSync?.(remotePosterUrl))
-            || window.Orion?.mediaCache?.poster?.getSync?.(directVideoUrl)
+            || window.Orion?.mediaCache?.poster?.getSync?.(primaryVideoUrl)
+            || window.Orion?.mediaCache?.poster?.getSync?.(keylessVideoUrl)
             || '';
         if (syncPoster) {
-            posterImg.src = syncPoster;
-            window.Orion?.mediaCache?.decodeImage?.(posterImg);
+            videoEl.poster = syncPoster;
+            wrapper.dataset.videoPoster = syncPoster;
         } else if (remotePosterUrl) {
-            posterImg.src = remotePosterUrl;
+            videoEl.poster = remotePosterUrl;
+            wrapper.dataset.videoPoster = remotePosterUrl;
             window.Orion?.mediaCache?.poster?.getOrFetch?.(remotePosterUrl).then((bUrl) => {
-                if (bUrl && posterImg.isConnected) {
-                    posterImg.src = bUrl;
-                    window.Orion?.mediaCache?.decodeImage?.(posterImg);
+                if (bUrl && videoEl.isConnected) {
+                    videoEl.poster = bUrl;
+                    wrapper.dataset.videoPoster = bUrl;
                 }
             }).catch(() => {});
         } else if (typeof window.observeOrionVideoForCache === 'function' && window.Orion?.mediaCache?.poster?.extractLegacyPosterQueued) {
-            // Lazy 1-at-a-time front-frame poster extraction when scrolled near viewport
-            window.observeOrionVideoForCache(facade, () => {
-                if (facade.classList.contains('is-playing')) return;
-                window.Orion.mediaCache.poster.extractLegacyPosterQueued(directVideoUrl).then((bUrl) => {
-                    if (bUrl && posterImg.isConnected && !facade.classList.contains('is-playing')) {
-                        posterImg.src = bUrl;
-                        window.Orion?.mediaCache?.decodeImage?.(posterImg);
+            window.observeOrionVideoForCache(wrapper, () => {
+                window.Orion.mediaCache.poster.extractLegacyPosterQueued(primaryVideoUrl).then((bUrl) => {
+                    if (bUrl && videoEl.isConnected && !videoEl.poster) {
+                        videoEl.poster = bUrl;
+                        wrapper.dataset.videoPoster = bUrl;
                     }
                 }).catch(() => {});
             });
         }
 
-        const playBtn = document.createElement('div');
-        playBtn.className = 'chat-video-facade-play';
-        playBtn.setAttribute('aria-label', 'Play video');
-        playBtn.textContent = '▶';
+        const cachedSyncUrl = window.Orion?.mediaCache?.getSync?.(primaryVideoUrl)
+            || window.Orion?.mediaCache?.getSync?.(keylessVideoUrl);
+        videoEl.src = cachedSyncUrl || primaryVideoUrl;
 
-        const dlBtn = document.createElement('button');
-        dlBtn.type = 'button';
-        dlBtn.className = 'chat-video-download-btn';
-        dlBtn.dataset.videoUrl = directVideoUrl;
-        dlBtn.title = 'Download video';
-        dlBtn.setAttribute('aria-label', 'Download video');
-        dlBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
-        dlBtn.addEventListener('click', async (e) => {
-            e.preventDefault();
+        videoEl.addEventListener('loadedmetadata', () => {
+            wrapper.classList.add('is-loaded');
+        }, { once: true });
+
+        videoEl.addEventListener('click', (e) => {
             e.stopPropagation();
-            const remoteUrl = facade.dataset.videoUrl || facade.dataset.rawVideoUrl || directVideoUrl;
-            try {
-                if (window.Orion?.native?.downloadMedia) {
-                    const res = await window.Orion.native.downloadMedia({
-                        url: remoteUrl,
-                        remoteUrl: msg.videoUrl,
-                        filename: facade.dataset.videoName || videoFilename,
-                        mimeType: facade.dataset.videoMime || videoMime,
-                        buttonEl: dlBtn
-                    });
-                    if (res && res.ok === false && res.error) {
-                        console.warn('[VIDEO] downloadMedia reported failure:', res.error);
-                    }
-                } else if (typeof window.downloadOrionFile === 'function') {
-                    await window.downloadOrionFile(vidId || remoteUrl, videoFilename);
-                }
-            } catch (err) {
-                console.warn('[VIDEO] download button handler failed:', err);
-            }
+            if (typeof window.blurActiveInputForMedia === 'function') window.blurActiveInputForMedia();
         });
 
-        facade.appendChild(posterImg);
-        facade.appendChild(playBtn);
-        facade.appendChild(dlBtn);
+        let retriedKeyless = false;
+        videoEl.addEventListener('error', () => {
+            // Retry ONCE inside the same <video> element using Drive's keyless direct stream URL on 403/error
+            if (retriedKeyless) return;
+            if (!keylessVideoUrl || videoEl.src === keylessVideoUrl || videoEl.currentSrc === keylessVideoUrl) return;
+            retriedKeyless = true;
+            videoEl.src = keylessVideoUrl;
+            try { videoEl.load(); } catch (_) {}
+        });
 
-        const rawDur = Number(msg.videoDuration || 0);
-        if (rawDur > 0 && Number.isFinite(rawDur)) {
-            const totalS = Math.round(rawDur);
-            const durPill = document.createElement('span');
-            durPill.className = 'chat-video-facade-dur';
-            durPill.textContent = `${Math.floor(totalS / 60)}:${String(totalS % 60).padStart(2, '0')}`;
-            facade.appendChild(durPill);
-        }
-
-        const activateVideoPlayer = (e) => {
-            if (e?.target?.closest?.('.chat-video-download-btn')) return;
-            e.stopPropagation();
-            if (facade.classList.contains('is-playing')) return;
-            if (typeof window.blurActiveInputForMedia === 'function') window.blurActiveInputForMedia();
-            // Guarantee at most ONE active hardware video decoder at once
-            if (typeof window.Orion?.collapseActiveVideoFacades === 'function') {
-                window.Orion.collapseActiveVideoFacades(facade);
-            }
-            facade.classList.add('is-playing');
-            const cachedSyncUrl = window.Orion?.mediaCache?.getSync?.(directVideoUrl);
-            const videoEl = document.createElement('video');
-            videoEl.className = 'chat-video-player';
-            videoEl.dataset.videoUrl = directVideoUrl;
-            videoEl.dataset.videoName = videoFilename;
-            videoEl.style.width = '100%';
-            videoEl.style.height = '100%';
-            videoEl.src = cachedSyncUrl || directVideoUrl;
-            videoEl.controls = true;
-            videoEl.autoplay = true;
-            videoEl.playsInline = true;
-            videoEl.setAttribute('playsinline', '');
-            videoEl.preload = 'auto';
-
+        videoEl.addEventListener('play', () => {
             if (!cachedSyncUrl && window.Orion?.mediaCache?.getOrFetch) {
-                window.Orion.mediaCache.getOrFetch(directVideoUrl).catch(() => {});
+                const cacheTarget = retriedKeyless ? keylessVideoUrl : primaryVideoUrl;
+                window.Orion.mediaCache.getOrFetch(cacheTarget).catch(() => {});
             }
+        }, { once: true });
 
-            let fellBackToPreview = false;
-            videoEl.onerror = () => {
-                if (fellBackToPreview || !previewIframeUrl) return;
-                if (!/^https:\/\//i.test(String(previewIframeUrl).trim())) return;
-                fellBackToPreview = true;
-                const iframe = document.createElement('iframe');
-                iframe.src = previewIframeUrl;
-                iframe.setAttribute('referrerpolicy', 'no-referrer');
-                iframe.setAttribute('allowfullscreen', '');
-                iframe.style.cssText = 'width:100%;height:100%;border:0;';
-                facade.innerHTML = '';
-                facade.appendChild(iframe);
-                facade.appendChild(dlBtn);
-            };
-
-            facade.innerHTML = '';
-            facade.appendChild(videoEl);
-            facade.appendChild(dlBtn);
-            videoEl.play().catch(() => {});
-        };
-
-        facade._restorePoster = () => {
-            if (!facade.classList.contains('is-playing')) return;
-            const oldVid = facade.querySelector('video');
-            if (oldVid) {
-                try { oldVid.pause(); oldVid.removeAttribute('src'); oldVid.load(); } catch (_) {}
-            }
-            facade.classList.remove('is-playing');
-            facade.innerHTML = '';
-            facade.appendChild(posterImg);
-            facade.appendChild(playBtn);
-            facade.appendChild(dlBtn);
-            if (rawDur > 0 && Number.isFinite(rawDur)) {
-                const totalS = Math.round(rawDur);
-                const durPill = document.createElement('span');
-                durPill.className = 'chat-video-facade-dur';
-                durPill.textContent = `${Math.floor(totalS / 60)}:${String(totalS % 60).padStart(2, '0')}`;
-                facade.appendChild(durPill);
-            }
-        };
-
-        facade.addEventListener('click', activateVideoPlayer);
-        msgContent.appendChild(facade);
+        wrapper.appendChild(videoEl);
+        msgContent.appendChild(wrapper);
     }
 
     if (msg.type === 'location' && Number.isFinite(Number(msg.lat)) && Number.isFinite(Number(msg.lng))) {
@@ -20299,7 +20217,7 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         }
 
         if (_activeTab === 'media') {
-            const mediaNodes = Array.from(document.querySelectorAll('#messages-container .chat-embedded-image, #messages-container .chat-video-facade'));
+            const mediaNodes = Array.from(document.querySelectorAll('#messages-container .chat-embedded-image, #messages-container .chat-video-wrapper, #messages-container .chat-video-facade'));
             if (!mediaNodes.length) {
                 bodyEl.innerHTML = `<p style="opacity:0.65;font-size:13px;text-align:center;margin-top:20px;">No shared media loaded yet.</p>`;
                 return;
@@ -20307,10 +20225,13 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
             const rev = mediaNodes.slice(-60).reverse();
             const dlSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
             bodyEl.innerHTML = `<div class="orion-cd-media-grid">${rev.map((el, i) => {
-                if (el.classList.contains('chat-video-facade')) {
+                if (el.classList.contains('chat-video-wrapper') || el.classList.contains('chat-video-facade')) {
                     const vUrl = el.dataset.videoUrl || el.dataset.rawVideoUrl || '';
                     const vName = el.dataset.videoName || '';
-                    const posterSrc = el.querySelector('.chat-video-facade-poster')?.getAttribute('src') || '';
+                    const posterSrc = el.dataset.videoPoster
+                        || el.querySelector('video')?.getAttribute('poster')
+                        || el.querySelector('.chat-video-facade-poster')?.getAttribute('src')
+                        || '';
                     return `
                         <div class="orion-cd-media-tile is-video" role="button" tabindex="0" data-cd-vid-idx="${i}" data-video-url="${escapeHTML(vUrl)}" data-video-name="${escapeHTML(vName)}">
                             ${posterSrc ? `<img src="${escapeHTML(posterSrc)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Video">` : `<div class="orion-cd-video-placeholder"></div>`}

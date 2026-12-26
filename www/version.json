@@ -1,9 +1,9 @@
 {
-  "version": "2.0.131",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.131/bundle.zip",
-  "checksum": "741b6060a1aa92a70a5f22765c5c8f307d6c2c2f5d639212d1ebdc65b9bddc98",
+  "version": "2.0.132",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.132/bundle.zip",
+  "checksum": "7ecc6ed6af18ec14ecc7fc76babbc2f382662112415ea08e3ab24e235a9bae8f",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.131 (OTA): Normalized Google Drive drive/v3/files URLs to keyless drive.usercontent.google.com/download in native-bridge.js downloadMedia, skipped CORS-blocked fetch() for Drive URLs on web, added <4KB video stat validation and native Android browser/Download Manager fallback if Filesystem.downloadFile fails, and eliminated unhandled promise rejections and false 'Failed to download' toasts.",
+  "notes": "Orion Chat v2.0.132 (OTA): Removed Google Drive /preview iframe video rendering/fallback and overlapping corner download button, restored classic HTML5 <video controls playsinline> with unobstructed native controls, natural sizing, cached posters, and keyless Drive stream retry on 403, labeled context-menu video action 'Download Video', and locked the rule into GEMINI.md.",
   "apkVersion": "2.0.125",
   "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.125/Orion-v2.0.125.apk",
   "androidApk": {

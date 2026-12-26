@@ -24,6 +24,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Restored Classic HTML5 Video Player (OTA):* Removed Google Drive `/preview` iframe video rendering/fallback and overlapping corner download button, restored classic `<video controls playsinline>` with unobstructed native controls and keyless Drive stream fallback on 403, and locked the rule into `GEMINI.md`.
+
 - *Google Drive Video Download 403/CORS Fix (OTA):* Normalized Google Drive `drive/v3/files` URLs to keyless `drive.usercontent.google.com/download` in `native-bridge.js` `downloadMedia`, skipped CORS-blocked `fetch()` for Drive URLs on web, added native Android Download Manager/browser fallback if `Filesystem.downloadFile` fails, and eliminated unhandled promise rejections and false 'Failed to download' toasts.
 
 - *Mobile Video Download Fix (OTA):* Replaced WebView `<a download>` video downloads on Android with native `Filesystem.downloadFile` streaming to `Documents/Orion` (with optional Gallery save if supported, plus Open/Share toast actions and Biometric lock suppression), fixed facade-card tap propagation, and ensured real remote URLs are always resolved instead of `blob:` cache URLs.
