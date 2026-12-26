@@ -38,14 +38,35 @@ export function downscaleImageDimensions(base64Str, maxWidth = 800, maxHeight = 
     });
 }
 
-async function compressImageAsync(file, maxWidth = 1920, quality = 0.82) {
+async function isAnimatedWebP(file) {
+    try {
+        if (!file || typeof file.slice !== 'function') return false;
+        const lowerName = String(file.name || '').toLowerCase();
+        const lowerType = String(file.type || '').toLowerCase();
+        if (lowerType !== 'image/webp' && !lowerName.endsWith('.webp')) return false;
+        const buf = await file.slice(0, 64).arrayBuffer();
+        const bytes = new Uint8Array(buf);
+        // Check RIFF....WEBP header and VP8X animation flag (bit 1 of byte 20) or ANIM chunk
+        if (bytes.length < 21) return false;
+        const ascii = (start, len) => String.fromCharCode(...bytes.slice(start, start + len));
+        if (ascii(0, 4) !== 'RIFF' || ascii(8, 4) !== 'WEBP') return false;
+        if (ascii(12, 4) === 'VP8X' && (bytes[20] & 0x02) !== 0) return true;
+        const text = ascii(12, Math.min(52, bytes.length - 12));
+        return text.includes('ANIM') || text.includes('ANMF');
+    } catch (_) {
+        return false;
+    }
+}
+
+async function compressImageAsync(file, maxWidth = 1920, quality = 0.84) {
     let sourceFile = file;
     const lowerName = String(file?.name || '').toLowerCase();
     const lowerType = String(file?.type || '').toLowerCase();
     const isAnimatedGif = lowerName.endsWith('.gif') || lowerType === 'image/gif';
 
-    // Never flatten animated GIFs
+    // Never flatten animated GIFs or animated WebPs
     if (isAnimatedGif) return file;
+    if (await isAnimatedWebP(file)) return file;
 
     // 1. Native on-device compression via @capgo/capacitor-file-compressor (WebP, 1920px, q=0.82, strips EXIF)
     const fc = window.Orion?.native?.fileCompressor;
@@ -130,7 +151,8 @@ async function compressImageAsync(file, maxWidth = 1920, quality = 0.82) {
                     const canvas = document.createElement('canvas');
                     let width = img.width;
                     let height = img.height;
-                    
+                    const needsResize = width > maxWidth || height > maxWidth;
+
                     if (width > maxWidth) {
                         height = Math.round((height * maxWidth) / width);
                         width = maxWidth;
@@ -139,25 +161,42 @@ async function compressImageAsync(file, maxWidth = 1920, quality = 0.82) {
                         width = Math.round((width * maxWidth) / height);
                         height = maxWidth;
                     }
-                    
+
+                    // Keep already-compact WebP files untouched to avoid needless re-encoding
+                    if (!needsResize && sourceFile.type === 'image/webp' && sourceFile.size <= 350 * 1024) {
+                        resolve(sourceFile);
+                        return;
+                    }
+
                     canvas.width = width;
                     canvas.height = height;
                     const ctx = canvas.getContext('2d');
                     ctx.drawImage(img, 0, 0, width, height);
-                    
-                    canvas.toBlob(blob => {
-                        if (blob) {
-                            const outputName = sourceFile.name.replace(/\.(heic|heif)$/i, '.jpg');
+
+                    const finishBlob = (blob, mime, ext) => {
+                        if (blob && blob.size > 0) {
+                            const outputName = sourceFile.name.replace(/\.[^.]+$/, '') + ext;
                             const compressedFile = new File([blob], outputName, {
-                                type: sourceFile.type || 'image/jpeg',
+                                type: mime,
                                 lastModified: Date.now(),
                             });
-                            console.log(`[UPLOAD] Compressed to: ${(compressedFile.size / 1024).toFixed(2)} KB`);
+                            console.log(`[UPLOAD] Compressed to ${mime}: ${(compressedFile.size / 1024).toFixed(2)} KB`);
                             resolve(compressedFile);
-                        } else {
-                            reject(new Error('Canvas toBlob failed'));
+                            return true;
                         }
-                    }, sourceFile.type || 'image/jpeg', quality);
+                        return false;
+                    };
+
+                    canvas.toBlob(webpBlob => {
+                        if (webpBlob && webpBlob.type === 'image/webp' && finishBlob(webpBlob, 'image/webp', '.webp')) {
+                            return;
+                        }
+                        canvas.toBlob(jpgBlob => {
+                            if (!finishBlob(jpgBlob, 'image/jpeg', '.jpg')) {
+                                reject(new Error('Canvas toBlob failed'));
+                            }
+                        }, 'image/jpeg', quality);
+                    }, 'image/webp', quality);
                 }, 0);
             };
             img.src = event.target.result;
@@ -174,6 +213,12 @@ export function openImageLightbox(url, senderName = 'Photo') {
     const modalVideo = document.getElementById('viewer-main-video');
     const zoomControls = document.getElementById('lightbox-zoom-controls');
     const senderNameEl = document.getElementById('viewer-sender-name');
+    const downloadViewerBtnEl = document.getElementById('download-viewer-btn');
+    window.currentViewingIsVideo = false;
+    window.currentViewingVideoUrl = null;
+    if (modal) delete modal.dataset.videoUrl;
+    if (modalVideo) delete modalVideo.dataset.videoUrl;
+    if (downloadViewerBtnEl) delete downloadViewerBtnEl.dataset.videoUrl;
     if (modal && modalImg && senderNameEl) {
         _guardLightboxFocus(modal);
         if (modalVideo) {
@@ -269,12 +314,16 @@ window.uploadAndSendOrionVoiceNote = async function(audioFile, durationMs = 0) {
 
 window.openVideoLightbox = function(videoUrl, senderName = 'Video') {
     window.blurActiveInputForMedia?.();
-    const directUrl = window.toDirectDriveVideoUrl(videoUrl);
+    const rawStr = String(videoUrl || '').trim();
+    const directUrl = (!/^blob:/i.test(rawStr) && typeof window.toDirectDriveVideoUrl === 'function')
+        ? window.toDirectDriveVideoUrl(rawStr)
+        : rawStr;
     const modal = document.getElementById('image-viewer-modal');
     const modalImg = document.getElementById('viewer-main-img');
     const modalVideo = document.getElementById('viewer-main-video');
     const zoomControls = document.getElementById('lightbox-zoom-controls');
     const senderNameEl = document.getElementById('viewer-sender-name');
+    const downloadViewerBtnEl = document.getElementById('download-viewer-btn');
     if (!modal || !modalVideo) {
         window.open(directUrl, '_blank', 'noopener,noreferrer');
         return;
@@ -286,7 +335,12 @@ window.openVideoLightbox = function(videoUrl, senderName = 'Video') {
     }
     if (zoomControls) zoomControls.style.display = 'none';
     if (senderNameEl) senderNameEl.textContent = senderName || 'Video';
-    window.currentViewingImage = videoUrl;
+    window.currentViewingIsVideo = true;
+    window.currentViewingVideoUrl = directUrl;
+    window.currentViewingImage = directUrl;
+    modal.dataset.videoUrl = directUrl;
+    modalVideo.dataset.videoUrl = directUrl;
+    if (downloadViewerBtnEl) downloadViewerBtnEl.dataset.videoUrl = directUrl;
     const rotBtn = document.getElementById('rotate-viewer-btn');
     if (rotBtn) {
         const showRot = window.innerWidth <= 900 || Boolean(window.Orion?.native?.isNative?.());
@@ -304,7 +358,8 @@ window.openVideoLightbox = function(videoUrl, senderName = 'Video') {
         };
     }
     modalVideo.style.display = 'block';
-    modalVideo.src = directUrl;
+    const cachedSyncUrl = window.Orion?.mediaCache?.getSync?.(directUrl);
+    modalVideo.src = cachedSyncUrl || directUrl;
     modal.classList.remove('hidden');
     modalVideo.play().catch(() => {});
 };
@@ -2121,9 +2176,15 @@ window.closeActiveImageViewer = function() {
             viewerVideo.removeAttribute('src');
             viewerVideo.load();
             viewerVideo.style.display = 'none';
+            delete viewerVideo.dataset.videoUrl;
         }
+        delete viewer.dataset.videoUrl;
+        const dlBtnReset = document.getElementById('download-viewer-btn');
+        if (dlBtnReset) delete dlBtnReset.dataset.videoUrl;
         const zoomControls = document.getElementById('lightbox-zoom-controls');
         if (zoomControls) zoomControls.style.display = '';
+        window.currentViewingIsVideo = false;
+        window.currentViewingVideoUrl = null;
         window.currentViewingImage = null;
     }
     const lb = document.getElementById('image-lightbox');
@@ -2302,7 +2363,43 @@ if (closeViewerBtn) {
 const downloadViewerBtn = document.getElementById('download-viewer-btn');
 
 if (downloadViewerBtn) {
-    downloadViewerBtn.onclick = function() {
+    downloadViewerBtn.onclick = function(e) {
+        if (e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+        const modal = document.getElementById('image-viewer-modal');
+        const modalVideo = document.getElementById('viewer-main-video');
+        const isVideoView = Boolean(
+            window.currentViewingIsVideo
+            || (modalVideo && modalVideo.style.display !== 'none' && (modalVideo.dataset.videoUrl || modalVideo.src))
+        );
+
+        if (isVideoView) {
+            const videoUrl = window.currentViewingVideoUrl
+                || downloadViewerBtn.dataset.videoUrl
+                || modalVideo?.dataset?.videoUrl
+                || modal?.dataset?.videoUrl
+                || window.currentViewingImage
+                || modalVideo?.src;
+            if (!videoUrl) return;
+            const driveId = window.extractDriveFileId(videoUrl);
+            const suggestedName = driveId
+                ? `orion-video-${driveId.slice(0, 10)}.mp4`
+                : `orion-video-${Date.now()}.mp4`;
+            if (window.Orion?.native?.downloadMedia) {
+                window.Orion.native.downloadMedia({
+                    url: videoUrl,
+                    filename: suggestedName,
+                    mimeType: 'video/mp4',
+                    buttonEl: downloadViewerBtn
+                });
+            } else if (typeof window.downloadOrionFile === 'function') {
+                window.downloadOrionFile(driveId || videoUrl, suggestedName);
+            }
+            return;
+        }
+
         const currentImageUrl = window.currentViewingImage || document.getElementById('viewer-main-img')?.src;
         if (!currentImageUrl) return;
 

@@ -14831,7 +14831,6 @@ body.theme-christmas #theme-overlay::before {
     z-index: 0;
 }
 
-body.theme-newyear #theme-overlay,
 body.theme-valentine #theme-overlay,
 body.theme-stpatricks #theme-overlay,
 body.theme-easter #theme-overlay,
@@ -14842,34 +14841,6 @@ body.theme-halloween #theme-overlay {
     height: 100%;
     pointer-events: none;
     z-index: 0;
-}
-
-body.theme-newyear {
-    background:
-        radial-gradient(circle at 18% 12%, rgba(245, 196, 81, 0.14), transparent 50%),
-        radial-gradient(circle at 82% 88%, rgba(56, 97, 168, 0.18), transparent 52%),
-        #080c16;
-    --bg-primary: #080c16;
-    --text: #faf6eb;
-    --accent: #f5c451;
-    --accent-color: #f5c451;
-    --glass-accent: #f5c451;
-    --solid-bg: #080c16;
-    --solid-panel: #101728;
-    --glass: rgba(16, 23, 40, 0.86);
-    --glass-bright: rgba(245, 196, 81, 0.14);
-    --glass-border: rgba(245, 196, 81, 0.18);
-    --mention-active-text: #080c16;
-    --mention-menu-bg: rgba(16, 23, 40, 0.96);
-    --mention-bg: rgba(245, 196, 81, 0.14);
-    --mention-border: #f5c451;
-    --game-gold: #f5c451;
-    --o2-bg-rail: #070a12;
-    --o2-bg-sidebar: #0c1220;
-    --o2-bg-stage: #080c16;
-    --o2-accent: #f5c451;
-    --o2-border: rgba(245, 196, 81, 0.14);
-    --o2-text: #faf6eb;
 }
 
 body.theme-valentine {
@@ -14985,7 +14956,6 @@ body.theme-halloween {
     --o2-text: #faf5ff;
 }
 
-body.theme-newyear #theme-overlay::before,
 body.theme-valentine #theme-overlay::before,
 body.theme-stpatricks #theme-overlay::before,
 body.theme-easter #theme-overlay::before,
@@ -15025,6 +14995,7 @@ body.theme-halloween #theme-overlay::before {
     cursor: pointer;
     font-family: inherit;
     transition: border-color 0.16s ease, background 0.16s ease, transform 0.12s ease;
+    contain: layout style paint;
 }
 
 .admin-holiday-card:hover {
@@ -33264,6 +33235,7 @@ button:active:not(:disabled),
     font-size: 12.5px;
     font-weight: 600;
     cursor: pointer;
+    contain: layout style paint;
 }
 .orion-cd-tab.active {
     color: #fff;
@@ -33281,6 +33253,7 @@ button:active:not(:disabled),
     gap: 6px;
 }
 .orion-cd-media-tile {
+    position: relative;
     aspect-ratio: 1 / 1;
     border-radius: 8px;
     overflow: hidden;
@@ -33292,6 +33265,63 @@ button:active:not(:disabled),
     height: 100%;
     object-fit: cover;
     display: block;
+}
+.orion-cd-video-placeholder {
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(145deg, rgba(15, 23, 42, 0.95), rgba(30, 41, 59, 0.85));
+}
+.orion-cd-video-play-badge {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: rgba(8, 12, 20, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    padding-left: 2px;
+    pointer-events: none;
+}
+.orion-cd-video-dl-btn,
+.chat-media-video-dl-btn {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 4;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(10, 14, 22, 0.78);
+    color: #f8fafc;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.12s ease, opacity 0.15s ease, background-color 0.15s ease;
+}
+.orion-cd-video-dl-btn:active,
+.chat-media-video-dl-btn:active {
+    transform: scale(0.92);
+}
+.orion-cd-video-dl-btn.is-downloading,
+.chat-media-video-dl-btn.is-downloading,
+.chat-video-download-btn.is-downloading,
+.viewer-btn.is-downloading {
+    opacity: 0.55;
+    pointer-events: none;
+    cursor: wait;
+}
+.chat-media-video-tile {
+    position: relative;
 }
 .orion-cd-list-row {
     display: flex;
@@ -33673,7 +33703,7 @@ body.theme-retro .dm-blocked-unblock-btn {
 #chats-list .chat-link {
     content-visibility: auto;
     contain-intrinsic-size: auto 58px;
-    contain: layout style;
+    contain: layout style paint;
 }
 
 /* Zero-Decoder Video Facade Cards */
@@ -33738,6 +33768,69 @@ body.theme-retro .dm-blocked-unblock-btn {
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.02em;
     pointer-events: none;
+}
+.chat-video-download-btn {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 6;
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    background: rgba(10, 14, 22, 0.78);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: #f8fafc;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36);
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.12s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+.chat-video-download-btn:hover {
+    background: rgba(18, 24, 38, 0.92);
+}
+.chat-video-download-btn:active {
+    transform: scale(0.92);
+}
+.orion-download-toast {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.orion-download-toast-text {
+    flex: 1;
+    min-width: 0;
+    font-size: 13.5px;
+}
+.orion-download-toast-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+.orion-download-toast-btn {
+    appearance: none;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    background: rgba(255, 255, 255, 0.12);
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 0.15s ease, transform 0.1s ease;
+}
+.orion-download-toast-btn:active {
+    transform: scale(0.95);
+    background: rgba(255, 255, 255, 0.22);
 }
 
 /* Zero-Iframe YouTube Facade Cards */

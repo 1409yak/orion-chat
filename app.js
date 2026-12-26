@@ -1636,6 +1636,20 @@ if (typeof window.Orion?.native?.localNotifications?.addActionListener === 'func
         if (!mediaUrl) return false;
         const isVideo = Boolean(options.isVideo);
         const rawUrl = String(mediaUrl).trim();
+        if (isVideo && typeof n.downloadMedia === 'function') {
+            const driveIdVid = typeof window.extractDriveFileId === 'function' ? window.extractDriveFileId(rawUrl) : null;
+            const resolvedVidUrl = (typeof window.toDirectDriveVideoUrl === 'function')
+                ? window.toDirectDriveVideoUrl(rawUrl)
+                : rawUrl;
+            const vidName = options.filename || (driveIdVid ? `orion-video-${driveIdVid.slice(0, 10)}.mp4` : `orion-video-${Date.now()}.mp4`);
+            return n.downloadMedia({
+                url: resolvedVidUrl,
+                remoteUrl: rawUrl,
+                filename: vidName,
+                mimeType: options.mimeType || 'video/mp4',
+                buttonEl: options.buttonEl || null
+            });
+        }
         const displayUrl = (typeof window.toDisplayableDriveImageUrl === 'function' && !isVideo)
             ? window.toDisplayableDriveImageUrl(rawUrl)
             : rawUrl;
@@ -11639,9 +11653,14 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         const previewIframeUrl = vidId ? `https://drive.google.com/file/d/${vidId}/preview` : null;
 
         // Zero-Decoder Video Facade Card: NEVER mount <video> in chat until user taps Play!
+        const videoFilename = msg.fileName || (vidId ? `orion-video-${vidId.slice(0, 10)}.mp4` : `orion-video-${msg.timestamp || Date.now()}.mp4`);
+        const videoMime = msg.mimeType || 'video/mp4';
         const facade = document.createElement('div');
         facade.className = 'chat-video-facade';
         facade.dataset.rawVideoUrl = directVideoUrl;
+        facade.dataset.videoUrl = directVideoUrl;
+        facade.dataset.videoName = videoFilename;
+        facade.dataset.videoMime = videoMime;
         if (Number(msg.mediaWidth) > 0 && Number(msg.mediaHeight) > 0) {
             facade.style.aspectRatio = `${Number(msg.mediaWidth)} / ${Number(msg.mediaHeight)}`;
         } else {
@@ -11690,8 +11709,33 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         playBtn.setAttribute('aria-label', 'Play video');
         playBtn.textContent = '▶';
 
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        dlBtn.className = 'chat-video-download-btn';
+        dlBtn.dataset.videoUrl = directVideoUrl;
+        dlBtn.title = 'Download video';
+        dlBtn.setAttribute('aria-label', 'Download video');
+        dlBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
+        dlBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const remoteUrl = facade.dataset.videoUrl || facade.dataset.rawVideoUrl || directVideoUrl;
+            if (window.Orion?.native?.downloadMedia) {
+                window.Orion.native.downloadMedia({
+                    url: remoteUrl,
+                    remoteUrl: msg.videoUrl,
+                    filename: facade.dataset.videoName || videoFilename,
+                    mimeType: facade.dataset.videoMime || videoMime,
+                    buttonEl: dlBtn
+                });
+            } else if (typeof window.downloadOrionFile === 'function') {
+                window.downloadOrionFile(vidId || remoteUrl, videoFilename);
+            }
+        });
+
         facade.appendChild(posterImg);
         facade.appendChild(playBtn);
+        facade.appendChild(dlBtn);
 
         const rawDur = Number(msg.videoDuration || 0);
         if (rawDur > 0 && Number.isFinite(rawDur)) {
@@ -11703,6 +11747,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         }
 
         const activateVideoPlayer = (e) => {
+            if (e?.target?.closest?.('.chat-video-download-btn')) return;
             e.stopPropagation();
             if (facade.classList.contains('is-playing')) return;
             if (typeof window.blurActiveInputForMedia === 'function') window.blurActiveInputForMedia();
@@ -11714,6 +11759,8 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
             const cachedSyncUrl = window.Orion?.mediaCache?.getSync?.(directVideoUrl);
             const videoEl = document.createElement('video');
             videoEl.className = 'chat-video-player';
+            videoEl.dataset.videoUrl = directVideoUrl;
+            videoEl.dataset.videoName = videoFilename;
             videoEl.style.width = '100%';
             videoEl.style.height = '100%';
             videoEl.src = cachedSyncUrl || directVideoUrl;
@@ -11739,10 +11786,12 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
                 iframe.style.cssText = 'width:100%;height:100%;border:0;';
                 facade.innerHTML = '';
                 facade.appendChild(iframe);
+                facade.appendChild(dlBtn);
             };
 
             facade.innerHTML = '';
             facade.appendChild(videoEl);
+            facade.appendChild(dlBtn);
             videoEl.play().catch(() => {});
         };
 
@@ -11756,6 +11805,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
             facade.innerHTML = '';
             facade.appendChild(posterImg);
             facade.appendChild(playBtn);
+            facade.appendChild(dlBtn);
             if (rawDur > 0 && Number.isFinite(rawDur)) {
                 const totalS = Math.round(rawDur);
                 const durPill = document.createElement('span');
@@ -20234,23 +20284,67 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         }
 
         if (_activeTab === 'media') {
-            const imgs = Array.from(document.querySelectorAll('#messages-container .chat-embedded-image'));
-            if (!imgs.length) {
+            const mediaNodes = Array.from(document.querySelectorAll('#messages-container .chat-embedded-image, #messages-container .chat-video-facade'));
+            if (!mediaNodes.length) {
                 bodyEl.innerHTML = `<p style="opacity:0.65;font-size:13px;text-align:center;margin-top:20px;">No shared media loaded yet.</p>`;
                 return;
             }
-            bodyEl.innerHTML = `<div class="orion-cd-media-grid">${imgs.slice(-60).reverse().map((im, i) => `
-                <div class="orion-cd-media-tile" data-cd-img-idx="${i}">
-                    <img src="${escapeHTML(im.src)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="">
-                </div>
-            `).join('')}</div>`;
-            const rev = imgs.slice(-60).reverse();
+            const rev = mediaNodes.slice(-60).reverse();
+            const dlSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
+            bodyEl.innerHTML = `<div class="orion-cd-media-grid">${rev.map((el, i) => {
+                if (el.classList.contains('chat-video-facade')) {
+                    const vUrl = el.dataset.videoUrl || el.dataset.rawVideoUrl || '';
+                    const vName = el.dataset.videoName || '';
+                    const posterSrc = el.querySelector('.chat-video-facade-poster')?.getAttribute('src') || '';
+                    return `
+                        <div class="orion-cd-media-tile is-video" role="button" tabindex="0" data-cd-vid-idx="${i}" data-video-url="${escapeHTML(vUrl)}" data-video-name="${escapeHTML(vName)}">
+                            ${posterSrc ? `<img src="${escapeHTML(posterSrc)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Video">` : `<div class="orion-cd-video-placeholder"></div>`}
+                            <span class="orion-cd-video-play-badge" aria-hidden="true">▶</span>
+                            <button type="button" class="orion-cd-video-dl-btn" data-cd-vid-dl="${i}" data-video-url="${escapeHTML(vUrl)}" title="Download video" aria-label="Download video">${dlSvg}</button>
+                        </div>
+                    `;
+                }
+                return `
+                    <div class="orion-cd-media-tile" data-cd-img-idx="${i}">
+                        <img src="${escapeHTML(el.src)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="">
+                    </div>
+                `;
+            }).join('')}</div>`;
             bodyEl.querySelectorAll('[data-cd-img-idx]').forEach((tile) => {
                 tile.addEventListener('click', () => {
                     const idx = Number(tile.dataset.cdImgIdx);
                     const targetImg = rev[idx];
                     if (targetImg && typeof window.openOrionImageLightbox === 'function') {
                         window.openOrionImageLightbox({ el: targetImg, url: targetImg.dataset.rawUrl || targetImg.src, displayUrl: targetImg.src });
+                    }
+                });
+            });
+            bodyEl.querySelectorAll('[data-cd-vid-idx]').forEach((tile) => {
+                tile.addEventListener('click', (e) => {
+                    if (e?.target?.closest?.('.orion-cd-video-dl-btn')) return;
+                    const idx = Number(tile.dataset.cdVidIdx);
+                    const targetFac = rev[idx];
+                    const vUrl = tile.dataset.videoUrl || targetFac?.dataset?.videoUrl || targetFac?.dataset?.rawVideoUrl || '';
+                    if (vUrl && typeof window.openVideoLightbox === 'function') {
+                        const sender = targetFac?.closest?.('.msg-wrapper')?.querySelector?.('.msg-author')?.textContent?.trim() || 'Video';
+                        window.openVideoLightbox(vUrl, sender);
+                    }
+                });
+            });
+            bodyEl.querySelectorAll('[data-cd-vid-dl]').forEach((btn) => {
+                btn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const idx = Number(btn.dataset.cdVidDl);
+                    const targetFac = rev[idx];
+                    const vUrl = btn.dataset.videoUrl || targetFac?.dataset?.videoUrl || targetFac?.dataset?.rawVideoUrl || '';
+                    const vName = targetFac?.dataset?.videoName || `orion-video-${Date.now()}.mp4`;
+                    const vMime = targetFac?.dataset?.videoMime || 'video/mp4';
+                    if (!vUrl) return;
+                    if (window.Orion?.native?.downloadMedia) {
+                        window.Orion.native.downloadMedia({ url: vUrl, filename: vName, mimeType: vMime, buttonEl: btn });
+                    } else if (typeof window.downloadOrionFile === 'function') {
+                        window.downloadOrionFile(vUrl, vName);
                     }
                 });
             });

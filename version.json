@@ -1,9 +1,9 @@
 {
-  "version": "2.0.129",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.129/bundle.zip",
-  "checksum": "a1306d9ad5a60b5c8a1200f6a7c541b77407299fce938cc3271d0dd818be97b9",
+  "version": "2.0.130",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.130/bundle.zip",
+  "checksum": "662c14216552ba9667987871973525394378709a989c632280289f4d6a650334",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.129 (OTA): Removed New Year's holiday theme while keeping Christmas/Valentine's/St. Patrick's/Easter/Halloween; expanded flagship (>=8GB / High mode) RAM caching budgets (14-chat Hot DOM Pool, 100 msgs/chat x 60 chats, 450 RAM images + 28 videos, 8-chat idle pre-warm) while keeping <=4GB devices lean; added pointerdown speculative chat pre-hydration, off-main-thread img.decode(), max-1920px WebP photo compression on normal image uploads, deferred non-critical boot work, and batched DOM read/write anti-reflow guards.",
+  "notes": "Orion Chat v2.0.130 (OTA): Replaced WebView <a download> video downloads on Android with native Filesystem.downloadFile streaming to Documents/Orion (with optional Gallery save, Open/Share toast actions, and Biometric lock suppression), fixed facade-card tap propagation, added video tiles/download buttons in Channel Details -> Media and Shared Media drawer, and ensured real remote URLs are always resolved instead of blob: cache URLs.",
   "apkVersion": "2.0.125",
   "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.125/Orion-v2.0.125.apk",
   "androidApk": {

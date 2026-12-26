@@ -3014,20 +3014,50 @@ window.addEventListener('click', (e) => {
                 tile.title = `${item.senderName} · ${formatShortDateTime(item.timestamp)}`;
                 if (item.kind === 'video') {
                     const directVid = window.toDirectDriveVideoUrl(item.url);
-                    tile.innerHTML = `
-                        <video src="${escapeHTML(directVid)}#t=0.2" muted playsinline preload="metadata"></video>
+                    const vidTile = document.createElement('div');
+                    vidTile.className = 'chat-media-tile chat-media-video-tile';
+                    vidTile.setAttribute('role', 'button');
+                    vidTile.setAttribute('tabindex', '0');
+                    vidTile.dataset.videoUrl = directVid;
+                    vidTile.title = `${item.senderName} · ${formatShortDateTime(item.timestamp)}`;
+                    const driveIdVid = typeof window.extractDriveFileId === 'function' ? window.extractDriveFileId(directVid) : null;
+                    const vidFilename = driveIdVid ? `orion-video-${driveIdVid.slice(0, 10)}.mp4` : `orion-video-${item.timestamp || Date.now()}.mp4`;
+                    vidTile.innerHTML = `
+                        <video src="${escapeHTML(directVid)}#t=0.2" data-video-url="${escapeHTML(directVid)}" muted playsinline preload="metadata"></video>
                         <span class="chat-media-video-badge" aria-label="Video">
                             <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"></polygon></svg>
                         </span>
+                        <button type="button" class="chat-media-video-dl-btn" data-video-url="${escapeHTML(directVid)}" title="Download video" aria-label="Download video">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                        </button>
                     `;
-                    tile.onclick = (e) => {
+                    const vidDlBtn = vidTile.querySelector('.chat-media-video-dl-btn');
+                    vidDlBtn?.addEventListener('click', (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (window.Orion?.native?.downloadMedia) {
+                            window.Orion.native.downloadMedia({
+                                url: directVid,
+                                remoteUrl: item.url,
+                                filename: vidFilename,
+                                mimeType: 'video/mp4',
+                                buttonEl: vidDlBtn
+                            });
+                        } else if (typeof window.downloadOrionFile === 'function') {
+                            window.downloadOrionFile(driveIdVid || directVid, vidFilename);
+                        }
+                    });
+                    vidTile.onclick = (e) => {
+                        if (e?.target?.closest?.('.chat-media-video-dl-btn')) return;
                         e?.stopPropagation?.();
                         document.getElementById('message-input')?.blur?.();
                         document.activeElement?.blur?.();
                         if (typeof window.openVideoLightbox === 'function') {
-                            window.openVideoLightbox(item.url, item.senderName);
+                            window.openVideoLightbox(directVid, item.senderName);
                         }
                     };
+                    grid.appendChild(vidTile);
+                    return;
                 } else {
                     const thumbUrl = window.toDisplayableDriveImageUrl(item.url);
                     const img = document.createElement('img');
@@ -7290,7 +7320,7 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
 
     const INTERACTIVE_GUARD_SELECTOR = [
         'a', 'button', 'input', 'select', 'textarea', 'video', 'audio', 'iframe',
-        '.chat-video-wrapper', '.chat-video-player', '.drive-video-wrapper',
+        '.chat-video-wrapper', '.chat-video-player', '.chat-video-facade', '.chat-video-download-btn', '.drive-video-wrapper',
         '.msg-avatar', '.msg-avatar-img', '.msg-avatar-fallback', '.msg-avatar-col', '.msg-author',
         '.game-card', '.game-invite-bubble', '.orion-embed-card',
         '.reaction-tag', '.reaction-pill', '.reaction-chip', '.msg-reactions-container',

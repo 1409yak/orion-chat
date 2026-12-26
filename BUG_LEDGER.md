@@ -24,6 +24,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Mobile Video Download Fix (OTA):* Replaced WebView `<a download>` video downloads on Android with native `Filesystem.downloadFile` streaming to `Documents/Orion` (with optional Gallery save if supported, plus Open/Share toast actions and Biometric lock suppression), fixed facade-card tap propagation, and ensured real remote URLs are always resolved instead of `blob:` cache URLs.
+
 - *Flagship RAM Scaling, 120Hz Optimizations & New Year Theme Removal (OTA):* Removed New Year's theme while keeping Christmas/Valentine's/St. Patrick's/Easter/Halloween; expanded flagship (`>=8GB` / High mode) RAM pools (14-chat Hot DOM Pool, 100 cached messages/chat, 450 RAM image/poster blobs, 8-chat idle pre-warm) while keeping <=4GB devices lean; added `pointerdown` speculative chat pre-hydration, off-main-thread `img.decode()`, max-1920px WebP photo compression on normal image uploads, deferred non-critical boot work, and batched DOM read/write anti-reflow guards.
 
 - *Upcoming Seasonal Holiday Themes (OTA):* Added 5 dark-first holiday themes (New Year's, Valentine's Day, St. Patrick's Day, dynamically calculated Easter, and Halloween) with lightweight scroll-pausing ambient effects and status-bar sync; gated strictly to Admin Beta for testing and auto-unlocked for regular users only on the exact day of each holiday with post-holiday theme restore.

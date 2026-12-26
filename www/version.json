@@ -1,9 +1,9 @@
 {
-  "version": "2.0.128",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.128/bundle.zip",
-  "checksum": "71f3c60414d6786059b5419a4c133fa9eb226387e0f6b63f216f2a3471f23fcd",
+  "version": "2.0.130",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.130/bundle.zip",
+  "checksum": "662c14216552ba9667987871973525394378709a989c632280289f4d6a650334",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.128 (OTA): Added 5 dark-first upcoming seasonal holiday themes (New Year's, Valentine's Day, St. Patrick's Day, dynamically computed Easter, and Halloween) with lightweight scroll-pausing ambient canvas effects and status-bar sync; strictly gated to Admin Beta for previewing and auto-unlocked for regular users only on each exact holiday date with post-holiday theme restore.",
+  "notes": "Orion Chat v2.0.130 (OTA): Replaced WebView <a download> video downloads on Android with native Filesystem.downloadFile streaming to Documents/Orion (with optional Gallery save, Open/Share toast actions, and Biometric lock suppression), fixed facade-card tap propagation, added video tiles/download buttons in Channel Details -> Media and Shared Media drawer, and ensured real remote URLs are always resolved instead of blob: cache URLs.",
   "apkVersion": "2.0.125",
   "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.125/Orion-v2.0.125.apk",
   "androidApk": {

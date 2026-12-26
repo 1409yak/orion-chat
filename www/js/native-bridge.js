@@ -365,10 +365,12 @@
         setEnabled: setHapticsEnabled,
         async impact(style = 'LIGHT') {
             if (!isHapticsEnabled()) return false;
+            const normStyle = String(style || 'LIGHT').toUpperCase();
+            const safeStyle = (normStyle === 'HEAVY' || normStyle === 'MEDIUM' || normStyle === 'LIGHT') ? normStyle : 'LIGHT';
             if (this.isAvailable()) {
-                try { await getPlugin('Haptics').impact({ style }); return true; } catch (_) {}
+                try { await getPlugin('Haptics').impact({ style: safeStyle }); return true; } catch (_) {}
             }
-            try { window.navigator?.vibrate?.(style === 'HEAVY' ? 28 : style === 'MEDIUM' ? 16 : 8); return true; } catch (_) {}
+            try { window.navigator?.vibrate?.(safeStyle === 'HEAVY' ? 28 : safeStyle === 'MEDIUM' ? 16 : 8); return true; } catch (_) {}
             return false;
         },
         async notification(type = 'SUCCESS') {
@@ -1616,6 +1618,395 @@
     };
 
     /* ========================================================================
+     * 27b. Unified Native Media Download Helper (Android Filesystem.downloadFile
+     *      + optional Gallery save + Open/Share toast actions + Web fallback)
+     * ====================================================================== */
+    const _activeMediaDownloads = new Set();
+
+    function _sanitizeMediaExt(rawExt, mimeType, isVideoFallback) {
+        const clean = String(rawExt || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const allowed = ['mp4', 'mov', 'webm', 'mkv', 'm4v', 'avi', '3gp', 'jpg', 'jpeg', 'png', 'webp', 'gif'];
+        if (clean && allowed.indexOf(clean) !== -1) return clean;
+        const mime = String(mimeType || '').toLowerCase();
+        if (mime.indexOf('webm') !== -1) return 'webm';
+        if (mime.indexOf('quicktime') !== -1) return 'mov';
+        if (mime.indexOf('matroska') !== -1 || mime.indexOf('mkv') !== -1) return 'mkv';
+        if (mime.indexOf('x-m4v') !== -1) return 'm4v';
+        if (mime.indexOf('video/') === 0) return 'mp4';
+        if (mime.indexOf('png') !== -1) return 'png';
+        if (mime.indexOf('webp') !== -1) return 'webp';
+        if (mime.indexOf('gif') !== -1) return 'gif';
+        if (mime.indexOf('jpeg') !== -1 || mime.indexOf('jpg') !== -1) return 'jpg';
+        return isVideoFallback ? 'mp4' : 'jpg';
+    }
+
+    function _inferMimeType(filename, explicitMime, isVideoFallback) {
+        const exp = String(explicitMime || '').trim().toLowerCase();
+        if (exp && exp.indexOf('/') !== -1 && exp !== 'application/octet-stream') return exp;
+        const m = String(filename || '').toLowerCase().match(/\.([a-z0-9]{1,8})$/);
+        const ext = m ? m[1] : '';
+        const map = {
+            mp4: 'video/mp4',
+            m4v: 'video/x-m4v',
+            mov: 'video/quicktime',
+            webm: 'video/webm',
+            mkv: 'video/x-matroska',
+            avi: 'video/x-msvideo',
+            '3gp': 'video/3gpp',
+            jpg: 'image/jpeg',
+            jpeg: 'image/jpeg',
+            png: 'image/png',
+            webp: 'image/webp',
+            gif: 'image/gif'
+        };
+        if (ext && map[ext]) return map[ext];
+        return isVideoFallback ? 'video/mp4' : 'application/octet-stream';
+    }
+
+    function _buildSafeMediaFilename(filename, url, mimeType) {
+        const isVideo = String(mimeType || '').toLowerCase().indexOf('video/') === 0 || !mimeType;
+        let candidate = String(filename || '').trim();
+        if (!candidate && url && !/^blob:|^data:/i.test(String(url))) {
+            try {
+                const parsed = new URL(String(url));
+                const seg = (parsed.pathname || '').split('/').pop() || '';
+                const decoded = decodeURIComponent(seg);
+                if (decoded && decoded !== 'files' && decoded.indexOf('.') !== -1) {
+                    candidate = decoded;
+                }
+            } catch (_) {}
+        }
+        // Strip query string / hash / illegal path characters
+        candidate = candidate.split('?')[0].split('#')[0];
+        try { candidate = decodeURIComponent(candidate); } catch (_) {}
+        candidate = candidate
+            .replace(/[\x00-\x1f\x7f]/g, '')
+            .replace(/[/\\:*?"<>|]/g, '_')
+            .replace(/\s+/g, '-')
+            .replace(/^\.+/, '')
+            .trim();
+
+        const extMatch = candidate.match(/^(.*?)\.([a-zA-Z0-9]{1,8})$/);
+        let stem = extMatch ? extMatch[1] : candidate;
+        let ext = extMatch ? _sanitizeMediaExt(extMatch[2], mimeType, isVideo) : _sanitizeMediaExt('', mimeType, isVideo);
+        if (!stem || stem === 'orion-download' || stem === 'files') {
+            stem = (isVideo ? 'orion-video-' : 'orion-media-') + Date.now();
+        }
+        if (stem.length > 80) stem = stem.slice(0, 80);
+        return stem + '.' + ext;
+    }
+
+    function _blobToBase64(blob) {
+        return new Promise((resolve, reject) => {
+            const fr = new FileReader();
+            fr.onload = () => {
+                const s = String(fr.result || '');
+                const idx = s.indexOf(',');
+                resolve(idx >= 0 ? s.slice(idx + 1) : s);
+            };
+            fr.onerror = () => reject(fr.error || new Error('FileReader failed'));
+            fr.readAsDataURL(blob);
+        });
+    }
+
+    function _normalizeShareUri(pathOrUri) {
+        const s = String(pathOrUri || '').trim();
+        if (!s) return '';
+        if (/^(?:file|content):\/\//i.test(s)) return s;
+        if (s.charAt(0) === '/') return 'file://' + s;
+        return s;
+    }
+
+    function _showDownloadToast(message, type, actions, durationMs) {
+        const container = typeof document !== 'undefined' ? document.getElementById('notification-container') : null;
+        if (!container) return { dismiss: () => {} };
+
+        const toast = document.createElement('div');
+        toast.className = 'notification ' + (type || 'info') + ' orion-download-toast';
+
+        const textSpan = document.createElement('span');
+        textSpan.className = 'orion-download-toast-text';
+        textSpan.textContent = String(message || '');
+        toast.appendChild(textSpan);
+
+        let removed = false;
+        let timerId = null;
+        const dismiss = () => {
+            if (removed) return;
+            removed = true;
+            if (timerId) { clearTimeout(timerId); timerId = null; }
+            toast.classList.add('fade-out');
+            toast.addEventListener('animationend', () => { try { toast.remove(); } catch (_) {} }, { once: true });
+            setTimeout(() => { try { if (toast.isConnected) toast.remove(); } catch (_) {} }, 600);
+        };
+
+        if (Array.isArray(actions) && actions.length > 0) {
+            const actRow = document.createElement('div');
+            actRow.className = 'orion-download-toast-actions';
+            actions.forEach((act) => {
+                if (!act || !act.label) return;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'orion-download-toast-btn';
+                btn.textContent = String(act.label);
+                btn.addEventListener('click', (ev) => {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    dismiss();
+                    try { act.onClick && act.onClick(); } catch (_) {}
+                });
+                actRow.appendChild(btn);
+            });
+            toast.appendChild(actRow);
+        }
+
+        toast.addEventListener('click', dismiss);
+        container.appendChild(toast);
+
+        const ttl = Number(durationMs) > 0 ? Number(durationMs) : (actions && actions.length ? 7500 : 4000);
+        if (ttl > 0 && ttl < 600000) {
+            timerId = setTimeout(dismiss, ttl);
+        }
+        return { dismiss };
+    }
+
+    function _setDownloadButtonBusy(btn, busy) {
+        if (!btn) return;
+        try {
+            if (busy) {
+                btn.disabled = true;
+                btn.classList.add('is-downloading');
+                btn.setAttribute('aria-busy', 'true');
+            } else {
+                btn.disabled = false;
+                btn.classList.remove('is-downloading');
+                btn.removeAttribute('aria-busy');
+            }
+        } catch (_) {}
+    }
+
+    function _resolveRemoteUrl(rawUrl, fallbackRemoteUrl) {
+        const u = String(rawUrl || '').trim();
+        const fb = String(fallbackRemoteUrl || '').trim();
+        const chosen = (u && !/^blob:/i.test(u)) ? u : (fb && !/^blob:/i.test(fb) ? fb : u);
+        if (!chosen) return '';
+        if (/^blob:|^data:/i.test(chosen)) return chosen;
+        if (typeof window.toDirectDriveVideoUrl === 'function') {
+            return window.toDirectDriveVideoUrl(chosen);
+        }
+        return chosen;
+    }
+
+    async function _trySaveToGalleryAlbum(localUri, safeFilename, isVideo) {
+        if (!media.isAvailable() || !localUri) return false;
+        const plugin = getPlugin('Media');
+        if (!plugin) return false;
+        try {
+            suppressNextLock(15000);
+            let albumIdentifier = '';
+            try {
+                const albumsRes = await plugin.getAlbums();
+                const list = Array.isArray(albumsRes && albumsRes.albums) ? albumsRes.albums : [];
+                const found = list.find((a) => String(a && a.name || '').toLowerCase() === 'orion');
+                if (found && found.identifier) albumIdentifier = found.identifier;
+                if (!albumIdentifier && typeof plugin.createAlbum === 'function') {
+                    await plugin.createAlbum({ name: 'Orion' });
+                    const refreshed = await plugin.getAlbums();
+                    const list2 = Array.isArray(refreshed && refreshed.albums) ? refreshed.albums : [];
+                    const found2 = list2.find((a) => String(a && a.name || '').toLowerCase() === 'orion');
+                    if (found2 && found2.identifier) albumIdentifier = found2.identifier;
+                }
+            } catch (_) {}
+            if (!albumIdentifier) return false;
+            const fileNameNoExt = String(safeFilename || '').replace(/\.[^.]+$/, '') || ('orion-' + Date.now());
+            const payload = {
+                path: String(localUri),
+                albumIdentifier: albumIdentifier,
+                fileName: fileNameNoExt
+            };
+            suppressNextLock(15000);
+            const res = isVideo ? await plugin.saveVideo(payload) : await plugin.savePhoto(payload);
+            return Boolean(res);
+        } catch (err) {
+            console.warn('[Orion.native] Gallery save skipped (falling back to Documents/Orion):', err);
+            return false;
+        }
+    }
+
+    async function downloadMedia(options) {
+        const opts = options || {};
+        const rawUrl = String(opts.url || '').trim();
+        const resolvedUrl = _resolveRemoteUrl(rawUrl, opts.remoteUrl);
+        if (!resolvedUrl) {
+            _showDownloadToast("Couldn't download video. Please try again.", 'error');
+            return false;
+        }
+
+        const isVideoHint = String(opts.mimeType || '').toLowerCase().indexOf('video/') === 0
+            || !opts.mimeType
+            || /\.(mp4|mov|webm|mkv|m4v|avi|3gp)(?:[?#]|$)/i.test(resolvedUrl);
+        const safeFilename = _buildSafeMediaFilename(opts.filename, resolvedUrl, opts.mimeType || (isVideoHint ? 'video/mp4' : ''));
+        const resolvedMime = _inferMimeType(safeFilename, opts.mimeType, isVideoHint);
+        const isVideo = resolvedMime.indexOf('video/') === 0;
+        const lockKey = resolvedUrl + '|' + safeFilename;
+        const buttonEl = opts.buttonEl || null;
+
+        if (_activeMediaDownloads.has(lockKey)) {
+            return false;
+        }
+        _activeMediaDownloads.add(lockKey);
+        _setDownloadButtonBusy(buttonEl, true);
+
+        const labelWord = isVideo ? 'video' : 'media';
+        const progressToast = _showDownloadToast('Downloading ' + labelWord + '...', 'info', null, 120000);
+
+        try {
+            if (isNative() && hasPlugin('Filesystem')) {
+                const fsPlugin = getPlugin('Filesystem');
+                const destPath = 'Orion/' + safeFilename;
+                let savedUri = '';
+
+                if (/^https?:\/\//i.test(resolvedUrl)) {
+                    const dlRes = await fsPlugin.downloadFile({
+                        url: resolvedUrl,
+                        path: destPath,
+                        directory: 'DOCUMENTS',
+                        recursive: true
+                    });
+                    savedUri = (dlRes && dlRes.path) ? String(dlRes.path) : '';
+                } else if (/^(?:blob|data):/i.test(resolvedUrl)) {
+                    const resp = await fetch(resolvedUrl);
+                    if (!resp.ok) throw new Error('Local blob read failed: HTTP ' + resp.status);
+                    const blob = await resp.blob();
+                    const b64 = await _blobToBase64(blob);
+                    const wrRes = await fsPlugin.writeFile({
+                        path: destPath,
+                        data: b64,
+                        directory: 'DOCUMENTS',
+                        recursive: true
+                    });
+                    savedUri = (wrRes && wrRes.uri) ? String(wrRes.uri) : '';
+                } else {
+                    throw new Error('Unsupported media URL scheme');
+                }
+
+                if (!savedUri && typeof fsPlugin.getUri === 'function') {
+                    try {
+                        const uriRes = await fsPlugin.getUri({ path: destPath, directory: 'DOCUMENTS' });
+                        if (uriRes && uriRes.uri) savedUri = String(uriRes.uri);
+                    } catch (_) {}
+                }
+                if (!savedUri) {
+                    throw new Error('Download completed without a file path');
+                }
+
+                // Best-effort save to Gallery/Movies album via @capacitor-community/media
+                await _trySaveToGalleryAlbum(savedUri, safeFilename, isVideo);
+
+                progressToast.dismiss();
+                haptics.impact('light').catch(() => {});
+
+                const shareUri = _normalizeShareUri(savedUri);
+                const actions = [];
+                if (fileOpener.isAvailable()) {
+                    actions.push({
+                        label: 'Open',
+                        onClick: async () => {
+                            suppressNextLock(15000);
+                            const ok = await fileOpener.open({
+                                filePath: savedUri,
+                                contentType: resolvedMime,
+                                openWithDefault: true
+                            });
+                            if (!ok) {
+                                _showDownloadToast('No app found to open this ' + labelWord + '.', 'error');
+                            }
+                        }
+                    });
+                }
+                if (share.isAvailable()) {
+                    actions.push({
+                        label: 'Share',
+                        onClick: async () => {
+                            suppressNextLock(15000);
+                            try {
+                                await share.share({
+                                    title: safeFilename,
+                                    url: shareUri,
+                                    files: [shareUri],
+                                    dialogTitle: 'Share ' + labelWord
+                                });
+                            } catch (_) {
+                                try {
+                                    await share.share({
+                                        title: safeFilename,
+                                        url: shareUri,
+                                        dialogTitle: 'Share ' + labelWord
+                                    });
+                                } catch (__) {}
+                            }
+                        }
+                    });
+                }
+
+                _showDownloadToast(
+                    (isVideo ? 'Video' : 'File') + ' saved to Documents/Orion',
+                    'success',
+                    actions,
+                    8000
+                );
+                return true;
+            }
+
+            // Desktop / Web flow: fetch -> Blob -> <a download> (fallback to new tab if CORS blocks fetch)
+            if (/^(?:blob|data):/i.test(resolvedUrl)) {
+                const a = document.createElement('a');
+                a.href = resolvedUrl;
+                a.download = safeFilename;
+                a.style.display = 'none';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                progressToast.dismiss();
+                _showDownloadToast('Download started', 'success');
+                return true;
+            }
+
+            try {
+                const resp = await fetch(resolvedUrl, { mode: 'cors' });
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                const blob = await resp.blob();
+                const objUrl = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = objUrl;
+                a.download = safeFilename;
+                a.style.display = 'none';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                setTimeout(() => { try { URL.revokeObjectURL(objUrl); } catch (_) {} }, 5000);
+                progressToast.dismiss();
+                _showDownloadToast('Download started', 'success');
+                return true;
+            } catch (webErr) {
+                console.warn('[Orion.native] Web fetch download blocked/failed, opening tab:', webErr);
+                window.open(resolvedUrl, '_blank', 'noopener,noreferrer');
+                progressToast.dismiss();
+                _showDownloadToast('Opened ' + labelWord + ' in a new tab', 'info');
+                return true;
+            }
+        } catch (err) {
+            progressToast.dismiss();
+            console.warn('[Orion.native] downloadMedia failed:', err);
+            _showDownloadToast("Couldn't download " + labelWord + '. Please try again.', 'error');
+            return false;
+        } finally {
+            _activeMediaDownloads.delete(lockKey);
+            _setDownloadButtonBusy(buttonEl, false);
+        }
+    }
+
+    /* ========================================================================
      * 28. File Picker (@capawesome/capacitor-file-picker)
      * ====================================================================== */
     const filePicker = {
@@ -2007,6 +2398,7 @@
         deepLinks,
         splashScreen,
         filesystem,
+        downloadMedia,
         filePicker,
         voiceRecorder,
         barcodeScanning,

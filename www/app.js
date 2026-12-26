@@ -1636,6 +1636,20 @@ if (typeof window.Orion?.native?.localNotifications?.addActionListener === 'func
         if (!mediaUrl) return false;
         const isVideo = Boolean(options.isVideo);
         const rawUrl = String(mediaUrl).trim();
+        if (isVideo && typeof n.downloadMedia === 'function') {
+            const driveIdVid = typeof window.extractDriveFileId === 'function' ? window.extractDriveFileId(rawUrl) : null;
+            const resolvedVidUrl = (typeof window.toDirectDriveVideoUrl === 'function')
+                ? window.toDirectDriveVideoUrl(rawUrl)
+                : rawUrl;
+            const vidName = options.filename || (driveIdVid ? `orion-video-${driveIdVid.slice(0, 10)}.mp4` : `orion-video-${Date.now()}.mp4`);
+            return n.downloadMedia({
+                url: resolvedVidUrl,
+                remoteUrl: rawUrl,
+                filename: vidName,
+                mimeType: options.mimeType || 'video/mp4',
+                buttonEl: options.buttonEl || null
+            });
+        }
         const displayUrl = (typeof window.toDisplayableDriveImageUrl === 'function' && !isVideo)
             ? window.toDisplayableDriveImageUrl(rawUrl)
             : rawUrl;
@@ -11554,9 +11568,13 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
             const syncHit = window.Orion.mediaCache.image.getSync?.(displayUrl);
             if (syncHit) {
                 img.src = syncHit;
+                window.Orion.mediaCache.decodeImage?.(img);
             } else {
                 window.Orion.mediaCache.image.getOrFetch(displayUrl).then((bUrl) => {
-                    if (bUrl && img.isConnected) img.src = bUrl;
+                    if (bUrl && img.isConnected) {
+                        img.src = bUrl;
+                        window.Orion.mediaCache.decodeImage?.(img);
+                    }
                 }).catch(() => {});
             }
         }
@@ -11635,9 +11653,14 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         const previewIframeUrl = vidId ? `https://drive.google.com/file/d/${vidId}/preview` : null;
 
         // Zero-Decoder Video Facade Card: NEVER mount <video> in chat until user taps Play!
+        const videoFilename = msg.fileName || (vidId ? `orion-video-${vidId.slice(0, 10)}.mp4` : `orion-video-${msg.timestamp || Date.now()}.mp4`);
+        const videoMime = msg.mimeType || 'video/mp4';
         const facade = document.createElement('div');
         facade.className = 'chat-video-facade';
         facade.dataset.rawVideoUrl = directVideoUrl;
+        facade.dataset.videoUrl = directVideoUrl;
+        facade.dataset.videoName = videoFilename;
+        facade.dataset.videoMime = videoMime;
         if (Number(msg.mediaWidth) > 0 && Number(msg.mediaHeight) > 0) {
             facade.style.aspectRatio = `${Number(msg.mediaWidth)} / ${Number(msg.mediaHeight)}`;
         } else {
@@ -11659,10 +11682,14 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
             || '';
         if (syncPoster) {
             posterImg.src = syncPoster;
+            window.Orion?.mediaCache?.decodeImage?.(posterImg);
         } else if (remotePosterUrl) {
             posterImg.src = remotePosterUrl;
             window.Orion?.mediaCache?.poster?.getOrFetch?.(remotePosterUrl).then((bUrl) => {
-                if (bUrl && posterImg.isConnected) posterImg.src = bUrl;
+                if (bUrl && posterImg.isConnected) {
+                    posterImg.src = bUrl;
+                    window.Orion?.mediaCache?.decodeImage?.(posterImg);
+                }
             }).catch(() => {});
         } else if (typeof window.observeOrionVideoForCache === 'function' && window.Orion?.mediaCache?.poster?.extractLegacyPosterQueued) {
             // Lazy 1-at-a-time front-frame poster extraction when scrolled near viewport
@@ -11671,6 +11698,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
                 window.Orion.mediaCache.poster.extractLegacyPosterQueued(directVideoUrl).then((bUrl) => {
                     if (bUrl && posterImg.isConnected && !facade.classList.contains('is-playing')) {
                         posterImg.src = bUrl;
+                        window.Orion?.mediaCache?.decodeImage?.(posterImg);
                     }
                 }).catch(() => {});
             });
@@ -11681,8 +11709,33 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         playBtn.setAttribute('aria-label', 'Play video');
         playBtn.textContent = '▶';
 
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        dlBtn.className = 'chat-video-download-btn';
+        dlBtn.dataset.videoUrl = directVideoUrl;
+        dlBtn.title = 'Download video';
+        dlBtn.setAttribute('aria-label', 'Download video');
+        dlBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
+        dlBtn.addEventListener('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            const remoteUrl = facade.dataset.videoUrl || facade.dataset.rawVideoUrl || directVideoUrl;
+            if (window.Orion?.native?.downloadMedia) {
+                window.Orion.native.downloadMedia({
+                    url: remoteUrl,
+                    remoteUrl: msg.videoUrl,
+                    filename: facade.dataset.videoName || videoFilename,
+                    mimeType: facade.dataset.videoMime || videoMime,
+                    buttonEl: dlBtn
+                });
+            } else if (typeof window.downloadOrionFile === 'function') {
+                window.downloadOrionFile(vidId || remoteUrl, videoFilename);
+            }
+        });
+
         facade.appendChild(posterImg);
         facade.appendChild(playBtn);
+        facade.appendChild(dlBtn);
 
         const rawDur = Number(msg.videoDuration || 0);
         if (rawDur > 0 && Number.isFinite(rawDur)) {
@@ -11694,6 +11747,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         }
 
         const activateVideoPlayer = (e) => {
+            if (e?.target?.closest?.('.chat-video-download-btn')) return;
             e.stopPropagation();
             if (facade.classList.contains('is-playing')) return;
             if (typeof window.blurActiveInputForMedia === 'function') window.blurActiveInputForMedia();
@@ -11705,6 +11759,8 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
             const cachedSyncUrl = window.Orion?.mediaCache?.getSync?.(directVideoUrl);
             const videoEl = document.createElement('video');
             videoEl.className = 'chat-video-player';
+            videoEl.dataset.videoUrl = directVideoUrl;
+            videoEl.dataset.videoName = videoFilename;
             videoEl.style.width = '100%';
             videoEl.style.height = '100%';
             videoEl.src = cachedSyncUrl || directVideoUrl;
@@ -11730,10 +11786,12 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
                 iframe.style.cssText = 'width:100%;height:100%;border:0;';
                 facade.innerHTML = '';
                 facade.appendChild(iframe);
+                facade.appendChild(dlBtn);
             };
 
             facade.innerHTML = '';
             facade.appendChild(videoEl);
+            facade.appendChild(dlBtn);
             videoEl.play().catch(() => {});
         };
 
@@ -11747,6 +11805,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
             facade.innerHTML = '';
             facade.appendChild(posterImg);
             facade.appendChild(playBtn);
+            facade.appendChild(dlBtn);
             if (rawDur > 0 && Number.isFinite(rawDur)) {
                 const totalS = Math.round(rawDur);
                 const durPill = document.createElement('span');
@@ -11884,9 +11943,14 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         thumb.referrerPolicy = 'no-referrer';
         const syncThumb = window.Orion?.mediaCache?.image?.getSync?.(thumbUrl);
         thumb.src = syncThumb || thumbUrl;
-        if (!syncThumb && window.Orion?.mediaCache?.image?.getOrFetch) {
+        if (syncThumb) {
+            window.Orion?.mediaCache?.decodeImage?.(thumb);
+        } else if (window.Orion?.mediaCache?.image?.getOrFetch) {
             window.Orion.mediaCache.image.getOrFetch(thumbUrl).then((bUrl) => {
-                if (bUrl && thumb.isConnected) thumb.src = bUrl;
+                if (bUrl && thumb.isConnected) {
+                    thumb.src = bUrl;
+                    window.Orion?.mediaCache?.decodeImage?.(thumb);
+                }
             }).catch(() => {});
         }
 
@@ -19844,6 +19908,7 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         const composer = document.querySelector('.glass-input-area');
         const feed = document.getElementById('messages-container');
         if (!stage || !composer) return;
+        // Batch all DOM reads strictly BEFORE DOM writes to eliminate forced reflows
         const rect = composer.getBoundingClientRect();
         let rawH = rect.height || 0;
         let previewExtra = 0;
@@ -19853,11 +19918,16 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
                 previewExtra = Math.max(previewExtra, Math.ceil(el.getBoundingClientRect().height || 0) + 6);
             }
         });
+        const jumpBtn = document.getElementById('jump-to-bottom-btn');
         const clearance = Math.max(64, Math.ceil(rawH + previewExtra) + 14);
+        const jumpBottom = Math.max(58, Math.ceil(rawH + previewExtra) + 10);
         if (clearance !== lastClearancePx || forceSnap) {
             const wasPinned = orionState.isPinnedToBottom !== false;
             lastClearancePx = clearance;
             stage.style.setProperty('--composer-clearance', `${clearance}px`);
+            if (jumpBtn) {
+                jumpBtn.style.bottom = `${jumpBottom}px`;
+            }
             if (feed && wasPinned) {
                 requestAnimationFrame(() => {
                     if (typeof window.scrollMessagesToBottom === 'function') {
@@ -19868,10 +19938,6 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
                         setTimeout(() => { orionState.isProgrammaticScroll = false; }, 60);
                     }
                 });
-            }
-            const jumpBtn = document.getElementById('jump-to-bottom-btn');
-            if (jumpBtn) {
-                jumpBtn.style.bottom = `${Math.max(58, Math.ceil(rawH + previewExtra) + 10)}px`;
             }
         }
     }
@@ -20026,20 +20092,71 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         refreshLocalCacheSummary();
     }, 8000);
 
+    function warmMessageMediaBatch(messages, maxCount = 16) {
+        if (!Array.isArray(messages) || messages.length === 0) return;
+        const imgCache = window.Orion?.mediaCache?.image;
+        const posterCache = window.Orion?.mediaCache?.poster;
+        if (!imgCache && !posterCache) return;
+        const slice = messages.slice(-maxCount);
+        for (let i = 0; i < slice.length; i++) {
+            const m = slice[i];
+            if (!m) continue;
+            if (imgCache && m.imageUrl && /^https?:/i.test(m.imageUrl)) {
+                const displayUrl = typeof window.toDisplayableDriveImageUrl === 'function'
+                    ? window.toDisplayableDriveImageUrl(m.imageUrl)
+                    : m.imageUrl;
+                if (displayUrl && !imgCache.getSync?.(displayUrl)) {
+                    imgCache.getOrFetch?.(displayUrl).catch(() => {});
+                }
+            }
+            if (posterCache && m.posterUrl && /^https?:/i.test(m.posterUrl)) {
+                if (!posterCache.getSync?.(m.posterUrl)) {
+                    posterCache.getOrFetch?.(m.posterUrl).catch(() => {});
+                }
+            }
+            if (imgCache && typeof m.text === 'string' && /youtu(?:be\.com\/(?:watch\?v=|shorts\/|embed\/)|\.be\/)([A-Za-z0-9_-]{11})/i.test(m.text)) {
+                const ytMatch = m.text.match(/youtu(?:be\.com\/(?:watch\?v=|shorts\/|embed\/)|\.be\/)([A-Za-z0-9_-]{11})/i);
+                if (ytMatch && ytMatch[1]) {
+                    const thumbUrl = `https://i.ytimg.com/vi/${ytMatch[1]}/hqdefault.jpg`;
+                    if (!imgCache.getSync?.(thumbUrl)) {
+                        imgCache.getOrFetch?.(thumbUrl).catch(() => {});
+                    }
+                }
+            }
+        }
+    }
+
     setTimeout(() => {
         const runPrewarm = async () => {
             if (!auth?.currentUser || !window.Orion?.store || !allChatsStore) return;
-            const recentKeys = Array.from(allChatsStore.keys()).slice(0, 4);
-            for (const cid of recentKeys) {
+            const caps = window.Orion?.perf?.getCaps?.() || {};
+            const prewarmLimit = Number(caps.prewarmChats || 4);
+            const msgLimit = Number(caps.maxMessagesPerChat || 60);
+            const sortedChats = Array.from(allChatsStore.entries())
+                .sort((a, b) => Number(b[1]?.timestamp || b[1]?.lastMessageTime || 0) - Number(a[1]?.timestamp || a[1]?.lastMessageTime || 0))
+                .slice(0, prewarmLimit);
+            for (const [cid, meta] of sortedChats) {
                 try {
-                    const basePath = getChatMessagesBasePath(cid, auth.currentUser.uid);
-                    if (!basePath) continue;
-                    if (window.Orion.store.getMessages(cid).length > 0) continue;
-                    const snap = await get(query(ref(db, basePath), limitToLast(50)));
-                    if (snap.exists()) {
-                        const arr = [];
-                        snap.forEach((child) => { arr.push(Object.assign({ id: child.key }, child.val())); });
-                        window.Orion.store.setMessages(cid, arr);
+                    const avatarUrl = meta?.profilePic || meta?.avatar || meta?.chatPic || '';
+                    if (avatarUrl && /^https?:/i.test(avatarUrl) && window.Orion?.mediaCache?.image?.getOrFetch) {
+                        if (!window.Orion.mediaCache.image.getSync?.(avatarUrl)) {
+                            window.Orion.mediaCache.image.getOrFetch(avatarUrl).catch(() => {});
+                        }
+                    }
+                    let cachedMsgs = window.Orion.store.getMessages(cid);
+                    if (!cachedMsgs || cachedMsgs.length === 0) {
+                        const basePath = getChatMessagesBasePath(cid, auth.currentUser.uid);
+                        if (!basePath) continue;
+                        const snap = await get(query(ref(db, basePath), limitToLast(msgLimit)));
+                        if (snap.exists()) {
+                            const arr = [];
+                            snap.forEach((child) => { arr.push(Object.assign({ id: child.key }, child.val())); });
+                            window.Orion.store.setMessages(cid, arr);
+                            cachedMsgs = arr;
+                        }
+                    }
+                    if (cachedMsgs && cachedMsgs.length > 0) {
+                        warmMessageMediaBatch(cachedMsgs, 12);
                     }
                 } catch (_) {}
             }
@@ -20049,7 +20166,44 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         } else {
             runPrewarm().catch(() => {});
         }
-    }, 2000);
+    }, 1500);
+
+    // Speculative pointerdown pre-hydration on sidebar DM/channel rows (cancels cleanly on drag/scroll)
+    (function bindPointerDownSpeculativePrewarm() {
+        const listEl = document.getElementById('chats-list');
+        if (!listEl || listEl.dataset.specPrewarmBound === '1') return;
+        listEl.dataset.specPrewarmBound = '1';
+        let startX = 0;
+        let startY = 0;
+        let timerId = 0;
+        const cancel = () => {
+            if (timerId) {
+                clearTimeout(timerId);
+                timerId = 0;
+            }
+        };
+        listEl.addEventListener('pointerdown', (e) => {
+            const row = e.target?.closest?.('.chat-link');
+            if (!row) return;
+            const chatId = row.dataset.chatId || (row.id ? row.id.replace(/^link-/, '') : '');
+            if (!chatId || chatId === orionState.currentChatId) return;
+            cancel();
+            startX = e.clientX || 0;
+            startY = e.clientY || 0;
+            timerId = setTimeout(() => {
+                timerId = 0;
+                const msgs = window.Orion?.store?.warmChatSync?.(chatId) || window.Orion?.store?.getMessages?.(chatId) || [];
+                if (msgs.length > 0) warmMessageMediaBatch(msgs, 16);
+            }, 16);
+        }, { passive: true });
+        listEl.addEventListener('pointermove', (e) => {
+            if (!timerId) return;
+            if (Math.abs((e.clientX || 0) - startX) > 10 || Math.abs((e.clientY || 0) - startY) > 10) {
+                cancel();
+            }
+        }, { passive: true });
+        listEl.addEventListener('pointercancel', cancel, { passive: true });
+    })();
 
     // 5. Unified Discord-Style Channel Details Sheet (Members / Pinned / Media / Files & Links)
     const sheet = document.getElementById('orion-channel-details-sheet');
@@ -20130,23 +20284,67 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         }
 
         if (_activeTab === 'media') {
-            const imgs = Array.from(document.querySelectorAll('#messages-container .chat-embedded-image'));
-            if (!imgs.length) {
+            const mediaNodes = Array.from(document.querySelectorAll('#messages-container .chat-embedded-image, #messages-container .chat-video-facade'));
+            if (!mediaNodes.length) {
                 bodyEl.innerHTML = `<p style="opacity:0.65;font-size:13px;text-align:center;margin-top:20px;">No shared media loaded yet.</p>`;
                 return;
             }
-            bodyEl.innerHTML = `<div class="orion-cd-media-grid">${imgs.slice(-60).reverse().map((im, i) => `
-                <div class="orion-cd-media-tile" data-cd-img-idx="${i}">
-                    <img src="${escapeHTML(im.src)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="">
-                </div>
-            `).join('')}</div>`;
-            const rev = imgs.slice(-60).reverse();
+            const rev = mediaNodes.slice(-60).reverse();
+            const dlSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
+            bodyEl.innerHTML = `<div class="orion-cd-media-grid">${rev.map((el, i) => {
+                if (el.classList.contains('chat-video-facade')) {
+                    const vUrl = el.dataset.videoUrl || el.dataset.rawVideoUrl || '';
+                    const vName = el.dataset.videoName || '';
+                    const posterSrc = el.querySelector('.chat-video-facade-poster')?.getAttribute('src') || '';
+                    return `
+                        <div class="orion-cd-media-tile is-video" role="button" tabindex="0" data-cd-vid-idx="${i}" data-video-url="${escapeHTML(vUrl)}" data-video-name="${escapeHTML(vName)}">
+                            ${posterSrc ? `<img src="${escapeHTML(posterSrc)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Video">` : `<div class="orion-cd-video-placeholder"></div>`}
+                            <span class="orion-cd-video-play-badge" aria-hidden="true">▶</span>
+                            <button type="button" class="orion-cd-video-dl-btn" data-cd-vid-dl="${i}" data-video-url="${escapeHTML(vUrl)}" title="Download video" aria-label="Download video">${dlSvg}</button>
+                        </div>
+                    `;
+                }
+                return `
+                    <div class="orion-cd-media-tile" data-cd-img-idx="${i}">
+                        <img src="${escapeHTML(el.src)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="">
+                    </div>
+                `;
+            }).join('')}</div>`;
             bodyEl.querySelectorAll('[data-cd-img-idx]').forEach((tile) => {
                 tile.addEventListener('click', () => {
                     const idx = Number(tile.dataset.cdImgIdx);
                     const targetImg = rev[idx];
                     if (targetImg && typeof window.openOrionImageLightbox === 'function') {
                         window.openOrionImageLightbox({ el: targetImg, url: targetImg.dataset.rawUrl || targetImg.src, displayUrl: targetImg.src });
+                    }
+                });
+            });
+            bodyEl.querySelectorAll('[data-cd-vid-idx]').forEach((tile) => {
+                tile.addEventListener('click', (e) => {
+                    if (e?.target?.closest?.('.orion-cd-video-dl-btn')) return;
+                    const idx = Number(tile.dataset.cdVidIdx);
+                    const targetFac = rev[idx];
+                    const vUrl = tile.dataset.videoUrl || targetFac?.dataset?.videoUrl || targetFac?.dataset?.rawVideoUrl || '';
+                    if (vUrl && typeof window.openVideoLightbox === 'function') {
+                        const sender = targetFac?.closest?.('.msg-wrapper')?.querySelector?.('.msg-author')?.textContent?.trim() || 'Video';
+                        window.openVideoLightbox(vUrl, sender);
+                    }
+                });
+            });
+            bodyEl.querySelectorAll('[data-cd-vid-dl]').forEach((btn) => {
+                btn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const idx = Number(btn.dataset.cdVidDl);
+                    const targetFac = rev[idx];
+                    const vUrl = btn.dataset.videoUrl || targetFac?.dataset?.videoUrl || targetFac?.dataset?.rawVideoUrl || '';
+                    const vName = targetFac?.dataset?.videoName || `orion-video-${Date.now()}.mp4`;
+                    const vMime = targetFac?.dataset?.videoMime || 'video/mp4';
+                    if (!vUrl) return;
+                    if (window.Orion?.native?.downloadMedia) {
+                        window.Orion.native.downloadMedia({ url: vUrl, filename: vName, mimeType: vMime, buttonEl: btn });
+                    } else if (typeof window.downloadOrionFile === 'function') {
+                        window.downloadOrionFile(vUrl, vName);
                     }
                 });
             });

@@ -213,6 +213,12 @@ export function openImageLightbox(url, senderName = 'Photo') {
     const modalVideo = document.getElementById('viewer-main-video');
     const zoomControls = document.getElementById('lightbox-zoom-controls');
     const senderNameEl = document.getElementById('viewer-sender-name');
+    const downloadViewerBtnEl = document.getElementById('download-viewer-btn');
+    window.currentViewingIsVideo = false;
+    window.currentViewingVideoUrl = null;
+    if (modal) delete modal.dataset.videoUrl;
+    if (modalVideo) delete modalVideo.dataset.videoUrl;
+    if (downloadViewerBtnEl) delete downloadViewerBtnEl.dataset.videoUrl;
     if (modal && modalImg && senderNameEl) {
         _guardLightboxFocus(modal);
         if (modalVideo) {
@@ -308,12 +314,16 @@ window.uploadAndSendOrionVoiceNote = async function(audioFile, durationMs = 0) {
 
 window.openVideoLightbox = function(videoUrl, senderName = 'Video') {
     window.blurActiveInputForMedia?.();
-    const directUrl = window.toDirectDriveVideoUrl(videoUrl);
+    const rawStr = String(videoUrl || '').trim();
+    const directUrl = (!/^blob:/i.test(rawStr) && typeof window.toDirectDriveVideoUrl === 'function')
+        ? window.toDirectDriveVideoUrl(rawStr)
+        : rawStr;
     const modal = document.getElementById('image-viewer-modal');
     const modalImg = document.getElementById('viewer-main-img');
     const modalVideo = document.getElementById('viewer-main-video');
     const zoomControls = document.getElementById('lightbox-zoom-controls');
     const senderNameEl = document.getElementById('viewer-sender-name');
+    const downloadViewerBtnEl = document.getElementById('download-viewer-btn');
     if (!modal || !modalVideo) {
         window.open(directUrl, '_blank', 'noopener,noreferrer');
         return;
@@ -325,7 +335,12 @@ window.openVideoLightbox = function(videoUrl, senderName = 'Video') {
     }
     if (zoomControls) zoomControls.style.display = 'none';
     if (senderNameEl) senderNameEl.textContent = senderName || 'Video';
-    window.currentViewingImage = videoUrl;
+    window.currentViewingIsVideo = true;
+    window.currentViewingVideoUrl = directUrl;
+    window.currentViewingImage = directUrl;
+    modal.dataset.videoUrl = directUrl;
+    modalVideo.dataset.videoUrl = directUrl;
+    if (downloadViewerBtnEl) downloadViewerBtnEl.dataset.videoUrl = directUrl;
     const rotBtn = document.getElementById('rotate-viewer-btn');
     if (rotBtn) {
         const showRot = window.innerWidth <= 900 || Boolean(window.Orion?.native?.isNative?.());
@@ -343,7 +358,8 @@ window.openVideoLightbox = function(videoUrl, senderName = 'Video') {
         };
     }
     modalVideo.style.display = 'block';
-    modalVideo.src = directUrl;
+    const cachedSyncUrl = window.Orion?.mediaCache?.getSync?.(directUrl);
+    modalVideo.src = cachedSyncUrl || directUrl;
     modal.classList.remove('hidden');
     modalVideo.play().catch(() => {});
 };
@@ -2160,9 +2176,15 @@ window.closeActiveImageViewer = function() {
             viewerVideo.removeAttribute('src');
             viewerVideo.load();
             viewerVideo.style.display = 'none';
+            delete viewerVideo.dataset.videoUrl;
         }
+        delete viewer.dataset.videoUrl;
+        const dlBtnReset = document.getElementById('download-viewer-btn');
+        if (dlBtnReset) delete dlBtnReset.dataset.videoUrl;
         const zoomControls = document.getElementById('lightbox-zoom-controls');
         if (zoomControls) zoomControls.style.display = '';
+        window.currentViewingIsVideo = false;
+        window.currentViewingVideoUrl = null;
         window.currentViewingImage = null;
     }
     const lb = document.getElementById('image-lightbox');
@@ -2341,7 +2363,43 @@ if (closeViewerBtn) {
 const downloadViewerBtn = document.getElementById('download-viewer-btn');
 
 if (downloadViewerBtn) {
-    downloadViewerBtn.onclick = function() {
+    downloadViewerBtn.onclick = function(e) {
+        if (e) {
+            e.preventDefault();
+            e.stopPropagation();
+        }
+        const modal = document.getElementById('image-viewer-modal');
+        const modalVideo = document.getElementById('viewer-main-video');
+        const isVideoView = Boolean(
+            window.currentViewingIsVideo
+            || (modalVideo && modalVideo.style.display !== 'none' && (modalVideo.dataset.videoUrl || modalVideo.src))
+        );
+
+        if (isVideoView) {
+            const videoUrl = window.currentViewingVideoUrl
+                || downloadViewerBtn.dataset.videoUrl
+                || modalVideo?.dataset?.videoUrl
+                || modal?.dataset?.videoUrl
+                || window.currentViewingImage
+                || modalVideo?.src;
+            if (!videoUrl) return;
+            const driveId = window.extractDriveFileId(videoUrl);
+            const suggestedName = driveId
+                ? `orion-video-${driveId.slice(0, 10)}.mp4`
+                : `orion-video-${Date.now()}.mp4`;
+            if (window.Orion?.native?.downloadMedia) {
+                window.Orion.native.downloadMedia({
+                    url: videoUrl,
+                    filename: suggestedName,
+                    mimeType: 'video/mp4',
+                    buttonEl: downloadViewerBtn
+                });
+            } else if (typeof window.downloadOrionFile === 'function') {
+                window.downloadOrionFile(driveId || videoUrl, suggestedName);
+            }
+            return;
+        }
+
         const currentImageUrl = window.currentViewingImage || document.getElementById('viewer-main-img')?.src;
         if (!currentImageUrl) return;
 
