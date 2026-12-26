@@ -358,20 +358,40 @@ window.openVideoLightbox = function(videoUrl, senderName = 'Video') {
         };
     }
     modalVideo.style.display = 'block';
+    modalVideo.removeAttribute('crossorigin');
+    const lbVidId = (typeof window.Orion?.native?.extractGoogleDriveFileId === 'function'
+        ? window.Orion.native.extractGoogleDriveFileId(rawStr)
+        : null)
+        || (typeof window.extractDriveFileId === 'function' ? window.extractDriveFileId(rawStr) : null);
+    const workerStreamUrl = (lbVidId && typeof CLOUDFLARE_FCM_WORKER_URL === 'string' && CLOUDFLARE_FCM_WORKER_URL)
+        ? `${CLOUDFLARE_FCM_WORKER_URL}/api/drive-media/${encodeURIComponent(lbVidId)}`
+        : '';
     const keylessFallbackUrl = (typeof window.Orion?.native?.normalizeDriveDownloadUrl === 'function'
         ? window.Orion.native.normalizeDriveDownloadUrl(directUrl)
         : directUrl);
-    let retriedLbKeyless = false;
+    const lbCandidates = [];
+    [workerStreamUrl, directUrl, keylessFallbackUrl, rawStr].forEach((u) => {
+        if (u && !lbCandidates.includes(u)) lbCandidates.push(u);
+    });
+    const cachedSyncUrl = (workerStreamUrl && window.Orion?.mediaCache?.getSync?.(workerStreamUrl))
+        || window.Orion?.mediaCache?.getSync?.(directUrl)
+        || window.Orion?.mediaCache?.getSync?.(keylessFallbackUrl);
+    let lbIdx = cachedSyncUrl ? -1 : 0;
     modalVideo.onerror = () => {
-        if (retriedLbKeyless) return;
-        if (!keylessFallbackUrl || modalVideo.src === keylessFallbackUrl || modalVideo.currentSrc === keylessFallbackUrl) return;
-        retriedLbKeyless = true;
-        modalVideo.src = keylessFallbackUrl;
+        console.warn('[Orion Video] Lightbox playback error:', {
+            code: modalVideo.error?.code,
+            message: modalVideo.error?.message,
+            networkState: modalVideo.networkState,
+            readyState: modalVideo.readyState,
+            src: modalVideo.currentSrc || modalVideo.src
+        });
+        lbIdx = lbIdx < 0 ? 0 : lbIdx + 1;
+        const nextSrc = lbCandidates[lbIdx];
+        if (!nextSrc || modalVideo.src === nextSrc || modalVideo.currentSrc === nextSrc) return;
+        modalVideo.src = nextSrc;
         try { modalVideo.load(); } catch (_) {}
     };
-    const cachedSyncUrl = window.Orion?.mediaCache?.getSync?.(directUrl)
-        || window.Orion?.mediaCache?.getSync?.(keylessFallbackUrl);
-    modalVideo.src = cachedSyncUrl || directUrl;
+    modalVideo.src = cachedSyncUrl || lbCandidates[0] || directUrl;
     modal.classList.remove('hidden');
     modalVideo.play().catch(() => {});
 };

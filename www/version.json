@@ -1,9 +1,9 @@
 {
-  "version": "2.0.132",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.132/bundle.zip",
-  "checksum": "7ecc6ed6af18ec14ecc7fc76babbc2f382662112415ea08e3ab24e235a9bae8f",
+  "version": "2.0.133",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.133/bundle.zip",
+  "checksum": "ded081fc1a66688fff0516f826d26a049099a35793985ebfa883187086defbf9",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.132 (OTA): Removed Google Drive /preview iframe video rendering/fallback and overlapping corner download button, restored classic HTML5 <video controls playsinline> with unobstructed native controls, natural sizing, cached posters, and keyless Drive stream retry on 403, labeled context-menu video action 'Download Video', and locked the rule into GEMINI.md.",
+  "notes": "Orion Chat v2.0.133 (OTA): Added HTTP Range-capable /api/drive-media/<fileId> streaming proxy on orion-fcm-worker (206 Partial Content, Accept-Ranges: bytes, inline video/*, keyless fallback), stripped crossorigin from chat/lightbox <video>, prevented media-cache.js from revoking live blob: video URLs or caching HTML error pages, added structured [Orion Video] Playback error diagnostics, and wired a multi-candidate same-<video> fallback chain.",
   "apkVersion": "2.0.125",
   "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.125/Orion-v2.0.125.apk",
   "androidApk": {

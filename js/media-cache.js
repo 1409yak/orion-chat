@@ -237,13 +237,28 @@
     var videoMemoryBytes = 0;
     var videoInFlight = new Map();
 
+    function isBlobUrlAttachedToLiveVideo(blobUrl) {
+        if (!blobUrl || typeof document === 'undefined') return false;
+        try {
+            var vids = document.querySelectorAll('video');
+            for (var i = 0; i < vids.length; i++) {
+                var v = vids[i];
+                if (v && (v.currentSrc === blobUrl || v.src === blobUrl)) return true;
+            }
+        } catch (_) {}
+        return false;
+    }
+
     function evictVideoRamIfNeeded() {
         var caps = getCaps();
-        while (videoMemory.size > caps.ramVideos || videoMemoryBytes > caps.ramBytes) {
+        var tried = 0;
+        var maxTries = videoMemory.size + 1;
+        while ((videoMemory.size > caps.ramVideos || videoMemoryBytes > caps.ramBytes) && tried < maxTries) {
+            tried++;
             var oldestKey = null;
             var oldestTime = Infinity;
             videoMemory.forEach(function (entry, key) {
-                if (entry.lastUsed < oldestTime) {
+                if (entry.lastUsed < oldestTime && !isBlobUrlAttachedToLiveVideo(entry.blobUrl)) {
                     oldestTime = entry.lastUsed;
                     oldestKey = key;
                 }
@@ -299,8 +314,16 @@
             : Promise.resolve(null)
         ).then(function (cachedRes) {
             if (cachedRes) {
+                var cachedCt = String((cachedRes.headers && cachedRes.headers.get('content-type')) || '').toLowerCase();
+                if (cachedCt.indexOf('text/html') === 0 || cachedCt.indexOf('application/json') === 0) {
+                    if (hasCacheApi) {
+                        window.caches.open(VIDEO_CACHE_NAME).then(function (c) { return c.delete(url); }).catch(function () {});
+                    }
+                    return url;
+                }
                 return cachedRes.blob().then(function (blob) {
-                    if (blob && blob.size > 0) {
+                    var bt = String((blob && blob.type) || '').toLowerCase();
+                    if (blob && blob.size > 0 && bt.indexOf('text/html') !== 0 && bt.indexOf('application/json') !== 0) {
                         touchDiskIndex(VIDEO_CACHE_NAME, VIDEO_INDEX_KEY, url, blob.size, function () { return getCaps().diskVideos; });
                         return putVideoMemory(url, blob);
                     }
@@ -309,10 +332,13 @@
             }
             return fetch(url, { mode: 'cors' }).then(function (res) {
                 if (!res || !res.ok) return url;
+                var netCt = String((res.headers && res.headers.get('content-type')) || '').toLowerCase();
+                if (netCt.indexOf('text/html') === 0 || netCt.indexOf('application/json') === 0) return url;
                 var cloneForDisk = null;
                 try { cloneForDisk = res.clone(); } catch (_) {}
                 return res.blob().then(function (blob) {
-                    if (!blob || blob.size === 0) return url;
+                    var bt = String((blob && blob.type) || '').toLowerCase();
+                    if (!blob || blob.size === 0 || bt.indexOf('text/html') === 0 || bt.indexOf('application/json') === 0) return url;
                     var blobUrl = putVideoMemory(url, blob);
                     if (cloneForDisk && hasCacheApi) {
                         window.caches.open(VIDEO_CACHE_NAME).then(function (cache) {

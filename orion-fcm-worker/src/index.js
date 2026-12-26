@@ -55,8 +55,8 @@ function buildCorsHeaders(request) {
   const allowedOrigin = getAllowedOrigin(request);
   const headers = {
     "Access-Control-Allow-Methods": "GET, POST, PUT, HEAD, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Upload-Content-Length, Content-Range, Cache-Control, Pragma",
-    "Access-Control-Expose-Headers": "Content-Disposition, Content-Length, Content-Type, Range, Retry-After",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Upload-Content-Length, Content-Range, Range, Cache-Control, Pragma",
+    "Access-Control-Expose-Headers": "Content-Disposition, Content-Length, Content-Type, Content-Range, Accept-Ranges, Range, Retry-After",
     "Vary": "Origin",
   };
   if (allowedOrigin) {
@@ -68,8 +68,8 @@ function buildCorsHeaders(request) {
 const corsHeaders = {
   "Access-Control-Allow-Origin": "https://orion.gaim.workers.dev",
   "Access-Control-Allow-Methods": "GET, POST, PUT, HEAD, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Upload-Content-Length, Content-Range, Cache-Control, Pragma",
-  "Access-Control-Expose-Headers": "Content-Disposition, Content-Length, Content-Type, Range, Retry-After",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Upload-Content-Length, Content-Range, Range, Cache-Control, Pragma",
+  "Access-Control-Expose-Headers": "Content-Disposition, Content-Length, Content-Type, Content-Range, Accept-Ranges, Range, Retry-After",
 };
 
 function jsonResponse(bodyObj, status = 200, extraHeaders = {}, request = null) {
@@ -1565,6 +1565,113 @@ export default {
           headers: { "Access-Control-Allow-Origin": "*" },
         });
       }
+    }
+
+    const driveMediaMatch = url.pathname.match(/^\/(?:api\/drive-media|drive)\/([^/?#]+)\/?$/);
+    if (driveMediaMatch && (request.method === "GET" || request.method === "HEAD")) {
+      let rawFileId = "";
+      try {
+        rawFileId = decodeURIComponent(driveMediaMatch[1] || "").trim();
+      } catch (_) {
+        rawFileId = (driveMediaMatch[1] || "").trim();
+      }
+      if (!/^[a-zA-Z0-9_-]{10,64}$/.test(rawFileId)) {
+        return jsonResponse({ error: "Invalid fileId" }, 400, {}, request);
+      }
+
+      const rangeHeader = request.headers.get("Range") || request.headers.get("range") || "";
+      const upstreamHeaders = {};
+      if (rangeHeader) {
+        upstreamHeaders["Range"] = rangeHeader;
+      }
+
+      const fetchMethod = request.method === "HEAD" ? "HEAD" : "GET";
+      const driveApiKey = (env.ORION_DRIVE_API_KEY || "").trim();
+      const candidateUrls = [];
+      if (driveApiKey) {
+        candidateUrls.push(
+          `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(rawFileId)}?alt=media&key=${encodeURIComponent(driveApiKey)}`
+        );
+      }
+      candidateUrls.push(
+        `https://drive.usercontent.google.com/download?id=${encodeURIComponent(rawFileId)}&export=download&confirm=t`
+      );
+
+      let upstream = null;
+      let lastStatus = 502;
+      let lastContentType = "";
+      for (const candidateUrl of candidateUrls) {
+        try {
+          const res = await fetch(candidateUrl, {
+            method: fetchMethod,
+            headers: upstreamHeaders,
+            redirect: "follow",
+          });
+          lastStatus = res.status;
+          const ct = String(res.headers.get("content-type") || "").toLowerCase();
+          lastContentType = ct;
+          if ((res.status === 200 || res.status === 206) && !ct.startsWith("text/html") && !ct.startsWith("application/json")) {
+            upstream = res;
+            break;
+          }
+          // Cancel body if unusable so Workers don't leak streams
+          try { await res.body?.cancel?.(); } catch (_) {}
+        } catch (_) {}
+      }
+
+      if (!upstream) {
+        return jsonResponse(
+          {
+            error: "Unable to stream Drive media",
+            status: lastStatus,
+            contentType: lastContentType || "unknown",
+          },
+          lastStatus === 404 ? 404 : (lastStatus === 403 ? 403 : 502),
+          {},
+          request
+        );
+      }
+
+      let contentType = upstream.headers.get("content-type") || "application/octet-stream";
+      const wantDownload = url.searchParams.get("download") === "1";
+      const rawName = url.searchParams.get("name") || `orion-${rawFileId.slice(0, 10)}.mp4`;
+      const cleanName = rawName
+        .replace(/[\x00-\x1f\x7f]/g, "")
+        .replace(/[/\\:*?"<>|]/g, "_")
+        .trim() || `orion-${rawFileId.slice(0, 10)}.mp4`;
+      const asciiSafeName = cleanName.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_") || "orion-media.mp4";
+      if (
+        contentType.toLowerCase().includes("octet-stream") &&
+        /\.(mp4|m4v|webm|mov|mkv)(?:$|\?)/i.test(cleanName)
+      ) {
+        contentType = /\.webm$/i.test(cleanName)
+          ? "video/webm"
+          : (/\.mov$/i.test(cleanName) ? "video/quicktime" : "video/mp4");
+      }
+
+      const outHeaders = new Headers({
+        "Content-Type": contentType,
+        "Accept-Ranges": upstream.headers.get("accept-ranges") || "bytes",
+        "Content-Disposition": wantDownload
+          ? `attachment; filename="${asciiSafeName}"; filename*=UTF-8''${encodeURIComponent(cleanName)}`
+          : `inline; filename="${asciiSafeName}"`,
+        "Cache-Control": "public, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+        "Access-Control-Allow-Headers": "Range, Content-Type, Cache-Control, Pragma",
+        "Access-Control-Expose-Headers": "Content-Range, Content-Length, Accept-Ranges, Content-Type, Content-Disposition",
+      });
+
+      const contentLength = upstream.headers.get("content-length");
+      if (contentLength) outHeaders.set("Content-Length", contentLength);
+      const contentRange = upstream.headers.get("content-range");
+      if (contentRange) outHeaders.set("Content-Range", contentRange);
+
+      return new Response(fetchMethod === "HEAD" ? null : upstream.body, {
+        status: upstream.status === 206 ? 206 : 200,
+        headers: outHeaders,
+      });
     }
 
     const fileDownloadMatch = url.pathname.match(/^\/download-file\/([^/?#]+)\/?$/);

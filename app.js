@@ -11667,13 +11667,25 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
             : (vidId ? `https://drive.usercontent.google.com/download?id=${encodeURIComponent(vidId)}&export=download&confirm=t` : msg.videoUrl));
         const videoFilename = msg.fileName || (vidId ? `orion-video-${vidId.slice(0, 10)}.mp4` : `orion-video-${msg.timestamp || Date.now()}.mp4`);
         const videoMime = msg.mimeType || 'video/mp4';
+        const workerStreamUrl = (vidId && typeof CLOUDFLARE_FCM_WORKER_URL === 'string' && CLOUDFLARE_FCM_WORKER_URL)
+            ? `${CLOUDFLARE_FCM_WORKER_URL}/api/drive-media/${encodeURIComponent(vidId)}?name=${encodeURIComponent(videoFilename)}`
+            : '';
+
+        const streamCandidates = [];
+        const pushUnique = (u) => {
+            if (u && !streamCandidates.includes(u)) streamCandidates.push(u);
+        };
+        pushUnique(workerStreamUrl);
+        pushUnique(primaryVideoUrl);
+        pushUnique(keylessVideoUrl);
+        pushUnique(msg.videoUrl);
 
         // Classic HTML5 <video controls playsinline> — NEVER fall back to Google Drive /preview iframe,
-        // and NEVER overlay floating download buttons over the video frame.
+        // NEVER set crossOrigin on chat playback <video>, and NEVER overlay floating download buttons.
         const wrapper = document.createElement('div');
         wrapper.className = 'chat-video-wrapper';
         wrapper.dataset.rawVideoUrl = msg.videoUrl;
-        wrapper.dataset.videoUrl = keylessVideoUrl;
+        wrapper.dataset.videoUrl = workerStreamUrl || keylessVideoUrl;
         wrapper.dataset.videoName = videoFilename;
         wrapper.dataset.videoMime = videoMime;
 
@@ -11683,8 +11695,9 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         videoEl.playsInline = true;
         videoEl.setAttribute('playsinline', '');
         videoEl.preload = 'metadata';
+        videoEl.removeAttribute('crossorigin');
         videoEl.dataset.rawVideoUrl = msg.videoUrl;
-        videoEl.dataset.videoUrl = keylessVideoUrl;
+        videoEl.dataset.videoUrl = workerStreamUrl || keylessVideoUrl;
         videoEl.dataset.videoName = videoFilename;
         videoEl.dataset.videoMime = videoMime;
 
@@ -11692,6 +11705,7 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
         const remotePosterUrl = msg.posterUrl || '';
         const syncPoster = inlinePoster
             || (remotePosterUrl && window.Orion?.mediaCache?.poster?.getSync?.(remotePosterUrl))
+            || (workerStreamUrl && window.Orion?.mediaCache?.poster?.getSync?.(workerStreamUrl))
             || window.Orion?.mediaCache?.poster?.getSync?.(primaryVideoUrl)
             || window.Orion?.mediaCache?.poster?.getSync?.(keylessVideoUrl)
             || '';
@@ -11709,7 +11723,8 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
             }).catch(() => {});
         } else if (typeof window.observeOrionVideoForCache === 'function' && window.Orion?.mediaCache?.poster?.extractLegacyPosterQueued) {
             window.observeOrionVideoForCache(wrapper, () => {
-                window.Orion.mediaCache.poster.extractLegacyPosterQueued(primaryVideoUrl).then((bUrl) => {
+                const posterSource = workerStreamUrl || primaryVideoUrl;
+                window.Orion.mediaCache.poster.extractLegacyPosterQueued(posterSource).then((bUrl) => {
                     if (bUrl && videoEl.isConnected && !videoEl.poster) {
                         videoEl.poster = bUrl;
                         wrapper.dataset.videoPoster = bUrl;
@@ -11718,9 +11733,12 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
             });
         }
 
-        const cachedSyncUrl = window.Orion?.mediaCache?.getSync?.(primaryVideoUrl)
+        const cachedSyncUrl = (workerStreamUrl && window.Orion?.mediaCache?.getSync?.(workerStreamUrl))
+            || window.Orion?.mediaCache?.getSync?.(primaryVideoUrl)
             || window.Orion?.mediaCache?.getSync?.(keylessVideoUrl);
-        videoEl.src = cachedSyncUrl || primaryVideoUrl;
+        let candidateIdx = cachedSyncUrl ? -1 : 0;
+        const initialSrc = cachedSyncUrl || streamCandidates[0] || msg.videoUrl;
+        videoEl.src = initialSrc;
 
         videoEl.addEventListener('loadedmetadata', () => {
             wrapper.classList.add('is-loaded');
@@ -11731,22 +11749,25 @@ function buildMessageElement(messageId, msg, isConsecutive = false, options = {}
             if (typeof window.blurActiveInputForMedia === 'function') window.blurActiveInputForMedia();
         });
 
-        let retriedKeyless = false;
         videoEl.addEventListener('error', () => {
-            // Retry ONCE inside the same <video> element using Drive's keyless direct stream URL on 403/error
-            if (retriedKeyless) return;
-            if (!keylessVideoUrl || videoEl.src === keylessVideoUrl || videoEl.currentSrc === keylessVideoUrl) return;
-            retriedKeyless = true;
-            videoEl.src = keylessVideoUrl;
+            console.warn('[Orion Video] Playback error:', {
+                code: videoEl.error?.code,
+                message: videoEl.error?.message,
+                networkState: videoEl.networkState,
+                readyState: videoEl.readyState,
+                src: videoEl.currentSrc || videoEl.src
+            });
+            // If a cached blob: URL failed (e.g. stale cache), drop to live candidates[0]
+            if (candidateIdx < 0) {
+                candidateIdx = 0;
+            } else {
+                candidateIdx += 1;
+            }
+            const nextSrc = streamCandidates[candidateIdx];
+            if (!nextSrc || nextSrc === videoEl.currentSrc || nextSrc === videoEl.src) return;
+            videoEl.src = nextSrc;
             try { videoEl.load(); } catch (_) {}
         });
-
-        videoEl.addEventListener('play', () => {
-            if (!cachedSyncUrl && window.Orion?.mediaCache?.getOrFetch) {
-                const cacheTarget = retriedKeyless ? keylessVideoUrl : primaryVideoUrl;
-                window.Orion.mediaCache.getOrFetch(cacheTarget).catch(() => {});
-            }
-        }, { once: true });
 
         wrapper.appendChild(videoEl);
         msgContent.appendChild(wrapper);

@@ -24,6 +24,8 @@
 
 ## Recent Fixes & Feature Enhancements
 
+- *Video Streaming Proxy & Playback Diagnostics (OTA):* Added HTTP `Range`-capable `/api/drive-media/<fileId>` streaming proxy on `orion-fcm-worker` (supporting `206 Partial Content`, `Accept-Ranges: bytes`, inline `video/*`, and Drive keyless fallback), stripped `crossorigin` from chat/lightbox `<video>` elements, stopped `media-cache.js` from revoking live `blob:` video URLs or caching `text/html` error pages, added structured `[Orion Video] Playback error` diagnostics, and added multi-candidate same-`<video>` fallback chain (Worker stream -> Drive API -> keyless `drive.usercontent.google.com`).
+
 - *Restored Classic HTML5 Video Player (OTA):* Removed Google Drive `/preview` iframe video rendering/fallback and overlapping corner download button, restored classic `<video controls playsinline>` with unobstructed native controls and keyless Drive stream fallback on 403, and locked the rule into `GEMINI.md`.
 
 - *Google Drive Video Download 403/CORS Fix (OTA):* Normalized Google Drive `drive/v3/files` URLs to keyless `drive.usercontent.google.com/download` in `native-bridge.js` `downloadMedia`, skipped CORS-blocked `fetch()` for Drive URLs on web, added native Android Download Manager/browser fallback if `Filesystem.downloadFile` fails, and eliminated unhandled promise rejections and false 'Failed to download' toasts.
