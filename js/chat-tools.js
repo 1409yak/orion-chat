@@ -6747,6 +6747,12 @@ Orion.fn.attachTouchQuickActionsToggle = attachTouchQuickActionsToggle;
 
     window.openMiniProfilePopover = async function({ targetUid, anchorEl = null, chatId = null, groupCreatorId = null, senderRole = null } = {}) {
         if (!targetUid || targetUid === 'system') return;
+        // Unified User Profile modal — skip redundant mini-popover -> Full Profile two-step
+        if (typeof closePopover === 'function') closePopover();
+        if (typeof showUserProfile === 'function') {
+            return showUserProfile(targetUid, chatId || orionState.currentChatId, groupCreatorId || orionState.currentChatCreatorId || null);
+        }
+        return;
         ensureDom();
         // Also ensure direct body mounting before displaying on mobile/desktop
         if (backdropEl && backdropEl.parentElement !== document.body) document.body.appendChild(backdropEl);

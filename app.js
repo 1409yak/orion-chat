@@ -4639,6 +4639,15 @@ window.addEventListener('keydown', (e) => {
             return;
         }
 
+        const cdBackdropEsc = document.getElementById('orion-channel-details-backdrop');
+        const cdSheetEsc = document.getElementById('orion-channel-details-sheet');
+        if ((cdBackdropEsc && cdBackdropEsc.style.display !== 'none' && isElementVisible(cdBackdropEsc)) ||
+            (cdSheetEsc && cdSheetEsc.style.display !== 'none' && isElementVisible(cdSheetEsc))) {
+            window.closeOrionChannelDetails?.();
+            stopEsc();
+            return;
+        }
+
         const acctPopover = document.getElementById('orion-account-switcher-popover');
         if (acctPopover && acctPopover.style.display !== 'none' && isElementVisible(acctPopover)) {
             if (window.OrionSavedAccounts?.closeSwitcherPopover) {
@@ -4893,9 +4902,15 @@ const isNativeAndroidWebView = Boolean(
 );
 let lastVisualViewportHeight = (window.visualViewport ? window.visualViewport.height : window.innerHeight);
 let lastAppliedViewportWidth = window.innerWidth;
-const STICKY_BOTTOM_THRESHOLD_PX = 160;
+const STICKY_BOTTOM_THRESHOLD_PX = 180;
 let isPinnedToBottom = true;
 let _programmaticScrollClearTimer = null;
+let _programmaticFollowupSnapTimer = null;
+
+function getChatScrollEl() {
+    return document.getElementById('messages-container');
+}
+window.getChatScrollEl = getChatScrollEl;
 
 function getDistanceFromBottom(el) {
     if (!el) return 0;
@@ -4917,7 +4932,7 @@ function setPinnedToBottom(pinned) {
 }
 
 function scrollMessagesToBottom({ force = false, smooth = false } = {}) {
-    const el = document.getElementById('messages-container');
+    const el = getChatScrollEl();
     if (!el || !el.isConnected) return false;
     if (!force && !isPinnedToBottom) {
         if (typeof updateJumpToBottomButton === 'function') updateJumpToBottomButton();
@@ -4926,6 +4941,10 @@ function scrollMessagesToBottom({ force = false, smooth = false } = {}) {
     if (_programmaticScrollClearTimer) {
         clearTimeout(_programmaticScrollClearTimer);
         _programmaticScrollClearTimer = null;
+    }
+    if (_programmaticFollowupSnapTimer) {
+        clearTimeout(_programmaticFollowupSnapTimer);
+        _programmaticFollowupSnapTimer = null;
     }
     orionState.isProgrammaticScroll = true;
     setPinnedToBottom(true);
@@ -4943,10 +4962,16 @@ function scrollMessagesToBottom({ force = false, smooth = false } = {}) {
             if (el.isConnected && isPinnedToBottom) {
                 el.scrollTop = el.scrollHeight;
             }
+            _programmaticFollowupSnapTimer = setTimeout(() => {
+                _programmaticFollowupSnapTimer = null;
+                if (el.isConnected && isPinnedToBottom) {
+                    el.scrollTop = el.scrollHeight;
+                }
+            }, 60);
             _programmaticScrollClearTimer = setTimeout(() => {
                 _programmaticScrollClearTimer = null;
                 orionState.isProgrammaticScroll = false;
-            }, 60);
+            }, 100);
         });
     }
     if (typeof updateJumpToBottomButton === 'function') updateJumpToBottomButton(true);
@@ -5381,12 +5406,6 @@ if (!isNativeAndroidWebView && window.innerWidth <= 768) {
             window.stopOrionDictation();
             return true;
         }
-        // 0.75. Close unified Channel Details sheet on back press
-        const cdSheet = document.getElementById('orion-channel-details-sheet');
-        if (cdSheet && cdSheet.style.display !== 'none') {
-            window.closeOrionChannelDetails?.();
-            return true;
-        }
         // 0. If Watch Together is in fullscreen/landscape, exit fullscreen & restore portrait first
         const wtModalFs = document.getElementById('orion-watch-together-modal');
         if (wtModalFs && wtModalFs.classList.contains('is-video-fullscreen')) {
@@ -5572,6 +5591,14 @@ if (!isNativeAndroidWebView && window.innerWidth <= 768) {
             if (topModal.id === 'premium-panel-modal') closeSettings();
             else if (topModal.id === 'orion-create-vc-modal' || topModal.id === 'orion-rename-channel-modal') topModal.style.display = 'none';
             else closeAnimatedModal(topModal);
+            return true;
+        }
+
+        const cdBackdropBack = document.getElementById('orion-channel-details-backdrop');
+        const cdSheetBack = document.getElementById('orion-channel-details-sheet');
+        if ((cdBackdropBack && cdBackdropBack.style.display !== 'none' && isElVisible(cdBackdropBack)) ||
+            (cdSheetBack && cdSheetBack.style.display !== 'none' && isElVisible(cdSheetBack))) {
+            window.closeOrionChannelDetails?.();
             return true;
         }
 
@@ -6085,6 +6112,48 @@ if (profileCustomizeNameplateBtn) {
     };
 }
 
+// Shared Default Avatar Helper (Single source of truth — never render blank purple circles)
+window.Orion = window.Orion || {};
+window.Orion.ui = window.Orion.ui || {};
+
+window.Orion.ui.isUsableAvatarUrl = function(raw) {
+    const s = String(raw || '').trim();
+    if (!s || s === 'null' || s === 'undefined' || s === 'none') return false;
+    if (/default[-_]?avatar|placeholder/i.test(s)) return false;
+    return true;
+};
+
+window.Orion.ui.applyAvatarFallback = function(imgEl, size = 34, iconSize = 16) {
+    if (!imgEl || !imgEl.parentNode) return;
+    const cls = (imgEl.dataset && imgEl.dataset.fallbackClass) || 'orion-default-avatar';
+    const wrap = document.createElement('div');
+    wrap.className = cls;
+    wrap.style.width = `${size}px`;
+    wrap.style.height = `${size}px`;
+    wrap.setAttribute('aria-hidden', 'true');
+    wrap.innerHTML = window.getOrionSvg ? window.getOrionSvg('user', iconSize) : '';
+    imgEl.replaceWith(wrap);
+};
+
+window.Orion.ui.renderAvatarHtml = function(userOrUrl, opts = {}) {
+    const size = Number(opts.size || 34);
+    const iconSize = Number(opts.iconSize || Math.max(14, Math.round(size * 0.48)));
+    const imgClass = opts.imgClass || 'orion-avatar-img';
+    const fallbackClass = opts.fallbackClass || 'orion-default-avatar';
+    const alt = opts.alt || '';
+    const raw = (userOrUrl && typeof userOrUrl === 'object')
+        ? (userOrUrl.profilePic || userOrUrl.photoURL || userOrUrl.avatar || '')
+        : String(userOrUrl || '');
+    const safeUrl = window.Orion.ui.isUsableAvatarUrl(raw)
+        ? (window.toDisplayableDriveImageUrl ? window.toDisplayableDriveImageUrl(raw) : raw)
+        : '';
+    if (safeUrl) {
+        return `<img src="${escapeHTML(safeUrl)}" class="${escapeHTML(imgClass)}" data-fallback-class="${escapeHTML(fallbackClass)}" style="width:${size}px;height:${size}px;object-fit:cover;" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="${escapeHTML(alt)}" onerror="window.Orion.ui.applyAvatarFallback(this, ${size}, ${iconSize})">`;
+    }
+    const svg = window.getOrionSvg ? window.getOrionSvg('user', iconSize) : '';
+    return `<div class="${escapeHTML(fallbackClass)}" style="width:${size}px;height:${size}px;" aria-hidden="true">${svg}</div>`;
+};
+
 async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) {
     closeSidebarDrawer();
 
@@ -6098,7 +6167,15 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
     window.cacheOrionUserProfile(targetUid, userData);
 
     const viewUserAvatarLg = document.getElementById('view-user-avatar-lg');
-    if (userData.profilePic) {
+    if (window.Orion?.ui?.renderAvatarHtml) {
+        viewUserAvatarLg.innerHTML = window.Orion.ui.renderAvatarHtml(userData, {
+            size: 76,
+            iconSize: 36,
+            imgClass: 'uv-avatar-img',
+            fallbackClass: 'orion-default-avatar uv-avatar-fallback',
+            alt: getDisplayName(userData)
+        });
+    } else if (userData.profilePic) {
         const safeViewPfp = window.toDisplayableDriveImageUrl(userData.profilePic);
         viewUserAvatarLg.innerHTML = `<img src="${escapeHTML(safeViewPfp)}" referrerpolicy="no-referrer" onerror="window.handleDriveImgError(this)">`;
     } else {
@@ -6382,10 +6459,28 @@ async function showUserProfile(targetUid, chatId = null, groupCreatorId = null) 
         messageBtn.className = 'uv-cta';
         messageBtn.innerHTML = `<span class="orion-ui-icon">${window.getOrionSvg('message', 16)}</span><span>Send Message</span>`;
         messageBtn.onclick = () => {
-            startChat(myUid, targetUid, getDisplayName(userData));
+            window.closeOrionChannelDetails?.();
             closeAnimatedModal(document.getElementById('user-view-modal'));
+            startChat(myUid, targetUid, getDisplayName(userData));
         };
         actions.appendChild(messageBtn);
+
+        // ── 1.5. Block / Unblock action (unified into single Profile modal) ──
+        const isTargetBlockedUv = Boolean(window.Orion?.isUserBlocked?.(targetUid));
+        const blockRowWrap = makeSection('');
+        blockRowWrap.appendChild(makeActionRow(
+            isTargetBlockedUv ? 'Unblock User' : 'Block User',
+            window.getOrionSvg?.('ban', 15) || '⊘',
+            !isTargetBlockedUv,
+            () => {
+                closeAnimatedModal(document.getElementById('user-view-modal'));
+                if (window.Orion?.isUserBlocked?.(targetUid)) {
+                    window.Orion.unblockUser?.(targetUid, getDisplayName(userData));
+                } else {
+                    window.Orion.blockUser?.(targetUid, getDisplayName(userData));
+                }
+            }
+        ));
 
         // ── 2. SOCIAL SECTION ──
         const friendSnap = await get(ref(db, `friends/${myUid}/${targetUid}`));
@@ -9444,7 +9539,7 @@ async function openChat(chatId, title) {
         if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
         const t = e?.touches?.[0];
         if (!t) return;
-        if (touchStartY !== null && t.clientY > touchStartY + 8) {
+        if (touchStartY !== null && t.clientY > touchStartY + 18) {
             // Finger moving DOWN = scrolling UP toward older messages
             cancelKeyboardAutoScrollTimers();
             disarmInitialPin(true);
@@ -9454,16 +9549,8 @@ async function openChat(chatId, title) {
     const onFeedTouchEnd = () => {
         touchStartY = null;
     };
-    const onFeedPointerDown = (e) => {
-        if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
-        if (e && e.pointerType === 'mouse') {
-            const rect = cont.getBoundingClientRect();
-            if (e.clientX >= rect.right - 18) {
-                cancelKeyboardAutoScrollTimers();
-                disarmInitialPin(true);
-                setPinnedToBottom(false);
-            }
-        }
+    const onFeedPointerDown = () => {
+        // Avoid falsely unpinning bottom auto-scroll on casual mouse clicks near the edge
     };
     const onFeedKeyScroll = (e) => {
         if (orionState.currentChatId !== chatId || openToken !== window._chatSwitchToken) return;
@@ -20218,12 +20305,16 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         listEl.addEventListener('pointercancel', cancel, { passive: true });
     })();
 
-    // 5. Unified Discord-Style Channel Details Sheet (Members / Pinned / Media / Files & Links)
+    // 5. Unified Discord-Style Channel Details Modal (Members / Pinned / Media / Files & Links)
+    const backdrop = document.getElementById('orion-channel-details-backdrop');
     const sheet = document.getElementById('orion-channel-details-sheet');
+    const headerAvatarEl = document.getElementById('orion-cd-header-avatar');
     const titleEl = document.getElementById('orion-cd-title');
     const subEl = document.getElementById('orion-cd-sub');
     const bodyEl = document.getElementById('orion-cd-body');
     const settingsPill = document.getElementById('orion-cd-settings-pill');
+    const muteLabelEl = document.getElementById('orion-cd-mute-label');
+    const blockLabelEl = document.getElementById('orion-cd-block-label');
     let _activeTab = 'members';
 
     function renderCdTab(tab) {
@@ -20238,35 +20329,46 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         if (_activeTab === 'members') {
             const members = Array.from(currentChatMemberNames.entries());
             if (!members.length) {
-                bodyEl.innerHTML = `<p style="opacity:0.65;font-size:13px;text-align:center;margin-top:20px;">No members loaded yet.</p>`;
+                bodyEl.innerHTML = `<p class="orion-cd-empty">No members loaded yet.</p>`;
                 return;
             }
+            const creatorId = orionState.currentChatCreatorId || orionState.currentChatData?.creatorId || null;
             bodyEl.innerHTML = members.map(([uid, name]) => {
                 const rawPic = currentChatMemberPics.get(uid) || '';
-                const pic = rawPic ? window.toDisplayableDriveImageUrl(rawPic) : '';
+                const uCache = (typeof window.getOrionCachedUserProfile === 'function' ? window.getOrionCachedUserProfile(uid) : null) || {};
+                const avatarHtml = window.Orion?.ui?.renderAvatarHtml
+                    ? window.Orion.ui.renderAvatarHtml(rawPic || uCache, {
+                        size: 36,
+                        iconSize: 17,
+                        imgClass: 'orion-cd-member-avatar-img',
+                        fallbackClass: 'orion-default-avatar orion-cd-member-avatar-fallback',
+                        alt: name
+                    })
+                    : `<div class="orion-default-avatar" style="width:36px;height:36px;">${window.getOrionSvg?.('user', 17) || ''}</div>`;
+                const memberRole = orionState.currentChatMemberData?.[uid]?.role || '';
+                const isOnline = uCache.status === 'online';
+                let badgeHtml = '';
+                if (creatorId && uid === creatorId) badgeHtml = `<span class="orion-cd-role-pill is-creator">Creator</span>`;
+                else if (memberRole === 'admin' || uCache.isAdmin === true) badgeHtml = `<span class="orion-cd-role-pill is-admin">Admin</span>`;
+                else if (memberRole === 'mod' || memberRole === 'moderator') badgeHtml = `<span class="orion-cd-role-pill is-mod">Mod</span>`;
+                else if (uCache.vip === true || uCache.isVip === true) badgeHtml = `<span class="orion-cd-role-pill is-vip">VIP</span>`;
                 return `
-                    <div class="orion-cd-list-row" data-cd-uid="${escapeHTML(uid)}">
-                        ${pic ? `<img src="${escapeHTML(pic)}" referrerpolicy="no-referrer" alt="">` : `<div class="orion-skel-avatar" style="width:34px;height:34px;animation:none;background:rgba(124,58,237,0.35);"></div>`}
-                        <span style="font-weight:600;font-size:13.5px;">${escapeHTML(name)}</span>
-                    </div>
+                    <button type="button" class="orion-cd-list-row orion-cd-member-row" data-cd-uid="${escapeHTML(uid)}">
+                        <span class="orion-cd-member-avatar-wrap">
+                            ${avatarHtml}
+                            <span class="orion-cd-status-dot${isOnline ? ' online' : ''}" aria-hidden="true"></span>
+                        </span>
+                        <span class="orion-cd-member-name">${escapeHTML(name)}</span>
+                        ${badgeHtml}
+                    </button>
                 `;
             }).join('');
             bodyEl.querySelectorAll('[data-cd-uid]').forEach((row) => {
                 row.addEventListener('click', (e) => {
                     e.stopPropagation();
                     const uid = row.dataset.cdUid;
-                    if (!uid) return;
-                    if (typeof window.openMiniProfilePopover === 'function') {
-                        window.openMiniProfilePopover({
-                            targetUid: uid,
-                            anchorEl: row,
-                            chatId: orionState.currentChatId,
-                            groupCreatorId: orionState.currentChatCreatorId || null
-                        });
-                    } else if (typeof window.showUserProfile === 'function') {
-                        window.closeOrionChannelDetails();
-                        window.showUserProfile(uid, orionState.currentChatId, orionState.currentChatCreatorId || null);
-                    }
+                    if (!uid || typeof window.showUserProfile !== 'function') return;
+                    window.showUserProfile(uid, orionState.currentChatId, orionState.currentChatCreatorId || null);
                 });
             });
             return;
@@ -20400,24 +20502,68 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         const isDm = !isSaved && !isGroupOrCh;
         const dmPartnerUid = isDm ? window.Orion?.getDmPartnerUid?.(cid) : null;
         const isBlocked = Boolean(dmPartnerUid && window.Orion?.isUserBlocked?.(dmPartnerUid));
+        const memberCount = currentChatMemberNames.size;
+        const partnerProfile = (dmPartnerUid && typeof window.getOrionCachedUserProfile === 'function')
+            ? (window.getOrionCachedUserProfile(dmPartnerUid) || {})
+            : {};
+
+        if (headerAvatarEl) {
+            if (isDm && dmPartnerUid) {
+                const rawPic = currentChatMemberPics.get(dmPartnerUid) || partnerProfile.profilePic || '';
+                headerAvatarEl.innerHTML = window.Orion?.ui?.renderAvatarHtml
+                    ? window.Orion.ui.renderAvatarHtml(rawPic, {
+                        size: 40,
+                        iconSize: 19,
+                        imgClass: 'orion-cd-header-avatar-img',
+                        fallbackClass: 'orion-default-avatar',
+                        alt: document.getElementById('chat-title-text')?.textContent || 'User'
+                    })
+                    : `<div class="orion-default-avatar" style="width:40px;height:40px;">${window.getOrionSvg?.('user', 19) || ''}</div>`;
+            } else {
+                const iconName = isSaved ? 'bookmark' : (cData.isChannel && !cData.groupId ? 'megaphone' : 'users');
+                headerAvatarEl.innerHTML = `<div class="orion-default-avatar is-group" style="width:40px;height:40px;">${window.getOrionSvg?.(iconName, 19) || ''}</div>`;
+            }
+        }
+
         if (titleEl) titleEl.textContent = document.getElementById('chat-title-text')?.textContent || cData.name || cData.title || 'Channel';
-        if (subEl) subEl.textContent = cData.groupId ? 'Group Channel' : (cData.isChannel ? 'Broadcast Channel' : (isSaved ? 'Saved Messages' : 'Direct Message'));
+        if (subEl) {
+            if (isDm) {
+                subEl.textContent = partnerProfile.status === 'online' ? 'Direct Message · Online' : 'Direct Message';
+            } else if (isSaved) {
+                subEl.textContent = 'Saved Messages';
+            } else if (cData.isChannel && !cData.groupId) {
+                subEl.textContent = memberCount ? `Broadcast Channel · ${memberCount} members` : 'Broadcast Channel';
+            } else {
+                subEl.textContent = memberCount ? `Group Channel · ${memberCount} member${memberCount === 1 ? '' : 's'}` : 'Group Channel';
+            }
+        }
+
+        if (muteLabelEl) {
+            const pref = typeof window.getEffectiveChatNotificationPref === 'function' ? window.getEffectiveChatNotificationPref(cid) : null;
+            muteLabelEl.textContent = pref?.mode === 'muted' ? 'Unmute' : 'Mute';
+        }
         if (settingsPill) settingsPill.style.display = (cData.isGroup || cData.groupId || window.isGlobalAdmin?.()) ? '' : 'none';
         const clearPill = document.getElementById('orion-cd-clear-pill');
         if (clearPill) clearPill.style.display = (isDm || isSaved) ? '' : 'none';
         const blockPill = document.getElementById('orion-cd-block-pill');
         if (blockPill) {
             blockPill.style.display = (isDm && dmPartnerUid) ? '' : 'none';
-            blockPill.textContent = isBlocked ? 'Unblock' : 'Block';
+            if (blockLabelEl) blockLabelEl.textContent = isBlocked ? 'Unblock' : 'Block';
+            else blockPill.textContent = isBlocked ? 'Unblock' : 'Block';
             blockPill.classList.toggle('is-danger', !isBlocked);
         }
+        if (backdrop) backdrop.style.display = 'flex';
         sheet.style.display = 'flex';
         renderCdTab(tab);
     };
     window.closeOrionChannelDetails = function() {
+        if (backdrop) backdrop.style.display = 'none';
         if (sheet) sheet.style.display = 'none';
     };
 
+    backdrop?.addEventListener('click', (e) => {
+        if (e.target === backdrop) window.closeOrionChannelDetails();
+    });
     document.getElementById('orion-cd-close-btn')?.addEventListener('click', () => window.closeOrionChannelDetails());
     sheet?.querySelectorAll('.orion-cd-tab').forEach((btn) => {
         btn.addEventListener('click', () => renderCdTab(btn.dataset.cdTab));

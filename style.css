@@ -34474,3 +34474,364 @@ body.orion-perf-lite .msg-enter-live {
         flex: 1 1 auto !important;
     }
 }
+
+/* =====================================================================
+   AUTO-SCROLL HARDENING, SHARED DEFAULT AVATAR & CHANNEL DETAILS MODAL
+   ===================================================================== */
+#messages-container,
+body.orion-beta #messages-container,
+body.theme-christmas #messages-container {
+    overflow-anchor: none !important;
+    scroll-behavior: auto !important;
+}
+
+/* Shared Default Avatar (crisp dark tinted circle + user silhouette, NEVER blank purple) */
+.orion-default-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.05));
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: rgba(255, 255, 255, 0.72);
+    overflow: hidden;
+    box-sizing: border-box;
+}
+.orion-default-avatar.is-group {
+    background: linear-gradient(145deg, rgba(124, 58, 237, 0.24), rgba(59, 130, 246, 0.16));
+    border-color: rgba(167, 139, 250, 0.32);
+    color: #e9d5ff;
+}
+.orion-default-avatar svg {
+    display: block;
+    flex-shrink: 0;
+}
+
+/* Ensure Unified User Profile modal always layers strictly ABOVE Channel Details */
+#user-view-modal {
+    z-index: 1400 !important;
+}
+
+/* Channel & DM Details Backdrop + Redesigned Modal */
+.orion-cd-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1245;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(4, 6, 12, 0.58);
+    padding: 16px;
+    box-sizing: border-box;
+}
+
+.orion-cd-backdrop > .orion-cd-sheet {
+    position: relative !important;
+    inset: auto !important;
+    top: auto !important;
+    left: auto !important;
+    transform: none !important;
+    width: min(520px, 94vw) !important;
+    height: auto !important;
+    max-height: min(78vh, 680px) !important;
+    border-radius: 18px !important;
+    border: 1px solid rgba(255, 255, 255, 0.12) !important;
+    background: var(--o2-bg-stage, #10131d) !important;
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65) !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+    padding: 0 !important;
+}
+
+.orion-cd-header {
+    display: flex !important;
+    align-items: center !important;
+    gap: 12px !important;
+    padding: 18px 20px 16px !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
+    flex-shrink: 0;
+}
+
+.orion-cd-header-avatar {
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.orion-cd-header-avatar-img {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.orion-cd-title-wrap {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.orion-cd-title-wrap strong {
+    font-size: 16px;
+    font-weight: 700;
+    color: #f8fafc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.orion-cd-title-wrap small {
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.56);
+    opacity: 1 !important;
+}
+
+.orion-cd-close-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.05);
+    color: rgba(255, 255, 255, 0.78);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    padding: 0;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.orion-cd-close-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.28);
+    color: #ffffff;
+}
+
+.orion-cd-quick-actions {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    padding: 12px 20px !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07) !important;
+    flex-shrink: 0;
+}
+
+.orion-cd-action-pill {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    padding: 7px 12px !important;
+    border-radius: 10px !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+    background: rgba(255, 255, 255, 0.05) !important;
+    color: rgba(255, 255, 255, 0.9) !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+    white-space: nowrap !important;
+    cursor: pointer !important;
+    transition: background 0.14s ease, border-color 0.14s ease !important;
+}
+
+.orion-cd-action-pill:hover {
+    background: rgba(255, 255, 255, 0.11) !important;
+    border-color: rgba(255, 255, 255, 0.2) !important;
+}
+
+.orion-cd-action-pill.is-danger {
+    color: #fca5a5 !important;
+    border-color: rgba(239, 68, 68, 0.28) !important;
+    background: rgba(239, 68, 68, 0.1) !important;
+}
+
+.orion-cd-action-pill.is-danger:hover {
+    background: rgba(239, 68, 68, 0.18) !important;
+    border-color: rgba(239, 68, 68, 0.45) !important;
+}
+
+.orion-cd-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    flex-shrink: 0;
+    padding: 0 12px;
+}
+
+.orion-cd-tab {
+    padding: 11px 4px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.56);
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    transition: color 0.14s ease, border-color 0.14s ease;
+}
+
+.orion-cd-tab:hover {
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.orion-cd-tab.active {
+    color: #ffffff;
+    border-bottom-color: var(--o2-accent, var(--accent, #7c3aed));
+}
+
+.orion-cd-body {
+    flex: 1 1 auto !important;
+    min-height: 180px !important;
+    max-height: 46vh !important;
+    overflow-y: auto !important;
+    padding: 14px 16px 18px !important;
+    scrollbar-width: thin !important;
+    scrollbar-color: rgba(255, 255, 255, 0.18) transparent !important;
+}
+
+.orion-cd-body::-webkit-scrollbar {
+    width: 6px;
+}
+
+.orion-cd-body::-webkit-scrollbar-button {
+    display: none;
+    width: 0;
+    height: 0;
+}
+
+.orion-cd-body::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.18);
+    border-radius: 999px;
+}
+
+.orion-cd-empty {
+    opacity: 0.6;
+    font-size: 13px;
+    text-align: center;
+    margin: 28px 0;
+}
+
+.orion-cd-member-row {
+    width: 100%;
+    appearance: none;
+    -webkit-appearance: none;
+    display: flex !important;
+    align-items: center !important;
+    gap: 12px !important;
+    padding: 9px 10px !important;
+    border: none !important;
+    border-radius: 10px !important;
+    background: transparent !important;
+    color: #f1f5f9 !important;
+    font-family: inherit;
+    text-align: left !important;
+    cursor: pointer !important;
+    transition: background 0.12s ease !important;
+}
+
+.orion-cd-member-row:hover {
+    background: rgba(255, 255, 255, 0.065) !important;
+}
+
+.orion-cd-member-avatar-wrap {
+    position: relative;
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.orion-cd-member-avatar-img {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
+}
+
+.orion-cd-status-dot {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #64748b;
+    border: 2px solid var(--o2-bg-stage, #10131d);
+}
+
+.orion-cd-status-dot.online {
+    background: #22c55e;
+}
+
+.orion-cd-member-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: #f8fafc;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.orion-cd-role-pill {
+    flex-shrink: 0;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.orion-cd-role-pill.is-creator {
+    background: rgba(234, 179, 8, 0.16);
+    color: #fde047;
+    border: 1px solid rgba(234, 179, 8, 0.3);
+}
+
+.orion-cd-role-pill.is-admin {
+    background: rgba(168, 85, 247, 0.18);
+    color: #d8b4fe;
+    border: 1px solid rgba(168, 85, 247, 0.32);
+}
+
+.orion-cd-role-pill.is-mod {
+    background: rgba(34, 197, 94, 0.16);
+    color: #86efac;
+    border: 1px solid rgba(34, 197, 94, 0.3);
+}
+
+.orion-cd-role-pill.is-vip {
+    background: rgba(56, 189, 248, 0.16);
+    color: #7dd3fc;
+    border: 1px solid rgba(56, 189, 248, 0.3);
+}
+
+@media (max-width: 768px) {
+    .orion-cd-backdrop {
+        padding: 12px;
+        align-items: flex-end;
+    }
+    .orion-cd-backdrop > .orion-cd-sheet {
+        width: 100% !important;
+        max-height: 82dvh !important;
+        border-radius: 20px !important;
+    }
+    .orion-cd-body {
+        max-height: 54dvh !important;
+    }
+}
