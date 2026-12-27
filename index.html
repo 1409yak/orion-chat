@@ -1458,423 +1458,495 @@
     </div>
 
     <div id="premium-panel-modal" class="modal">
-        <div class="glass-card modal-content" style="width: 820px; max-width: 95vw; padding: 0; overflow: hidden;">
+        <div class="glass-card modal-content settings-modal-shell">
             <div class="premium-layout" id="settings-layout">
                 <div class="settings-mobile-header">
                     <h3 class="settings-mobile-title">Settings</h3>
-                    <button type="button" id="close-premium-panel-top-btn" class="mobile-panel-close-btn premium-mobile-close-btn" aria-label="Close Settings">
+                    <button type="button" id="close-premium-panel-top-btn" class="mobile-panel-close-btn premium-mobile-close-btn settings-close-icon-btn" aria-label="Close Settings">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
                     </button>
                 </div>
-                <div class="premium-sidebar">
-                    <h3 class="settings-title">Settings</h3>
-                    <div class="premium-nav-item active" data-tab="account">Account</div>
-                    <div class="premium-nav-item" data-tab="notifications">Notifications</div>
-                    <div class="premium-nav-item" data-tab="optimisation">Optimisation</div>
-                    <div class="premium-nav-item" id="settings-nav-storage" data-tab="storage">Storage</div>
-                    <div class="premium-nav-item" data-tab="appinfo">App &amp; System</div>
-                </div>
+
+                <aside class="premium-sidebar" aria-label="Settings categories">
+                    <div class="settings-sidebar-group-label">USER</div>
+                    <button type="button" class="premium-nav-item active" data-tab="account">
+                        <svg class="settings-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                        <span>Account</span>
+                    </button>
+                    <button type="button" class="premium-nav-item" data-tab="appearance">
+                        <svg class="settings-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"></circle><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"></circle><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"></circle><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"></circle><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"></path></svg>
+                        <span>Appearance</span>
+                    </button>
+                    <button type="button" class="premium-nav-item" data-tab="privacy">
+                        <svg class="settings-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>
+                        <span>Privacy &amp; Safety</span>
+                    </button>
+
+                    <div class="settings-sidebar-divider" aria-hidden="true"></div>
+
+                    <div class="settings-sidebar-group-label">APP</div>
+                    <button type="button" class="premium-nav-item" data-tab="notifications">
+                        <svg class="settings-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path><path d="M13.73 21a2 2 0 0 1-3.46 0"></path></svg>
+                        <span>Notifications &amp; Speech</span>
+                    </button>
+                    <button type="button" class="premium-nav-item" id="settings-nav-performance" data-tab="performance">
+                        <svg class="settings-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"></path><path d="M3.34 19a10 10 0 1 1 17.32 0"></path></svg>
+                        <span>Performance &amp; Storage</span>
+                    </button>
+                    <button type="button" class="premium-nav-item" data-tab="about">
+                        <svg class="settings-nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                        <span>About &amp; Updates</span>
+                    </button>
+                </aside>
+
                 <div class="premium-main">
-                    <div class="premium-mobile-topbar">
-                        <button id="toggle-premium-sidebar" class="premium-sidebar-toggle with-svg-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg><span>Menu</span></button>
+                    <header class="settings-pane-header">
+                        <div class="settings-pane-header-text">
+                            <h2 id="settings-pane-title" class="settings-pane-title">Account</h2>
+                            <p id="settings-pane-subtitle" class="settings-pane-subtitle">Manage your profile, email, saved accounts, and quick reaction.</p>
+                        </div>
+                        <div class="settings-pane-close-wrap">
+                            <button type="button" id="btn-close-settings" class="settings-close-btn" aria-label="Close Settings">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                            </button>
+                            <span class="settings-esc-hint" aria-hidden="true">ESC</span>
+                        </div>
+                    </header>
+
+                    <div class="settings-pane-scroll">
+                        <!-- 1. ACCOUNT -->
+                        <div id="premium-tab-account" class="premium-tab-content">
+                            <div class="setting-card settings-profile-hero-card" id="settings-profile-hero-card">
+                                <div class="settings-hero-top">
+                                    <button type="button" id="settings-hero-avatar-btn" class="settings-hero-avatar-btn" title="Change profile picture" aria-label="Change profile picture">
+                                        <span id="settings-hero-avatar" class="settings-hero-avatar"></span>
+                                        <span class="settings-hero-avatar-cam" aria-hidden="true">
+                                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
+                                        </span>
+                                    </button>
+                                    <div class="settings-hero-meta">
+                                        <div id="settings-hero-username" class="settings-hero-username">Loading...</div>
+                                        <div id="settings-hero-id" class="settings-hero-id"></div>
+                                        <div id="settings-hero-status" class="settings-hero-status">Set a custom status</div>
+                                    </div>
+                                </div>
+                                <div class="settings-hero-actions">
+                                    <button type="button" id="settings-hero-edit-btn" class="glass-btn-secondary settings-hero-pill-btn">Edit Profile</button>
+                                    <button type="button" id="settings-hero-status-btn" class="glass-btn-secondary settings-hero-pill-btn">Set Status</button>
+                                    <button type="button" id="settings-hero-switch-btn" class="glass-btn-secondary settings-hero-pill-btn">Switch Account</button>
+                                </div>
+                            </div>
+
+                            <div class="settings-section-group">
+                                <div class="settings-group-heading">PREFERENCES</div>
+                                <div class="settings-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Custom Status</div>
+                                        <div id="settings-custom-status-summary" class="settings-row-desc">No active custom status</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <button type="button" id="settings-set-status-btn" class="glass-btn-secondary settings-compact-btn">Set Status</button>
+                                    </div>
+                                </div>
+                                <div class="settings-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Double-Tap Reaction</div>
+                                        <div class="settings-row-desc">Choose the emoji or sticker toggled when you double-tap a message.</div>
+                                        <button type="button" id="double-tap-reaction-reset-btn" class="dtr-reset-link" style="display: none;">Reset to 👍</button>
+                                    </div>
+                                    <div class="settings-row-control dtr-settings-controls">
+                                        <span id="double-tap-reaction-preview" class="dtr-preview-badge" aria-label="Current double-tap reaction">👍</span>
+                                        <button type="button" id="double-tap-reaction-change-btn" class="glass-btn-secondary settings-compact-btn reaction-picker-trigger">Change</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="settings-section-group">
+                                <div class="settings-group-heading">EMAIL &amp; SECURITY</div>
+                                <div class="setting-card settings-surface-card">
+                                    <div class="settings-row-title">Email address</div>
+                                    <div class="settings-row-desc" style="margin-bottom: 12px;">Current: <span id="settings-current-email">—</span></div>
+                                    <form id="settings-email-form" autocomplete="off" onsubmit="return false;">
+                                        <input type="email" id="settings-new-email" name="orion_new_email" placeholder="New email address" autocomplete="off">
+                                        <input type="password" id="settings-email-password" name="orion_confirm_pw" placeholder="Current password (to confirm)" autocomplete="new-password" disabled>
+                                        <button type="button" id="settings-change-email" class="glass-btn-primary">Change email</button>
+                                    </form>
+                                    <small id="settings-email-msg" class="settings-msg"></small>
+                                </div>
+                            </div>
+
+                            <div class="settings-section-group">
+                                <div class="setting-card settings-surface-card" id="settings-saved-accounts-card">
+                                    <div class="settings-card-header-row">
+                                        <div>
+                                            <div class="settings-row-title">Saved Accounts</div>
+                                            <div class="settings-row-desc">Switch quickly between up to 5 signed-in Orion accounts stored locally on this device.</div>
+                                        </div>
+                                        <button type="button" id="settings-add-account-btn" class="glass-btn-secondary settings-compact-btn">+ Add Account</button>
+                                    </div>
+                                    <div id="settings-saved-accounts-list" class="orion-saved-accounts-list"></div>
+                                </div>
+                            </div>
+
+                            <div class="settings-logout-section">
+                                <button type="button" id="settings-logout-btn" class="settings-logout-row-btn">Log Out</button>
+                            </div>
+                        </div>
+
+                        <!-- 2. APPEARANCE -->
+                        <div id="premium-tab-appearance" class="premium-tab-content" style="display: none;">
+                            <div id="settings-appearance-mount" class="settings-appearance-mount"></div>
+                        </div>
+
+                        <!-- 3. PRIVACY & SAFETY -->
+                        <div id="premium-tab-privacy" class="premium-tab-content" style="display: none;">
+                            <div class="setting-card settings-surface-card" id="settings-blocked-users-card">
+                                <div class="settings-row-title" style="margin-bottom: 4px;">Blocked Users</div>
+                                <div class="settings-row-desc" style="margin-bottom: 14px;">Blocked users can't send you DMs, call you, or send game invites.</div>
+                                <div id="settings-blocked-users-list" class="orion-blocked-users-list">
+                                    <div class="orion-blocked-empty">No blocked users</div>
+                                </div>
+                            </div>
+
+                            <div class="settings-section-group">
+                                <div class="settings-group-heading">DEVICE PRIVACY</div>
+                                <div class="settings-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Privacy Screen</div>
+                                        <div class="settings-row-desc">Blanks Orion in the app switcher and blocks screenshots or screen recording while enabled.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <label class="switch">
+                                            <input type="checkbox" id="toggle-privacy-screen" aria-label="Privacy Screen">
+                                            <span class="switch-slider"></span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="settings-row" id="app-lock-setting-row" style="display: none;">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Biometric App Lock</div>
+                                        <div class="settings-row-desc">Require fingerprint, face unlock, or device passcode to open Orion.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <label class="switch">
+                                            <input type="checkbox" id="toggle-app-lock" aria-label="App Lock">
+                                            <span class="switch-slider"></span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="settings-row" id="app-lock-timeout-row" style="display: none;">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Lock After</div>
+                                        <div class="settings-row-desc">Choose how long Orion stays unlocked in the background.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <select id="select-app-lock-timeout" class="orion-compact-select" aria-label="Lock After">
+                                            <option value="0">Immediately</option>
+                                            <option value="60000">1 minute</option>
+                                            <option value="300000">5 minutes</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 4. NOTIFICATIONS & SPEECH -->
+                        <div id="premium-tab-notifications" class="premium-tab-content" style="display: none;">
+                            <div class="settings-section-group">
+                                <div class="settings-group-heading">ALERTS</div>
+                                <div class="settings-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Message Alerts</div>
+                                        <div class="settings-row-desc">Get notified when you receive new messages.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <label class="switch">
+                                            <input type="checkbox" id="toggle-native-msg-alerts" aria-label="Message Alerts" checked>
+                                            <span class="switch-slider"></span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="settings-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Game Alerts</div>
+                                        <div class="settings-row-desc">Get notified for game invites, turns, and trade offers.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <label class="switch">
+                                            <input type="checkbox" id="toggle-native-game-alerts" aria-label="Game Alerts" checked>
+                                            <span class="switch-slider"></span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="settings-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Alerts From Other Chats</div>
+                                        <div class="settings-row-desc">Show notifications for other chats while using Orion.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <label class="switch">
+                                            <input type="checkbox" id="toggle-native-other-chats" aria-label="Alerts From Other Chats" checked>
+                                            <span class="switch-slider"></span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="settings-row settings-row-stack-mobile">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Direct Message Notifications</div>
+                                        <div class="settings-row-desc">Choose when to receive alerts for direct 1-to-1 conversations.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <div class="segmented-control" id="dm-notification-options">
+                                            <button type="button" class="seg-btn active" data-val="all">All</button>
+                                            <button type="button" class="seg-btn" data-val="mentions">Mentions</button>
+                                            <button type="button" class="seg-btn" data-val="none">None</button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="settings-row settings-row-stack-mobile">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Group Notifications</div>
+                                        <div class="settings-row-desc">Configure notification alerts for group conversations and sub-channels.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <div class="segmented-control" id="group-notification-options">
+                                            <button type="button" class="seg-btn active" data-val="all">All</button>
+                                            <button type="button" class="seg-btn" data-val="mentions">Mentions</button>
+                                            <button type="button" class="seg-btn" data-val="mute">Mute</button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="settings-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Test Notification</div>
+                                        <div id="native-notif-perm-status" class="settings-row-desc">Permission: Checking...</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <button type="button" id="btn-send-test-notif" class="glass-btn-secondary settings-compact-btn">Send Test</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="settings-section-group">
+                                <div class="settings-group-heading">SOUNDS &amp; BADGES</div>
+                                <div class="settings-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">In-App Sounds</div>
+                                        <div class="settings-row-desc">Play a gentle chime when new messages, mentions, or friend requests arrive while active.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <label class="switch">
+                                            <input type="checkbox" id="toggle-inapp-sounds" aria-label="In-App Sounds" checked>
+                                            <span class="switch-slider"></span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="settings-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Message Sounds</div>
+                                        <div class="settings-row-desc">Play a subtle pop chime when incoming messages arrive in the open chat.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <label class="switch">
+                                            <input type="checkbox" id="toggle-message-sounds" aria-label="Message Sounds" checked>
+                                            <span class="switch-slider"></span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="settings-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Unread Badge Indicators</div>
+                                        <div class="settings-row-desc">Show unread dots and count badges on conversations and pending requests.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <label class="switch">
+                                            <input type="checkbox" id="toggle-unread-badges" aria-label="Unread Badge Indicators" checked>
+                                            <span class="switch-slider"></span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="settings-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Haptic Feedback</div>
+                                        <div class="settings-row-desc">Subtle vibration feedback when sending messages, reacting, opening menus, and playing games.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <label class="switch">
+                                            <input type="checkbox" id="toggle-haptics" aria-label="Haptic Feedback" checked>
+                                            <span class="switch-slider"></span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="settings-section-group">
+                                <div class="settings-group-heading">TEXT-TO-SPEECH</div>
+                                <div class="settings-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Play /tts Messages</div>
+                                        <div class="settings-row-desc">Automatically read /tts messages aloud in open chats.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <label class="switch">
+                                            <input type="checkbox" id="toggle-tts-enabled" aria-label="Play /tts Messages" checked>
+                                            <span class="switch-slider"></span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="settings-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Speech Speed</div>
+                                        <div class="settings-row-desc">Adjust playback speed for Read Aloud and /tts messages.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <select id="select-tts-rate" class="orion-compact-select" aria-label="Speech Speed">
+                                            <option value="0.8">0.8×</option>
+                                            <option value="1" selected>1.0×</option>
+                                            <option value="1.25">1.25×</option>
+                                            <option value="1.5">1.5×</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div id="native-android-system-tools" class="settings-section-group" style="display: none;">
+                                <div class="settings-group-heading">SYSTEM LINKS</div>
+                                <div class="settings-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">System Notification Settings</div>
+                                        <div class="settings-row-desc">Manage system alert permissions for Orion.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <button type="button" id="btn-open-android-notif-settings" class="glass-btn-secondary settings-compact-btn">Open</button>
+                                    </div>
+                                </div>
+                                <div class="settings-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Battery Settings</div>
+                                        <div class="settings-row-desc">Keep notifications reliable while Orion runs in the background.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <button type="button" id="btn-open-android-battery-settings" class="glass-btn-secondary settings-compact-btn">Open</button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <p class="settings-footnote">Notification preferences are stored per-device and synced to your profile.</p>
+                        </div>
+
+                        <!-- 5. PERFORMANCE & STORAGE -->
+                        <div id="premium-tab-performance" class="premium-tab-content" style="display: none;">
+                            <div class="settings-section-group">
+                                <div class="settings-group-heading">SPEED</div>
+                                <div class="settings-row settings-row-stack-mobile" id="settings-perf-mode-card">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Performance Mode</div>
+                                        <div id="orion-perf-mode-hint" class="settings-row-desc">Auto-scales chat cache, animations, and ambient effects to match your device memory.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <div class="orion-perf-segmented" id="orion-perf-mode-toggle" role="radiogroup" aria-label="Performance Mode">
+                                            <button type="button" class="orion-perf-btn" data-perf-mode="auto" role="radio" aria-checked="true">Auto</button>
+                                            <button type="button" class="orion-perf-btn" data-perf-mode="high" role="radio" aria-checked="false">High</button>
+                                            <button type="button" class="orion-perf-btn" data-perf-mode="lite" role="radio" aria-checked="false">Lite</button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="settings-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Reduce Motion &amp; Animations</div>
+                                        <div class="settings-row-desc">Removes transitions and animated backgrounds to save battery and boost responsiveness.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <label class="switch"><input type="checkbox" id="toggle-perf-mode" aria-label="Reduce Motion and Animations"><span class="switch-slider"></span></label>
+                                    </div>
+                                </div>
+                                <div class="settings-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Disable Blur Effects</div>
+                                        <div class="settings-row-desc">Turns off frosted-glass blur behind panels to lower GPU usage.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <label class="switch"><input type="checkbox" id="toggle-no-blur" aria-label="Disable blur effects"><span class="switch-slider"></span></label>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="settings-section-group">
+                                <div class="settings-group-heading">STORAGE</div>
+                                <div class="settings-row" id="local-cache-setting-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Local Cache</div>
+                                        <div id="local-cache-summary" class="settings-row-desc">Calculating cached assets...</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <button type="button" id="btn-clear-local-cache" class="glass-btn-secondary settings-compact-btn">Clear Cache</button>
+                                    </div>
+                                </div>
+                                <div class="settings-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Media Cache</div>
+                                        <div class="settings-row-desc">Clear cached images and videos stored locally for faster loading.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <button type="button" id="account-clear-media-cache-btn" class="glass-btn-secondary settings-compact-btn">Clear Media</button>
+                                    </div>
+                                </div>
+                                <div class="settings-row storage-card" id="settings-storage-card-row">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Cached Data &amp; Old Updates</div>
+                                        <div class="settings-row-desc"><span id="settings-cache-size">Calculating...</span> — Removes old update files safely without affecting your messages or login.</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <button type="button" id="btn-clear-cache" class="clear-cache-btn">
+                                            <span class="orion-ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg></span>
+                                            <span class="clear-cache-btn-label">Clear</span>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="settings-row" id="offline-translation-packs-row" style="display: none;">
+                                    <div class="settings-row-meta">
+                                        <div class="settings-row-title">Offline Translation Packs</div>
+                                        <div id="offline-translation-packs-summary" class="settings-row-desc">No packs downloaded</div>
+                                    </div>
+                                    <div class="settings-row-control">
+                                        <button type="button" id="btn-clear-translation-packs" class="glass-btn-secondary settings-compact-btn">Clear</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 6. ABOUT & UPDATES -->
+                        <div id="premium-tab-about" class="premium-tab-content" style="display: none;">
+                            <div class="setting-card settings-about-hero-card">
+                                <div class="settings-about-hero-top">
+                                    <img src="orion.png" alt="Orion Chat" class="settings-about-logo">
+                                    <div class="settings-about-meta">
+                                        <div class="settings-about-title-row">
+                                            <h3 class="settings-about-title">Orion Chat</h3>
+                                            <span id="app-current-version" class="app-version-badge">v2.0.134</span>
+                                            <span id="account-tab-app-version" hidden>v2.0.134</span>
+                                        </div>
+                                        <p class="settings-row-desc">Keep Orion Chat up to date with the latest performance enhancements, security fixes, and features over the air.</p>
+                                    </div>
+                                </div>
+                                <div class="appinfo-actions-row settings-about-actions">
+                                    <button type="button" id="btn-check-updates" class="settings-action-btn glass-btn-primary with-svg-icon">
+                                        <span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg></span>
+                                        <span>Check for Updates</span>
+                                    </button>
+                                    <a id="settings-download-apk-btn" class="glass-btn-secondary with-svg-icon settings-download-apk-btn" href="#" download target="_blank" rel="noopener noreferrer" style="display: none;">
+                                        <span class="orion-ui-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg></span>
+                                        <span id="settings-download-apk-label">Download Android APK</span>
+                                    </a>
+                                    <button type="button" id="appinfo-bugs-suggestions-btn" class="glass-btn-secondary with-svg-icon">
+                                        <span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 2 1.88 1.88"></path><path d="M14.12 3.88 16 2"></path><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"></path><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"></path><path d="M12 20v-9"></path></svg></span>
+                                        <span>Bugs &amp; Suggestions</span>
+                                    </button>
+                                </div>
+                                <small id="settings-update-msg" class="settings-msg" style="display: block; margin-top: 8px;"></small>
+                            </div>
+                        </div>
                     </div>
-                    <div id="premium-tab-account" class="premium-tab-content">
-                        <h4 class="settings-desktop-tab-title" style="margin-top: 0;">Account &amp; Identity</h4>
-                        <div class="settings-section-label">Account</div>
-                        <div class="setting-card settings-profile-hero-card" id="settings-profile-hero-card">
-                            <div class="settings-hero-top">
-                                <button type="button" id="settings-hero-avatar-btn" class="settings-hero-avatar-btn" title="Change profile picture" aria-label="Change profile picture">
-                                    <span id="settings-hero-avatar" class="settings-hero-avatar"></span>
-                                    <span class="settings-hero-avatar-cam" aria-hidden="true">
-                                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"></path><circle cx="12" cy="13" r="4"></circle></svg>
-                                    </span>
-                                </button>
-                                <div class="settings-hero-meta">
-                                    <div id="settings-hero-username" class="settings-hero-username">Loading...</div>
-                                    <div id="settings-hero-id" class="settings-hero-id"></div>
-                                    <div id="settings-hero-status" class="settings-hero-status">Set a custom status</div>
-                                </div>
-                            </div>
-                            <div class="settings-hero-actions">
-                                <button type="button" id="settings-hero-edit-btn" class="glass-btn-secondary settings-hero-pill-btn">Edit Profile</button>
-                                <button type="button" id="settings-hero-status-btn" class="glass-btn-secondary settings-hero-pill-btn">Set Status</button>
-                                <button type="button" id="settings-hero-switch-btn" class="glass-btn-secondary settings-hero-pill-btn">Switch Account</button>
-                            </div>
-                        </div>
-                        <div class="setting-card" style="margin-bottom: 14px;">
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
-                                <div>
-                                    <h5 style="margin: 0 0 4px;">Custom Status</h5>
-                                    <small id="settings-custom-status-summary">No active custom status</small>
-                                </div>
-                                <button type="button" id="settings-set-status-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 14px; flex-shrink: 0;">Set Status</button>
-                            </div>
-                        </div>
-                        <div class="settings-section-label">Chat</div>
-                        <div class="setting-card" style="margin-bottom: 14px;">
-                            <div class="dtr-settings-row">
-                                <div class="dtr-settings-meta">
-                                    <h5 style="margin: 0 0 4px;">Double-Tap Reaction</h5>
-                                    <small>Choose the emoji or sticker toggled when you double-tap a message.</small>
-                                </div>
-                                <div class="dtr-settings-controls">
-                                    <span id="double-tap-reaction-preview" class="dtr-preview-badge" aria-label="Current double-tap reaction">👍</span>
-                                    <button type="button" id="double-tap-reaction-change-btn" class="glass-btn-secondary reaction-picker-trigger" style="font-size: 12.5px; padding: 7px 12px;">Change</button>
-                                </div>
-                            </div>
-                            <button type="button" id="double-tap-reaction-reset-btn" class="dtr-reset-link" style="display: none;">Reset to 👍</button>
-                        </div>
-                        <div class="settings-section-label">Security &amp; Email</div>
-                        <div class="setting-card">
-                            <h5>Email address</h5>
-                            <small>Current: <span id="settings-current-email">—</span></small>
-                            <form id="settings-email-form" autocomplete="off" onsubmit="return false;">
-                                <input type="email" id="settings-new-email" name="orion_new_email" placeholder="New email address" autocomplete="off">
-                                <input type="password" id="settings-email-password" name="orion_confirm_pw" placeholder="Current password (to confirm)" autocomplete="new-password" disabled>
-                                <button type="button" id="settings-change-email" class="glass-btn-primary">Change email</button>
-                            </form>
-                            <small id="settings-email-msg" class="settings-msg"></small>
-                        </div>
-                        <div class="settings-section-label">Saved Accounts</div>
-                        <div class="setting-card" id="settings-saved-accounts-card">
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px;">
-                                <h5 style="margin: 0;">Saved Accounts</h5>
-                                <button type="button" id="settings-add-account-btn" class="glass-btn-secondary" style="font-size: 12px; padding: 6px 12px;">+ Add Account</button>
-                            </div>
-                            <small style="display: block; margin-bottom: 10px; opacity: 0.72;">Switch quickly between up to 5 signed-in Orion accounts stored locally on this device.</small>
-                            <div id="settings-saved-accounts-list" class="orion-saved-accounts-list"></div>
-                        </div>
-                        <div class="settings-section-label">Blocked Users</div>
-                        <div class="setting-card" id="settings-blocked-users-card">
-                            <h5 style="margin: 0 0 6px;">Blocked Users</h5>
-                            <small style="display: block; margin-bottom: 10px; opacity: 0.72;">Blocked users can't send you DMs, call you, or send game invites.</small>
-                            <div id="settings-blocked-users-list" class="orion-blocked-users-list">
-                                <div class="orion-blocked-empty">No blocked users</div>
-                            </div>
-                        </div>
-                        <div class="settings-section-label">App &amp; System</div>
-                        <div class="setting-card" id="settings-perf-mode-card">
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; flex-wrap: wrap;">
-                                <h5 style="margin: 0;">Performance Mode</h5>
-                                <div class="orion-perf-segmented" id="orion-perf-mode-toggle" role="radiogroup" aria-label="Performance Mode">
-                                    <button type="button" class="orion-perf-btn" data-perf-mode="auto" role="radio" aria-checked="true">Auto</button>
-                                    <button type="button" class="orion-perf-btn" data-perf-mode="high" role="radio" aria-checked="false">High</button>
-                                    <button type="button" class="orion-perf-btn" data-perf-mode="lite" role="radio" aria-checked="false">Lite</button>
-                                </div>
-                            </div>
-                            <small id="orion-perf-mode-hint" style="display: block; opacity: 0.72;">Auto-scales chat cache, animations, and ambient effects to match your device RAM.</small>
-                        </div>
-                        <div class="setting-card" id="settings-local-cache-card">
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px;">
-                                <h5 style="margin: 0;">Local Cache</h5>
-                                <button type="button" id="btn-clear-local-cache" class="glass-btn-secondary" style="font-size: 12px; padding: 5px 12px;">Clear Cache</button>
-                            </div>
-                            <small id="local-cache-summary" style="display: block; opacity: 0.72;">Calculating cached assets...</small>
-                        </div>
-                        <div class="setting-card">
-                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px;">
-                                <h5 style="margin: 0;">App Info</h5>
-                                <span style="font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--glass-border); color: var(--accent);"><span id="account-tab-app-version">2.0.133</span></span>
-                            </div>
-                            <small style="display: block; margin-bottom: 12px;">Keep Orion Chat up to date with new features and stability fixes.</small>
-                            <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
-                                <button type="button" id="account-check-update-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 16px;">Check for Updates</button>
-                                <button type="button" id="account-bugs-suggestions-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 16px;">Bugs &amp; Suggestions</button>
-                                <button type="button" id="account-clear-media-cache-btn" class="glass-btn-secondary" style="font-size: 13px; padding: 8px 16px;">Clear Media Cache</button>
-                            </div>
-                        </div>
-                        <div class="settings-logout-section">
-                            <button type="button" id="settings-logout-btn" class="settings-logout-row-btn">Log Out</button>
-                        </div>
-                    </div>
-
-                    <!-- Dedicated Notifications Tab -->
-                    <div id="premium-tab-notifications" class="premium-tab-content" style="display: none;">
-                        <h4 class="settings-desktop-tab-title" style="margin-top: 0;">Notification Preferences</h4>
-                        <div class="settings-section-label">Sounds</div>
-                        <div class="settings-mobile-group">
-                            <div class="setting-row">
-                                <div class="setting-text">
-                                    <strong>In-App Sounds</strong>
-                                    <p>Play a gentle audio chime when new messages, mentions, or friend requests arrive while the app is active.</p>
-                                </div>
-                                <label class="switch">
-                                    <input type="checkbox" id="toggle-inapp-sounds" aria-label="In-App Sounds" checked>
-                                    <span class="switch-slider"></span>
-                                </label>
-                            </div>
-
-                            <div class="setting-row">
-                                <div class="setting-text">
-                                    <strong>Message Sounds</strong>
-                                    <p>Play a subtle pop chime when incoming messages arrive in the active chat.</p>
-                                </div>
-                                <label class="switch">
-                                    <input type="checkbox" id="toggle-message-sounds" aria-label="Message Sounds" checked>
-                                    <span class="switch-slider"></span>
-                                </label>
-                            </div>
-                        </div>
-
-                        <div class="settings-section-label">Push &amp; Mentions</div>
-                        <div class="setting-card">
-                            <h5>Direct Message Desktop / Push Notifications</h5>
-                            <small>Choose when to receive desktop and push notifications for direct 1-to-1 conversations.</small>
-                            <div class="segmented-control" id="dm-notification-options" style="margin-top: 8px;">
-                                <button type="button" class="seg-btn active" data-val="all">All</button>
-                                <button type="button" class="seg-btn" data-val="mentions">Mentions Only</button>
-                                <button type="button" class="seg-btn" data-val="none">None</button>
-                            </div>
-                        </div>
-
-                        <div class="setting-card">
-                            <h5>Group Notifications</h5>
-                            <small>Configure notification alerts for group conversations and sub-channels.</small>
-                            <div class="segmented-control" id="group-notification-options" style="margin-top: 8px;">
-                                <button type="button" class="seg-btn active" data-val="all">All</button>
-                                <button type="button" class="seg-btn" data-val="mentions">Mentions Only</button>
-                                <button type="button" class="seg-btn" data-val="mute">Mute</button>
-                            </div>
-                        </div>
-
-                        <div class="settings-section-label">Notifications</div>
-                        <div class="settings-mobile-group">
-                            <div class="setting-row">
-                                <div class="setting-text">
-                                    <strong>Message Alerts</strong>
-                                    <p>Get notified when you receive new messages.</p>
-                                </div>
-                                <label class="switch">
-                                    <input type="checkbox" id="toggle-native-msg-alerts" aria-label="Message Alerts" checked>
-                                    <span class="switch-slider"></span>
-                                </label>
-                            </div>
-                            <div class="setting-row">
-                                <div class="setting-text">
-                                    <strong>Game Alerts</strong>
-                                    <p>Get notified for game invites, turns, and trade offers.</p>
-                                </div>
-                                <label class="switch">
-                                    <input type="checkbox" id="toggle-native-game-alerts" aria-label="Game Alerts" checked>
-                                    <span class="switch-slider"></span>
-                                </label>
-                            </div>
-                            <div class="setting-row">
-                                <div class="setting-text">
-                                    <strong>Alerts From Other Chats</strong>
-                                    <p>Show notifications for other chats while using Orion.</p>
-                                </div>
-                                <label class="switch">
-                                    <input type="checkbox" id="toggle-native-other-chats" aria-label="Alerts From Other Chats" checked>
-                                    <span class="switch-slider"></span>
-                                </label>
-                            </div>
-                        </div>
-                        <div class="setting-card" style="margin-top: 10px; margin-bottom: 14px;">
-                            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-                                <div>
-                                    <h5 style="margin: 0 0 4px;">Test Notification</h5>
-                                    <small id="native-notif-perm-status" style="opacity: 0.78;">Permission: Checking...</small>
-                                </div>
-                                <button type="button" id="btn-send-test-notif" class="glass-btn-secondary" style="font-size: 12.5px; padding: 8px 14px; flex-shrink: 0;">Send Test Notification</button>
-                            </div>
-                        </div>
-
-                        <div id="native-android-system-tools" class="setting-card" style="display: none; margin-top: 10px; margin-bottom: 14px;">
-                            <h5 style="margin: 0 0 8px;">System Settings</h5>
-                            <div style="display: flex; flex-direction: column; gap: 10px;">
-                                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-                                    <small style="opacity: 0.78;">Manage system alert permissions</small>
-                                    <button type="button" id="btn-open-android-notif-settings" class="glass-btn-secondary" style="font-size: 12.5px; padding: 8px 14px; flex-shrink: 0;">System Notification Settings</button>
-                                </div>
-                                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-                                    <small style="opacity: 0.78;">Keep notifications reliable in the background</small>
-                                    <button type="button" id="btn-open-android-battery-settings" class="glass-btn-secondary" style="font-size: 12.5px; padding: 8px 14px; flex-shrink: 0;">Battery Settings</button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="settings-section-label">Badges</div>
-                        <div class="settings-mobile-group">
-                            <div class="setting-row">
-                                <div class="setting-text">
-                                    <strong>Unread Badge Indicators</strong>
-                                    <p>Display visual unread dots and count badges on conversations and pending requests in the sidebar.</p>
-                                </div>
-                                <label class="switch">
-                                    <input type="checkbox" id="toggle-unread-badges" aria-label="Unread Badge Indicators" checked>
-                                    <span class="switch-slider"></span>
-                                </label>
-                            </div>
-                        </div>
-
-                        <div class="settings-section-label" style="margin-top: 14px;">Read Aloud</div>
-                        <div class="settings-mobile-group">
-                            <div class="setting-row">
-                                <div class="setting-text">
-                                    <strong>Play /tts Messages</strong>
-                                    <p>Automatically read /tts messages aloud in open chats.</p>
-                                </div>
-                                <label class="switch">
-                                    <input type="checkbox" id="toggle-tts-enabled" aria-label="Play /tts Messages" checked>
-                                    <span class="switch-slider"></span>
-                                </label>
-                            </div>
-                            <div class="setting-row">
-                                <div class="setting-text">
-                                    <strong>Speech Speed</strong>
-                                    <p>Adjust playback speed for Read Aloud and /tts messages.</p>
-                                </div>
-                                <select id="select-tts-rate" class="orion-compact-select" aria-label="Speech Speed">
-                                    <option value="0.8">0.8×</option>
-                                    <option value="1" selected>1.0×</option>
-                                    <option value="1.25">1.25×</option>
-                                    <option value="1.5">1.5×</option>
-                                </select>
-                            </div>
-                        </div>
-                        <small style="opacity: .55; display: block; margin-top: 10px;">Notification preferences are stored per-device and synced to your profile.</small>
-                    </div>
-
-                    <!-- Optimisation (everyone) -->
-                    <div id="premium-tab-optimisation" class="premium-tab-content" style="display: none;">
-                        <h4 class="settings-desktop-tab-title" style="margin-top: 0;">Optimisation</h4>
-                        <div class="settings-section-label">Appearance &amp; Performance</div>
-                        <div class="settings-mobile-group">
-                            <div class="setting-row">
-                                <div class="setting-text">
-                                    <strong>Performance mode</strong>
-                                    <p>Removes all animations and transitions, and hides animated backgrounds. Best for older phones and low battery. Turns liquid glass off while active.</p>
-                                </div>
-                                <label class="switch"><input type="checkbox" id="toggle-perf-mode" aria-label="Performance mode"><span class="switch-slider"></span></label>
-                            </div>
-                            <div class="setting-row">
-                                <div class="setting-text">
-                                    <strong>Disable blur effects</strong>
-                                    <p>Turns off the frosted-glass blur behind panels — the single biggest GPU cost. Panels get a slightly darker tint instead.</p>
-                                </div>
-                                <label class="switch"><input type="checkbox" id="toggle-no-blur" aria-label="Disable blur effects"><span class="switch-slider"></span></label>
-                            </div>
-                        </div>
-                        <small style="opacity:.55; display: block; margin-bottom: 16px;">These settings are saved on this device.</small>
-                    </div>
-
-                    <!-- Storage Category (Safe Cache Cleanup) -->
-                    <div id="premium-tab-storage" class="premium-tab-content" style="display: none;">
-                        <h4 class="storage-section-header settings-desktop-tab-title" style="margin-top: 0;">
-                            <span class="orion-ui-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="12" x2="2" y2="12"></line><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path><line x1="6" y1="16" x2="6.01" y2="16"></line><line x1="10" y1="16" x2="10.01" y2="16"></line></svg></span>
-                            <span>Storage</span>
-                        </h4>
-                        <div class="settings-section-label">Device Cache</div>
-                        <div class="setting-card storage-card">
-                            <div class="storage-summary-row">
-                                <div class="storage-summary-label">
-                                    <strong>Cached Data &amp; Old Updates</strong>
-                                    <span id="settings-cache-size" class="storage-cache-size">Calculating...</span>
-                                </div>
-                                <button type="button" id="btn-clear-cache" class="clear-cache-btn">
-                                    <span class="orion-ui-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><path d="M10 11v6"></path><path d="M14 11v6"></path><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path></svg></span>
-                                    <span class="clear-cache-btn-label">Clear Cache</span>
-                                </button>
-                            </div>
-                            <p class="storage-safe-note">Clearing cache removes old update files and temporary data to free up space. This won't affect the app itself—your login, messages, and settings stay completely safe.</p>
-                        </div>
-                    </div>
-
-                    <!-- App Info Tab (OTA Updates) -->
-                    <div id="premium-tab-appinfo" class="premium-tab-content" style="display: none;">
-                        <h4 class="settings-desktop-tab-title" style="margin-top: 0;">App Info</h4>
-                        <div class="settings-section-label">Blocked Users</div>
-                        <div class="setting-card" id="settings-blocked-users-card">
-                            <h5 style="margin: 0 0 6px;">Blocked Users</h5>
-                            <small style="display: block; margin-bottom: 10px; opacity: 0.72;">Blocked users can't send you DMs, call you, or send game invites.</small>
-                            <div id="settings-blocked-users-list" class="orion-blocked-users-list">
-                                <div class="orion-blocked-empty">No blocked users</div>
-                            </div>
-                        </div>
-                        <div class="settings-section-label">App &amp; System</div>
-                        <div class="setting-card">
-                            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-                                <h5 style="margin: 0; font-size: 16px;">Orion Chat</h5>
-                                <span id="app-current-version" class="app-version-badge" style="font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 12px; background: rgba(112, 0, 255, 0.15); border: 1px solid rgba(112, 0, 255, 0.35); color: #c499ff;">2.0.120</span>
-                            </div>
-                            <small style="display: block; margin-bottom: 14px; opacity: 0.75; line-height: 1.45;">
-                                Keep Orion Chat updated with the latest performance enhancements, security fixes, and features over the air.
-                            </small>
-                            <div class="appinfo-actions-row">
-                                <button type="button" id="btn-check-updates" class="settings-action-btn glass-btn-primary with-svg-icon" style="display: inline-flex; align-items: center; gap: 8px; width: auto; padding: 10px 20px;">
-                                    <span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"></polyline><polyline points="1 20 1 14 7 14"></polyline><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg></span><span>Check for Updates</span>
-                                </button>
-                                <button type="button" id="appinfo-bugs-suggestions-btn" class="glass-btn-secondary with-svg-icon" style="display: inline-flex; align-items: center; gap: 8px; width: auto; padding: 10px 18px;">
-                                    <span class="orion-ui-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 2 1.88 1.88"></path><path d="M14.12 3.88 16 2"></path><path d="M9 7.13v-1a3.003 3.003 0 1 1 6 0v1"></path><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"></path><path d="M12 20v-9"></path></svg></span><span>Bugs &amp; Suggestions</span>
-                                </button>
-                                <a id="settings-download-apk-btn" class="glass-btn-secondary with-svg-icon settings-download-apk-btn" href="#" download target="_blank" rel="noopener noreferrer" style="display: none;">
-                                    <span class="orion-ui-icon"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg></span>
-                                    <span id="settings-download-apk-label">Download Android APK</span>
-                                </a>
-                            </div>
-                            <small id="settings-update-msg" class="settings-msg" style="display: block; margin-top: 10px;"></small>
-                        </div>
-                        <div class="settings-section-label" style="margin-top: 16px;">Device &amp; Privacy</div>
-                        <div class="settings-mobile-group">
-                            <div class="setting-row">
-                                <div class="setting-text">
-                                    <strong>Haptic Feedback</strong>
-                                    <p>Subtle vibration feedback when sending messages, reacting, opening menus, and playing games.</p>
-                                </div>
-                                <label class="switch">
-                                    <input type="checkbox" id="toggle-haptics" aria-label="Haptic Feedback" checked>
-                                    <span class="switch-slider"></span>
-                                </label>
-                            </div>
-                            <div class="setting-row">
-                                <div class="setting-text">
-                                    <strong>Privacy Screen (Hide in Recents &amp; Block Screenshots)</strong>
-                                    <p>Blanks Orion in the app switcher and blocks screenshots or screen recording while enabled.</p>
-                                </div>
-                                <label class="switch">
-                                    <input type="checkbox" id="toggle-privacy-screen" aria-label="Privacy Screen">
-                                    <span class="switch-slider"></span>
-                                </label>
-                            </div>
-                            <div class="setting-row" id="app-lock-setting-row" style="display: none;">
-                                <div class="setting-text">
-                                    <strong>App Lock</strong>
-                                    <p>Require fingerprint, face unlock, or device passcode to open Orion.</p>
-                                </div>
-                                <label class="switch">
-                                    <input type="checkbox" id="toggle-app-lock" aria-label="App Lock">
-                                    <span class="switch-slider"></span>
-                                </label>
-                            </div>
-                            <div class="setting-row" id="app-lock-timeout-row" style="display: none;">
-                                <div class="setting-text">
-                                    <strong>Lock After</strong>
-                                    <p>Choose how long Orion stays unlocked in the background.</p>
-                                </div>
-                                <select id="select-app-lock-timeout" class="orion-compact-select" aria-label="Lock After">
-                                    <option value="0">Immediately</option>
-                                    <option value="60000">1 minute</option>
-                                    <option value="300000">5 minutes</option>
-                                </select>
-                            </div>
-                            <div class="setting-row" id="offline-translation-packs-row" style="display: none;">
-                                <div class="setting-text">
-                                    <strong>Offline Translation Packs</strong>
-                                    <p id="offline-translation-packs-summary">No packs downloaded</p>
-                                </div>
-                                <button type="button" id="btn-clear-translation-packs" class="glass-btn-secondary" style="font-size: 12px; padding: 7px 12px; flex-shrink: 0;">Clear</button>
-                            </div>
-                            <div class="setting-row" id="local-cache-setting-row">
-                                <div class="setting-text">
-                                    <strong>Local Cache</strong>
-                                    <p id="local-cache-summary">Calculating...</p>
-                                </div>
-                                <button type="button" id="btn-clear-local-cache" class="glass-btn-secondary" style="font-size: 12px; padding: 7px 12px; flex-shrink: 0;">Clear Cache</button>
-                            </div>
-                        </div>
-                    </div>
-                    <button id="close-premium-panel" class="glass-btn-secondary" style="margin-top: 20px; width: 100%;">Close</button>
                 </div>
             </div>
         </div>

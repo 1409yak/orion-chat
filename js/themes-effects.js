@@ -2275,6 +2275,44 @@ async function renderAppIconSwitcher(sectionEl, gridEl) {
         });
     }
 
+window.renderSettingsAppearanceTab = function(mountEl = null) {
+        const target = mountEl || document.getElementById('settings-appearance-mount');
+        if (!target) return;
+        target.innerHTML = `
+            <div id="settings-seasonal-section" class="seasonal-customization-section"></div>
+
+            <div class="settings-section-group">
+                <div class="settings-group-heading">APP THEME</div>
+                <div class="settings-row-desc" style="margin-bottom: 12px;">Customize your color palette and atmospheric theme.</div>
+                <div id="settings-theme-grid" class="theme-grid"></div>
+            </div>
+
+            <div class="settings-section-group">
+                <div class="settings-group-heading">CHAT WALLPAPER</div>
+                <div class="settings-row-desc" style="margin-bottom: 12px;">Subtle backdrop texture behind your conversation feed.</div>
+                <div id="settings-wallpaper-grid" class="wallpaper-grid"></div>
+            </div>
+
+            <div id="settings-app-icon-section" class="settings-section-group orion-app-icon-section" style="display: none;">
+                <div class="settings-group-heading">CUSTOM APP ICON</div>
+                <div class="settings-row-desc" style="margin-bottom: 12px;">Choose Orion&apos;s home screen icon. Switching briefly refreshes the app.</div>
+                <div id="settings-app-icon-grid" class="orion-app-icon-grid"></div>
+            </div>
+        `;
+        const seasonalEl = document.getElementById('settings-seasonal-section');
+        const themeGridEl = document.getElementById('settings-theme-grid');
+        const wallpaperGridEl = document.getElementById('settings-wallpaper-grid');
+        const appIconSecEl = document.getElementById('settings-app-icon-section');
+        const appIconGridEl = document.getElementById('settings-app-icon-grid');
+
+        if (seasonalEl) renderSeasonalCustomizationSection(seasonalEl, target);
+        bindAppearanceCustomizationHandlers();
+        syncUiPrefToggles();
+        if (wallpaperGridEl) renderWallpaperOptions(wallpaperGridEl);
+        if (themeGridEl) renderThemeOptions(themeGridEl, seasonalEl);
+        if (appIconSecEl && appIconGridEl) renderAppIconSwitcher(appIconSecEl, appIconGridEl);
+    };
+
 window.openCustomizationHub = function(subTab = 'appearance') {
         orionState.activeCustomizationSubTab = subTab === 'nameplates' ? 'nameplates' : 'appearance';
         if (typeof closeSidebarDrawer === 'function') closeSidebarDrawer();
@@ -2497,8 +2535,8 @@ const themeCategories = [
         }
     ];
 
-async function renderThemeOptions() {
-        const grid = document.getElementById('theme-selection-grid');
+async function renderThemeOptions(gridOverride = null, seasonalOverride = null) {
+        const grid = gridOverride || document.getElementById('theme-selection-grid');
         if (!grid) return;
         grid.innerHTML = '';
         const snap = await get(ref(db, `users/${auth.currentUser.uid}/theme`));
@@ -2527,8 +2565,8 @@ async function renderThemeOptions() {
                     }
                     await update(ref(db, `users/${auth.currentUser.uid}`), { theme: theme.id });
                     applyTheme(theme.id);
-                    renderThemeOptions();
-                    const secEl = document.getElementById('seasonal-customization-section');
+                    renderThemeOptions(gridOverride, seasonalOverride);
+                    const secEl = seasonalOverride || document.getElementById('seasonal-customization-section');
                     if (secEl) renderSeasonalCustomizationSection(secEl);
                 };
                 grid.appendChild(card);

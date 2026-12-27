@@ -14380,14 +14380,50 @@ document.addEventListener('click', (e) => {
     }
 });
 
+const SETTINGS_TAB_META = {
+    account: {
+        title: 'Account',
+        subtitle: 'Manage your profile, email, saved accounts, and quick reaction.'
+    },
+    appearance: {
+        title: 'Appearance',
+        subtitle: 'Customize your theme, seasonal styles, wallpaper, and app icon.'
+    },
+    privacy: {
+        title: 'Privacy & Safety',
+        subtitle: 'Manage blocked users, screen privacy, and device lock.'
+    },
+    notifications: {
+        title: 'Notifications & Speech',
+        subtitle: 'Control alerts, sounds, badges, and text-to-speech playback.'
+    },
+    performance: {
+        title: 'Performance & Storage',
+        subtitle: 'Tune speed, visual effects, local cache, and offline packs.'
+    },
+    about: {
+        title: 'About & Updates',
+        subtitle: 'View version details, install updates, and report issues.'
+    }
+};
+
 function setActivePremiumTab(tabId) {
-        if (tabId === 'themes' || tabId === 'nameplates' || tabId === 'liquidglass') {
+        if (tabId === 'nameplates') {
             if (typeof window.openCustomizationHub === 'function') {
                 closeAnimatedModal(document.getElementById('premium-panel-modal'));
-                window.openCustomizationHub(tabId === 'nameplates' ? 'nameplates' : 'appearance');
+                window.openCustomizationHub('nameplates');
                 return;
             }
-            tabId = 'account';
+            tabId = 'appearance';
+        }
+        if (tabId === 'themes' || tabId === 'liquidglass') {
+            tabId = 'appearance';
+        }
+        if (tabId === 'optimisation' || tabId === 'storage') {
+            tabId = 'performance';
+        }
+        if (tabId === 'appinfo') {
+            tabId = 'about';
         }
         if (tabId === 'stickers') {
             if (typeof window.openStickersHub === 'function') {
@@ -14397,7 +14433,7 @@ function setActivePremiumTab(tabId) {
             }
             tabId = 'account';
         }
-        if (tabId === 'storage' && (!window.isMobilePlatform || !window.isMobilePlatform())) {
+        if (!SETTINGS_TAB_META[tabId]) {
             tabId = 'account';
         }
         document.querySelectorAll('#premium-panel-modal .premium-nav-item').forEach(item => {
@@ -14414,15 +14450,38 @@ function setActivePremiumTab(tabId) {
             targetTab.style.display = 'block';
         }
 
+        const meta = SETTINGS_TAB_META[tabId];
+        const titleEl = document.getElementById('settings-pane-title');
+        const subtitleEl = document.getElementById('settings-pane-subtitle');
+        if (titleEl) titleEl.textContent = meta.title;
+        if (subtitleEl) subtitleEl.textContent = meta.subtitle;
+
+        const scrollPane = document.querySelector('#premium-panel-modal .settings-pane-scroll');
+        if (scrollPane) scrollPane.scrollTop = 0;
+
         if (tabId === 'notifications') {
             renderNotificationSettingsTab();
-        } else if (tabId === 'optimisation') {
+        } else if (tabId === 'appearance') {
+            if (typeof window.renderSettingsAppearanceTab === 'function') {
+                window.renderSettingsAppearanceTab(document.getElementById('settings-appearance-mount'));
+            }
+        } else if (tabId === 'privacy') {
+            if (typeof window.renderBlockedUsersList === 'function') {
+                window.renderBlockedUsersList();
+            }
+        } else if (tabId === 'performance') {
             syncUiPrefToggles();
-        } else if (tabId === 'storage') {
+            window.Orion?.syncPerfModeUi?.();
             if (typeof window.updateStorageUsageUI === 'function') window.updateStorageUsageUI();
+            const el = document.getElementById('local-cache-summary');
+            if (el && window.Orion?.store?.getStats) {
+                const st = window.Orion.store.getStats();
+                const previews = Number(st.linkPreviewsCached || 0);
+                el.textContent = `${st.chatsCached} chat${st.chatsCached === 1 ? '' : 's'} · ${st.usersCached} profile${st.usersCached === 1 ? '' : 's'} · ${previews} preview${previews === 1 ? '' : 's'} · ${st.mediaCached} media`;
+            }
         } else if (tabId === 'account') {
             renderAccountTab();
-        } else if (tabId === 'appinfo') {
+        } else if (tabId === 'about') {
             renderAppInfoTab();
         }
         orionState.activePremiumTab = tabId; // Update active tab state
@@ -14650,12 +14709,12 @@ function updateSettingsToggleBtn() {
     }
 
 function openPremiumPanelModal(initialTab = 'account', startFoldedOnMobile = false) {
-        if (initialTab === 'themes' || initialTab === 'nameplates' || initialTab === 'liquidglass') {
+        if (initialTab === 'nameplates') {
             if (typeof window.openCustomizationHub === 'function') {
-                window.openCustomizationHub(initialTab === 'nameplates' ? 'nameplates' : 'appearance');
+                window.openCustomizationHub('nameplates');
                 return;
             }
-            initialTab = 'account';
+            initialTab = 'appearance';
         }
         updateSettingsVersionDisplay();
         const pwInput = document.getElementById('settings-email-password');
