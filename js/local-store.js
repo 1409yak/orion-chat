@@ -414,8 +414,19 @@
             chatsCached: chats,
             usersCached: users,
             linkPreviewsCached: previews,
+            pickerCached: Number(mcStats.pickerDiskCount || 0),
             mediaCached: Number(mcStats.diskCount || 0) + Number(mcStats.imageDiskCount || 0) + Number(mcStats.posterDiskCount || 0)
         };
+    }
+
+    function setPickerData(key, value) {
+        if (!key) return;
+        setMeta(`picker::${key}`, value);
+    }
+
+    function getPickerData(key) {
+        if (!key) return null;
+        return getMeta(`picker::${key}`);
     }
 
     function clearAll() {
@@ -486,6 +497,8 @@
         getLinkPreview,
         setBlockedUsers,
         getBlockedUsers,
+        setPickerData,
+        getPickerData,
         flushNow,
         hasDraft,
         getRecentChatKeys,

@@ -17,10 +17,14 @@
     var VIDEO_CACHE_NAME = 'orion-video-cache-v1';
     var IMG_CACHE_NAME = 'orion-image-cache-v1';
     var POSTER_CACHE_NAME = 'orion-poster-cache-v1';
+    var PICKER_CACHE_NAME = 'orion-picker-cache-v1';
 
     var VIDEO_INDEX_KEY = 'orion_video_cache_index_v1';
     var IMG_INDEX_KEY = 'orion_image_cache_index_v1';
     var POSTER_INDEX_KEY = 'orion_poster_cache_index_v1';
+    var PICKER_INDEX_KEY = 'orion_picker_cache_index_v1';
+
+    var pickerMemory = new Map();
 
     var hasCacheApi = (typeof window !== 'undefined' && 'caches' in window && typeof window.caches.open === 'function');
 
@@ -693,8 +697,80 @@
             diskCount: videoDisk.length,
             diskBytes: totalDiskBytes,
             imageDiskCount: imgDisk.length,
-            posterDiskCount: posterDisk.length
+            posterDiskCount: posterDisk.length,
+            pickerDiskCount: readIndex(PICKER_INDEX_KEY).length,
+            pickerMemoryCount: pickerMemory.size
         };
+    }
+
+    function getPickerSync(url) {
+        if (!url || typeof url !== 'string') return null;
+        return pickerMemory.get(url) || null;
+    }
+
+    function getOrFetchPicker(url) {
+        if (!url || typeof url !== 'string' || !/^https?:/i.test(url)) return Promise.resolve(null);
+        var hit = pickerMemory.get(url);
+        if (hit) return Promise.resolve(hit);
+        if (!hasCacheApi) return Promise.resolve(null);
+        return window.caches.open(PICKER_CACHE_NAME).then(function (cache) {
+            return cache.match(url).then(function (resp) {
+                if (resp && resp.ok) {
+                    return resp.blob().then(function (blob) {
+                        var bUrl = URL.createObjectURL(blob);
+                        pickerMemory.set(url, bUrl);
+                        return bUrl;
+                    });
+                }
+                return fetch(url, { mode: 'cors', credentials: 'omit' }).then(function (netResp) {
+                    if (!netResp || !netResp.ok) return null;
+                    var ct = String(netResp.headers && netResp.headers.get ? netResp.headers.get('content-type') : '').toLowerCase();
+                    if (ct && !ct.startsWith('image/')) return null;
+                    var clone = netResp.clone();
+                    return netResp.blob().then(function (blob) {
+                        cache.put(url, clone).then(function () {
+                            try {
+                                var idx = readIndex(PICKER_INDEX_KEY).filter(function (e) { return e && e.url !== url; });
+                                idx.push({ url: url, size: blob.size || 0, at: Date.now() });
+                                writeIndex(PICKER_INDEX_KEY, idx.slice(-400));
+                            } catch (_) {}
+                        }).catch(function () {});
+                        var bUrl = URL.createObjectURL(blob);
+                        pickerMemory.set(url, bUrl);
+                        return bUrl;
+                    });
+                }).catch(function () { return null; });
+            });
+        }).catch(function () { return null; });
+    }
+
+    function preloadPickerUrls(urls, concurrency) {
+        var list = Array.isArray(urls) ? Array.from(new Set(urls.filter(function (u) { return typeof u === 'string' && /^https?:/i.test(u); }))) : [];
+        if (!list.length) return Promise.resolve(0);
+        var limit = Math.max(1, Math.min(4, Number(concurrency) || 3));
+        var idx = 0;
+        var loaded = 0;
+        function next() {
+            if (idx >= list.length) return Promise.resolve();
+            var url = list[idx++];
+            return getOrFetchPicker(url).then(function (res) {
+                if (res) loaded++;
+                return next();
+            }).catch(function () { return next(); });
+        }
+        var workers = [];
+        for (var i = 0; i < Math.min(limit, list.length); i++) workers.push(next());
+        return Promise.all(workers).then(function () { return loaded; });
+    }
+
+    function clearPickerCache() {
+        pickerMemory.forEach(function (bUrl) {
+            try { URL.revokeObjectURL(bUrl); } catch (_) {}
+        });
+        pickerMemory.clear();
+        try { localStorage.removeItem(PICKER_INDEX_KEY); } catch (_) {}
+        if (!hasCacheApi) return Promise.resolve(true);
+        return window.caches.delete(PICKER_CACHE_NAME).catch(function () { return false; });
     }
 
     window.Orion.perf = {
@@ -728,7 +804,18 @@
             putBlob: putPosterBlob,
             extractLegacyPosterQueued: extractLegacyPosterQueued
         },
-        clear: clear,
+        picker: {
+            getSync: getPickerSync,
+            getOrFetch: getOrFetchPicker,
+            preloadUrls: preloadPickerUrls,
+            clear: clearPickerCache
+        },
+        clear: function () {
+            return Promise.all([
+                Promise.resolve(clear()),
+                clearPickerCache()
+            ]).then(function () { return true; });
+        },
         getStats: getStats
     };
 })();

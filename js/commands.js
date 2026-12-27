@@ -6201,6 +6201,7 @@ function setupInputAreaListeners() {
             setupGameLobby('monopoly');
         };
     }
+    window.setupGameLobby = setupGameLobby;
 
     const cancelGameBtn = document.getElementById('cancel-game-btn');
     if (cancelGameBtn) {

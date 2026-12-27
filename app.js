@@ -12843,6 +12843,30 @@ async function sendMessage(eventOrUnused = null, options = null) {
         return;
     }
 
+    const slashGameMatch = (!stickerToSend && !hasStaged && txt) ? txt.match(/^\/(flags|wordrush|wordle|doodle|spy)(?:\s+([\s\S]*))?$/i) : null;
+    if (slashGameMatch) {
+        const rawCmd = slashGameMatch[1].toLowerCase();
+        const gameType = (rawCmd === 'wordrush' || rawCmd === 'wordle') ? 'wordle' : rawCmd;
+        if (!hasOverrideText && input) {
+            input.value = '';
+            if (typeof autoResizeMessageInput === 'function') autoResizeMessageInput();
+            clearChatDraft(orionState.currentChatId);
+            updateInputButtons();
+            if (typeof syncComposerTypingMode === 'function') syncComposerTypingMode('send');
+        }
+        restoreComposerFocusAndScroll(null, shouldKeepInputFocus);
+        if (!orionState.currentChatId || isSystemChannelId(orionState.currentChatId) || isSavedMessagesChatId(orionState.currentChatId)) {
+            showNotification('Start a game inside a DM or group chat.', 'info');
+            return;
+        }
+        if (typeof window.setupGameLobby === 'function') {
+            await window.setupGameLobby(gameType);
+        } else {
+            showNotification('Games are still loading — try again in a moment.', 'info');
+        }
+        return;
+    }
+
     let resolvedQuotePayload = null;
     if (!stickerToSend && !hasStaged && txt) {
         const quoteCheck = parseQuoteCommand(txt);
@@ -13703,6 +13727,10 @@ window.Orion = window.Orion || {};
 window.Orion.SLASH_COMMANDS = [
     { name: 'tts', usage: '/tts <message>', desc: 'Send a message read aloud with Text-to-Speech' },
     { name: 'quote', usage: '/quote <text> | <author>', desc: 'Format a message as a styled quote card' },
+    { name: 'flags', usage: '/flags', desc: 'Start a World Flags match in this chat' },
+    { name: 'wordrush', usage: '/wordrush', desc: 'Start a Word Rush match in this chat' },
+    { name: 'doodle', usage: '/doodle', desc: 'Start a Doodle Dash match in this chat' },
+    { name: 'spy', usage: '/spy', desc: 'Start a Spy match in this chat' },
     { name: 'uno', usage: '/uno', desc: 'Start an UNO No Mercy match in this chat' },
     { name: 'monopoly', usage: '/monopoly', desc: 'Start a Monopoly match in this chat' }
 ];
@@ -14564,7 +14592,8 @@ function setActivePremiumTab(tabId) {
             if (el && window.Orion?.store?.getStats) {
                 const st = window.Orion.store.getStats();
                 const previews = Number(st.linkPreviewsCached || 0);
-                el.textContent = `${st.chatsCached} chat${st.chatsCached === 1 ? '' : 's'} · ${st.usersCached} profile${st.usersCached === 1 ? '' : 's'} · ${previews} preview${previews === 1 ? '' : 's'} · ${st.mediaCached} media`;
+                const picker = Number(st.pickerCached || 0);
+                el.textContent = `${st.chatsCached} chat${st.chatsCached === 1 ? '' : 's'} · ${st.usersCached} profile${st.usersCached === 1 ? '' : 's'} · ${previews} preview${previews === 1 ? '' : 's'} · ${st.mediaCached} media · ${picker} picker`;
             }
         } else if (tabId === 'account') {
             renderAccountTab();
@@ -16385,7 +16414,7 @@ const headerInfoEl = document.getElementById('chat-header-info');
 
 if (headerInfoEl) headerInfoEl.onclick = () => {
     if (orionState.currentChatId && !isSavedMessagesChatId(orionState.currentChatId) && typeof window.openOrionChannelDetails === 'function') {
-        window.openOrionChannelDetails('members');
+        window.openOrionChannelDetails('overview');
     } else {
         handleChatHeaderClick(false);
     }
@@ -16393,7 +16422,13 @@ if (headerInfoEl) headerInfoEl.onclick = () => {
 
 const headerMenuBtnEl = document.getElementById('chat-header-menu-btn');
 
-if (headerMenuBtnEl) headerMenuBtnEl.onclick = () => handleChatHeaderClick(true);
+if (headerMenuBtnEl) headerMenuBtnEl.onclick = () => {
+    if (orionState.currentChatId && !isSavedMessagesChatId(orionState.currentChatId) && typeof window.openOrionChannelDetails === 'function') {
+        window.openOrionChannelDetails('overview');
+    } else {
+        handleChatHeaderClick(true);
+    }
+};
 
 const closeGroupInfoModalBtn = document.getElementById('close-group-info-modal');
 
@@ -20305,45 +20340,198 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         listEl.addEventListener('pointercancel', cancel, { passive: true });
     })();
 
-    // 5. Unified Discord-Style Channel Details Modal (Members / Pinned / Media / Files & Links)
+    // Unified single-source-of-truth per-chat mute/notification state
+    window.Orion = window.Orion || {};
+    window.Orion.setGroupMuteState = async function(chatId, nextMode) {
+        const myUid = auth?.currentUser?.uid;
+        if (!myUid || !chatId || isSavedMessagesChatId(chatId)) return false;
+        const cleanMode = (nextMode === 'muted' || nextMode === 'mentions') ? nextMode : 'all';
+        try {
+            if (typeof window.setChatNotificationPref === 'function') {
+                await window.setChatNotificationPref(chatId, cleanMode, 0);
+            }
+            if (cleanMode === 'muted') {
+                const payload = { mode: 'muted', mutedUntil: 0 };
+                orionState.chatNotificationPrefs?.set?.(chatId, payload);
+                await set(ref(db, `users/${myUid}/mutedChats/${chatId}`), { muted: true, mutedUntil: 0, updatedAt: Date.now() });
+                await set(ref(db, `userSettings/${myUid}/chatNotifications/${chatId}`), payload);
+                window.Orion?.store?.updateChatState?.(chatId, { notifMode: 'muted' });
+                showNotification?.('Notifications muted for this chat.', 'info');
+            } else if (cleanMode === 'mentions') {
+                const payload = { mode: 'mentions', mutedUntil: 0 };
+                orionState.chatNotificationPrefs?.set?.(chatId, payload);
+                await remove(ref(db, `users/${myUid}/mutedChats/${chatId}`));
+                await set(ref(db, `userSettings/${myUid}/chatNotifications/${chatId}`), payload);
+                window.Orion?.store?.updateChatState?.(chatId, { notifMode: 'mentions' });
+                showNotification?.('Notifications set to Mentions only.', 'info');
+            } else {
+                orionState.chatNotificationPrefs?.delete?.(chatId);
+                await remove(ref(db, `users/${myUid}/mutedChats/${chatId}`));
+                await remove(ref(db, `userSettings/${myUid}/chatNotifications/${chatId}`));
+                window.Orion?.store?.updateChatState?.(chatId, { notifMode: 'all' });
+                showNotification?.('Notifications unmuted for this chat.', 'success');
+            }
+            const upd = chatLinkUiUpdaters.get(chatId);
+            if (typeof upd === 'function') upd(Boolean(allChatsStore.get(chatId)?.isUnread), Number(allChatsStore.get(chatId)?.mentionCount || 0));
+            return true;
+        } catch (err) {
+            console.error('[Hub] Failed to update mute state:', err);
+            showNotification?.('Could not update notification setting.', 'error');
+            return false;
+        }
+    };
+
+    // 5. Unified Settings-Style Group / DM Hub (Overview / Members / Pinned & Quotes / Media & Files / Management)
     const backdrop = document.getElementById('orion-channel-details-backdrop');
     const sheet = document.getElementById('orion-channel-details-sheet');
     const headerAvatarEl = document.getElementById('orion-cd-header-avatar');
+    const mobileAvatarEl = document.getElementById('orion-cd-mobile-avatar');
     const titleEl = document.getElementById('orion-cd-title');
+    const mobileTitleEl = document.getElementById('orion-cd-mobile-title');
     const subEl = document.getElementById('orion-cd-sub');
+    const mobileSubEl = document.getElementById('orion-cd-mobile-sub');
+    const paneTitleEl = document.getElementById('orion-cd-pane-title');
+    const paneSubEl = document.getElementById('orion-cd-pane-sub');
     const bodyEl = document.getElementById('orion-cd-body');
-    const settingsPill = document.getElementById('orion-cd-settings-pill');
-    const muteLabelEl = document.getElementById('orion-cd-mute-label');
-    const blockLabelEl = document.getElementById('orion-cd-block-label');
-    let _activeTab = 'members';
+    const mgmtTabBtn = document.getElementById('orion-cd-mgmt-tab');
+    let _activeTab = 'overview';
+    let _mediaSubTab = 'media';
+    let _pinnedSubTab = 'pinned';
+    let _hubCtx = null;
+
+    const HUB_TAB_META = {
+        overview: { title: 'Overview', sub: 'Summary, quick actions, and notification preferences.' },
+        members: { title: 'Members', sub: 'View members and tap any profile to connect.' },
+        pinned: { title: 'Pinned & Quotes', sub: 'Saved highlights and pinned messages in this chat.' },
+        media: { title: 'Media & Files', sub: 'Shared photos, videos, documents, and links.' },
+        management: { title: 'Management', sub: 'Edit group info, roles, permissions, and moderation.' }
+    };
+
+    function formatAutoDeleteLabel(cData) {
+        const hrs = Number(cData?.autoDeleteHours || 0);
+        const days = Number(cData?.autoDeleteDays || 0);
+        const ttlMs = Number(cData?.messageRetentionMs || cData?.disappearingMs || 0);
+        if (days > 0) return `${days}d auto-delete`;
+        if (hrs >= 24) return `${Math.round(hrs / 24)}d auto-delete`;
+        if (hrs > 0) return `${hrs}h auto-delete`;
+        if (ttlMs >= 86400000) return `${Math.round(ttlMs / 86400000)}d auto-delete`;
+        return '';
+    }
 
     function renderCdTab(tab) {
         if (!bodyEl) return;
-        _activeTab = tab || 'members';
+        _activeTab = HUB_TAB_META[tab] ? tab : 'overview';
         sheet?.querySelectorAll('.orion-cd-tab').forEach((b) => {
             b.classList.toggle('active', b.dataset.cdTab === _activeTab);
         });
+        const meta = HUB_TAB_META[_activeTab];
+        if (paneTitleEl) paneTitleEl.textContent = meta.title;
+        if (paneSubEl) paneSubEl.textContent = meta.sub;
         const cid = orionState.currentChatId;
-        if (!cid) { bodyEl.innerHTML = ''; return; }
+        if (!cid || !_hubCtx) { bodyEl.innerHTML = ''; return; }
+
+        const { isDm, isSaved, isGroupOrCh, dmPartnerUid, memberList, memberCount, title, groupPic, cData, canManage, autoDelLabel } = _hubCtx;
+        const pref = typeof window.getEffectiveChatNotificationPref === 'function' ? window.getEffectiveChatNotificationPref(cid) : null;
+        const curMode = pref?.mode || 'all';
+        const isMuted = curMode === 'muted';
+        const isBlocked = Boolean(dmPartnerUid && window.Orion?.isUserBlocked?.(dmPartnerUid));
+
+        if (_activeTab === 'overview') {
+            const avatarHeroHtml = isDm
+                ? (window.Orion?.ui?.renderAvatarHtml?.(currentChatMemberPics.get(dmPartnerUid) || '', { size: 56, iconSize: 26, imgClass: 'orion-cd-header-avatar-img', fallbackClass: 'orion-default-avatar', alt: title }) || '')
+                : (groupPic
+                    ? `<img src="${escapeHTML(window.toDisplayableDriveImageUrl(groupPic))}" class="orion-cd-header-avatar-img" style="width:56px;height:56px;" referrerpolicy="no-referrer" alt="${escapeHTML(title)}" onerror="window.Orion.ui.applyAvatarFallback(this, 56, 26)">`
+                    : `<div class="orion-default-avatar is-group" style="width:56px;height:56px;">${window.getOrionSvg?.(isSaved ? 'bookmark' : (cData.isChannel && !cData.groupId ? 'megaphone' : 'users'), 26) || ''}</div>`);
+
+            const actionBtns = [];
+            if (isGroupOrCh) {
+                actionBtns.push(`<button type="button" class="glass-btn-secondary settings-compact-btn" data-hub-act="invite">Invite / QR Code</button>`);
+            }
+            actionBtns.push(`<button type="button" class="glass-btn-secondary settings-compact-btn" data-hub-act="search">Search</button>`);
+            actionBtns.push(`<button type="button" class="glass-btn-secondary settings-compact-btn" data-hub-act="mute">${isMuted ? 'Unmuted (Tap to Unmute)' : 'Mute'}</button>`);
+            actionBtns.push(`<button type="button" class="glass-btn-secondary settings-compact-btn" data-hub-act="share">Share App Link</button>`);
+            if (isDm || isSaved) {
+                actionBtns.push(`<button type="button" class="glass-btn-secondary settings-compact-btn" data-hub-act="clear">Clear Chat</button>`);
+            }
+            if (isDm && dmPartnerUid) {
+                actionBtns.push(`<button type="button" class="orion-cd-action-pill${isBlocked ? '' : ' is-danger'}" data-hub-act="block">${isBlocked ? 'Unblock' : 'Block'}</button>`);
+            }
+
+            bodyEl.innerHTML = `
+                <div class="orion-hub-hero">
+                    ${avatarHeroHtml}
+                    <div class="orion-hub-hero-meta">
+                        <h3 class="orion-hub-hero-title">${escapeHTML(title)}</h3>
+                        <div class="orion-hub-hero-badges">
+                            <span class="orion-hub-pill">${isDm ? 'Direct Message' : (cData.isChannel && !cData.groupId ? 'Broadcast Channel' : `${memberCount} member${memberCount === 1 ? '' : 's'}`)}</span>
+                            ${autoDelLabel ? `<span class="orion-hub-pill">${escapeHTML(autoDelLabel)}</span>` : ''}
+                            ${isMuted ? `<span class="orion-hub-pill" style="color:#fcd34d;border-color:rgba(252,211,77,0.3);">Muted</span>` : ''}
+                        </div>
+                    </div>
+                </div>
+                <div class="orion-hub-actions-grid">${actionBtns.join('')}</div>
+                <div class="orion-hub-row">
+                    <div>
+                        <div class="orion-hub-row-title">Notifications</div>
+                        <div class="orion-hub-row-desc">Choose when to receive alerts for this chat.</div>
+                    </div>
+                    <div class="segmented-control" id="orion-hub-notif-seg">
+                        <button type="button" class="seg-btn${curMode === 'all' ? ' active' : ''}" data-notif-mode="all">All</button>
+                        <button type="button" class="seg-btn${curMode === 'mentions' ? ' active' : ''}" data-notif-mode="mentions">Mentions</button>
+                        <button type="button" class="seg-btn${curMode === 'muted' ? ' active' : ''}" data-notif-mode="muted">Muted</button>
+                    </div>
+                </div>
+                ${isGroupOrCh && !cData.isChannel ? `
+                <div class="orion-hub-row">
+                    <div>
+                        <div class="orion-hub-row-title">Games Leaderboard</div>
+                        <div class="orion-hub-row-desc">View group rankings across all playable games.</div>
+                    </div>
+                    <button type="button" class="glass-btn-secondary settings-compact-btn" data-hub-act="leaderboard">View</button>
+                </div>` : ''}
+            `;
+
+            bodyEl.querySelectorAll('[data-notif-mode]').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    await window.Orion.setGroupMuteState(cid, btn.dataset.notifMode);
+                    renderCdTab('overview');
+                });
+            });
+            bodyEl.querySelectorAll('[data-hub-act]').forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    const act = btn.dataset.hubAct;
+                    if (act === 'mute') {
+                        await window.Orion.setGroupMuteState(cid, isMuted ? 'all' : 'muted');
+                        renderCdTab('overview');
+                        return;
+                    }
+                    window.closeOrionChannelDetails();
+                    if (act === 'search') document.getElementById('chat-search-btn')?.click();
+                    else if (act === 'share') document.getElementById('group-info-qr-app-link-btn')?.click();
+                    else if (act === 'invite') openGroupInviteModal(cid, cData);
+                    else if (act === 'leaderboard' && typeof window.openOrionLeaderboardModal === 'function') {
+                        window.openOrionLeaderboardModal('all', { chatId: cid, scope: 'group' });
+                    } else if (act === 'clear') window.Orion?.clearDmChat?.(cid, title);
+                    else if (act === 'block' && dmPartnerUid) {
+                        if (window.Orion?.isUserBlocked?.(dmPartnerUid)) window.Orion.unblockUser?.(dmPartnerUid, title);
+                        else window.Orion.blockUser?.(dmPartnerUid, title);
+                    }
+                });
+            });
+            return;
+        }
 
         if (_activeTab === 'members') {
-            const members = Array.from(currentChatMemberNames.entries());
-            if (!members.length) {
+            if (!memberList.length) {
                 bodyEl.innerHTML = `<p class="orion-cd-empty">No members loaded yet.</p>`;
                 return;
             }
-            const creatorId = orionState.currentChatCreatorId || orionState.currentChatData?.creatorId || null;
-            bodyEl.innerHTML = members.map(([uid, name]) => {
+            const creatorId = orionState.currentChatCreatorId || cData?.creatorId || null;
+            bodyEl.innerHTML = memberList.map(([uid, name]) => {
                 const rawPic = currentChatMemberPics.get(uid) || '';
                 const uCache = (typeof window.getOrionCachedUserProfile === 'function' ? window.getOrionCachedUserProfile(uid) : null) || {};
                 const avatarHtml = window.Orion?.ui?.renderAvatarHtml
-                    ? window.Orion.ui.renderAvatarHtml(rawPic || uCache, {
-                        size: 36,
-                        iconSize: 17,
-                        imgClass: 'orion-cd-member-avatar-img',
-                        fallbackClass: 'orion-default-avatar orion-cd-member-avatar-fallback',
-                        alt: name
-                    })
+                    ? window.Orion.ui.renderAvatarHtml(rawPic || uCache, { size: 36, iconSize: 17, imgClass: 'orion-cd-member-avatar-img', fallbackClass: 'orion-default-avatar', alt: name })
                     : `<div class="orion-default-avatar" style="width:36px;height:36px;">${window.getOrionSvg?.('user', 17) || ''}</div>`;
                 const memberRole = orionState.currentChatMemberData?.[uid]?.role || '';
                 const isOnline = uCache.status === 'online';
@@ -20354,10 +20542,7 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
                 else if (uCache.vip === true || uCache.isVip === true) badgeHtml = `<span class="orion-cd-role-pill is-vip">VIP</span>`;
                 return `
                     <button type="button" class="orion-cd-list-row orion-cd-member-row" data-cd-uid="${escapeHTML(uid)}">
-                        <span class="orion-cd-member-avatar-wrap">
-                            ${avatarHtml}
-                            <span class="orion-cd-status-dot${isOnline ? ' online' : ''}" aria-hidden="true"></span>
-                        </span>
+                        <span class="orion-cd-member-avatar-wrap">${avatarHtml}<span class="orion-cd-status-dot${isOnline ? ' online' : ''}" aria-hidden="true"></span></span>
                         <span class="orion-cd-member-name">${escapeHTML(name)}</span>
                         ${badgeHtml}
                     </button>
@@ -20367,8 +20552,9 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
                 row.addEventListener('click', (e) => {
                     e.stopPropagation();
                     const uid = row.dataset.cdUid;
-                    if (!uid || typeof window.showUserProfile !== 'function') return;
-                    window.showUserProfile(uid, orionState.currentChatId, orionState.currentChatCreatorId || null);
+                    if (uid && typeof window.showUserProfile === 'function') {
+                        window.showUserProfile(uid, orionState.currentChatId, orionState.currentChatCreatorId || null);
+                    }
                 });
             });
             return;
@@ -20376,124 +20562,127 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
 
         if (_activeTab === 'pinned') {
             const pins = Array.isArray(orionState.activePinnedList) ? orionState.activePinnedList : [];
-            if (!pins.length) {
-                bodyEl.innerHTML = `<p style="opacity:0.65;font-size:13px;text-align:center;margin-top:20px;">No pinned messages in this chat.</p>`;
-                return;
-            }
-            bodyEl.innerHTML = pins.map((p) => `
-                <div class="orion-cd-list-row" data-cd-pin="${escapeHTML(p.msgId || '')}">
-                    <div style="min-width:0;">
-                        <strong style="display:block;font-size:12.5px;">${escapeHTML(p.senderName || 'Pinned')}</strong>
-                        <small style="opacity:0.78;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHTML(p.previewText || 'Message')}</small>
-                    </div>
-                </div>
-            `).join('');
-            bodyEl.querySelectorAll('[data-cd-pin]').forEach((row) => {
-                row.addEventListener('click', () => {
-                    const mid = row.dataset.cdPin;
+            const subHtml = `
+                <div class="orion-hub-subtabs">
+                    <button type="button" class="orion-hub-subtab${_pinnedSubTab === 'pinned' ? ' active' : ''}" data-pin-sub="pinned">Pinned (${pins.length})</button>
+                    <button type="button" class="orion-hub-subtab${_pinnedSubTab === 'quotes' ? ' active' : ''}" data-pin-sub="quotes">Quotes</button>
+                </div>`;
+            if (_pinnedSubTab === 'quotes') {
+                bodyEl.innerHTML = `${subHtml}<div class="orion-hub-row"><div><div class="orion-hub-row-title">Quote Hall of Fame</div><div class="orion-hub-row-desc">Browse saved quotes from this conversation.</div></div><button type="button" class="glass-btn-secondary settings-compact-btn" id="orion-hub-open-quotes">Open Quotes</button></div>`;
+                bodyEl.querySelector('#orion-hub-open-quotes')?.addEventListener('click', () => {
                     window.closeOrionChannelDetails();
-                    if (mid && typeof window.jumpToMessageById === 'function') window.jumpToMessageById(mid);
+                    document.getElementById('group-info-quotes-btn')?.click();
                 });
+            } else {
+                const listHtml = !pins.length
+                    ? `<p class="orion-cd-empty">No pinned messages in this chat.</p>`
+                    : pins.map((p) => `<div class="orion-cd-list-row" data-cd-pin="${escapeHTML(p.msgId || '')}"><div style="min-width:0;"><strong style="display:block;font-size:13px;">${escapeHTML(p.senderName || 'Pinned')}</strong><small style="opacity:0.74;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHTML(p.previewText || 'Message')}</small></div></div>`).join('');
+                bodyEl.innerHTML = `${subHtml}${listHtml}`;
+                bodyEl.querySelectorAll('[data-cd-pin]').forEach((row) => {
+                    row.addEventListener('click', () => {
+                        const mid = row.dataset.cdPin;
+                        window.closeOrionChannelDetails();
+                        if (mid && typeof window.jumpToMessageById === 'function') window.jumpToMessageById(mid);
+                    });
+                });
+            }
+            bodyEl.querySelectorAll('[data-pin-sub]').forEach((btn) => {
+                btn.addEventListener('click', () => { _pinnedSubTab = btn.dataset.pinSub; renderCdTab('pinned'); });
             });
             return;
         }
 
         if (_activeTab === 'media') {
-            const mediaNodes = Array.from(document.querySelectorAll('#messages-container .chat-embedded-image, #messages-container .chat-video-wrapper, #messages-container .chat-video-facade'));
-            if (!mediaNodes.length) {
-                bodyEl.innerHTML = `<p style="opacity:0.65;font-size:13px;text-align:center;margin-top:20px;">No shared media loaded yet.</p>`;
-                return;
-            }
-            const rev = mediaNodes.slice(-60).reverse();
-            const dlSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>`;
-            bodyEl.innerHTML = `<div class="orion-cd-media-grid">${rev.map((el, i) => {
-                if (el.classList.contains('chat-video-wrapper') || el.classList.contains('chat-video-facade')) {
-                    const vUrl = el.dataset.videoUrl || el.dataset.rawVideoUrl || '';
-                    const vName = el.dataset.videoName || '';
-                    const posterSrc = el.dataset.videoPoster
-                        || el.querySelector('video')?.getAttribute('poster')
-                        || el.querySelector('.chat-video-facade-poster')?.getAttribute('src')
-                        || '';
-                    return `
-                        <div class="orion-cd-media-tile is-video" role="button" tabindex="0" data-cd-vid-idx="${i}" data-video-url="${escapeHTML(vUrl)}" data-video-name="${escapeHTML(vName)}">
-                            ${posterSrc ? `<img src="${escapeHTML(posterSrc)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Video">` : `<div class="orion-cd-video-placeholder"></div>`}
-                            <span class="orion-cd-video-play-badge" aria-hidden="true">▶</span>
-                            <button type="button" class="orion-cd-video-dl-btn" data-cd-vid-dl="${i}" data-video-url="${escapeHTML(vUrl)}" title="Download video" aria-label="Download video">${dlSvg}</button>
-                        </div>
-                    `;
-                }
-                return `
-                    <div class="orion-cd-media-tile" data-cd-img-idx="${i}">
-                        <img src="${escapeHTML(el.src)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="">
-                    </div>
-                `;
-            }).join('')}</div>`;
-            bodyEl.querySelectorAll('[data-cd-img-idx]').forEach((tile) => {
-                tile.addEventListener('click', () => {
-                    const idx = Number(tile.dataset.cdImgIdx);
-                    const targetImg = rev[idx];
-                    if (targetImg && typeof window.openOrionImageLightbox === 'function') {
-                        window.openOrionImageLightbox({ el: targetImg, url: targetImg.dataset.rawUrl || targetImg.src, displayUrl: targetImg.src });
-                    }
-                });
-            });
-            bodyEl.querySelectorAll('[data-cd-vid-idx]').forEach((tile) => {
-                tile.addEventListener('click', (e) => {
-                    if (e?.target?.closest?.('.orion-cd-video-dl-btn')) return;
-                    const idx = Number(tile.dataset.cdVidIdx);
-                    const targetFac = rev[idx];
-                    const vUrl = tile.dataset.videoUrl || targetFac?.dataset?.videoUrl || targetFac?.dataset?.rawVideoUrl || '';
-                    if (vUrl && typeof window.openVideoLightbox === 'function') {
-                        const sender = targetFac?.closest?.('.msg-wrapper')?.querySelector?.('.msg-author')?.textContent?.trim() || 'Video';
-                        window.openVideoLightbox(vUrl, sender);
-                    }
-                });
-            });
-            bodyEl.querySelectorAll('[data-cd-vid-dl]').forEach((btn) => {
-                btn.addEventListener('click', async (e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const idx = Number(btn.dataset.cdVidDl);
-                    const targetFac = rev[idx];
-                    const vUrl = btn.dataset.videoUrl || targetFac?.dataset?.videoUrl || targetFac?.dataset?.rawVideoUrl || '';
-                    const vName = targetFac?.dataset?.videoName || `orion-video-${Date.now()}.mp4`;
-                    const vMime = targetFac?.dataset?.videoMime || 'video/mp4';
-                    if (!vUrl) return;
-                    try {
-                        if (window.Orion?.native?.downloadMedia) {
-                            const res = await window.Orion.native.downloadMedia({ url: vUrl, filename: vName, mimeType: vMime, buttonEl: btn });
-                            if (res && res.ok === false && res.error) {
-                                console.warn('[CHANNEL DETAILS] downloadMedia reported failure:', res.error);
-                            }
-                        } else if (typeof window.downloadOrionFile === 'function') {
-                            await window.downloadOrionFile(vUrl, vName);
+            const subHtml = `
+                <div class="orion-hub-subtabs">
+                    <button type="button" class="orion-hub-subtab${_mediaSubTab === 'media' ? ' active' : ''}" data-media-sub="media">Media</button>
+                    <button type="button" class="orion-hub-subtab${_mediaSubTab === 'files' ? ' active' : ''}" data-media-sub="files">Files &amp; Links</button>
+                </div>`;
+            if (_mediaSubTab === 'files') {
+                const fileEls = Array.from(document.querySelectorAll('#messages-container .chat-file-card'));
+                const links = Array.from(document.querySelectorAll('#messages-container .msg-text-body a[href^="http"]')).slice(-30).reverse();
+                const filesHtml = fileEls.map((el) => {
+                    const name = el.querySelector('.chat-file-name')?.textContent?.trim() || 'Attachment';
+                    const href = el.querySelector('.chat-file-download-btn')?.getAttribute('href') || '#';
+                    return `<a class="orion-cd-list-row" href="${escapeHTML(href)}" target="_blank" rel="noopener noreferrer" style="color:#fff;text-decoration:none;"><span>📄</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHTML(name)}</span></a>`;
+                }).join('');
+                const linksHtml = links.map((a) => `<a class="orion-cd-list-row" href="${escapeHTML(a.href)}" target="_blank" rel="noopener noreferrer" style="color:#93c5fd;text-decoration:none;"><span>🔗</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHTML(a.href)}</span></a>`).join('');
+                bodyEl.innerHTML = `${subHtml}${(!fileEls.length && !links.length) ? '<p class="orion-cd-empty">No files or links loaded yet.</p>' : filesHtml + linksHtml}`;
+            } else {
+                const mediaNodes = Array.from(document.querySelectorAll('#messages-container .chat-embedded-image, #messages-container .chat-video-wrapper, #messages-container .chat-video-facade'));
+                if (!mediaNodes.length) {
+                    bodyEl.innerHTML = `${subHtml}<p class="orion-cd-empty">No shared media loaded yet.</p>`;
+                } else {
+                    const rev = mediaNodes.slice(-60).reverse();
+                    bodyEl.innerHTML = `${subHtml}<div class="orion-cd-media-grid">${rev.map((el, i) => {
+                        if (el.classList.contains('chat-video-wrapper') || el.classList.contains('chat-video-facade')) {
+                            const vUrl = el.dataset.videoUrl || el.dataset.rawVideoUrl || '';
+                            const posterSrc = el.dataset.videoPoster || el.querySelector('video')?.getAttribute('poster') || el.querySelector('.chat-video-facade-poster')?.getAttribute('src') || '';
+                            return `<div class="orion-cd-media-tile is-video" role="button" tabindex="0" data-cd-vid-idx="${i}" data-video-url="${escapeHTML(vUrl)}">${posterSrc ? `<img src="${escapeHTML(posterSrc)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt="Video">` : `<div class="orion-cd-video-placeholder"></div>`}<span class="orion-cd-video-play-badge" aria-hidden="true">▶</span></div>`;
                         }
-                    } catch (err) {
-                        console.warn('[CHANNEL DETAILS] video download failed:', err);
-                    }
-                });
+                        return `<div class="orion-cd-media-tile" data-cd-img-idx="${i}"><img src="${escapeHTML(el.src)}" loading="lazy" decoding="async" referrerpolicy="no-referrer" alt=""></div>`;
+                    }).join('')}</div>`;
+                    bodyEl.querySelectorAll('[data-cd-img-idx]').forEach((tile) => {
+                        tile.addEventListener('click', () => {
+                            const targetImg = rev[Number(tile.dataset.cdImgIdx)];
+                            if (targetImg && typeof window.openOrionImageLightbox === 'function') {
+                                window.openOrionImageLightbox({ el: targetImg, url: targetImg.dataset.rawUrl || targetImg.src, displayUrl: targetImg.src });
+                            }
+                        });
+                    });
+                    bodyEl.querySelectorAll('[data-cd-vid-idx]').forEach((tile) => {
+                        tile.addEventListener('click', () => {
+                            const targetFac = rev[Number(tile.dataset.cdVidIdx)];
+                            const vUrl = tile.dataset.videoUrl || targetFac?.dataset?.videoUrl || targetFac?.dataset?.rawVideoUrl || '';
+                            if (vUrl && typeof window.openVideoLightbox === 'function') window.openVideoLightbox(vUrl, 'Video');
+                        });
+                    });
+                }
+            }
+            bodyEl.querySelectorAll('[data-media-sub]').forEach((btn) => {
+                btn.addEventListener('click', () => { _mediaSubTab = btn.dataset.mediaSub; renderCdTab('media'); });
             });
             return;
         }
 
-        if (_activeTab === 'files') {
-            const fileEls = Array.from(document.querySelectorAll('#messages-container .chat-file-card'));
-            const links = Array.from(document.querySelectorAll('#messages-container .msg-text-body a[href^="http"]')).slice(-30).reverse();
-            if (!fileEls.length && !links.length) {
-                bodyEl.innerHTML = `<p style="opacity:0.65;font-size:13px;text-align:center;margin-top:20px;">No files or links loaded yet.</p>`;
-                return;
-            }
-            const filesHtml = fileEls.map((el) => {
-                const name = el.querySelector('.chat-file-name')?.textContent?.trim() || 'Attachment';
-                const href = el.querySelector('.chat-file-download-btn')?.getAttribute('href') || '#';
-                return `<a class="orion-cd-list-row" href="${escapeHTML(href)}" target="_blank" rel="noopener noreferrer" style="color:#fff;text-decoration:none;"><span>📄</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHTML(name)}</span></a>`;
-            }).join('');
-            const linksHtml = links.map((a) => `<a class="orion-cd-list-row" href="${escapeHTML(a.href)}" target="_blank" rel="noopener noreferrer" style="color:#93c5fd;text-decoration:none;"><span>🔗</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHTML(a.href)}</span></a>`).join('');
-            bodyEl.innerHTML = filesHtml + linksHtml;
+        if (_activeTab === 'management') {
+            const gId = cData.groupId || cid;
+            bodyEl.innerHTML = `
+                <div class="orion-hub-row">
+                    <div>
+                        <div class="orion-hub-row-title">Edit Group</div>
+                        <div class="orion-hub-row-desc">Change group name, description, avatar, and auto-delete timer.</div>
+                    </div>
+                    <button type="button" class="glass-btn-secondary settings-compact-btn" data-mgmt-act="edit">Edit</button>
+                </div>
+                <div class="orion-hub-row">
+                    <div>
+                        <div class="orion-hub-row-title">Roles &amp; Permissions</div>
+                        <div class="orion-hub-row-desc">Configure custom roles, badges, and member permissions.</div>
+                    </div>
+                    <button type="button" class="glass-btn-secondary settings-compact-btn" data-mgmt-act="roles">Manage</button>
+                </div>
+                <div class="orion-hub-row">
+                    <div>
+                        <div class="orion-hub-row-title">Bans &amp; Moderation</div>
+                        <div class="orion-hub-row-desc">Review active bans, warnings, and moderation actions.</div>
+                    </div>
+                    <button type="button" class="glass-btn-secondary settings-compact-btn" data-mgmt-act="bans">Open</button>
+                </div>
+            `;
+            bodyEl.querySelectorAll('[data-mgmt-act]').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const act = btn.dataset.mgmtAct;
+                    window.closeOrionChannelDetails();
+                    if (act === 'edit') openEditGroupModal(cid, cData.groupTitle || cData.title, cData.description, cData.creatorId);
+                    else if (act === 'roles' && typeof window.Orion?.openGroupRolesModal === 'function') window.Orion.openGroupRolesModal(gId, 'roles');
+                    else if (act === 'bans' && typeof window.Orion?.openGroupRolesModal === 'function') window.Orion.openGroupRolesModal(gId, 'bans');
+                });
+            });
         }
     }
 
-    window.openOrionChannelDetails = function(tab = 'members') {
+    window.openOrionChannelDetails = function(tab = 'overview') {
         if (!sheet || !orionState.currentChatId) return;
         const cid = orionState.currentChatId;
         const cData = orionState.currentChatData || {};
@@ -20501,60 +20690,40 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         const isGroupOrCh = Boolean(cData.isGroup || cData.isChannel || cData.groupId || isSystemChannelId(cid));
         const isDm = !isSaved && !isGroupOrCh;
         const dmPartnerUid = isDm ? window.Orion?.getDmPartnerUid?.(cid) : null;
-        const isBlocked = Boolean(dmPartnerUid && window.Orion?.isUserBlocked?.(dmPartnerUid));
-        const memberCount = currentChatMemberNames.size;
-        const partnerProfile = (dmPartnerUid && typeof window.getOrionCachedUserProfile === 'function')
-            ? (window.getOrionCachedUserProfile(dmPartnerUid) || {})
-            : {};
+        const title = document.getElementById('chat-title-text')?.textContent || cData.groupTitle || cData.name || cData.title || 'Channel';
+        const groupPic = isGroupOrCh ? (cData.profilePic || (cData.groupId ? groupProfilePics.get(cData.groupId) : null) || '') : '';
+        const myUid = auth?.currentUser?.uid;
+        const myRole = orionState.currentChatMemberData?.[myUid]?.role || window.currentActiveGroupData?.roles?.[myUid];
+        const canManage = isGroupOrCh && Boolean((myUid && myUid === cData.creatorId) || myRole === 'admin' || myRole === 'mod' || window.isGlobalAdmin?.());
+        const autoDelLabel = isGroupOrCh ? formatAutoDeleteLabel(cData) : '';
 
-        if (headerAvatarEl) {
-            if (isDm && dmPartnerUid) {
-                const rawPic = currentChatMemberPics.get(dmPartnerUid) || partnerProfile.profilePic || '';
-                headerAvatarEl.innerHTML = window.Orion?.ui?.renderAvatarHtml
-                    ? window.Orion.ui.renderAvatarHtml(rawPic, {
-                        size: 40,
-                        iconSize: 19,
-                        imgClass: 'orion-cd-header-avatar-img',
-                        fallbackClass: 'orion-default-avatar',
-                        alt: document.getElementById('chat-title-text')?.textContent || 'User'
-                    })
-                    : `<div class="orion-default-avatar" style="width:40px;height:40px;">${window.getOrionSvg?.('user', 19) || ''}</div>`;
-            } else {
-                const iconName = isSaved ? 'bookmark' : (cData.isChannel && !cData.groupId ? 'megaphone' : 'users');
-                headerAvatarEl.innerHTML = `<div class="orion-default-avatar is-group" style="width:40px;height:40px;">${window.getOrionSvg?.(iconName, 19) || ''}</div>`;
-            }
-        }
+        // Single synced member list & count source for BOTH header and Members tab
+        const memberList = Array.from(currentChatMemberNames.entries());
+        const memberCount = memberList.length;
 
-        if (titleEl) titleEl.textContent = document.getElementById('chat-title-text')?.textContent || cData.name || cData.title || 'Channel';
-        if (subEl) {
-            if (isDm) {
-                subEl.textContent = partnerProfile.status === 'online' ? 'Direct Message · Online' : 'Direct Message';
-            } else if (isSaved) {
-                subEl.textContent = 'Saved Messages';
-            } else if (cData.isChannel && !cData.groupId) {
-                subEl.textContent = memberCount ? `Broadcast Channel · ${memberCount} members` : 'Broadcast Channel';
-            } else {
-                subEl.textContent = memberCount ? `Group Channel · ${memberCount} member${memberCount === 1 ? '' : 's'}` : 'Group Channel';
-            }
-        }
+        _hubCtx = { isDm, isSaved, isGroupOrCh, dmPartnerUid, memberList, memberCount, title, groupPic, cData, canManage, autoDelLabel };
 
-        if (muteLabelEl) {
-            const pref = typeof window.getEffectiveChatNotificationPref === 'function' ? window.getEffectiveChatNotificationPref(cid) : null;
-            muteLabelEl.textContent = pref?.mode === 'muted' ? 'Unmute' : 'Mute';
-        }
-        if (settingsPill) settingsPill.style.display = (cData.isGroup || cData.groupId || window.isGlobalAdmin?.()) ? '' : 'none';
-        const clearPill = document.getElementById('orion-cd-clear-pill');
-        if (clearPill) clearPill.style.display = (isDm || isSaved) ? '' : 'none';
-        const blockPill = document.getElementById('orion-cd-block-pill');
-        if (blockPill) {
-            blockPill.style.display = (isDm && dmPartnerUid) ? '' : 'none';
-            if (blockLabelEl) blockLabelEl.textContent = isBlocked ? 'Unblock' : 'Block';
-            else blockPill.textContent = isBlocked ? 'Unblock' : 'Block';
-            blockPill.classList.toggle('is-danger', !isBlocked);
-        }
+        const avatarMarkup = isDm && dmPartnerUid
+            ? (window.Orion?.ui?.renderAvatarHtml?.(currentChatMemberPics.get(dmPartnerUid) || '', { size: 40, iconSize: 19, imgClass: 'orion-cd-header-avatar-img', fallbackClass: 'orion-default-avatar', alt: title }) || '')
+            : (groupPic
+                ? `<img src="${escapeHTML(window.toDisplayableDriveImageUrl(groupPic))}" class="orion-cd-header-avatar-img" style="width:40px;height:40px;" referrerpolicy="no-referrer" alt="${escapeHTML(title)}" onerror="window.Orion.ui.applyAvatarFallback(this, 40, 19)">`
+                : `<div class="orion-default-avatar is-group" style="width:40px;height:40px;">${window.getOrionSvg?.(isSaved ? 'bookmark' : (cData.isChannel && !cData.groupId ? 'megaphone' : 'users'), 19) || ''}</div>`);
+
+        if (headerAvatarEl) headerAvatarEl.innerHTML = avatarMarkup;
+        if (mobileAvatarEl) mobileAvatarEl.innerHTML = avatarMarkup;
+        if (titleEl) titleEl.textContent = title;
+        if (mobileTitleEl) mobileTitleEl.textContent = title;
+
+        const subText = isDm
+            ? 'Direct Message'
+            : (isSaved ? 'Saved Messages' : `${memberCount} member${memberCount === 1 ? '' : 's'}${autoDelLabel ? ` · ${autoDelLabel}` : ''}`);
+        if (subEl) subEl.textContent = subText;
+        if (mobileSubEl) mobileSubEl.textContent = subText;
+
+        if (mgmtTabBtn) mgmtTabBtn.style.display = canManage ? '' : 'none';
         if (backdrop) backdrop.style.display = 'flex';
         sheet.style.display = 'flex';
-        renderCdTab(tab);
+        renderCdTab(tab === 'members' ? 'members' : (tab || 'overview'));
     };
     window.closeOrionChannelDetails = function() {
         if (backdrop) backdrop.style.display = 'none';
@@ -20565,28 +20734,9 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         if (e.target === backdrop) window.closeOrionChannelDetails();
     });
     document.getElementById('orion-cd-close-btn')?.addEventListener('click', () => window.closeOrionChannelDetails());
+    document.getElementById('orion-cd-mobile-close-btn')?.addEventListener('click', () => window.closeOrionChannelDetails());
     sheet?.querySelectorAll('.orion-cd-tab').forEach((btn) => {
         btn.addEventListener('click', () => renderCdTab(btn.dataset.cdTab));
-    });
-    sheet?.querySelectorAll('[data-cd-action]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-            const act = btn.dataset.cdAction;
-            const cid = orionState.currentChatId;
-            const title = document.getElementById('chat-title-text')?.textContent || 'this chat';
-            window.closeOrionChannelDetails();
-            if (act === 'search') document.getElementById('chat-search-btn')?.click();
-            else if (act === 'mute') document.getElementById('group-info-notif-btn')?.click();
-            else if (act === 'share') document.getElementById('group-info-qr-app-link-btn')?.click();
-            else if (act === 'settings') handleChatHeaderClick(true);
-            else if (act === 'clear' && cid) window.Orion?.clearDmChat?.(cid, title);
-            else if (act === 'block' && cid) {
-                const pUid = window.Orion?.getDmPartnerUid?.(cid);
-                if (pUid) {
-                    if (window.Orion?.isUserBlocked?.(pUid)) window.Orion.unblockUser?.(pUid, title);
-                    else window.Orion.blockUser?.(pUid, title);
-                }
-            }
-        });
     });
 })();
 
