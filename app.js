@@ -20568,11 +20568,82 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
                     <button type="button" class="orion-hub-subtab${_pinnedSubTab === 'quotes' ? ' active' : ''}" data-pin-sub="quotes">Quotes</button>
                 </div>`;
             if (_pinnedSubTab === 'quotes') {
-                bodyEl.innerHTML = `${subHtml}<div class="orion-hub-row"><div><div class="orion-hub-row-title">Quote Hall of Fame</div><div class="orion-hub-row-desc">Browse saved quotes from this conversation.</div></div><button type="button" class="glass-btn-secondary settings-compact-btn" id="orion-hub-open-quotes">Open Quotes</button></div>`;
-                bodyEl.querySelector('#orion-hub-open-quotes')?.addEventListener('click', () => {
-                    window.closeOrionChannelDetails();
-                    document.getElementById('group-info-quotes-btn')?.click();
-                });
+                const cacheKey = `quotes::${cid}`;
+                const cachedQuotes = window.Orion?.store?.getMeta?.(cacheKey) || null;
+                const renderQuotesHtml = (qMap) => {
+                    const entries = Object.entries(qMap || {})
+                        .filter(([, q]) => q && typeof q === 'object')
+                        .map(([qid, q]) => ({ qid, ...q }))
+                        .sort((a, b) => Number(b.savedAt || b.createdAt || b.originalTimestamp || 0) - Number(a.savedAt || a.createdAt || a.originalTimestamp || 0));
+                    if (!entries.length) {
+                        return `${subHtml}<p class="orion-cd-empty">No saved quotes yet. Quotes saved here persist permanently even after messages expire.</p>`;
+                    }
+                    const myUidQ = auth?.currentUser?.uid;
+                    const canDelAny = Boolean(window.Orion?.canManageGroupInfo?.(cData, myUidQ));
+                    return `${subHtml}<div class="orion-hub-quotes-list">${entries.map((q) => {
+                        const qText = q.text || q.quoteText || '';
+                        const aName = q.authorName || q.quoteAuthorName || 'Unknown';
+                        const aPic = q.authorAvatar || q.quoteAuthorAvatar || '';
+                        const qTs = Number(q.originalTimestamp || q.createdAt || q.savedAt || 0);
+                        const dateStr = qTs ? new Date(qTs).toLocaleDateString() : '';
+                        const origId = q.originalMsgId || q.messageId || q.qid || '';
+                        const msgExistsInDom = Boolean(origId && document.querySelector(`#messages-container [data-msg-id="${CSS.escape(origId)}"]`));
+                        const canDel = canDelAny || (myUidQ && (q.savedBy === myUidQ || q.quotedBy === myUidQ));
+                        const avHtml = window.Orion?.ui?.renderAvatarHtml
+                            ? window.Orion.ui.renderAvatarHtml(aPic, { size: 30, iconSize: 15, imgClass: 'orion-cd-member-avatar-img', fallbackClass: 'orion-default-avatar', alt: aName })
+                            : '';
+                        return `
+                            <div class="orion-hub-quote-card" data-quote-id="${escapeHTML(q.qid)}">
+                                <div class="orion-hub-quote-text">&ldquo;${escapeHTML(qText)}&rdquo;</div>
+                                <div class="orion-hub-quote-meta">
+                                    <span class="orion-hub-quote-author">${avHtml}<strong>${escapeHTML(aName)}</strong>${dateStr ? `<small>${escapeHTML(dateStr)}</small>` : ''}</span>
+                                    <span class="orion-hub-quote-actions">
+                                        ${msgExistsInDom ? `<button type="button" class="orion-hub-quote-btn" data-q-jump="${escapeHTML(origId)}">Jump</button>` : ''}
+                                        ${canDel ? `<button type="button" class="orion-hub-quote-btn is-danger" data-q-del="${escapeHTML(q.qid)}">Delete</button>` : ''}
+                                    </span>
+                                </div>
+                            </div>`;
+                    }).join('')}</div>`;
+                };
+                const bindQuoteHandlers = () => {
+                    bodyEl.querySelectorAll('[data-pin-sub]').forEach((btn) => {
+                        btn.addEventListener('click', () => { _pinnedSubTab = btn.dataset.pinSub; renderCdTab('pinned'); });
+                    });
+                    bodyEl.querySelectorAll('[data-q-jump]').forEach((btn) => {
+                        btn.addEventListener('click', () => {
+                            window.closeOrionChannelDetails();
+                            if (typeof window.jumpToMessageById === 'function') window.jumpToMessageById(btn.dataset.qJump);
+                        });
+                    });
+                    bodyEl.querySelectorAll('[data-q-del]').forEach((btn) => {
+                        btn.addEventListener('click', async () => {
+                            const qid = btn.dataset.qDel;
+                            if (!qid) return;
+                            try {
+                                await remove(ref(db, `quoteHallOfFame/${cid}/${qid}`));
+                                showNotification?.('Quote removed.', 'info');
+                                renderCdTab('pinned');
+                            } catch (err) {
+                                showNotification?.('Could not remove quote.', 'error');
+                            }
+                        });
+                    });
+                };
+                if (cachedQuotes) {
+                    bodyEl.innerHTML = renderQuotesHtml(cachedQuotes);
+                    bindQuoteHandlers();
+                } else {
+                    bodyEl.innerHTML = `${subHtml}<p class="orion-cd-empty">Loading quotes...</p>`;
+                }
+                get(ref(db, `quoteHallOfFame/${cid}`)).then((snap) => {
+                    const fresh = snap.val() || {};
+                    window.Orion?.store?.setMeta?.(cacheKey, fresh);
+                    if (_activeTab === 'pinned' && _pinnedSubTab === 'quotes' && orionState.currentChatId === cid) {
+                        bodyEl.innerHTML = renderQuotesHtml(fresh);
+                        bindQuoteHandlers();
+                    }
+                }).catch(() => {});
+                return;
             } else {
                 const listHtml = !pins.length
                     ? `<p class="orion-cd-empty">No pinned messages in this chat.</p>`
@@ -20692,9 +20763,25 @@ Orion.fn.openSidebarDrawer = openSidebarDrawer;
         const dmPartnerUid = isDm ? window.Orion?.getDmPartnerUid?.(cid) : null;
         const title = document.getElementById('chat-title-text')?.textContent || cData.groupTitle || cData.name || cData.title || 'Channel';
         const groupPic = isGroupOrCh ? (cData.profilePic || (cData.groupId ? groupProfilePics.get(cData.groupId) : null) || '') : '';
+        // Single shared Co-Admin / Owner / Global Admin permission helper
+        window.Orion = window.Orion || {};
+        window.Orion.canManageGroupInfo = function(groupData, uid = auth?.currentUser?.uid) {
+            if (!uid) return false;
+            if (window.isGlobalAdmin?.()) return true;
+            const g = groupData || {};
+            const ownerId = g.creatorId || g.owner || g.createdBy || '';
+            if (ownerId && ownerId === uid) return true;
+            const roleVal = String(g.roles?.[uid] || orionState.currentChatMemberData?.[uid]?.role || '').toLowerCase();
+            if (roleVal === 'admin' || roleVal === 'co_admin' || roleVal === 'co-admin' || roleVal === 'owner') return true;
+            const gId = g.groupId || orionState.currentChatData?.groupId || orionState.currentChatId;
+            if (gId && typeof window.Orion?.hasGroupPerm === 'function') {
+                if (window.Orion.hasGroupPerm(gId, 'coAdmin', uid) || window.Orion.hasGroupPerm(gId, 'manage_group', uid)) return true;
+            }
+            return false;
+        };
+
         const myUid = auth?.currentUser?.uid;
-        const myRole = orionState.currentChatMemberData?.[myUid]?.role || window.currentActiveGroupData?.roles?.[myUid];
-        const canManage = isGroupOrCh && Boolean((myUid && myUid === cData.creatorId) || myRole === 'admin' || myRole === 'mod' || window.isGlobalAdmin?.());
+        const canManage = isGroupOrCh && Boolean(window.Orion.canManageGroupInfo(cData, myUid));
         const autoDelLabel = isGroupOrCh ? formatAutoDeleteLabel(cData) : '';
 
         // Single synced member list & count source for BOTH header and Members tab

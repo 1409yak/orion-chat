@@ -1452,6 +1452,7 @@ export const ORION_PERMISSION_CATEGORIES = [
         id: 'general',
         title: 'General',
         perms: [
+            { key: 'coAdmin', label: 'Co-Admin', desc: 'Can edit group info, manage invites, pin/delete messages, and moderate regular members.' },
             { key: 'manage_group', label: 'Manage Group', desc: 'Edit group name, icon, description, and settings.' },
             { key: 'manage_channels', label: 'Manage Channels', desc: 'Create, edit, and delete text channels.' },
             { key: 'manage_roles', label: 'Manage Roles', desc: 'Create, edit, reorder, and assign lower-ranked roles.' },

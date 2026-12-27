@@ -7207,24 +7207,93 @@ setupComposerCountdownPicker();
             const myUid = auth?.currentUser?.uid || '';
             const top50 = allRows.slice(0, 50);
 
-            listEl.innerHTML = top50.map((row, idx) => {
-                const rank = idx + 1;
+            const renderLbAvatar = (row, size) => {
+                if (window.Orion?.ui?.renderAvatarHtml) {
+                    return window.Orion.ui.renderAvatarHtml(row.avatar || '', {
+                        size,
+                        iconSize: Math.round(size * 0.48),
+                        imgClass: 'orion-lb-avatar-img',
+                        fallbackClass: 'orion-default-avatar',
+                        alt: row.username
+                    });
+                }
+                return getAvatarMarkup(row);
+            };
+
+            const renderGameChips = (row, gameId) => {
+                if (gameId === 'all' && row.games && typeof row.games === 'object') {
+                    const chips = Object.entries(SUBKEY_LABELS)
+                        .map(([subKey, label]) => {
+                            const gObj = row.games[subKey];
+                            const gWins = Number(gObj?.wins) || 0;
+                            if (gWins > 0) return `<span class="orion-lb-chip">${escapeHTML(label)} <strong>${gWins}</strong></span>`;
+                            return null;
+                        })
+                        .filter(Boolean);
+                    if (chips.length > 0) return chips.join('');
+                }
+                const parts = [`<span class="orion-lb-chip">${row.wins} win${row.wins === 1 ? '' : 's'}</span>`];
+                if (row.gamesPlayed > 0) {
+                    parts.push(`<span class="orion-lb-chip">${row.gamesPlayed} played</span>`);
+                    const winPct = Math.round((row.wins / row.gamesPlayed) * 100);
+                    parts.push(`<span class="orion-lb-chip">${winPct}% win</span>`);
+                }
+                return parts.join('');
+            };
+
+            let listStartIdx = 0;
+            if (podiumEl && top50.length >= 3) {
+                const order = [
+                    { row: top50[1], rank: 2, cls: 'is-silver' },
+                    { row: top50[0], rank: 1, cls: 'is-gold' },
+                    { row: top50[2], rank: 3, cls: 'is-bronze' }
+                ];
+                podiumEl.innerHTML = order.map(({ row, rank, cls }) => `
+                    <button type="button" class="orion-lb-podium-card ${cls}" data-lb-uid="${escapeHTML(row.uid)}">
+                        <span class="orion-lb-podium-rank">#${rank}</span>
+                        <div class="orion-lb-podium-avatar">${renderLbAvatar(row, rank === 1 ? 56 : 46)}</div>
+                        <span class="orion-lb-podium-name">${escapeHTML(row.username)}</span>
+                        <span class="orion-lb-podium-wins">${row.wins} win${row.wins === 1 ? '' : 's'}</span>
+                        <span class="orion-lb-podium-pts">${escapeHTML(meta.formatScore(row.points))}</span>
+                    </button>
+                `).join('');
+                podiumEl.style.display = 'grid';
+                podiumEl.querySelectorAll('[data-lb-uid]').forEach((card) => {
+                    card.addEventListener('click', () => {
+                        const uid = card.dataset.lbUid;
+                        if (uid && typeof window.showUserProfile === 'function') window.showUserProfile(uid);
+                    });
+                });
+                listStartIdx = 3;
+            } else if (podiumEl) {
+                podiumEl.innerHTML = '';
+                podiumEl.style.display = 'none';
+            }
+
+            const remaining = top50.slice(listStartIdx);
+            listEl.innerHTML = remaining.map((row, i) => {
+                const rank = listStartIdx + i + 1;
                 const isMe = row.uid === myUid;
-                const rankBadge = rank === 1 ? '🥇' : (rank === 2 ? '🥈' : (rank === 3 ? '🥉' : `#${rank}`));
                 const rankCls = rank === 1 ? 'is-gold' : (rank === 2 ? 'is-silver' : (rank === 3 ? 'is-bronze' : ''));
-                const breakdown = formatRowBreakdown(row, lbState.gameId);
                 return `
-                    <div class="orion-lb-row${isMe ? ' is-me' : ''}${rank <= 3 ? ' is-top3' : ''}">
-                        <span class="orion-lb-rank ${rankCls}">${rankBadge}</span>
-                        <div class="orion-lb-row-avatar">${getAvatarMarkup(row)}</div>
+                    <button type="button" class="orion-lb-row${isMe ? ' is-me' : ''}" data-lb-uid="${escapeHTML(row.uid)}">
+                        <span class="orion-lb-rank ${rankCls}">#${rank}</span>
+                        <div class="orion-lb-row-avatar">${renderLbAvatar(row, 36)}</div>
                         <div class="orion-lb-row-info">
                             <span class="orion-lb-row-name" title="${escapeHTML(row.username)}">${escapeHTML(row.username)}${isMe ? ' <small class="orion-lb-you-tag">You</small>' : ''}</span>
-                            <span class="orion-lb-row-sub">${escapeHTML(breakdown)}</span>
+                            <span class="orion-lb-chips">${renderGameChips(row, lbState.gameId)}</span>
                         </div>
                         <span class="orion-lb-row-score">${escapeHTML(meta.formatScore(row.points))}</span>
-                    </div>
+                    </button>
                 `;
             }).join('');
+
+            listEl.querySelectorAll('[data-lb-uid]').forEach((rowEl) => {
+                rowEl.addEventListener('click', () => {
+                    const uid = rowEl.dataset.lbUid;
+                    if (uid && typeof window.showUserProfile === 'function') window.showUserProfile(uid);
+                });
+            });
 
             const myIndex = myUid ? allRows.findIndex((r) => r.uid === myUid) : -1;
             if (myRankEl) {

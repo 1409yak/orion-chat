@@ -35133,3 +35133,334 @@ body.theme-christmas #messages-container {
         padding: 16px 16px calc(26px + env(safe-area-inset-bottom, 0px)) !important;
     }
 }
+
+/* =====================================================================
+   NO VISIBLE ESC HINTS, PERMANENT QUOTES & OVERHAULED GAMES LEADERBOARD
+   ===================================================================== */
+.settings-esc-hint,
+.o2-command-esc {
+    display: none !important;
+}
+
+.orion-hub-quotes-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.orion-hub-quote-card {
+    padding: 14px 16px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.orion-hub-quote-text {
+    font-size: 14px;
+    line-height: 1.5;
+    color: #f1f5f9;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.orion-hub-quote-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.orion-hub-quote-author {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: rgba(255, 255, 255, 0.85);
+}
+
+.orion-hub-quote-author small {
+    color: rgba(255, 255, 255, 0.48);
+    font-size: 11.5px;
+}
+
+.orion-hub-quote-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.orion-hub-quote-btn {
+    padding: 4px 10px;
+    border-radius: 7px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.05);
+    color: rgba(255, 255, 255, 0.82);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.orion-hub-quote-btn.is-danger {
+    color: #fca5a5;
+    border-color: rgba(239, 68, 68, 0.28);
+    background: rgba(239, 68, 68, 0.08);
+}
+
+/* Overhauled Games Leaderboard Modal */
+#orion-leaderboard-modal > .modal-content.orion-lb-modal-card {
+    width: min(680px, 94vw) !important;
+    max-width: min(680px, 94vw) !important;
+    max-height: min(82vh, 720px) !important;
+    border-radius: 16px !important;
+    padding: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+    background: var(--o2-bg-stage, #10131d) !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+}
+
+.orion-lb-header-bar {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 20px 24px 14px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    flex-shrink: 0;
+}
+
+.orion-lb-header-left {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.orion-lb-title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    color: #f8fafc;
+}
+
+.orion-lb-header-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+}
+
+.orion-lb-controls {
+    padding: 12px 24px !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    flex-shrink: 0;
+    display: flex !important;
+    flex-direction: column !important;
+}
+
+.orion-lb-game-pills {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    mask-image: none !important;
+    -webkit-mask-image: none !important;
+}
+
+.orion-lb-game-pill {
+    padding: 6px 13px !important;
+    border-radius: 999px !important;
+    border: 1px solid rgba(255, 255, 255, 0.1) !important;
+    background: rgba(255, 255, 255, 0.04) !important;
+    color: rgba(255, 255, 255, 0.72) !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+    white-space: nowrap !important;
+    cursor: pointer !important;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease !important;
+}
+
+.orion-lb-game-pill:hover {
+    background: rgba(255, 255, 255, 0.09) !important;
+    color: #fff !important;
+}
+
+.orion-lb-game-pill.active {
+    background: color-mix(in srgb, var(--o2-accent, var(--accent, #7c3aed)) 24%, rgba(255, 255, 255, 0.08)) !important;
+    border-color: color-mix(in srgb, var(--o2-accent, var(--accent, #7c3aed)) 55%, rgba(255, 255, 255, 0.2)) !important;
+    color: #fff !important;
+}
+
+.orion-lb-podium {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    align-items: end;
+    padding: 18px 24px 12px;
+    flex-shrink: 0;
+}
+
+.orion-lb-podium-card {
+    appearance: none;
+    -webkit-appearance: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 14px 10px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.035);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    color: #f8fafc;
+    cursor: pointer;
+    text-align: center;
+    transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.orion-lb-podium-card:hover {
+    background: rgba(255, 255, 255, 0.07);
+    transform: translateY(-2px);
+}
+
+.orion-lb-podium-card.is-gold {
+    padding: 18px 10px 16px;
+    background: rgba(234, 179, 8, 0.1);
+    border-color: rgba(234, 179, 8, 0.35);
+}
+
+.orion-lb-podium-card.is-silver {
+    border-color: rgba(203, 213, 225, 0.3);
+}
+
+.orion-lb-podium-card.is-bronze {
+    border-color: rgba(217, 119, 6, 0.32);
+}
+
+.orion-lb-podium-rank {
+    font-size: 12px;
+    font-weight: 800;
+    color: rgba(255, 255, 255, 0.72);
+}
+
+.orion-lb-podium-card.is-gold .orion-lb-podium-rank { color: #fde047; }
+.orion-lb-podium-card.is-silver .orion-lb-podium-rank { color: #e2e8f0; }
+.orion-lb-podium-card.is-bronze .orion-lb-podium-rank { color: #fdba74; }
+
+.orion-lb-avatar-img {
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
+}
+
+.orion-lb-podium-name {
+    font-size: 13.5px;
+    font-weight: 700;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.orion-lb-podium-wins {
+    font-size: 11.5px;
+    color: rgba(255, 255, 255, 0.56);
+}
+
+.orion-lb-podium-pts {
+    font-size: 13px;
+    font-weight: 700;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+}
+
+.orion-lb-list {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    padding: 6px 24px 18px !important;
+    scrollbar-width: thin !important;
+    scrollbar-color: rgba(255, 255, 255, 0.18) transparent !important;
+}
+
+.orion-lb-row {
+    width: 100%;
+    appearance: none;
+    -webkit-appearance: none;
+    display: flex !important;
+    align-items: center !important;
+    gap: 12px !important;
+    padding: 11px 10px !important;
+    border: none !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important;
+    border-radius: 10px !important;
+    background: transparent !important;
+    color: #f1f5f9 !important;
+    text-align: left !important;
+    cursor: pointer !important;
+    font-family: inherit;
+    transition: background 0.12s ease !important;
+}
+
+.orion-lb-row:hover {
+    background: rgba(255, 255, 255, 0.05) !important;
+}
+
+.orion-lb-row.is-me {
+    background: color-mix(in srgb, var(--o2-accent, var(--accent, #7c3aed)) 12%, transparent) !important;
+}
+
+.orion-lb-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 3px;
+}
+
+.orion-lb-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.065);
+    color: rgba(255, 255, 255, 0.78);
+    white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+    #orion-leaderboard-modal > .modal-content.orion-lb-modal-card {
+        width: 100vw !important;
+        max-width: 100vw !important;
+        height: 100dvh !important;
+        max-height: 100dvh !important;
+        border-radius: 0 !important;
+        border: none !important;
+    }
+    .orion-lb-header-bar {
+        flex-wrap: wrap;
+        padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
+    }
+    .orion-lb-controls {
+        padding: 10px 16px !important;
+    }
+    .orion-lb-game-pills {
+        flex-wrap: nowrap !important;
+        overflow-x: auto !important;
+        scrollbar-width: none !important;
+        -webkit-overflow-scrolling: touch !important;
+    }
+    .orion-lb-podium {
+        padding: 12px 14px 8px;
+        gap: 8px;
+    }
+    .orion-lb-list {
+        padding: 6px 14px calc(22px + env(safe-area-inset-bottom, 0px)) !important;
+    }
+}

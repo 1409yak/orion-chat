@@ -105,10 +105,20 @@
           }
         },
         "name": {
-          ".read": "auth != null"
+          ".read": "auth != null",
+          ".write": "auth != null && (data.parent().child('creatorId').val() === auth.uid || data.parent().child('owner').val() === auth.uid || data.parent().child('createdBy').val() === auth.uid || root.child('chats').child($groupId).child('creatorId').val() === auth.uid || data.parent().child('roles').child(auth.uid).val() === 'admin' || data.parent().child('roles').child(auth.uid).val() === 'co_admin' || data.parent().child('roles').child(auth.uid).val() === 'co-admin' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true')"
+        },
+        "description": {
+          ".read": "auth != null",
+          ".write": "auth != null && (data.parent().child('creatorId').val() === auth.uid || data.parent().child('owner').val() === auth.uid || data.parent().child('createdBy').val() === auth.uid || root.child('chats').child($groupId).child('creatorId').val() === auth.uid || data.parent().child('roles').child(auth.uid).val() === 'admin' || data.parent().child('roles').child(auth.uid).val() === 'co_admin' || data.parent().child('roles').child(auth.uid).val() === 'co-admin' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true')"
         },
         "profilePic": {
-          ".read": "auth != null"
+          ".read": "auth != null",
+          ".write": "auth != null && (data.parent().child('creatorId').val() === auth.uid || data.parent().child('owner').val() === auth.uid || data.parent().child('createdBy').val() === auth.uid || root.child('chats').child($groupId).child('creatorId').val() === auth.uid || data.parent().child('roles').child(auth.uid).val() === 'admin' || data.parent().child('roles').child(auth.uid).val() === 'co_admin' || data.parent().child('roles').child(auth.uid).val() === 'co-admin' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true')"
+        },
+        "autoDeleteDays": {
+          ".read": "auth != null",
+          ".write": "auth != null && (data.parent().child('creatorId').val() === auth.uid || data.parent().child('owner').val() === auth.uid || data.parent().child('createdBy').val() === auth.uid || root.child('chats').child($groupId).child('creatorId').val() === auth.uid || data.parent().child('roles').child(auth.uid).val() === 'admin' || data.parent().child('roles').child(auth.uid).val() === 'co_admin' || data.parent().child('roles').child(auth.uid).val() === 'co-admin' || root.child('users').child(auth.uid).child('role').val() === 'admin' || root.child('users').child(auth.uid).child('isAdmin').val() === true || root.child('users').child(auth.uid).child('isAdmin').val() === 'true')"
         },
         "memberCount": {
           ".read": "auth != null",
