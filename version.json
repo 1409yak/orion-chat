@@ -2,14 +2,14 @@
   "version": "2.0.144",
   "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.144/bundle.zip",
   "checksum": "2526206a8dcc37bbc3d1af9703dc9b176654a8676aae5c3f3a0aea957db93fa5",
-  "postToUpdates": false,
-  "notes": "Orion Chat v2.0.144 (Silent OTA): Upgraded Orion master vector logo (star + orbital arc + Orion's Belt), added dedicated Dark/Emerald/Crimson preview SVGs, upgraded boot star geometry, and regenerated crisp orion.png fallback.",
-  "apkVersion": "2.0.125",
-  "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.125/Orion-v2.0.125.apk",
+  "postToUpdates": true,
+  "notes": "Upgraded Orion vector star logo (with orbital arc & Orion's Belt), refreshed Dark/Emerald/Crimson app icons, and full Samsung Good Lock / One UI themed monochrome icon support.",
+  "apkVersion": "2.0.144",
+  "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.144/Orion-v2.0.144.apk",
   "androidApk": {
-    "version": "2.0.125",
-    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.125/Orion-v2.0.125.apk",
-    "size": "144.2 MB",
-    "note": "Long-Term Base APK — 41 native Android plugins (@capawesome/capacitor-permissions added) + pre-declared Bluetooth/Media/FGS permissions + Bluetooth headset routing in Voice Calls"
+    "version": "2.0.144",
+    "url": "https://github.com/1409yak/orion-chat/releases/download/v2.0.144/Orion-v2.0.144.apk",
+    "size": "145.7 MB",
+    "note": "Upgraded Orion vector star logo, refreshed Dark/Emerald/Crimson adaptive app icons, and Samsung Good Lock / One UI monochrome themed icon support"
   }
 }
