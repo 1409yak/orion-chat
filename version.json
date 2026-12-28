@@ -1,9 +1,9 @@
 {
-  "version": "2.0.133",
-  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.133/bundle.zip",
-  "checksum": "ded081fc1a66688fff0516f826d26a049099a35793985ebfa883187086defbf9",
+  "version": "2.0.144",
+  "url": "https://orion-fcm-worker.gaim.workers.dev/download-ota/v2.0.144/bundle.zip",
+  "checksum": "2526206a8dcc37bbc3d1af9703dc9b176654a8676aae5c3f3a0aea957db93fa5",
   "postToUpdates": false,
-  "notes": "Orion Chat v2.0.133 (OTA): Added HTTP Range-capable /api/drive-media/<fileId> streaming proxy on orion-fcm-worker (206 Partial Content, Accept-Ranges: bytes, inline video/*, keyless fallback), stripped crossorigin from chat/lightbox <video>, prevented media-cache.js from revoking live blob: video URLs or caching HTML error pages, added structured [Orion Video] Playback error diagnostics, and wired a multi-candidate same-<video> fallback chain.",
+  "notes": "Orion Chat v2.0.144 (Silent OTA): Upgraded Orion master vector logo (star + orbital arc + Orion's Belt), added dedicated Dark/Emerald/Crimson preview SVGs, upgraded boot star geometry, and regenerated crisp orion.png fallback.",
   "apkVersion": "2.0.125",
   "apkUrl": "https://github.com/1409yak/orion-chat/releases/download/v2.0.125/Orion-v2.0.125.apk",
   "androidApk": {

@@ -4,7 +4,7 @@ const path = require('path');
 const zlib = require('zlib');
 const crypto = require('crypto');
 
-const sourceDir = path.resolve(__dirname, '..', '..', 'OrionWeb');
+const sourceDir = path.resolve(__dirname, '..', '..', 'web');
 const outZipPath = path.resolve(__dirname, '..', 'bundle.zip');
 
 if (!fs.existsSync(sourceDir)) {
